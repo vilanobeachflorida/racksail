@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -99,6 +100,55 @@ func replaceJob(t *testing.T, cs *changeset.ChangeSet) store.ID {
 		t.Fatalf("output %s: %v", cs.Changes[0].Output, err)
 	}
 	return out.Job
+}
+
+// The first build of a pool's parity covers the parity disks it had as it
+// began, and SnapRAID won't sync a level it didn't build, so a parity disk
+// joins once that build is done, and is built as a new level.
+func TestParityDiskJoinsOnceTheFirstBuildIsDone(t *testing.T) {
+	e := newEnv(t, modulestest.Options{Machine: fastMachine()})
+	addDisks(t, e.Machine, hdd("sdc", "P0001", 8), hdd("sdd", "P0002", 8))
+	var stopping atomic.Bool
+	stopping.Store(true)
+	var mu sync.Mutex
+	var fixes []string
+	e.Machine.SetProgram("/usr/bin/racksail", func(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+		if slices.Contains(cmd.Args, "fix") {
+			mu.Lock()
+			fixes = append(fixes, strings.Join(cmd.Args[1:], " "))
+			mu.Unlock()
+		}
+		if stopping.Load() && slices.Contains(cmd.Args, "sync") {
+			// Told to stop, as the server shuts down.
+			return system.Output{ExitCode: system.SnapraidStopped}, &system.ExitError{Program: "racksail", ExitCode: system.SnapraidStopped}
+		}
+		return simulateParityRun(ctx, m, cmd)
+	})
+	media := createPool(t, PoolSpec{Name: "media", Type: TypeParity, Disks: []PoolDisk{{Serial: "H0001"}, {Serial: "H0002"}}})
+	e.MustApply(t, changeset.Request{Title: "Media", Changes: []changeset.Change{media}})
+	second := changeset.Request{Title: "Second parity", Changes: []changeset.Change{action(media.ID, Pool.Name(), "add_disk", AddDiskInput{Serial: "P0002", Role: RoleParity, Confirm: "P0002"})}}
+	e.MustApply(t, changeset.Request{Title: "Parity", Changes: []changeset.Change{action(media.ID, Pool.Name(), "add_disk", AddDiskInput{Serial: "P0001", Role: RoleParity, Confirm: "P0001"})}})
+	resync(t, e, media.ID)
+	if p := getPool(t, e, media.ID); p.Status.ParityBuilt {
+		t.Fatalf("built by a sync that stopped: %+v", p.Status.Parity)
+	}
+	if _, err := e.Submit(t, second); !errors.Is(err, ErrBusy) {
+		t.Fatalf("a second parity disk while the first is built: %v", err)
+	}
+	stopping.Store(false)
+	resync(t, e, media.ID)
+	if p := getPool(t, e, media.ID); !p.Status.ParityBuilt {
+		t.Fatalf("not built once the sync could end: %+v", p.Status.Parity)
+	}
+	e.MustApply(t, second)
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(fixes, []string{"--lock media -- fix -d 2-parity"}) {
+		t.Errorf("the second level was built by %q", fixes)
+	}
+	if h := held(t, e, "media"); len(h) != 0 {
+		t.Errorf("still holding %q once it was built", h)
+	}
 }
 
 // A rebuild told to stop, as the server shuts down, ends as if it had

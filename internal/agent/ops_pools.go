@@ -2382,9 +2382,16 @@ var (
 	snapraidErrors     = lazyregexp.New(`(?i)([0-9]+) (?:errors?|io errors?|data errors?)`)
 )
 
-// parseSnapraidStatus reads what snapraid status prints.
+// parseSnapraidStatus reads what snapraid status prints. Before the first
+// sync there is no content file, and SnapRAID takes the array for empty
+// and says nothing of it being out of sync, though none of its files has
+// parity yet.
 func parseSnapraidStatus(out string) ParityReport {
-	r := ParityReport{Synced: !strings.Contains(out, "NOT fully synced") && !strings.Contains(out, "sync in progress"), ScrubbedPercent: 100}
+	never := strings.Contains(out, "No content file found")
+	r := ParityReport{Synced: !never && !strings.Contains(out, "NOT fully synced") && !strings.Contains(out, "sync in progress"), ScrubbedPercent: 100}
+	if never {
+		r.ScrubbedPercent = 0
+	}
 	if m := snapraidUnscrubbed.FindStringSubmatch(out); m != nil {
 		n, _ := strconv.Atoi(m[1])
 		r.ScrubbedPercent = 100 - n

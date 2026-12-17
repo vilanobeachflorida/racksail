@@ -171,6 +171,43 @@ func TestParityOperations(t *testing.T) {
 	}
 }
 
+// statusBeforeFirstSync is what snapraid status printed, on a pool with
+// files on its disks, before its first sync.
+const statusBeforeFirstSync = `Self test...
+Loading state from /mnt/racksail/media.parity1/snapraid.content...
+WARNING! Content file '/mnt/racksail/media.parity1/snapraid.content' not found, attempting with another copy...
+Loading state from /mnt/racksail/media.disk1/.snapraid.content...
+No content file found. Assuming empty.
+Using 0 MiB of memory for the file-system.
+SnapRAID status report:
+
+   Files Fragmented Excess  Wasted  Used    Free  Use Name
+            Files  Fragments  GB      GB      GB
+       0       0       0     0.0       0       -   -  disk1
+ --------------------------------------------------------------------------
+       0       0       0     0.0       0       0   0%
+
+WARNING! Free space info will be valid after the first sync.
+The array is empty.
+`
+
+// Before its first sync a pool's parity covers none of its files, though
+// SnapRAID, finding no content file, takes the array for empty and says
+// nothing of it being out of sync.
+func TestParityNeverSyncedIsNotSynced(t *testing.T) {
+	if r := parseSnapraidStatus(statusBeforeFirstSync); r.Synced || r.ScrubbedPercent != 0 {
+		t.Errorf("before the first sync the parity is %+v", r)
+	}
+	// An empty array that was synced has its content files.
+	synced := "Loading state from /mnt/racksail/media.disk1/.snapraid.content...\nSnapRAID status report:\nThe array is empty.\n"
+	if r := parseSnapraidStatus(synced); !r.Synced {
+		t.Errorf("an empty array synced is %+v", r)
+	}
+	if r := parseSnapraidStatus("WARNING! The array is NOT fully synced.\n"); r.Synced {
+		t.Errorf("an array not fully synced is %+v", r)
+	}
+}
+
 // SnapRAID reads all it knows of a pool to say how its parity is, which for
 // a big array is more than a gigabyte, so it is only asked when a run
 // changed that. And a pool's parity is built only once.
@@ -192,7 +229,8 @@ func TestParityIsAskedForOnce(t *testing.T) {
 	m.SetProgram("/usr/bin/snapraid", func(context.Context, *sim.Machine, system.Command) (system.Output, error) {
 		asked++
 		if runs == 0 {
-			return system.Output{ExitCode: 1, Stdout: []byte("No content file found.\nWARNING! The array is NOT fully synced.\n")}, nil
+			// What SnapRAID 12 says before the first sync, and ends well.
+			return system.Output{Stdout: []byte(statusBeforeFirstSync)}, nil
 		}
 		return system.Output{Stdout: []byte("The oldest block was scrubbed 3 days ago, the median 1, the newest 0.\n0% of the array is not scrubbed.\nNo error detected.\n")}, nil
 	})

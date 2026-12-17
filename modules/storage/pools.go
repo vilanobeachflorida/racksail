@@ -1390,6 +1390,11 @@ func (r *poolReconciler) planAddDisk(ctx context.Context, req reconcile.ActionRe
 			st = append(st, agent.ChangeArray.Titled("Grow the array of "+s.Name, agent.ChangeArrayInput{Name: s.Name, Action: "grow", Devices: data + 1}))
 		}
 	case TypeParity:
+		if in.Role == RoleParity && !obj.Status.ParityBuilt && slices.ContainsFunc(obj.Spec.Disks, func(d PoolDisk) bool { return d.Role == RoleParity }) {
+			// The first build covers the parity disks the pool had as it
+			// began, and SnapRAID won't sync a level it didn't build.
+			return reconcile.ActionPlan{}, ErrBusy.New("pool", s.Name, "reason", "its parity is being built for the first time, and a parity disk that joins before that is done isn't built with it. Add this one once the parity is built")
+		}
 		if level, ok := newParityLevel(obj, ms, in.Role); ok {
 			// The parity of a pool whose parity was built is synced, not
 			// built again, so a new level is built from the data by a job,

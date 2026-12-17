@@ -237,7 +237,9 @@ func simulateSnapraid(ctx context.Context, m *sim.Machine, cmd system.Command) (
 		return system.Output{ExitCode: 1, Stdout: fmt.Appendf(nil, "%s%8d file errors\n", out, len(growing)), Stderr: []byte(log.String())}, nil
 	case "status":
 		if !synced {
-			return system.Output{ExitCode: 1, Stdout: []byte("No content file found. Assuming empty.\nWARNING! The array is NOT fully synced.\n")}, nil
+			// Before the first sync SnapRAID takes the array for empty,
+			// and ends well.
+			return system.Output{Stdout: []byte("Self test...\nNo content file found. Assuming empty.\nSnapRAID status report:\nWARNING! Free space info will be valid after the first sync.\nThe array is empty.\n")}, nil
 		}
 		if left {
 			return system.Output{Stdout: []byte("Loading state from content files...\nWARNING! The array is NOT fully synced.\nYou have a sync in progress at 99%.\nNo error detected.\n")}, nil
