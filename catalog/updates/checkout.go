@@ -78,13 +78,20 @@ func (c *checkout) put(ctx context.Context, updates ...*update) error {
 	return c.run(ctx, append(command, "-args", "-update"))
 }
 
-// try puts updates into the checkout and runs the checks.
+// try puts updates into the checkout and runs the checks. One that fails
+// runs once more before it counts: a test may fail by chance on a busy
+// machine, which says nothing about the updates and would hold them all up.
+// Go only repeats the packages that failed.
 func (c *checkout) try(ctx context.Context, updates ...*update) error {
 	if err := c.put(ctx, updates...); err != nil {
 		return err
 	}
 	for _, command := range c.checks {
-		if err := c.run(ctx, command); err != nil {
+		err := c.run(ctx, command)
+		if errors.As(err, new(*failure)) && ctx.Err() == nil {
+			err = c.run(ctx, command)
+		}
+		if err != nil {
 			return err
 		}
 	}

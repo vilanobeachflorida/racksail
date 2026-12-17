@@ -524,7 +524,8 @@ func TestMergingUpdates(t *testing.T) {
 		who+"Update Clock to 1.4.0"+tried, "\n"))
 	// All together, main alone, then the halves down to the fan: clock and
 	// cloudflared, the other three, the door, the last two, fan and shelf.
-	if n := h.checked(); n != 8 {
+	// The four with the fan fail, and so run twice.
+	if n := h.checked(); n != 12 {
 		t.Errorf("the checks ran %d times", n)
 	}
 
@@ -600,6 +601,26 @@ func TestMergingWhileMainMoves(t *testing.T) {
 	}
 	equal(t, "updates", lines(updates), []string{"apps/lamp 1.3.0 to 1.4.0 merged", "apps/shelf 1.3.0 to 1.4.0 merged: Shelf 1.3.0 doesn't install"})
 	equal(t, "main", strings.Split(h.run(h.origin, "log", "-3", "--format=%s", "main"), "\n"), []string{"Update Shelf to 1.4.0", "Update Lamp to 1.4.0", "Meanwhile"})
+	if n := h.checked(); n != 2 {
+		t.Errorf("the checks ran %d times", n)
+	}
+}
+
+// A check that fails by chance doesn't hold an update up.
+func TestMergingAfterACheckFailedOnce(t *testing.T) {
+	h := newHub(t)
+	h.commit("main", 10, app("lamp", "1.3.0", "a"))
+	h.branch("renovate/lamp-in-the-catalog", 6, map[string]string{"catalog/apps/lamp/recipe.yaml": recipe("lamp", "1.4.0", "b")})
+	updates, f, err := h.find(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := h.merger(f, updates)
+	m.checks = [][]string{{"sh", "-c", `echo run >>../checks; [ "$(grep -c run ../checks)" -gt 1 ] || { echo "--- FAIL: TestX"; echo "    x_test.go:1: too slow"; exit 1; }`}}
+	if err := m.finish(t.Context(), map[string]verdict{"apps/lamp": {Version: "1.4.0", Passed: true}}); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, "updates", lines(updates), []string{"apps/lamp 1.3.0 to 1.4.0 merged"})
 	if n := h.checked(); n != 2 {
 		t.Errorf("the checks ran %d times", n)
 	}
@@ -741,8 +762,9 @@ func TestLookingForWhatBreaksTheChecks(t *testing.T) {
 		"apps/stove 1.3.0 to 1.4.0 failed: running the checks with it: TestX fails: x_test.go:1: stove has a digest that is all f",
 	})
 	// All of them, main alone, the four that aren't named, the two that are,
-	// and each of those.
-	if n := h.checked(); n != 6 {
+	// and each of those. What fails, which is all but the second and the
+	// third, runs twice.
+	if n := h.checked(); n != 10 {
 		t.Errorf("the checks ran %d times", n)
 	}
 }
