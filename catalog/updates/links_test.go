@@ -31,12 +31,11 @@ func TestLookingForWhatIsGone(t *testing.T) {
 		now++
 		most = max(most, now)
 		mu.Unlock()
-		defer func() {
-			mu.Lock()
-			now--
-			mu.Unlock()
-		}()
 		time.Sleep(time.Millisecond)
+		// The next question may come while this one's answer is on its way.
+		mu.Lock()
+		now--
+		mu.Unlock()
 		switch r.URL.Path {
 		case "/ranges", "/archive/moved":
 			file(w, r)
