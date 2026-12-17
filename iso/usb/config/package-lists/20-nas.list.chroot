@@ -27,6 +27,7 @@ docker.io
 # Virtual machines and containers
 incus
 qemu-system-x86
+qemu-system-modules-spice
 qemu-utils
 ovmf
 swtpm

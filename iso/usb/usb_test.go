@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/installer"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/debian"
 	"github.com/vilanobeachflorida/racksail/internal/usb"
@@ -115,6 +116,42 @@ func TestPackageLists(t *testing.T) {
 	// it, so it is installed when someone turns them on.
 	if _, ok := seen["podman"]; ok {
 		t.Error("podman isn't in the image")
+	}
+}
+
+// What the image has of a module's software it has whole: a part of it does
+// nothing until the rest is installed too, which every start would have to
+// do again.
+func TestModulesSoftwareIsWhole(t *testing.T) {
+	seen := packages(t)
+	manifests, err := filepath.Glob("../../modules/*/manifest.yaml")
+	if err != nil || len(manifests) == 0 {
+		t.Fatalf("manifests = %v, %v", manifests, err)
+	}
+	checked := 0
+	for _, file := range manifests {
+		man, err := modules.ParseManifest([]byte(read(t, file)))
+		if err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		for _, u := range man.Upstream {
+			if u.Source.Type != "debian" || len(u.Source.Packages) == 0 || len(u.Arch) > 0 && !slices.Contains(u.Arch, "amd64") {
+				continue
+			}
+			// The first package is the software, the others what it needs.
+			if _, ok := seen[u.Source.Packages[0]]; !ok {
+				continue
+			}
+			checked++
+			for _, pkg := range u.Source.Packages {
+				if _, ok := seen[pkg]; !ok {
+					t.Errorf("the image has %s's %s without %s", man.Name, u.Source.Packages[0], pkg)
+				}
+			}
+		}
+	}
+	if checked < 10 {
+		t.Errorf("only %d of the modules' programs are in the image", checked)
 	}
 }
 
