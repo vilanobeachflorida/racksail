@@ -400,9 +400,31 @@ func (a *appServer) upgrade(ctx context.Context, id string, from, to *item) erro
 // containers run and pass their health checks, none of them stops while the
 // server settles, and its own health checks still pass after that. An
 // install already ended with those checks, but an app that keeps stopping
-// and starting passes them now and then. One that starts again once, as some
-// do when they have set themselves up, gets the time to settle again.
+// and starting passes them now and then. What an install leaves to be made
+// after it, such as a runtime that the server compiles, is waited for.
 func (a *appServer) works(ctx context.Context, id string, it *item) error {
+	for making := ""; ; {
+		var still string
+		err := a.settles(ctx)
+		if err == nil {
+			still, err = a.healthy(ctx, id, it)
+		}
+		switch {
+		case err != nil && ctx.Err() != nil && making != "":
+			return fmt.Errorf("it isn't done in %s: %s", it.limit, making)
+		case err != nil || still == "":
+			return err
+		case still != making:
+			log.Printf("waiting for %s: %s", it, still)
+		}
+		making = still
+	}
+}
+
+// settles waits until the server's containers have run for a while without
+// one of them stopping. One that starts again once, as some do when they
+// have set themselves up, gets the time to settle again.
+func (a *appServer) settles(ctx context.Context) error {
 	for tries := 0; ; tries++ {
 		before, err := a.running(ctx)
 		if err != nil {
@@ -421,17 +443,22 @@ func (a *appServer) works(ctx context.Context, id string, it *item) error {
 			return slices.ContainsFunc(before, func(b container) bool { return b.Name == c.Name && b.State.StartedAt != c.State.StartedAt })
 		})
 		if i < 0 {
-			break
+			return nil
 		}
 		if tries > 0 {
 			return fmt.Errorf("the container %s keeps stopping and starting again%s", after[i].name(), a.lastLines(ctx, after[i]))
 		}
 	}
+}
+
+// healthy checks that an installation is of an item and that its health
+// checks pass, or says what of it is still being made.
+func (a *appServer) healthy(ctx context.Context, id string, it *item) (making string, err error) {
 	var inst struct {
 		Version, RecipeSHA256, Phase, Message string
 		Health                                []struct {
 			Type, Target, Message string
-			OK                    bool
+			OK, Pending           bool
 		}
 	}
 	kind := "installations"
@@ -439,23 +466,26 @@ func (a *appServer) works(ctx context.Context, id string, it *item) error {
 		kind = "server-installations"
 	}
 	if err := a.change(ctx, "/core/"+kind+"/"+id+"/actions/check", struct{}{}, a.every); err != nil {
-		return fmt.Errorf("checking its health again: %w", err)
+		return "", fmt.Errorf("checking its health again: %w", err)
 	}
 	if err := a.call(ctx, http.MethodGet, "/marketplace/installations/"+id, nil, &inst); err != nil {
-		return err
+		return "", err
 	}
 	if inst.Version != it.recipe.Version || inst.RecipeSHA256 != it.sum {
-		return fmt.Errorf("the panel has version %s with the recipe %.12s, not %s with %.12s", inst.Version, inst.RecipeSHA256, it.recipe.Version, it.sum)
+		return "", fmt.Errorf("the panel has version %s with the recipe %.12s, not %s with %.12s", inst.Version, inst.RecipeSHA256, it.recipe.Version, it.sum)
 	}
 	for _, h := range inst.Health {
-		if !h.OK {
-			return fmt.Errorf("its health check of %s %s fails: %s", h.Type, h.Target, h.Message)
+		switch {
+		case h.Pending:
+			making = h.Message
+		case !h.OK:
+			return "", fmt.Errorf("its health check of %s %s fails: %s", h.Type, h.Target, h.Message)
 		}
 	}
-	if inst.Phase != "ready" {
-		return fmt.Errorf("it is %s: %s", inst.Phase, inst.Message)
+	if making == "" && inst.Phase != "ready" {
+		return "", fmt.Errorf("it is %s: %s", inst.Phase, inst.Message)
 	}
-	return nil
+	return making, nil
 }
 
 // container is a container as Docker Engine describes it.

@@ -209,6 +209,9 @@ type appPanel struct {
 	asked      int
 	phase      string
 	log        string
+	// making is how often a check finds that what an install or an upgrade
+	// made is still being made, and left how often it still does.
+	making, left int
 	// limit is how long installing or upgrading an item may take, a minute
 	// when it isn't set.
 	limit time.Duration
@@ -363,12 +366,12 @@ func (p *appPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		done(`"changes":[{"op":"action","kind":"core.catalog","id":"cat_trial"}]`)
 	case "POST /catalog/install":
 		p.did = append(p.did, fmt.Sprintf("install %s %s %s", p.offered.Version, text(body["scope"]), text(body["inputs"])))
-		p.installed, p.sum = p.offered, p.offeredSum
+		p.installed, p.sum, p.left = p.offered, p.offeredSum, p.making
 		p.answers = p.offered.Kind == "model"
 		p.settle(w, "install "+p.offered.Version, `"changes":[{"op":"create","kind":"containers.app","id":"app_1"},{"op":"create","kind":"core.server_installation","id":"sinst_1"}]`)
 	case "POST /catalog/installations/sinst_1/upgrade":
 		p.did = append(p.did, fmt.Sprintf("upgrade to %s %s", p.offered.Version, text(body["inputs"])))
-		p.installed, p.sum = p.offered, p.offeredSum
+		p.installed, p.sum, p.left = p.offered, p.offeredSum, p.making
 		p.settle(w, "upgrade "+p.offered.Version, `"changes":[]`)
 	case "POST /catalog/installations/sinst_1/uninstall":
 		if p.answers {
@@ -387,6 +390,11 @@ func (p *appPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GET /marketplace/installations/sinst_1":
 		if p.installed == nil {
 			p.problem(w, http.StatusNotFound, "there is no sinst_1")
+			return
+		}
+		if p.left > 0 {
+			p.left--
+			fmt.Fprintf(w, `{"version":%q,"recipeSha256":%q,"phase":"applying","health":[{"type":"resource","target":"app","pending":true,"message":"app is pending: Compiling it on this server."}]}`, p.installed.Version, p.sum)
 			return
 		}
 		fails := p.broken["check "+p.installed.Version]
@@ -604,6 +612,38 @@ func TestTryingAnUpdate(t *testing.T) {
 	}
 	if !slices.Equal(p.did, want) {
 		t.Errorf("the panel did\n%s\nwant\n%s", strings.Join(p.did, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// What an install leaves to be made after it, as a runtime that the server
+// compiles, is waited for, and what fails after that fails the trial. So does
+// what isn't done in the time an install may take.
+func TestTryingWhatTakesLongerThanItsInstall(t *testing.T) {
+	next := itemDir(t, "shelf", shelfRecipe)
+	p := &appPanel{making: 3}
+	if v, err := tryOn(t, p, next, ""); err != nil || v == nil || !v.Passed {
+		t.Errorf("what is done after three checks: %+v, %v", v, err)
+	}
+	checks := 0
+	for _, did := range p.did {
+		if strings.HasPrefix(did, "check ") {
+			checks++
+		}
+	}
+	if checks != 4 {
+		t.Errorf("the panel did %q", p.did)
+	}
+	for _, tc := range []struct {
+		name, reason string
+		panel        *appPanel
+	}{
+		{"what breaks once it's done", "its health check of resource app fails: it doesn't compile", &appPanel{making: 2, broken: map[string]string{"check 1.4.0": "it doesn't compile"}}},
+		{"what is never done", "it isn't done in 2s: app is pending: Compiling it on this server.", &appPanel{making: 1 << 30, limit: 2 * time.Second}},
+	} {
+		v, err := tryOn(t, tc.panel, next, "")
+		if err == nil || v == nil || v.Passed || v.Step != "installing Shelf 1.4.0" || v.Reason != tc.reason {
+			t.Errorf("%s: %+v, %v", tc.name, v, err)
+		}
 	}
 }
 
