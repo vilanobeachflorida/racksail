@@ -98,11 +98,12 @@ func (h *hub) tables() {
 	h.commit("main", 30, files)
 }
 
-// itemsScript writes the version of the builder's newest Python 3.15 into
-// its item, as the builder's tests do, and lists the modules it was run for.
+// itemsScript writes the release of MySQL 8.4 that the table has into its
+// item, as the databases module's tests do, and lists the modules it was run
+// for.
 var itemsScript = []string{"sh", "-c", `echo "$@" >>../items
-	new=$(grep -o 'pythonRelease("3[.]15[.][0-9]*' modules/builder/data_runtimes.go | tail -1 | cut -d '"' -f 2)
-	sed "s/3[.]15[.][0-9][0-9]*/$new/g" catalog/runtimes/python-3-15/recipe.yaml >../item && cat ../item >catalog/runtimes/python-3-15/recipe.yaml`, "items"}
+	new=$(grep -o 'mysqlRelease("8[.]4", "[0-9.]*' modules/databases/releases.go | cut -d '"' -f 4)
+	sed "s/installs MySQL [0-9.]*/installs MySQL $new/" catalog/services/mysql-8-4/recipe.yaml >../item && cat ../item >catalog/services/mysql-8-4/recipe.yaml`, "items"}
 
 // releases runs the finder for the vendors' releases in a fresh checkout.
 func (h *hub) releases(v *vendorLists, change func(f *finder)) ([]*update, *finder, error) {
@@ -195,7 +196,7 @@ func TestFindingReleases(t *testing.T) {
 	if _, ok := got["php-7.4"]; ok || now["php-7.4"] == "" {
 		t.Errorf("PHP 7.4 is at %q, and there are updates of %q", now["php-7.4"], got["php-7.4"])
 	}
-	if got, _ := os.ReadFile(output); string(got) != `trials=[{"item":"services/mysql-8-4","name":"mysql-8.4"},{"item":"runtimes/php-8-4-trial","name":"php-8.4"},{"item":"runtimes/python-3-15","name":"python-3.15"},{"item":"runtimes/deno-2","name":"deno-2"},{"item":"runtimes/python-3-13","name":"uv-0.13"}]`+"\n" {
+	if got, _ := os.ReadFile(output); string(got) != `trials=[{"item":"services/mysql-8-4","name":"mysql-8.4"},{"item":"runtimes/php-8-4-trial","name":"php-8.4"},{"item":"runtimes/python-3-15-trial","name":"python-3.15"},{"item":"runtimes/deno-2","name":"deno-2"},{"item":"runtimes/python-3-13","name":"uv-0.13"}]`+"\n" {
 		t.Errorf("the workflow tries %s", got)
 	}
 
@@ -228,12 +229,16 @@ func TestFindingReleases(t *testing.T) {
 		}
 		return r
 	}
-	// The catalog's own item is tried where it installs the release, and
-	// the builder's upgraded to it.
-	if was, is := item("old/runtimes/python-3-15"), item("new/runtimes/python-3-15"); was.Version != now["python-3.15"] || is.Version != "3.15.990" {
-		t.Errorf("Python 3.15 is upgraded from %s to %s", was.Version, is.Version)
+	// The catalog's own item is tried where the server has one release of
+	// the line.
+	if mysql := item("new/services/mysql-8-4"); mysql.Version != "8.4" || !strings.Contains(mysql.Description, "installs MySQL "+now["mysql-8.4"]+".1 ") {
+		t.Errorf("MySQL 8.4 is tried with %s: %s", mysql.Version, mysql.Description)
 	}
-	// Otherwise it's one made for the trial.
+	// The builder has more than one, so it's one made for the trial, which
+	// names the release.
+	if python := item("new/runtimes/python-3-15-trial"); python.Version != "3.15.990" || len(python.Resources) != 1 || python.Resources[0].Spec["version"] != "3.15.990" {
+		t.Errorf("Python 3.15 is tried with %+v", python)
+	}
 	php := item("new/runtimes/php-8-4-trial")
 	if len(php.Resources) != 1 || php.Resources[0].Kind != "builder.recipe" || php.Version != "8.4.990" {
 		t.Errorf("PHP 8.4 is tried with %+v", php)
@@ -244,7 +249,7 @@ func TestFindingReleases(t *testing.T) {
 			t.Errorf("the trial's build of PHP has no %s: %s", want, spec)
 		}
 	}
-	for _, name := range []string{"old/runtimes/php-8-4-trial", "old/services/mysql-8-4", "new/runtimes/composer-2-trial"} {
+	for _, name := range []string{"old", "new/runtimes/python-3-15", "new/runtimes/composer-2-trial"} {
 		if _, err := os.Stat(filepath.Join(f.out, filepath.FromSlash(name))); !os.IsNotExist(err) {
 			t.Errorf("there is %s: %v", name, err)
 		}
@@ -281,10 +286,20 @@ func TestEveryLineHasATrial(t *testing.T) {
 		if strings.HasSuffix(u.Tried, "-trial") {
 			made++
 		}
-		// Each module that pins a release has to install it.
 		r, err := recipes.Parse(data)
-		if err != nil || usedBy[u.Item] == "" && !bringsAll(r, u.Modules) {
-			t.Errorf("%s is tried with %s, %v", u.Item, u.Tried, err)
+		if err != nil {
+			t.Errorf("%s: %v", u.Tried, err)
+			continue
+		}
+		// Each module that pins a release has to install it, the builder
+		// this very one.
+		for _, m := range u.Modules {
+			i := slices.IndexFunc(r.Resources, func(res recipes.Resource) bool { return strings.HasPrefix(res.Kind, m+".") })
+			if usedBy[u.Item] == "" && i < 0 {
+				t.Errorf("%s is tried with %s, which has nothing of the %s module", u.Item, u.Tried, m)
+			} else if m == "builder" && r.Resources[i].Spec["version"] != u.To {
+				t.Errorf("%s is tried with %s, which builds %v, not %s", u.Item, u.Tried, r.Resources[i].Spec["version"], u.To)
+			}
 		}
 	}
 	if made == 0 || made == len(updates) {
@@ -330,7 +345,7 @@ func TestMergingReleases(t *testing.T) {
 	h := newHub(t)
 	h.tables()
 	now := pins(t, filepath.Join("..", ".."))
-	bun, deno, uv := next(now["bun-1"]), next(now["deno-2"]), next(now["uv-0.13"])
+	bun, deno, uv, mysql := next(now["bun-1"]), next(now["deno-2"]), next(now["uv-0.13"]), next(now["mysql-8.4"])
 	// Deno fails for the third time, and uv works this time.
 	h.git("switch", "--quiet", "--detach", "main")
 	for line, subject := range map[string]string{"deno-2": "Update Deno to " + deno, "uv-0.13": "Update uv to " + uv, "ruby-4.0": "Update Ruby 4.0 to 4.0.5"} {
@@ -346,7 +361,7 @@ func TestMergingReleases(t *testing.T) {
 	v := &vendorLists{
 		newer: map[string][]out{
 			"php-8.4": {{"8.4.990", 9}}, "python-3.15": {{"3.15.990", 9}}, "python-3.14": {{"3.14.990", 9}}, "python-3.13": {{"3.13.990", 9}},
-			"bun-1": {{bun, 9}}, "deno-2": {{deno, 9}}, "uv-0.13": {{uv, 9}},
+			"bun-1": {{bun, 9}}, "deno-2": {{deno, 9}}, "uv-0.13": {{uv, 9}}, "mysql-8.4": {{mysql, 9}},
 		},
 		unreadable: map[string]bool{"mysql-8.0": true},
 	}
@@ -362,7 +377,7 @@ func TestMergingReleases(t *testing.T) {
 	m.items = itemsScript
 	m.checks = [][]string{{"sh", "-c", `echo run >>../checks; ! grep -q '"3[.]13[.]990"' modules/builder/data_runtimes.go || { echo "--- FAIL: TestPython"; echo "    x_test.go:1: Python 3.13.990 is bad"; exit 1; }`}}
 	found := map[string]verdict{"runtimes/deno-2": {Version: "2", Step: "installing Deno 2 2", Reason: "it is ill"}}
-	for _, item := range []string{"runtimes/php-8-4-trial", "runtimes/python-3-15", "runtimes/python-3-14-trial", "runtimes/python-3-13-trial", "runtimes/python-3-13"} {
+	for _, item := range []string{"services/mysql-8-4", "runtimes/php-8-4-trial", "runtimes/python-3-15-trial", "runtimes/python-3-14-trial", "runtimes/python-3-13-trial", "runtimes/python-3-13"} {
 		found[item] = verdict{Version: "whatever", Passed: true}
 	}
 	if err := m.finish(t.Context(), found); err != nil {
@@ -373,7 +388,7 @@ func TestMergingReleases(t *testing.T) {
 		got[u.Item] = string(u.State) + ": " + u.Note
 	}
 	for line, want := range map[string]string{
-		"php-8.4": "merged: ", "python-3.15": "merged: ", "uv-0.13": "merged: ", "ruby-4.0": "newest: ",
+		"mysql-8.4": "merged: ", "php-8.4": "merged: ", "python-3.15": "merged: ", "uv-0.13": "merged: ", "ruby-4.0": "newest: ",
 		"python-3.14": "waits: main's release changed while it was tried, so it's looked at again",
 		"python-3.13": "failed: running the checks with it: TestPython fails: x_test.go:1: Python 3.13.990 is bad",
 		"bun-1":       "waits: its trial ended before it got to the app, which says nothing about it",
@@ -386,10 +401,10 @@ func TestMergingReleases(t *testing.T) {
 
 	// Each is on main as a commit of its own, with the items that go with it.
 	fresh := h.clone()
-	equal(t, "main's commits", strings.Split(h.run(h.checkout, "log", "-3", "--format=%s", "origin/main"), "\n"), []string{"Update uv to " + uv, "Update Python 3.15 to 3.15.990", "Update PHP 8.4 to 8.4.990"})
-	equal(t, "what Python's commit changes", strings.Split(h.run(h.checkout, "show", "--format=", "--name-only", "origin/main~1"), "\n"), []string{"catalog/runtimes/python-3-15/recipe.yaml", "modules/builder/data_runtimes.go"})
+	equal(t, "main's commits", strings.Split(h.run(h.checkout, "log", "-4", "--format=%s", "origin/main"), "\n"), []string{"Update uv to " + uv, "Update Python 3.15 to 3.15.990", "Update PHP 8.4 to 8.4.990", "Update MySQL 8.4 to " + mysql})
+	equal(t, "what MySQL's commit changes", strings.Split(h.run(h.checkout, "show", "--format=", "--name-only", "origin/main~3"), "\n"), []string{"catalog/services/mysql-8-4/recipe.yaml", "modules/databases/releases.go"})
 	on := pins(t, fresh.dir)
-	for line, want := range map[string]string{"php-8.4": "8.4.990", "python-3.15": "3.15.990", "python-3.14": "3.14.980", "python-3.13": now["python-3.13"], "uv-0.13": uv, "bun-1": now["bun-1"], "deno-2": now["deno-2"]} {
+	for line, want := range map[string]string{"mysql-8.4": mysql, "php-8.4": "8.4.990", "python-3.15": "3.15.990", "python-3.14": "3.14.980", "python-3.13": now["python-3.13"], "uv-0.13": uv, "bun-1": now["bun-1"], "deno-2": now["deno-2"]} {
 		if on[line] != want {
 			t.Errorf("main has %s %s, not %s", line, on[line], want)
 		}

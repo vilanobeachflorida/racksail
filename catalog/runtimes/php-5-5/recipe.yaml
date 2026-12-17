@@ -3,8 +3,7 @@ format: 1
 kind: runtime
 id: php-5-5
 name: PHP 5.5
-version: "5.5.38"
-revision: 2
+version: "5.5"
 summary: PHP 5.5, at its end of life, with the extensions the applications that still need it use.
 description: >-
   PHP 5.5.38 with apcu, bcmath, curl, exif, gd, imagick, intl, mbstring, mcrypt, mysql, mysqli, opcache,
@@ -27,14 +26,14 @@ resources:
     kind: builder.recipe
     spec:
       runtime: php
-      version: "5.5.38"
+      version: "5.5"
       extensions:
-        - {name: apcu, version: "4.0.11"}
+        - {name: apcu}
         - {name: bcmath}
         - {name: curl}
         - {name: exif}
         - {name: gd}
-        - {name: imagick, version: "3.7.0"}
+        - {name: imagick}
         - {name: intl}
         - {name: mbstring}
         - {name: mcrypt}
@@ -43,15 +42,10 @@ resources:
         - {name: opcache}
         - {name: pdo_mysql}
         - {name: pdo_pgsql}
-        - {name: redis, version: "4.3.0"}
+        - {name: redis}
         - {name: soap}
         - {name: xmlrpc}
         - {name: zip}
-downloads:
-  - {url: "https://www.php.net/distributions/php-5.5.38.tar.xz", sha256: cb527c44b48343c8557fe2446464ff1d4695155a95601083e5d1f175df95580f, size: 11077780}
-  - {url: "https://pecl.php.net/get/apcu-4.0.11.tgz", sha256: 454f302ec13a6047ca4c39e081217ce5a61bbea815aec9c1091fb849e70b4d00, size: 119535}
-  - {url: "https://pecl.php.net/get/imagick-3.7.0.tgz", sha256: 5a364354109029d224bcbb2e82e15b248be9b641227f45e63425c06531792d3e, size: 360138}
-  - {url: "https://pecl.php.net/get/redis-4.3.0.tgz", sha256: c0f04cec349960a842b60920fb8a433656e2e494eaed6e663397d67102a51ba2, size: 241883}
 health:
   - {type: resource, target: php}
 tests:

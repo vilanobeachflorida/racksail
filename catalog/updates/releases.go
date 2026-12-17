@@ -15,7 +15,6 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/vilanobeachflorida/racksail/catalog/updates/vendors"
-	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/modules/builder"
 )
 
@@ -205,9 +204,24 @@ var usedBy = map[string]string{
 	"wp-cli-2":   "apps/wordpress-site",
 }
 
+// itemOf is the catalog's item that tries a release of a line: the line's
+// own, or one that uses it. There is none for what the builder makes: the
+// items of that name their line alone, and a trial has to ask for this very
+// release, or it could pass with the one before.
+func (f *finder) itemOf(u *update) string {
+	if slices.Contains(u.Modules, "builder") {
+		return ""
+	}
+	for _, item := range []string{usedBy[u.Item], "services/" + itemID(u.Item), "runtimes/" + itemID(u.Item)} {
+		if _, err := os.Stat(filepath.Join(f.repo.dir, "catalog", filepath.FromSlash(item), recipeFile)); err == nil {
+			return item
+		}
+	}
+	return ""
+}
+
 // prepare writes out the item that tries a release which is in the checkout:
-// the catalog's for the line, if it's installed by all the modules that pin
-// the line, or one that uses it, or else one made for this trial.
+// one of the catalog's, or else one made for this trial.
 func (f *finder) prepare(ctx context.Context, u *update) (err error) {
 	defer func() {
 		// The others are checked beside it.
@@ -215,29 +229,11 @@ func (f *finder) prepare(ctx context.Context, u *update) (err error) {
 			os.RemoveAll(filepath.Join(f.out, "new", filepath.FromSlash(u.Tried)))
 		}
 	}()
-	for _, item := range []string{usedBy[u.Item], "services/" + itemID(u.Item), "runtimes/" + itemID(u.Item)} {
-		dir := filepath.Join(f.repo.dir, "catalog", filepath.FromSlash(item))
-		data, err := os.ReadFile(filepath.Join(dir, recipeFile))
-		if item == "" || err != nil {
-			continue
-		}
-		r, err := recipes.Parse(data)
-		if err != nil {
-			return fmt.Errorf("%s: %w", item, err)
-		}
-		if item != usedBy[u.Item] && !bringsAll(r, u.Modules) {
-			continue
-		}
+	if item := f.itemOf(u); item != "" {
 		u.Tried = item
-		if err := os.CopyFS(filepath.Join(f.out, "new", filepath.FromSlash(item)), os.DirFS(dir)); err != nil {
+		from := filepath.Join(f.repo.dir, "catalog", filepath.FromSlash(item))
+		if err := os.CopyFS(filepath.Join(f.out, "new", filepath.FromSlash(item)), os.DirFS(from)); err != nil {
 			return err
-		}
-		// The builder has the release before this one, too, which the item
-		// can be upgraded from.
-		if slices.Contains(u.Modules, "builder") {
-			if err := f.repo.export(ctx, "HEAD", "catalog/"+item, filepath.Join(f.out, "old", filepath.FromSlash(item))); err != nil {
-				return err
-			}
 		}
 		return f.validate(ctx)
 	}
@@ -257,16 +253,6 @@ func (f *finder) prepare(ctx context.Context, u *update) (err error) {
 		return err
 	}
 	return f.validate(ctx)
-}
-
-// bringsAll reports whether a recipe installs something of each module.
-func bringsAll(r *recipes.Recipe, modules []string) bool {
-	for _, m := range modules {
-		if !slices.ContainsFunc(r.Resources, func(res recipes.Resource) bool { return strings.HasPrefix(res.Kind, m+".") }) {
-			return false
-		}
-	}
-	return true
 }
 
 const trialIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><path d="M0 0h1v1z"/></svg>` + "\n"

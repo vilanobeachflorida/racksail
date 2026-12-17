@@ -3,8 +3,7 @@ format: 1
 kind: runtime
 id: php-5-4
 name: PHP 5.4
-version: "5.4.45"
-revision: 2
+version: "5.4"
 summary: PHP 5.4, at its end of life, with the extensions the applications that still need it use.
 description: >-
   PHP 5.4.45 with apcu, bcmath, curl, exif, gd, imagick, intl, mbstring, mcrypt, mysql, mysqli, opcache,
@@ -27,32 +26,26 @@ resources:
     kind: builder.recipe
     spec:
       runtime: php
-      version: "5.4.45"
+      version: "5.4"
       extensions:
-        - {name: apcu, version: "4.0.11"}
+        - {name: apcu}
         - {name: bcmath}
         - {name: curl}
         - {name: exif}
         - {name: gd}
-        - {name: imagick, version: "3.7.0"}
+        - {name: imagick}
         - {name: intl}
         - {name: mbstring}
         - {name: mcrypt}
         - {name: mysql}
         - {name: mysqli}
-        - {name: opcache, version: "7.0.5"}
+        - {name: opcache}
         - {name: pdo_mysql}
         - {name: pdo_pgsql}
-        - {name: redis, version: "4.3.0"}
+        - {name: redis}
         - {name: soap}
         - {name: xmlrpc}
         - {name: zip}
-downloads:
-  - {url: "https://www.php.net/distributions/php-5.4.45.tar.gz", sha256: 25bc4723955f4e352935258002af14a14a9810b491a19400d76fcdfa9d04b28f, size: 15879453}
-  - {url: "https://pecl.php.net/get/apcu-4.0.11.tgz", sha256: 454f302ec13a6047ca4c39e081217ce5a61bbea815aec9c1091fb849e70b4d00, size: 119535}
-  - {url: "https://pecl.php.net/get/imagick-3.7.0.tgz", sha256: 5a364354109029d224bcbb2e82e15b248be9b641227f45e63425c06531792d3e, size: 360138}
-  - {url: "https://pecl.php.net/get/zendopcache-7.0.5.tgz", sha256: c8e4a23bcc78e6280f41b5020eac4825a810d77684d0ce10608bfa5bece9e9c0, size: 97101}
-  - {url: "https://pecl.php.net/get/redis-4.3.0.tgz", sha256: c0f04cec349960a842b60920fb8a433656e2e494eaed6e663397d67102a51ba2, size: 241883}
 health:
   - {type: resource, target: php}
 tests:

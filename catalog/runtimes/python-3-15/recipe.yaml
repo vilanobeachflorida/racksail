@@ -3,16 +3,16 @@ format: 1
 kind: runtime
 id: python-3-15
 name: Python 3.15
-version: "3.15.3"
+version: "3.15"
 summary: Python 3.15, a line sites get from the builder, prebuilt and signed for amd64 and arm64.
 description: >-
-  Python 3.15.3, from python.org's sources. The builder downloads it prebuilt and signed by Racksail's builds
+  Python 3.15, from python.org's sources. The builder downloads it prebuilt and signed by Racksail's builds
   workflow, or builds it on the server in a Debian 13 build root, into an immutable versioned directory under
-  /opt/racksail/runtimes/. Upgrading the item moves its recipe to the line's newest patch release; a site
-  keeps the build its settings name until they name the new one. Upstream fixes Python 3.15 until its end of
-  life on 31 October 2031; past that it stays available for the sites that can't leave it yet, which run in
-  the strictest sandbox, with the web application firewall blocking attacks whatever their own setting, and a
-  warning in the panel.
+  /opt/racksail/runtimes/. The server gets the newest release of the line that its Racksail knows, and moves
+  to the next one when an update of Racksail brings it; a site keeps the build its settings name until they
+  name the new one. Upstream fixes Python 3.15 until its end of life on 31 October 2031; past that it stays
+  available for the sites that can't leave it yet, which run in the strictest sandbox, with the web
+  application firewall blocking attacks whatever their own setting, and a warning in the panel.
 license: Python-2.0
 licenseClass: open-source
 homepage: https://www.python.org/
@@ -27,9 +27,7 @@ resources:
     kind: builder.recipe
     spec:
       runtime: python
-      version: "3.15.3"
-downloads:
-  - {url: "https://www.python.org/ftp/python/3.15.3/Python-3.15.3.tar.xz", sha256: 56662f9aa410e0477977b21dcda5f81884e5e0083c915e7259d2f4ccde4fb1a8, size: 26246652}
+      version: "3.15"
 health:
   - {type: resource, target: python}
 tests:

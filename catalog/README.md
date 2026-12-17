@@ -85,7 +85,7 @@ Runtimes and database engines, such as PHP, Node.js and MySQL, aren't downloaded
 
 Whose signature counts is pinned in [updates/vendors](updates/vendors), so it takes a person when a vendor gets a new key.
 
-From there it goes as above. A release that has been out for five days is tried on a virtual server, with a Racksail that has all the new ones. The trial installs the catalog's item when that installs the release, and otherwise an item made for the trial. What works goes on `main`, a commit for each line, with the items that change with it, and servers get it with Racksail's next release. The builder keeps the releases it had, as recipes may name them.
+From there it goes as above. A release that has been out for five days is tried on a virtual server, with a Racksail that has all the new ones. The trial installs the catalog's item that brings it. What the builder makes gets an item made for the trial, which names the release, since the catalog's [name the line alone](runtimes/README.md). What works goes on `main`, a commit for each line, with the items that change with it, and servers get it with Racksail's next release. The builder keeps the releases it had, as recipes may name them.
 
 A release that fails is tried again every day, and after the third time an issue says what went wrong. A vendor's list that can't be read any more gets one, too. Until one works, the branch `vendors/php-8.4` has the release that failed, and its commit says why. For a security fix, or to try one again after a change to Racksail, run the workflow by hand with the line, such as `php-8.4`, and **now**.
 

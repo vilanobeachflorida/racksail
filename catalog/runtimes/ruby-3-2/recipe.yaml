@@ -3,7 +3,7 @@ format: 1
 kind: runtime
 id: ruby-3-2
 name: Ruby 3.2
-version: "3.2.11"
+version: "3.2"
 summary: Ruby 3.2, at its end of life, for the sites and apps that still need it.
 description: >-
   Ruby 3.2.11 with the YJIT just-in-time compiler, from the sources on cache.ruby-lang.org, under the
@@ -27,10 +27,8 @@ resources:
     kind: builder.recipe
     spec:
       runtime: ruby
-      version: "3.2.11"
+      version: "3.2"
       flags: [yjit]
-downloads:
-  - {url: "https://cache.ruby-lang.org/pub/ruby/3.2/ruby-3.2.11.tar.gz", sha256: b3eeabd6636f334531db3ffdc3229eb05e524740e6c84fdc043720573cf2f8b2, size: 19984344}
 health:
   - {type: resource, target: ruby}
 tests:

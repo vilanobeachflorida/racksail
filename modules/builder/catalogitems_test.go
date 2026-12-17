@@ -2,17 +2,23 @@ package builder
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/recipes/recipestest"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -21,11 +27,14 @@ import (
 // itself, such as PHP from packages.sury.org, are its items; the builder's
 // are the lines only it can make, such as PHP 5.4 or Ruby 3.4, whose recipe
 // is the line's popular build, which Racksail's registry has prebuilt: for
-// PHP, with the extensions most sites need. The items are written from the
-// builder's tables, so a new patch release in the tables is a new version
-// of its item: go test -update rewrites them, after the web module's are
-// written, since the builder leaves the lines the catalog has other items
-// for to those.
+// PHP, with the extensions most sites need. An item names its line and the
+// extensions, and no release of either, since the catalog reaches servers
+// before the Racksail that knows a new release does, and they would refuse
+// an item that names one. Each builds the newest releases it knows, and
+// moves to the next ones with the update of Racksail that brings them. The
+// items are written from the builder's tables: go test -update rewrites
+// them, after the web module's are written, since the builder leaves the
+// lines the catalog has other items for to those.
 
 const catalogRuntimes = "../../catalog/runtimes"
 
@@ -88,69 +97,56 @@ func endOfLife(t *testing.T, rel Release, title string) (ended bool, sentence st
 	if ended {
 		return true, fmt.Sprintf(" %s reached its end of life on %s: upstream no longer fixes it, even for security, and %s", title, day, legacyPolicy)
 	}
-	return false, " Upgrading the item moves its recipe to the line's newest patch release; a site keeps the build its settings " +
-		fmt.Sprintf("name until they name the new one. Upstream fixes %s until its end of life on %s; past that %s", title, day, legacyPolicy)
+	return false, " The server gets the newest release of the line that its Racksail knows, and moves to the next one when an update of " +
+		"Racksail brings it; a site keeps the build its settings name until they name the new one. " +
+		fmt.Sprintf("Upstream fixes %s until its end of life on %s; past that %s", title, day, legacyPolicy)
 }
 
-// popularPHP returns the popular build of a PHP release with the most
-// extensions.
-func popularPHP(t *testing.T, version string) RecipeContent {
+// popularBuild returns the popular build of a release, for PHP the one with
+// the most extensions.
+func popularBuild(t *testing.T, rel Release) RecipeContent {
 	t.Helper()
 	var found RecipeContent
 	for _, c := range PopularRecipes() {
-		if c.Runtime == PHP && c.Version == version && len(c.Extensions) > len(found.Extensions) {
+		if c.Runtime == rel.Runtime && c.Version == rel.Version && (found.Version == "" || len(c.Extensions) > len(found.Extensions)) {
 			found = c
 		}
 	}
 	if found.Version == "" {
-		t.Fatalf("PHP %s has no popular build", version)
+		t.Fatalf("%s %s has no popular build", rel.Runtime, rel.Version)
 	}
 	return found
 }
 
 func renderPHPItem(t *testing.T, rel Release) string {
 	t.Helper()
-	c := popularPHP(t, rel.Version)
-	p, err := planBuild(c, AMD64)
-	if err != nil {
-		t.Fatal(err)
-	}
 	deb, _ := Debian(rel.Debian)
 	line := rel.Line()
 	var names []string
-	for _, e := range c.Extensions {
+	for _, e := range popularBuild(t, rel).Extensions {
 		names = append(names, e.Name)
 	}
-	summary := "PHP " + line + " with the extensions most sites need, prebuilt and signed for amd64 and arm64."
-	description := fmt.Sprintf("PHP %s with %s, besides the extensions every build has. The builder downloads it prebuilt and "+
-		"signed by Racksail's builds workflow, or compiles it on the server in a Debian %s build root.",
-		rel.Version, recipestest.JoinWords(names), deb.Version)
+	summary, version := "PHP "+line+" with the extensions most sites need, prebuilt and signed for amd64 and arm64.", line
 	ended, eol := endOfLife(t, rel, "PHP "+line)
 	if ended {
-		summary = "PHP " + line + ", at its end of life, with the extensions the applications that still need it use."
+		summary, version = "PHP "+line+", at its end of life, with the extensions the applications that still need it use.", rel.Version
 	}
-	description += eol
+	description := fmt.Sprintf("PHP %s with %s, besides the extensions every build has. The builder downloads it prebuilt and "+
+		"signed by Racksail's builds workflow, or compiles it on the server in a Debian %s build root.",
+		version, recipestest.JoinWords(names), deb.Version) + eol
 	var b strings.Builder
 	b.WriteString(builderHeader)
 	b.WriteString("format: 1\nkind: runtime\n")
-	fmt.Fprintf(&b, "id: php-%s\nname: PHP %s\nversion: %q\n", strings.ReplaceAll(line, ".", "-"), line, rel.Version)
+	fmt.Fprintf(&b, "id: %s\nname: PHP %s\nversion: %q\n", itemID(rel), line, line)
 	fmt.Fprintf(&b, "summary: %s\n", summary)
 	b.WriteString("description: >-\n" + recipestest.Fold(description, "  ", 110))
 	b.WriteString("license: PHP-3.01\nlicenseClass: open-source\nhomepage: https://www.php.net/\nsource: https://github.com/php/php-src\n")
 	b.WriteString("icon: icon.svg\ncategories: [php]\nmaintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]\n")
 	b.WriteString("requires:\n  modules: [builder]\n")
 	b.WriteString("resources:\n  - name: php\n    kind: builder.recipe\n    spec:\n      runtime: php\n")
-	fmt.Fprintf(&b, "      version: %q\n      extensions:\n", c.Version)
-	for _, e := range c.Extensions {
-		if e.Version != "" {
-			fmt.Fprintf(&b, "        - {name: %s, version: %q}\n", e.Name, e.Version)
-		} else {
-			fmt.Fprintf(&b, "        - {name: %s}\n", e.Name)
-		}
-	}
-	b.WriteString("downloads:\n")
-	for _, s := range p.Sources {
-		fmt.Fprintf(&b, "  - {url: %q, sha256: %s, size: %d}\n", s.URL, s.SHA256, s.Size)
+	fmt.Fprintf(&b, "      version: %q\n      extensions:\n", line)
+	for _, name := range names {
+		fmt.Fprintf(&b, "        - {name: %s}\n", name)
 	}
 	b.WriteString("health:\n  - {type: resource, target: php}\ntests:\n  timeoutSeconds: 3600\n")
 	return b.String()
@@ -177,19 +173,6 @@ var builtRuntimes = map[string]buildFacts{
 	},
 }
 
-// popularBuild returns the popular build of a release of a runtime
-// besides PHP.
-func popularBuild(t *testing.T, rel Release) RecipeContent {
-	t.Helper()
-	for _, c := range PopularRecipes() {
-		if c.Runtime == rel.Runtime && c.Version == rel.Version {
-			return c
-		}
-	}
-	t.Fatalf("%s %s has no popular build", rel.Runtime, rel.Version)
-	return RecipeContent{}
-}
-
 func renderBuildItem(t *testing.T, rel Release) string {
 	t.Helper()
 	f, ok := builtRuntimes[rel.Runtime]
@@ -197,41 +180,33 @@ func renderBuildItem(t *testing.T, rel Release) string {
 		t.Fatalf("the catalog doesn't know how to describe %s; add it to builtRuntimes", rel.Runtime)
 	}
 	c := popularBuild(t, rel)
-	p, err := planBuild(c, AMD64)
-	if err != nil {
-		t.Fatal(err)
-	}
 	deb, _ := Debian(rel.Debian)
-	title := runtimeTitles[rel.Runtime] + " " + rel.Line()
+	line := rel.Line()
+	title := runtimeTitles[rel.Runtime] + " " + line
 	with := ""
 	if slices.Contains(c.Flags, "yjit") {
 		with = " with the YJIT just-in-time compiler"
 	}
-	summary := title + ", a line sites get from the builder, prebuilt and signed for amd64 and arm64."
-	description := fmt.Sprintf("%s %s%s, from %s. The builder downloads it prebuilt and signed by Racksail's builds workflow, "+
-		"or builds it on the server in a Debian %s build root, into an immutable versioned directory under /opt/racksail/runtimes/.",
-		runtimeTitles[rel.Runtime], rel.Version, with, f.From, deb.Version)
+	summary, version := title+", a line sites get from the builder, prebuilt and signed for amd64 and arm64.", line
 	ended, eol := endOfLife(t, rel, title)
 	if ended {
-		summary = title + ", at its end of life, for the sites and apps that still need it."
+		summary, version = title+", at its end of life, for the sites and apps that still need it.", rel.Version
 	}
-	description += eol
+	description := fmt.Sprintf("%s %s%s, from %s. The builder downloads it prebuilt and signed by Racksail's builds workflow, "+
+		"or builds it on the server in a Debian %s build root, into an immutable versioned directory under /opt/racksail/runtimes/.",
+		runtimeTitles[rel.Runtime], version, with, f.From, deb.Version) + eol
 	var b strings.Builder
 	b.WriteString(builderHeader)
 	b.WriteString("format: 1\nkind: runtime\n")
-	fmt.Fprintf(&b, "id: %s\nname: %s\nversion: %q\n", itemID(rel), title, rel.Version)
+	fmt.Fprintf(&b, "id: %s\nname: %s\nversion: %q\n", itemID(rel), title, line)
 	fmt.Fprintf(&b, "summary: %s\n", summary)
 	b.WriteString("description: >-\n" + recipestest.Fold(description, "  ", 110))
 	fmt.Fprintf(&b, "license: %s\nlicenseClass: open-source\nhomepage: %s\nsource: %s\n", f.License, f.Homepage, f.Source)
 	fmt.Fprintf(&b, "icon: icon.svg\ncategories: %s\nmaintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]\n", f.Categories)
 	b.WriteString("requires:\n  modules: [builder]\n")
-	fmt.Fprintf(&b, "resources:\n  - name: %s\n    kind: builder.recipe\n    spec:\n      runtime: %s\n      version: %q\n", rel.Runtime, rel.Runtime, c.Version)
+	fmt.Fprintf(&b, "resources:\n  - name: %s\n    kind: builder.recipe\n    spec:\n      runtime: %s\n      version: %q\n", rel.Runtime, rel.Runtime, line)
 	if len(c.Flags) > 0 {
 		fmt.Fprintf(&b, "      flags: [%s]\n", strings.Join(c.Flags, ", "))
-	}
-	b.WriteString("downloads:\n")
-	for _, s := range p.Sources {
-		fmt.Fprintf(&b, "  - {url: %q, sha256: %s, size: %d}\n", s.URL, s.SHA256, s.Size)
 	}
 	fmt.Fprintf(&b, "health:\n  - {type: resource, target: %s}\ntests:\n  timeoutSeconds: 3600\n", rel.Runtime)
 	return b.String()
@@ -379,6 +354,15 @@ func TestCatalogBuildsInstall(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// Servers with an older Racksail have to take the item, too, and
+			// they don't know the releases that came since.
+			var asks RecipeSpec
+			if err := json.Unmarshal(req.Changes[0].Spec, &asks); err != nil {
+				t.Fatal(err)
+			}
+			if !IsLine(asks.Runtime, asks.Version) || slices.ContainsFunc(asks.Extensions, func(x RecipeExtension) bool { return x.Version != "" }) {
+				t.Errorf("the item names a release: %+v", asks)
+			}
 			cs := e.MustApply(t, req)
 			e.Settle(t)
 			built := getRecipe(t, e, cs.Changes[0].ID)
@@ -388,8 +372,11 @@ func TestCatalogBuildsInstall(t *testing.T) {
 			if _, err := e.Machine.Backend().Files.Stat(context.Background(), built.Status.Active.Path); err != nil {
 				t.Errorf("the build isn't in place: %v", err)
 			}
-			if built.Spec.Runtime != rel.Runtime || built.Spec.Version != rel.Version || built.Labels["racksail.com/recipe"] != id {
-				t.Errorf("built %s %s, labelled %v", built.Spec.Runtime, built.Spec.Version, built.Labels)
+			if built.Spec.Runtime != rel.Runtime || built.Spec.Version != rel.Line() || r.Version != rel.Line() || built.Labels["racksail.com/recipe"] != id {
+				t.Errorf("item %s builds %s %s, labelled %v", r.Version, built.Spec.Runtime, built.Spec.Version, built.Labels)
+			}
+			if want := popularBuild(t, rel); built.Status.Hash != want.Hash() {
+				t.Errorf("built %s, which isn't the build the registry has, %s", built.Status.Active.Recipe.Title(), want.Title())
 			}
 			for _, hc := range r.Health {
 				if hc.Type != recipes.HealthResource || hc.Target != r.Resources[0].Name {
@@ -397,5 +384,76 @@ func TestCatalogBuildsInstall(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// An item installed when the catalog still named the release it built is
+// upgraded to the one that names the line. That builds nothing again, and
+// from then on it moves by itself when an update of Racksail brings the
+// line's next release.
+func TestInstalledItemsMoveToTheirLine(t *testing.T) {
+	const id = "python-3-15"
+	ctx := context.Background()
+	newest, _ := LatestRelease(Python, "3.15")
+	item, err := os.ReadFile(filepath.Join(catalogRuntimes, id, "recipe.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := strings.ReplaceAll(string(item), `version: "3.15"`, fmt.Sprintf("version: %q", newest.Version))
+	if strings.Count(before, newest.Version) != 2 {
+		t.Fatalf("the item doesn't name its line twice:\n%s", item)
+	}
+	files := fstest.MapFS{id + ".yaml": {Data: []byte(before)}}
+	var engine *recipes.Engine
+	m := newModule()
+	e := modulestest.New(t, modulestest.Options{
+		Kinds: []store.Kind{recipes.InstallationKind, recipes.ServerInstallationKind},
+		Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
+			engine = recipes.NewEngine(recipes.EngineOptions{
+				Store: svc.Store, Kinds: svc.Kinds, Logger: slog.New(slog.DiscardHandler),
+				ModuleRecipes: func(module string) (fs.FS, bool) { return files, module == "builder" },
+				ModuleOn:      func(module string) bool { return svc.Modules.State(module).IsOn() },
+			})
+			return engine.Reconcilers()
+		},
+	}, modulestest.StandIn("network"), modulestest.StandIn("web"), m)
+	e.TurnOn(t, "builder")
+	req, err := engine.InstallRequest(ctx, recipes.InstallInput{Source: recipes.Source{Module: "builder", Item: id}, Scope: store.ServerScope()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, req)
+	settleBuilds(t, e, m)
+	inst, err := engine.Installation(ctx, req.Changes[0].ID)
+	if err != nil || len(inst.Spec.Resources) != 1 {
+		t.Fatalf("the installation: %+v, %v", inst, err)
+	}
+	recipe := inst.Spec.Resources[0].ID
+	first := getRecipe(t, e, recipe)
+	if first.Spec.Version != newest.Version || first.Status.Active == nil {
+		t.Fatalf("the item as it was made %+v, %+v", first.Spec, first.Status)
+	}
+
+	files[id+".yaml"] = &fstest.MapFile{Data: item}
+	if req, err = engine.UpgradeRequest(ctx, inst.ID, recipes.UpgradeInput{}); err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, req)
+	settleBuilds(t, e, m)
+	line := getRecipe(t, e, recipe)
+	if line.Spec.Version != "3.15" || line.Status.Phase != store.PhaseReady || line.Status.Active == nil || line.Status.Active.Hash != first.Status.Active.Hash || line.Status.Previous != nil {
+		t.Fatalf("after the upgrade: %+v, %+v", line.Spec, line.Status)
+	}
+
+	withRelease(t, pythonRelease("3.15.99", "trixie", false, strings.Repeat("ab", 32), 26000000))
+	if err := e.Runner.Reconcile(ctx, recipe, nil); err != nil {
+		t.Fatal(err)
+	}
+	settleBuilds(t, e, m)
+	if moved := getRecipe(t, e, recipe); moved.Status.Version != "3.15.99" || moved.Status.Active == nil || moved.Status.Active.Recipe.Version != "3.15.99" {
+		t.Errorf("after the update of Racksail: %+v", moved.Status)
+	}
+	if _, err := engine.UpgradeRequest(ctx, inst.ID, recipes.UpgradeInput{}); !errors.Is(err, recipes.ErrNoUpgrade) {
+		t.Errorf("the item offers another upgrade: %v", err)
 	}
 }

@@ -20,15 +20,16 @@ func resetCatalog() {
 	theCatalog = nil
 }
 
-// withRelease adds a PHP release to the tables, as a Racksail update that
+// withRelease adds a release to the tables, as a Racksail update that
 // brings it does, until the test ends or restore is called.
 func withRelease(t *testing.T, rel Release) (restore func()) {
 	t.Helper()
-	saved := slices.Clone(phpReleases)
-	phpReleases = append(phpReleases, rel)
+	table := map[string]*[]Release{PHP: &phpReleases, Node: &nodeReleases, Python: &pythonReleases, Ruby: &rubyReleases}[rel.Runtime]
+	saved := slices.Clone(*table)
+	*table = append(*table, rel)
 	resetCatalog()
 	restore = func() {
-		phpReleases = saved
+		*table = saved
 		resetCatalog()
 	}
 	t.Cleanup(restore)
