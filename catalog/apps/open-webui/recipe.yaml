@@ -3,7 +3,7 @@ kind: app
 id: open-webui
 name: Open WebUI
 # renovate: datasource=docker depName=ghcr.io/open-webui/open-webui extractVersion=^v(?<version>.+)$
-version: "0.14.0"
+version: "0.14.1"
 summary: A chat page for AI models, on your own server or elsewhere, with accounts for everyone at home.
 description: >-
   Open WebUI gives everyone at home or at work one place to chat with AI models: those Ollama runs on this
@@ -70,8 +70,8 @@ resources:
       name: open-webui
       description: Open WebUI chat
       # renovate: datasource=docker depName=ghcr.io/open-webui/open-webui versioning=regex:^v(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)$
-      image: ghcr.io/open-webui/open-webui:v0.14.0
-      digest: sha256:91698f9fdb11b70a07db780f95a1d4dd06ffdfa36a0830424bb0ff4312e12c10
+      image: ghcr.io/open-webui/open-webui:v0.14.1
+      digest: sha256:a26ae0907221c1ad18662a25c4430116c65d53063d43586f9bffbb3e8e528523
       updates: {policy: manual}
       # The administrator is only made when Open WebUI has no accounts yet.
       # Most of these are only read on the first start, and changed in its
