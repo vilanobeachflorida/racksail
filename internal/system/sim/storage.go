@@ -990,6 +990,9 @@ func (s simMounts) Unmount(ctx context.Context, target string) error {
 	if target == "/" {
 		return invalid("refusing to unmount /")
 	}
+	if len(m.openBelow(target)) > 0 {
+		return invalid("%s is busy", target)
+	}
 	for i, mt := range m.mounts {
 		if mt.Target == target {
 			m.mounts = slices.Delete(m.mounts, i, i+1)
@@ -1019,6 +1022,46 @@ func (s simMounts) Unclean(ctx context.Context, device, _ string) (bool, error) 
 		return false, notFound("device " + device)
 	}
 	return m.unclean[kernel], nil
+}
+
+// simOpen is what a program has open.
+type simOpen struct{ system.MountUser }
+
+// Open has a program keep a directory or file open, as Samba does the share
+// a client is connected to, until the unit it runs in stops or what Open
+// returns is called.
+func (m *Machine) Open(command, unit, p string) (done func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.nextPID++
+	o := &simOpen{system.MountUser{PID: m.nextPID, Command: command, Unit: unit, Path: p}}
+	m.open = append(m.open, o)
+	return func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.open = slices.DeleteFunc(m.open, func(x *simOpen) bool { return x == o })
+	}
+}
+
+func (s simMounts) Users(ctx context.Context, target string) ([]system.MountUser, error) {
+	m := s.m
+	if err := m.lock(ctx); err != nil {
+		return nil, err
+	}
+	defer m.mu.Unlock()
+	return m.openBelow(target), nil
+}
+
+// openBelow lists who has something open on what is mounted at target. The
+// caller holds m.mu.
+func (m *Machine) openBelow(target string) []system.MountUser {
+	var out []system.MountUser
+	for _, o := range m.open {
+		if isUnder(o.Path, target) {
+			out = append(out, o.MountUser)
+		}
+	}
+	return out
 }
 
 // SetUnclean leaves the filesystem on a device as a power cut does: with

@@ -804,13 +804,20 @@ var ImportZpool = Register(Def[ImportZpoolInput, Result]{
 		if _, err := zfsUsable(ctx, env, "ImportZpool"); err != nil {
 			return Result{}, err
 		}
-		if env.Check {
-			return Changed(effect), nil
-		}
 		if reimport {
-			if err := env.System.ZFS.Export(ctx, in.Name); err != nil {
+			effects, err := whileFree(ctx, env, []string{in.Mountpoint}, []system.Effect{effect}, func() error {
+				if err := env.System.ZFS.Export(ctx, in.Name); err != nil {
+					return err
+				}
+				return env.System.ZFS.Import(ctx, in.Name, in.Mountpoint, in.ReadOnly)
+			})
+			if err != nil {
 				return Result{}, err
 			}
+			return Changed(effects...), nil
+		}
+		if env.Check {
+			return Changed(effect), nil
 		}
 		return Changed(effect), env.System.ZFS.Import(ctx, in.Name, in.Mountpoint, in.ReadOnly)
 	},
@@ -1390,58 +1397,107 @@ func replayJournal(ctx context.Context, env *Env, in PoolMountInput, mount syste
 	return effects, env.System.Mounts.Unmount(ctx, once.Target)
 }
 
-// startMount writes a mount unit, enables it and mounts it, mounting it
-// again when what it mounts or how changed. It reports what it did.
-func startMount(ctx context.Context, env *Env, name, where string, content []byte, current *system.Mount, same bool) ([]system.Effect, error) {
+// startMount writes a mount's unit, enables it and mounts it: again, once
+// nothing uses it, when what is mounted isn't the same. It reports what it
+// did.
+func startMount(ctx context.Context, env *Env, c mountChange, current *system.Mount, same bool) ([]system.Effect, error) {
 	units := env.System.Units
 	var effects []system.Effect
-	old, err := units.ReadUnit(ctx, name)
+	old, err := units.ReadUnit(ctx, c.unit)
 	if err != nil && !errors.Is(err, system.ErrNotFound) {
 		return nil, err
 	}
-	written := !bytes.Equal(old, content)
+	written := !bytes.Equal(old, c.content)
 	if written {
-		effects = append(effects, system.Effect{Type: system.EffectFile, Action: "write", Target: system.UnitDir + "/" + name})
+		effects = append(effects, system.Effect{Type: system.EffectFile, Action: "write", Target: system.UnitDir + "/" + c.unit})
 	}
-	st, err := units.Status(ctx, name)
+	st, err := units.Status(ctx, c.unit)
 	if err != nil {
 		return nil, err
 	}
 	if st.UnitFileState != "enabled" || written {
-		effects = append(effects, system.Effect{Type: system.EffectService, Action: "enable", Target: name})
+		effects = append(effects, system.Effect{Type: system.EffectService, Action: "enable", Target: c.unit})
 	}
-	remount := current != nil && !same
-	if current == nil || remount {
-		effects = append(effects, system.Effect{Type: system.EffectStorage, Action: "mount", Target: where})
+	if current == nil || !same {
+		effects = append(effects, system.Effect{Type: system.EffectStorage, Action: "mount", Target: c.where})
+	}
+	if current != nil && !same {
+		return whileFree(ctx, env, []string{c.where}, effects, func() error { return mountAgain(ctx, env, []mountChange{c}, nil) })
 	}
 	if env.Check || len(effects) == 0 {
 		return effects, nil
 	}
 	if written {
-		if err := units.WriteUnit(ctx, name, content); err != nil {
+		if err := units.WriteUnit(ctx, c.unit, c.content); err != nil {
 			return nil, err
 		}
 		if err := units.DaemonReload(ctx); err != nil {
 			return nil, err
 		}
 	}
-	env.remember(ctx, ledgerUnit, name, content)
+	env.remember(ctx, ledgerUnit, c.unit, c.content)
 	if st.UnitFileState != "enabled" || written {
-		if err := units.Enable(ctx, name); err != nil {
+		if err := units.Enable(ctx, c.unit); err != nil {
 			return nil, err
 		}
 	}
-	if remount && st.Active() {
-		if err := units.Stop(ctx, name); err != nil {
-			return nil, err
-		}
-	}
-	if current == nil || remount {
-		if err := units.Start(ctx, name); err != nil {
+	if current == nil {
+		if err := units.Start(ctx, c.unit); err != nil {
 			return nil, err
 		}
 	}
 	return effects, nil
+}
+
+// poolMount is how a mount of a pool is and how it is to be.
+type poolMount struct {
+	change  mountChange
+	mount   system.Mount
+	devices []string
+	// current is what is mounted there, if anything is.
+	current *system.Mount
+	// data is the pool with the server's own data when this is its place.
+	data *usb.Pool
+}
+
+// lookAtMount checks how a pool's mount is to be and finds how it is.
+func lookAtMount(ctx context.Context, env *Env, in PoolMountInput) (poolMount, error) {
+	u := in.unit()
+	content, err := u.Render()
+	if err != nil {
+		return poolMount{}, err
+	}
+	out := poolMount{change: mountChange{unit: u.Name(), where: u.Where, content: content, readOnly: in.ReadOnly}}
+	if out.mount, err = system.CheckMount(system.Mount{Source: u.What, Target: u.Where, FSType: u.Type, Options: u.Options}); err != nil {
+		return poolMount{}, err
+	}
+	if err := checkNoSymlinks(ctx, env, out.mount.Target); err != nil {
+		return poolMount{}, err
+	}
+	p, err := dataPool(ctx, env.System)
+	if err != nil {
+		return poolMount{}, err
+	}
+	if p != nil && p.MountName() == in.Name {
+		out.data = p
+		return out, nil
+	}
+	if out.devices, err = checkDataDevice(ctx, env.System, out.mount, env.Check); err != nil {
+		return poolMount{}, err
+	}
+	mounts, err := env.System.Mounts.List(ctx)
+	if err != nil {
+		return poolMount{}, err
+	}
+	for _, m := range mounts {
+		if m.Target == out.mount.Target {
+			if !slices.Contains(out.devices, m.Source) || m.FSType != out.mount.FSType {
+				return poolMount{}, ErrConflict.New("op", "EnsurePoolMount", "reason", m.Target+" is mounted from "+m.Source)
+			}
+			out.current = &m
+		}
+	}
+	return out, nil
 }
 
 // EnsurePoolMount mounts a data disk, partition or array at
@@ -1458,26 +1514,12 @@ var EnsurePoolMount = Register(Def[PoolMountInput, Result]{
 		return []system.Effect{{Type: system.EffectStorage, Action: "mount", Target: system.DataDisksDir + "/" + in.Name, Detail: in.Source}}
 	},
 	Run: func(ctx context.Context, env *Env, in PoolMountInput) (Result, error) {
-		u := in.unit()
-		content, err := u.Render()
+		look, err := lookAtMount(ctx, env, in)
 		if err != nil {
 			return Result{}, err
 		}
-		mount, err := system.CheckMount(system.Mount{Source: u.What, Target: u.Where, FSType: u.Type, Options: u.Options})
-		if err != nil {
-			return Result{}, err
-		}
-		if err := checkNoSymlinks(ctx, env, mount.Target); err != nil {
-			return Result{}, err
-		}
-		if p, err := dataPool(ctx, env.System); err != nil {
-			return Result{}, err
-		} else if p != nil && p.MountName() == in.Name {
-			return showDataPool(ctx, env, *p, in)
-		}
-		devices, err := checkDataDevice(ctx, env.System, mount, env.Check)
-		if err != nil {
-			return Result{}, err
+		if look.data != nil {
+			return showDataPool(ctx, env, *look.data, in)
 		}
 		// The rule comes first, so the devices are ready when the mount
 		// starts.
@@ -1487,32 +1529,17 @@ var EnsurePoolMount = Register(Def[PoolMountInput, Result]{
 				return Result{}, err
 			}
 		}
-		mounts, err := env.System.Mounts.List(ctx)
-		if err != nil {
-			return Result{}, err
-		}
-		var current *system.Mount
-		same := false
-		for _, m := range mounts {
-			if m.Target == mount.Target {
-				if !slices.Contains(devices, m.Source) || m.FSType != mount.FSType {
-					return Result{}, ErrConflict.New("op", "EnsurePoolMount", "reason", m.Target+" is mounted from "+m.Source)
-				}
-				current = &m
-				same = slices.Contains(m.Options, "ro") == in.ReadOnly
-			}
-		}
 		before := rule
 		// One that is mounted is unmounted cleanly before it is mounted
 		// again, and one an earlier step makes has nothing in its journal.
-		if in.ReadOnly && current == nil && len(devices) > 0 {
-			replayed, err := replayJournal(ctx, env, in, mount)
+		if in.ReadOnly && look.current == nil && len(look.devices) > 0 {
+			replayed, err := replayJournal(ctx, env, in, look.mount)
 			if err != nil {
 				return Result{}, err
 			}
 			before = append(before, replayed...)
 		}
-		effects, err := startMount(ctx, env, u.Name(), u.Where, content, current, same)
+		effects, err := startMount(ctx, env, look.change, look.current, look.current != nil && slices.Contains(look.current.Options, "ro") == in.ReadOnly)
 		if err != nil {
 			return Unchanged(), err
 		}
@@ -1631,58 +1658,69 @@ func (in UnionMountInput) Validate() error {
 	return in.union().Validate()
 }
 
+// lookAtUnion checks how a union is to be and finds what is mounted there,
+// if anything is.
+func lookAtUnion(ctx context.Context, env *Env, in UnionMountInput) (mountChange, *system.Mount, error) {
+	u := in.union()
+	content, err := u.Render()
+	if err != nil {
+		return mountChange{}, nil, err
+	}
+	if err := checkNoSymlinks(ctx, env, u.Where); err != nil {
+		return mountChange{}, nil, err
+	}
+	for _, b := range in.Branches {
+		if err := checkNoSymlinks(ctx, env, b.Path); err != nil {
+			return mountChange{}, nil, err
+		}
+		if env.Check {
+			continue
+		}
+		files, err := beneath(env, b.Path, true)
+		if err != nil {
+			return mountChange{}, nil, err
+		}
+		if info, err := files.Stat(ctx, b.Path); err != nil || !info.IsDir() {
+			return mountChange{}, nil, ErrNotFound.New("op", "EnsureUnionMount", "reason", b.Path+" isn't a directory")
+		}
+	}
+	if err := needPackage(ctx, env, "EnsureUnionMount", mergerfsPackage); err != nil {
+		return mountChange{}, nil, err
+	}
+	mounts, err := env.System.Mounts.List(ctx)
+	if err != nil {
+		return mountChange{}, nil, err
+	}
+	change := mountChange{unit: u.Name(), where: u.Where, content: content, readOnly: in.ReadOnly}
+	i := slices.IndexFunc(mounts, func(m system.Mount) bool { return m.Target == u.Where })
+	switch {
+	case i < 0:
+		return change, nil, nil
+	case mounts[i].FSType != "fuse.mergerfs":
+		return mountChange{}, nil, ErrConflict.New("op", "EnsureUnionMount", "reason", u.Where+" is mounted from "+mounts[i].Source)
+	}
+	return change, &mounts[i], nil
+}
+
 // EnsureUnionMount joins directories on data disks into one at
 // /mnt/racksail/<name> with mergerfs, now and at every boot.
 var EnsureUnionMount = Register(Def[UnionMountInput, Result]{
 	Name:    "EnsureUnionMount",
 	Summary: "Join directories into one with mergerfs",
 	Description: "Writes a mount unit that joins directories on data disks into one at /mnt/racksail/<name> with mergerfs, as a parity pool shows its disks, " +
-		"and a cache in front of them, as one; enables it and mounts it, again when what it joins changed.",
+		"and a cache in front of them, as one; enables it and mounts it, again when what it joins changed. What uses it then, such as apps and the " +
+		"servers of shares, stops for that moment.",
 	Effects: func(in UnionMountInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectStorage, Action: "mount", Target: system.DataDisksDir + "/" + in.Name, Detail: "mergerfs"}}
 	},
 	Run: func(ctx context.Context, env *Env, in UnionMountInput) (Result, error) {
-		u := in.union()
-		content, err := u.Render()
+		change, current, err := lookAtUnion(ctx, env, in)
 		if err != nil {
 			return Result{}, err
 		}
-		if err := checkNoSymlinks(ctx, env, u.Where); err != nil {
-			return Result{}, err
-		}
-		for _, b := range in.Branches {
-			if err := checkNoSymlinks(ctx, env, b.Path); err != nil {
-				return Result{}, err
-			}
-			if env.Check {
-				continue
-			}
-			files, err := beneath(env, b.Path, true)
-			if err != nil {
-				return Result{}, err
-			}
-			if info, err := files.Stat(ctx, b.Path); err != nil || !info.IsDir() {
-				return Result{}, ErrNotFound.New("op", "EnsureUnionMount", "reason", b.Path+" isn't a directory")
-			}
-		}
-		if err := needPackage(ctx, env, "EnsureUnionMount", mergerfsPackage); err != nil {
-			return Result{}, err
-		}
-		mounts, err := env.System.Mounts.List(ctx)
-		if err != nil {
-			return Result{}, err
-		}
-		old, _ := env.System.Units.ReadUnit(ctx, u.Name())
-		var current *system.Mount
-		for _, m := range mounts {
-			if m.Target == u.Where {
-				if m.FSType != "fuse.mergerfs" {
-					return Result{}, ErrConflict.New("op", "EnsureUnionMount", "reason", m.Target+" is mounted from "+m.Source)
-				}
-				current = &m
-			}
-		}
-		effects, err := startMount(ctx, env, u.Name(), u.Where, content, current, bytes.Equal(old, content))
+		old, _ := env.System.Units.ReadUnit(ctx, change.unit)
+		same := current != nil && unionJoins(old, change.content) && slices.Contains(current.Options, "ro") == in.ReadOnly
+		effects, err := startMount(ctx, env, change, current, same)
 		if err != nil || len(effects) == 0 {
 			return Unchanged(), err
 		}

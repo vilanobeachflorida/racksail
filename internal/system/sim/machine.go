@@ -128,6 +128,9 @@ type Machine struct {
 	// the kernel's path.
 	unclean     map[string]bool
 	mountWrites map[string]int
+	// open is what programs have open, which keeps what it is on from
+	// being unmounted.
+	open []*simOpen
 	// lan is the network the machine was put on, which holds its
 	// address there; nil while it is on none.
 	lan *LAN

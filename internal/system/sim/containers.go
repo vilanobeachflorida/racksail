@@ -956,9 +956,10 @@ func (m *Machine) containerInfo(e system.EngineRef, eng *simEngine, c *simContai
 		info.Restart = "no"
 	}
 	if other, shared := c.Spec.SharesNetworkOf(); shared {
-		// It is where the container it shares the network of is.
+		// It is where the container it shares the network of is, which
+		// engines give by its ID.
 		if o := eng.container(other); o != nil {
-			info.Networks = maps.Clone(o.Networks)
+			info.Networks, info.NetworkOf = maps.Clone(o.Networks), o.ID
 		}
 	}
 	if c.Spec.Health != nil && (len(c.Spec.Health.Test) == 0 || c.Spec.Health.Test[0] != "NONE") && c.State == "running" {

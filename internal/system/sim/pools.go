@@ -2087,6 +2087,11 @@ func (m *Machine) mountFromUnit(name string) error {
 			return err
 		}
 		mt.Source = kernel
+		// A filesystem stays read-only for as long as anything has it so:
+		// mount warns that it mounts it read-only after all, and succeeds.
+		if !slices.Contains(mt.Options, "ro") && m.pinnedReadOnly(kernel) {
+			mt.Options = append([]string{"ro"}, mt.Options...)
+		}
 	case fstype == "fuse.mergerfs":
 		for _, branch := range strings.Split(what, ":") {
 			dir, _, _ := strings.Cut(branch, "=")

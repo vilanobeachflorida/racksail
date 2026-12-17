@@ -36,6 +36,7 @@
   "error.agent.conflict": "The {op} operation conflicts with the machine's state: {reason}.",
   "error.agent.device_host": "{device} is {use}, so passing it through would take it away from the server.",
   "error.agent.invalid_input": "The {op} operation was given invalid input: {reason}.",
+  "error.agent.mount_in_use": "{mount} is still in use, so it can't be mounted another way: {programs}. Close what uses it and try again, or restart the server.",
   "error.agent.not_allowed": "The {op} operation isn't allowed to touch {target}.",
   "error.agent.not_found": "The {op} operation couldn't find what it needs: {reason}.",
   "error.agent.operation_failed": "The {op} operation failed: {reason}.",

@@ -125,7 +125,7 @@ func unitFromCgroup(data []byte) string {
 			return
 		}
 		for _, el := range strings.Split(parts[2], "/") {
-			if strings.HasSuffix(el, ".service") || strings.HasSuffix(el, ".scope") {
+			if strings.HasSuffix(el, ".service") || strings.HasSuffix(el, ".scope") || strings.HasSuffix(el, ".mount") {
 				unit = el
 			}
 		}

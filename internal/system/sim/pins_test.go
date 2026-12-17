@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"slices"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -138,5 +139,103 @@ func TestPins(t *testing.T) {
 	}
 	if _, err := b.Files.Stat(ctx, system.PinsDir); !errors.Is(err, system.ErrNotFound) {
 		t.Errorf("%s after a boot: %v", system.PinsDir, err)
+	}
+}
+
+// While something has a disk mounted read-only, mounting it writable gives
+// it read-only as well, without an error, and what a program has open keeps
+// it from being unmounted at all, as on a server.
+func TestPinsKeepADiskReadOnly(t *testing.T) {
+	ctx := context.Background()
+	m, b := newMachine(t)
+	disk := system.Disk{Name: "sdq", Model: "SIM HDD", Serial: "U0001", SizeBytes: 4e12, Transport: "sata"}
+	disk.Partitions = []system.Partition{{Number: 1, SizeBytes: 3e12, FSType: "xfs", UUID: "uuid-U0001"}}
+	if err := m.AddDisk(disk); err != nil {
+		t.Fatal(err)
+	}
+	const where, unit = "/mnt/old", "mnt-old.mount"
+	for _, dir := range []string{"/mnt", where} {
+		if err := b.Files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+			t.Fatal(err)
+		}
+	}
+	mount := func(options string) error {
+		t.Helper()
+		if err := b.Units.Stop(ctx, unit); err != nil && !errors.Is(err, system.ErrNotFound) {
+			return err
+		}
+		content := "[Unit]\nDescription=Old\n\n[Mount]\nWhat=/dev/sdq1\nWhere=" + where + "\nType=xfs\nOptions=" + options + "\n"
+		if err := b.Units.WriteUnit(ctx, unit, []byte(content)); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.Units.Start(ctx, unit); err != nil {
+			t.Fatal(err)
+		}
+		return nil
+	}
+	readOnly := func() bool {
+		t.Helper()
+		mounts, err := b.Mounts.List(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, mt := range mounts {
+			if mt.Target == where {
+				return slices.Contains(mt.Options, "ro")
+			}
+		}
+		t.Fatal("the disk isn't mounted")
+		return false
+	}
+	if err := mount("rw"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Files.Mkdir(ctx, where+"/films", 0o755, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := mount("ro"); err != nil {
+		t.Fatal(err)
+	}
+	pin := system.PinsDir + "/docker/plex/0"
+	if err := b.Pins.Pin(ctx, where, "films", pin, false); err != nil {
+		t.Fatal(err)
+	}
+	pinned := func() bool {
+		t.Helper()
+		ok, err := b.Pins.Pinned(ctx, where, "films", pin, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	if !readOnly() || !pinned() {
+		t.Fatal("the disk isn't read-only, or its pin isn't right")
+	}
+	if err := mount("rw"); err != nil || !readOnly() || !pinned() {
+		t.Errorf("with a read-only pin it is read-only: %v, %v", readOnly(), err)
+	}
+	if err := b.Pins.Unpin(ctx, pin); err != nil {
+		t.Fatal(err)
+	}
+	if err := mount("rw"); err != nil || readOnly() {
+		t.Errorf("without the pin it is read-only: %v, %v", readOnly(), err)
+	}
+
+	if err := b.Pins.Pin(ctx, where, "films", pin, false); err != nil {
+		t.Fatal(err)
+	}
+	done := m.Open("vlc", "session-2.scope", where+"/films/film.mkv")
+	if users, err := b.Mounts.Users(ctx, where); err != nil || len(users) != 1 || users[0].Command != "vlc" || users[0].Unit != "session-2.scope" {
+		t.Errorf("the disk is used by %+v, %v", users, err)
+	}
+	if err := mount("ro"); err == nil {
+		t.Error("unmounted under a program that has a file open")
+	}
+	done()
+	if err := mount("ro"); err != nil || !readOnly() {
+		t.Errorf("once the file is closed: %v", err)
+	}
+	if pinned() {
+		t.Error("a writable pin of a disk that is read-only now is right")
 	}
 }

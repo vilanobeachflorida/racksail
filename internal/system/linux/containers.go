@@ -886,9 +886,10 @@ type engineContainer struct {
 			Name              string `json:"Name"`
 			MaximumRetryCount int    `json:"MaximumRetryCount"`
 		} `json:"RestartPolicy"`
-		Privileged bool     `json:"Privileged"`
-		CapAdd     []string `json:"CapAdd"`
-		Devices    []struct {
+		NetworkMode string   `json:"NetworkMode"`
+		Privileged  bool     `json:"Privileged"`
+		CapAdd      []string `json:"CapAdd"`
+		Devices     []struct {
 			PathOnHost string `json:"PathOnHost"`
 		} `json:"Devices"`
 	} `json:"HostConfig"`
@@ -926,6 +927,9 @@ func (c engineContainer) info() system.ContainerInfo {
 		RestartCount: c.RestartCount, Labels: c.Config.Labels,
 		Restart: c.HostConfig.RestartPolicy.Name, MaxRetries: c.HostConfig.RestartPolicy.MaximumRetryCount,
 		Privileged: c.HostConfig.Privileged, CapAdd: c.HostConfig.CapAdd,
+	}
+	if other, ok := strings.CutPrefix(c.HostConfig.NetworkMode, "container:"); ok {
+		out.NetworkOf = other
 	}
 	for _, m := range c.Mounts {
 		if m.Type == "bind" {

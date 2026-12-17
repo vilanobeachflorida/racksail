@@ -4,6 +4,7 @@ import (
 	"context"
 	"io/fs"
 	"path"
+	"slices"
 	"sort"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -17,6 +18,10 @@ type simPin struct {
 	Root     string `json:"root"`
 	Rel      string `json:"rel"`
 	ReadOnly bool   `json:"readOnly,omitempty"`
+	// Device is what the source was mounted from, and MountReadOnly whether
+	// it was mounted read-only, which the pin stays.
+	Device        string `json:"device,omitempty"`
+	MountReadOnly bool   `json:"mountReadOnly,omitempty"`
 	// node is nil for a pin read back from a saved machine, which takes
 	// what is at its source then.
 	node *node
@@ -95,8 +100,23 @@ func (p simPins) Pin(ctx context.Context, root, rel, target string, readOnly boo
 		}
 		m.files[target] = pin
 	}
-	m.pinTable()[target] = &simPin{Root: root, Rel: clean, ReadOnly: readOnly, node: n}
+	pin := &simPin{Root: root, Rel: clean, ReadOnly: readOnly, node: n}
+	if mt, ok := m.mountOf(pin.source()); ok {
+		pin.Device, pin.MountReadOnly = mt.Source, slices.Contains(mt.Options, "ro")
+	}
+	m.pinTable()[target] = pin
 	return nil
+}
+
+// pinnedReadOnly reports whether a pin still has a device mounted as it was
+// when it was read-only. The caller holds m.mu.
+func (m *Machine) pinnedReadOnly(device string) bool {
+	for _, pin := range m.pins {
+		if pin.Device == device && pin.MountReadOnly {
+			return true
+		}
+	}
+	return false
 }
 
 func (p simPins) Pinned(ctx context.Context, root, rel, target string, readOnly bool) (bool, error) {
@@ -119,7 +139,9 @@ func (p simPins) Pinned(ctx context.Context, root, rel, target string, readOnly 
 	if pin.node == nil {
 		pin.node = m.files[pin.source()]
 	}
-	return pin.node == n && (!readOnly || pin.ReadOnly), nil
+	mt, ok := m.mountOf(pin.source())
+	want := readOnly || ok && slices.Contains(mt.Options, "ro")
+	return pin.node == n && (pin.ReadOnly || pin.MountReadOnly) == want, nil
 }
 
 func (p simPins) Unpin(ctx context.Context, target string) error {

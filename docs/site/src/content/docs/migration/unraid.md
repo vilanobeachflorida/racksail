@@ -68,7 +68,7 @@ When the migration reads the flash drive, **The old disks** says what becomes of
 - **Keep them, with their files**, the default: the array and each cache pool become pools of this server's, taken in by the storage module as [Take in disks](../../modules/storage/) does. Each disk is found by its serial number and mounted read-only with the file system it has, XFS, Btrfs or ZFS, and the array's data disks are pooled into one place, as `/mnt/user` was. The shares' and containers' files stay where they are and are used there, without being copied. The VMs' disk images are copied into the VMs.
 - **Copy their files onto this server's pools**: the disks are mounted read-only for the migration alone, everything is copied onto this server's own pools, and the disks are let go when the migration finishes, as they were. No new parity is built, so the disks named for it aren't used.
 
-Kept, the pools stay read-only until you make each one writable on its page in **Storage** once the migration has finished, which builds the new parity. Until then:
+Kept, the pools stay read-only until you make each one writable on its page in **Storage** once the migration has finished. That builds the new parity, and the apps and shares that use the pool stop for a few seconds. Until then:
 
 - The shares taken in place are read-only, with **Read-only** on in their settings. Turn it off for each share people write to once its pool is writable.
 - The apps whose data stays on the old disks come over stopped, since they can't write their settings there. Start them once their pool is writable.

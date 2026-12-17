@@ -20,6 +20,7 @@ var (
 	ErrTakesServer      = i18n.Define("agent.takes_server", http.StatusForbidden, "{name} gets {what}, with which it could take the server over, and root on the server hasn't allowed that. Root allows it by making {marker}.")
 	ErrDeviceHost       = i18n.Define("agent.device_host", http.StatusConflict, "{device} is {use}, so passing it through would take it away from the server.")
 	ErrUncleanDisk      = i18n.Define("agent.unclean_disk", http.StatusConflict, "{disk} wasn't unmounted cleanly, as after a power cut, and the changes left in its journal can't be made now: {reason}. Start the server it comes from once more, shut it down properly and try again.")
+	ErrMountInUse       = i18n.Define("agent.mount_in_use", http.StatusConflict, "{mount} is still in use, so it can't be mounted another way: {programs}. Close what uses it and try again, or restart the server.")
 )
 
 // errorCode returns the code an error carries, or "".

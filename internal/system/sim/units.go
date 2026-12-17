@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -439,6 +440,7 @@ func (m *Machine) stopUnit(name string) {
 		m.unmountUnit(name)
 	}
 	rt.active, rt.sub, rt.pid, rt.frozen = "inactive", "dead", 0, false
+	m.open = slices.DeleteFunc(m.open, func(o *simOpen) bool { return o.Unit == name })
 	if wasActive {
 		m.logSystemd(name, system.PriorityInfo, "Stopped %s.", m.describe(name))
 		m.engineUnitStopped(name)
@@ -457,6 +459,11 @@ func (u simUnits) Stop(ctx context.Context, name string) error {
 	}
 	if !m.unitExists(name) {
 		return notFound("unit " + name)
+	}
+	if rt, ok := m.units[name]; ok && rt.active == "active" && path.Ext(name) == ".mount" {
+		if content, _ := m.unitFile(name); len(m.openBelow(unitDirective(content, "Where"))) > 0 {
+			return fmt.Errorf("stopping %s: job failed", name)
+		}
 	}
 	m.stopUnit(name)
 	return nil

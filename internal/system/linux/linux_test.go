@@ -1295,6 +1295,53 @@ func TestMountsAdapter(t *testing.T) {
 	}
 }
 
+// What keeps a filesystem in use is found by what each process has open
+// below it, whatever user it runs as, with the unit it belongs to.
+func TestMountUsers(t *testing.T) {
+	ctx := context.Background()
+	b, _, _, root := newTestBackend(t, nil)
+	process := func(pid, comm, cgroup string, links map[string]string) {
+		t.Helper()
+		write(t, root, "/proc/"+pid+"/comm", comm+"\n")
+		write(t, root, "/proc/"+pid+"/cgroup", "0::"+cgroup+"\n")
+		if err := os.MkdirAll(filepath.Join(root, "proc", pid, "fd"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for name, to := range links {
+			if err := os.Symlink(to, filepath.Join(root, "proc", pid, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	process("9100", "smbd", "/system.slice/smbd.service", map[string]string{
+		"cwd": "/", "root": "/", "exe": "/usr/sbin/smbd", "fd/0": "/dev/null", "fd/31": "/mnt/racksail/tank/media/film.mkv", "fd/32": "/mnt/racksail/tank/media",
+	})
+	process("900", "bash", "/user.slice/user-1000.slice/session-4.scope", map[string]string{"cwd": "/mnt/racksail/tank", "root": "/", "exe": "/usr/bin/bash"})
+	process("901", "mergerfs", `/system.slice/mnt-racksail-tank\x2dall.mount`, map[string]string{"cwd": "/", "root": "/", "fd/3": "/mnt/racksail/tank"})
+	process("902", "cat", "/", map[string]string{"cwd": "/mnt/racksail/tank2", "root": "/", "fd/3": "/mnt/racksail/tank (deleted)", "fd/4": "pipe:[1234]"})
+	write(t, root, "/proc/meminfo", "MemTotal: 1 kB\n")
+	got, err := b.Mounts.Users(ctx, "/mnt/racksail/tank")
+	want := []system.MountUser{
+		{PID: 900, Command: "bash", Unit: "session-4.scope", Path: "/mnt/racksail/tank"},
+		{PID: 901, Command: "mergerfs", Unit: `mnt-racksail-tank\x2dall.mount`, Path: "/mnt/racksail/tank"},
+		{PID: 9100, Command: "smbd", Unit: "smbd.service"},
+	}
+	if err != nil || len(got) != len(want) {
+		t.Fatalf("it is used by %+v, %v", got, err)
+	}
+	for i, u := range got {
+		if want[i].Path == "" && strings.HasPrefix(u.Path, "/mnt/racksail/tank/media") {
+			want[i].Path = u.Path
+		}
+		if u != want[i] {
+			t.Errorf("it is used by %+v, want %+v", u, want[i])
+		}
+	}
+	if _, err := b.Mounts.Users(ctx, "mnt"); !errors.Is(err, system.ErrInvalid) {
+		t.Errorf("a path that isn't one: %v", err)
+	}
+}
+
 // A filesystem may be in use for a moment after its last file was closed,
 // by a program that is just being started. Only that is worth asking again
 // for, and not for long.

@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -201,6 +203,44 @@ func (m *mounts) Unclean(ctx context.Context, device, fstype string) (bool, erro
 		return binary.LittleEndian.Uint64(sb[0x60:]) != 0, nil
 	}
 	return false, nil
+}
+
+// Users goes by the paths /proc gives of what processes have open, which
+// asks nothing of a filesystem that may have stopped answering.
+func (m *mounts) Users(ctx context.Context, target string) ([]system.MountUser, error) {
+	if err := checkPath(target); err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(m.h.path("/proc"))
+	if err != nil {
+		return nil, fmt.Errorf("reading /proc: %w", err)
+	}
+	var out []system.MountUser
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil {
+			continue
+		}
+		dir := m.h.path(path.Join("/proc", e.Name()))
+		links := []string{dir + "/cwd", dir + "/root", dir + "/exe"}
+		// A process that ends meanwhile has nothing open any more.
+		files, _ := os.ReadDir(dir + "/fd")
+		for _, f := range files {
+			links = append(links, dir+"/fd/"+f.Name())
+		}
+		for _, l := range links {
+			open, err := os.Readlink(l)
+			if err != nil || open != target && !strings.HasPrefix(open, target+"/") {
+				continue
+			}
+			comm, _ := os.ReadFile(dir + "/comm")
+			group, _ := os.ReadFile(dir + "/cgroup")
+			out = append(out, system.MountUser{PID: pid, Command: strings.TrimSpace(string(comm)), Unit: unitFromCgroup(group), Path: open})
+			break
+		}
+	}
+	slices.SortFunc(out, func(a, b system.MountUser) int { return a.PID - b.PID })
+	return out, nil
 }
 
 // readDevice reads n bytes of a device from where a filesystem keeps its

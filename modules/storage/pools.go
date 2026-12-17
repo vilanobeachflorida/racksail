@@ -239,9 +239,42 @@ func (r *poolReconciler) Plan(ctx context.Context, obj *store.Object[PoolSpec, P
 	read := readPoolInput(obj, ms)
 	read.Caches = caches.others
 	steps = append(opened, steps...)
+	if obj.Spec.Import != nil && obj.Status.Mounted {
+		steps = remountFirst(obj.Spec, steps)
+	}
 	steps = append(steps, agent.ListDisks.Titled("List the disks", agent.Empty{}),
 		agent.ReadPool.Titled("Read the state of the pool "+obj.Spec.Name, read))
 	return reconcile.Plan{Steps: steps}, nil
+}
+
+// remountFirst has a pool that was taken in read-only, and is mounted, be
+// made writable in one step before the others. Those mount a disk at a time,
+// which fails for each as long as apps and file servers use the pool.
+func remountFirst(s PoolSpec, steps []agent.Step) []agent.Step {
+	in := agent.RemountPoolInput{Name: s.Name}
+	var first, rest []agent.Step
+	for _, st := range steps {
+		switch v := st.Input.(type) {
+		case agent.EnsureDirInput:
+			// What the pool's union joins from a cache is there before it.
+			first = append(first, st)
+			continue
+		case agent.EncryptedDiskInput:
+			in.Disks = append(in.Disks, v)
+		case agent.PoolMountInput:
+			in.Mounts = append(in.Mounts, v)
+		case agent.ImportZpoolInput:
+			in.ZPools = append(in.ZPools, v)
+		case agent.UnionMountInput:
+			in.Unions = append(in.Unions, v)
+		}
+		rest = append(rest, st)
+	}
+	title := "Make the pool " + s.Name + " writable"
+	if s.ReadOnly {
+		title = "Make the pool " + s.Name + " read-only"
+	}
+	return slices.Concat(first, []agent.Step{agent.RemountPool.Titled(title, in)}, rest)
 }
 
 // cacheView is what a parity pool's plan knows of the caches in front of

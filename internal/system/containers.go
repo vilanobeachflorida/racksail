@@ -770,6 +770,9 @@ type ContainerInfo struct {
 	Labels     map[string]string          `json:"labels,omitempty" doc:"Its labels"`
 	Ports      []PortBinding              `json:"ports,omitempty" doc:"The ports it publishes"`
 	Networks   map[string]NetworkEndpoint `json:"networks,omitempty" doc:"Its addresses, by network"`
+	// NetworkOf is the container whose network it uses, as a container
+	// behind a VPN's does.
+	NetworkOf string `json:"networkOf,omitempty" doc:"The container whose network it uses, by its name or ID"`
 	// Privileged, Binds, CapAdd and Devices say what of the server it was
 	// given, which TakesServer reads.
 	Privileged bool     `json:"privileged,omitempty" doc:"Whether it runs with every privilege of the server"`

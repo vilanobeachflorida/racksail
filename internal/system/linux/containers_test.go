@@ -491,6 +491,8 @@ func TestContainersInspectWhatTheyWereGiven(t *testing.T) {
 			"Id": "c4", "Name": "/media",
 			"HostConfig": map[string]any{"Devices": []map[string]any{{"PathOnHost": "/dev/dri", "PathInContainer": "/dev/dri", "CgroupPermissions": "rwm"}}},
 		}),
+		"GET /containers/torrent/json": answer(map[string]any{"Id": "c5", "Name": "/torrent", "HostConfig": map[string]any{"NetworkMode": "container:c6"}}),
+		"GET /containers/vpn/json":     answer(map[string]any{"Id": "c6", "Name": "/vpn", "HostConfig": map[string]any{"NetworkMode": "bridge"}}),
 	})
 	info, err := b.Containers.InspectContainer(ctx, dockerRef, "tools")
 	if err != nil || info.Privileged || !slices.Equal(info.CapAdd, []string{"NET_ADMIN", "sys_admin"}) ||
@@ -512,6 +514,11 @@ func TestContainersInspectWhatTheyWereGiven(t *testing.T) {
 	}
 	if info, err := b.Containers.InspectContainer(ctx, dockerRef, "media"); err != nil || !slices.Equal(info.Devices, []string{"/dev/dri"}) || info.TakesServer() != "" {
 		t.Errorf("a GPU can't take the server over: %+v, %q (%v)", info, info.TakesServer(), err)
+	}
+	for name, want := range map[string]string{"torrent": "c6", "vpn": ""} {
+		if info, err := b.Containers.InspectContainer(ctx, dockerRef, name); err != nil || info.NetworkOf != want {
+			t.Errorf("%s uses the network of %q, want %q (%v)", name, info.NetworkOf, want, err)
+		}
 	}
 }
 

@@ -108,6 +108,22 @@ type Mounts interface {
 	// makes, and a mount that makes none (see UntouchedOption) can miss
 	// files, up to all of them.
 	Unclean(ctx context.Context, device, fstype string) (bool, error)
+	// Users lists the processes that keep what is mounted at target from
+	// being unmounted, since they work in a directory there or have a file
+	// open. Those of containers, which have mounts of their own, aren't
+	// among them.
+	Users(ctx context.Context, target string) ([]MountUser, error)
+}
+
+// MountUser is a process with something open on a mount.
+type MountUser struct {
+	PID int `json:"pid"`
+	// Command is the program's name, as the kernel shortens it, and Unit
+	// the systemd unit it runs in, if any.
+	Command string `json:"command"`
+	Unit    string `json:"unit,omitempty"`
+	// Path is the first thing found open: a directory or file.
+	Path string `json:"path"`
 }
 
 // UntouchedOption is the mount option that, with ro, keeps a mount from

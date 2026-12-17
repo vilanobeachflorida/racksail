@@ -246,29 +246,37 @@ func readRecord(ctx context.Context, env *agent.Env, e system.EngineRef, name st
 	return rec, true, nil
 }
 
+// recorded lists the containers of an engine that have a record of their
+// pins.
+func recorded(ctx context.Context, env *agent.Env, e system.EngineRef) ([]string, error) {
+	entries, err := env.System.Files.Beneath(system.AgentStateDir).ReadDir(ctx, path.Join(pinRecords, e.Runtime))
+	if err != nil && !errors.Is(err, system.ErrNotFound) {
+		return nil, err
+	}
+	var names []string
+	for _, entry := range entries {
+		if name, ok := strings.CutSuffix(path.Base(entry.Path), ".json"); ok && system.ValidContainerName(name) {
+			names = append(names, name)
+		}
+	}
+	return names, nil
+}
+
 // restorePins pins the mounts of the server's containers again as the
 // agent starts, since a boot empties system.PinsDir, before the engines
 // start the containers their restart policies say to. A container whose
 // mounts don't pass the checks any more stays unpinned, so its engine
 // can't start it, rather than mount whatever its path names now.
 func restorePins(ctx context.Context, env *agent.Env) error {
-	files := env.System.Files.Beneath(system.AgentStateDir)
 	var errs []error
 	for _, runtime := range []string{system.RuntimeDocker, system.RuntimePodman} {
-		entries, err := files.ReadDir(ctx, path.Join(pinRecords, runtime))
-		if errors.Is(err, system.ErrNotFound) {
-			continue
-		}
+		e := system.EngineRef{Runtime: runtime}
+		names, err := recorded(ctx, env, e)
 		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		e := system.EngineRef{Runtime: runtime}
-		for _, entry := range entries {
-			name, ok := strings.CutSuffix(path.Base(entry.Path), ".json")
-			if !ok || !system.ValidContainerName(name) {
-				continue
-			}
+		for _, name := range names {
 			if err := repin(ctx, env, e, name); err != nil {
 				errs = append(errs, fmt.Errorf("the mounts of the container %s of %s: %w", name, engineName(e), err))
 			}
