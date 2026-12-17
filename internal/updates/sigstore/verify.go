@@ -40,9 +40,6 @@ var (
 // Verify checks that a bundle signs the file whose SHA-256 is digest, as
 // identity, against the trusted root.
 func Verify(root *TrustedRoot, bundle, digest []byte, id Identity) (*Result, error) {
-	if root == nil {
-		return nil, errors.New("there is no trusted root to check the signature against")
-	}
 	if len(digest) != 32 {
 		return nil, errors.New("the file's digest isn't a SHA-256")
 	}
@@ -53,6 +50,16 @@ func Verify(root *TrustedRoot, bundle, digest []byte, id Identity) (*Result, err
 	if b.Digest != nil && !bytes.Equal(b.Digest, digest) {
 		return nil, errors.New("the bundle signs another file")
 	}
+	return b.verify(root, digest, id, func(e Entry) error { return checkBody(e, digest, b.Signature, b.Certificate) })
+}
+
+// verify checks that a bundle's signature is of what has the SHA-256
+// digest, as identity, against the trusted root. records makes sure a log
+// entry records that signature.
+func (b *Bundle) verify(root *TrustedRoot, digest []byte, id Identity, records func(Entry) error) (*Result, error) {
+	if root == nil {
+		return nil, errors.New("there is no trusted root to check the signature against")
+	}
 	cert := b.Certificate
 	if err := verifyFileSignature(cert.PublicKey, digest, b.Signature); err != nil {
 		return nil, fmt.Errorf("the signature doesn't match the file: %w", err)
@@ -60,7 +67,7 @@ func Verify(root *TrustedRoot, bundle, digest []byte, id Identity) (*Result, err
 	var times []time.Time
 	res := &Result{Certificate: cert, LogIndex: -1}
 	for _, e := range b.Entries {
-		at, err := verifyEntry(root, e, digest, b.Signature, cert)
+		at, err := verifyEntry(root, e, records)
 		if err != nil {
 			return nil, fmt.Errorf("the transparency log entry: %w", err)
 		}

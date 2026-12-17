@@ -126,14 +126,23 @@ func b64(field, s string) ([]byte, error) {
 	return v, nil
 }
 
-// ParseBundle reads a bundle that signs a file.
-func ParseBundle(data []byte) (*Bundle, error) {
+// readBundle reads the JSON of a bundle.
+func readBundle(data []byte) (*jsonBundle, error) {
 	var raw jsonBundle
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, fmt.Errorf("reading the signature bundle: %w", err)
 	}
 	if !strings.HasPrefix(raw.MediaType, "application/vnd.dev.sigstore.bundle") {
 		return nil, fmt.Errorf("%q isn't a Sigstore bundle", raw.MediaType)
+	}
+	return &raw, nil
+}
+
+// ParseBundle reads a bundle that signs a file.
+func ParseBundle(data []byte) (*Bundle, error) {
+	raw, err := readBundle(data)
+	if err != nil {
+		return nil, err
 	}
 	if raw.MessageSignature == nil {
 		if len(raw.DSSEEnvelope) > 0 {
@@ -142,7 +151,6 @@ func ParseBundle(data []byte) (*Bundle, error) {
 		return nil, errors.New("the bundle has no signature")
 	}
 	b := &Bundle{MediaType: raw.MediaType}
-	var err error
 	if b.Signature, err = b64("the signature", raw.MessageSignature.Signature); err != nil {
 		return nil, err
 	}
@@ -157,6 +165,15 @@ func ParseBundle(data []byte) (*Bundle, error) {
 			return nil, err
 		}
 	}
+	if err := b.readMaterial(raw); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+// readMaterial reads what proves a bundle's signature: the certificate, the
+// log entries and the timestamps.
+func (b *Bundle) readMaterial(raw *jsonBundle) error {
 	vm := raw.VerificationMaterial
 	var certDER string
 	switch {
@@ -165,44 +182,44 @@ func ParseBundle(data []byte) (*Bundle, error) {
 	case vm.X509CertificateChain != nil && len(vm.X509CertificateChain.Certificates) > 0:
 		certDER = vm.X509CertificateChain.Certificates[0].RawBytes
 	case vm.PublicKey != nil:
-		return nil, errors.New("the bundle is signed with a key rather than a certificate, which identities can't be checked against")
+		return errors.New("the bundle is signed with a key rather than a certificate, which identities can't be checked against")
 	default:
-		return nil, errors.New("the bundle has no signing certificate")
+		return errors.New("the bundle has no signing certificate")
 	}
 	der, err := b64("the certificate", certDER)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if b.Certificate, err = x509.ParseCertificate(der); err != nil {
-		return nil, fmt.Errorf("reading the signing certificate: %w", err)
+		return fmt.Errorf("reading the signing certificate: %w", err)
 	}
 	for i, e := range vm.TlogEntries {
 		entry := Entry{
 			LogIndex: int64(e.LogIndex), Kind: e.KindVersion.Kind, Version: e.KindVersion.Version, IntegratedTime: int64(e.IntegratedTime),
 		}
 		if entry.LogID, err = b64("a log ID", e.LogID.KeyID); err != nil {
-			return nil, err
+			return err
 		}
 		if entry.Body, err = b64("a log entry", e.CanonicalizedBody); err != nil {
-			return nil, err
+			return err
 		}
 		if len(entry.Body) == 0 {
-			return nil, fmt.Errorf("log entry %d has no body", i+1)
+			return fmt.Errorf("log entry %d has no body", i+1)
 		}
 		if p := e.InclusionPromise; p != nil && p.SignedEntryTimestamp != "" {
 			if entry.SET, err = b64("a signed entry timestamp", p.SignedEntryTimestamp); err != nil {
-				return nil, err
+				return err
 			}
 		}
 		if p := e.InclusionProof; p != nil {
 			proof := &InclusionProof{LogIndex: int64(p.LogIndex), TreeSize: int64(p.TreeSize), Checkpoint: p.Checkpoint.Envelope}
 			if proof.RootHash, err = b64("a root hash", p.RootHash); err != nil {
-				return nil, err
+				return err
 			}
 			for _, h := range p.Hashes {
 				v, err := b64("a proof hash", h)
 				if err != nil {
-					return nil, err
+					return err
 				}
 				proof.Hashes = append(proof.Hashes, v)
 			}
@@ -214,10 +231,10 @@ func ParseBundle(data []byte) (*Bundle, error) {
 		for _, ts := range tv.RFC3161Timestamps {
 			v, err := b64("a timestamp", ts.SignedTimestamp)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			b.Timestamps = append(b.Timestamps, v)
 		}
 	}
-	return b, nil
+	return nil
 }

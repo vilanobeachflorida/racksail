@@ -69,6 +69,26 @@ func FuzzVerify(f *testing.F) {
 	})
 }
 
+// The same goes for attestations, whose statements name the files they are
+// about.
+func FuzzVerifyAttestation(f *testing.F) {
+	s, root, id := fuzzSigstore(f)
+	const name = "racksail.tar.gz"
+	f.Add(s.Attest(sigstoretest.Provenance(name, fuzzRelease), id.Subject, id.Issuer, sigstoretest.Options{}))
+	f.Add(s.Attest(sigstoretest.Provenance(name, fuzzRelease), id.Subject, id.Issuer, sigstoretest.Options{RekorV2: true}))
+	f.Add(s.Attest(sigstoretest.Provenance(name, []byte("something else")), id.Subject, id.Issuer, sigstoretest.Options{}))
+	sum := sha256.Sum256(fuzzRelease)
+	f.Fuzz(func(t *testing.T, bundle []byte) {
+		res, err := VerifyAttestation(root, bundle, Provenance, name, sum[:], id)
+		if err != nil {
+			return
+		}
+		if res.Certificate == nil || res.SignedAt.IsZero() {
+			t.Fatalf("verified without a certificate or a time: %+v", res)
+		}
+	})
+}
+
 // Checkpoints are notes the log signs; only one the log signed for the
 // proof's tree passes.
 func FuzzCheckpoint(f *testing.F) {

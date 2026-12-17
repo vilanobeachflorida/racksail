@@ -56,6 +56,49 @@ func verifySignature(key crypto.PublicKey, msg, sig []byte) error {
 	return fmt.Errorf("keys of type %T aren't supported", key)
 }
 
+// sameSignature makes sure the signature a log entry records, in base64, is
+// the bundle's.
+func sameSignature(logged string, sig []byte) error {
+	got, err := base64.StdEncoding.DecodeString(logged)
+	if err != nil || !bytes.Equal(got, sig) {
+		return errors.New("the log entry records another signature")
+	}
+	return nil
+}
+
+// samePEM makes sure the certificate a Rekor v1 entry records, a PEM file
+// in base64, is the bundle's.
+func samePEM(logged string, cert *x509.Certificate) error {
+	data, err := base64.StdEncoding.DecodeString(logged)
+	if err != nil {
+		return errors.New("the log entry's certificate isn't base64")
+	}
+	block, _ := pem.Decode(data)
+	if block == nil || !bytes.Equal(block.Bytes, cert.Raw) {
+		return errors.New("the log entry records another certificate")
+	}
+	return nil
+}
+
+// verifierV2 is what a Rekor v2 entry says a signature is checked with.
+type verifierV2 struct {
+	X509Certificate *struct {
+		RawBytes string `json:"rawBytes"`
+	} `json:"x509Certificate"`
+}
+
+// is makes sure that is the bundle's certificate.
+func (v verifierV2) is(cert *x509.Certificate) error {
+	if v.X509Certificate == nil {
+		return errors.New("the log entry records a key rather than a certificate")
+	}
+	der, err := base64.StdEncoding.DecodeString(v.X509Certificate.RawBytes)
+	if err != nil || !bytes.Equal(der, cert.Raw) {
+		return errors.New("the log entry records another certificate")
+	}
+	return nil
+}
+
 // checkBody makes sure a log entry records this signature of this file by
 // this certificate, and not something else.
 func checkBody(e Entry, digest, sig []byte, cert *x509.Certificate) error {
@@ -88,19 +131,10 @@ func checkBody(e Entry, digest, sig []byte, cert *x509.Certificate) error {
 		if body.Spec.Data.Hash.Algorithm != "sha256" || body.Spec.Data.Hash.Value != hex.EncodeToString(digest) {
 			return errors.New("the log entry records another file")
 		}
-		logged, err := base64.StdEncoding.DecodeString(body.Spec.Signature.Content)
-		if err != nil || !bytes.Equal(logged, sig) {
-			return errors.New("the log entry records another signature")
+		if err := sameSignature(body.Spec.Signature.Content, sig); err != nil {
+			return err
 		}
-		pemData, err := base64.StdEncoding.DecodeString(body.Spec.Signature.PublicKey.Content)
-		if err != nil {
-			return errors.New("the log entry's certificate isn't base64")
-		}
-		block, _ := pem.Decode(pemData)
-		if block == nil || !bytes.Equal(block.Bytes, cert.Raw) {
-			return errors.New("the log entry records another certificate")
-		}
-		return nil
+		return samePEM(body.Spec.Signature.PublicKey.Content, cert)
 	case "hashedrekord 0.0.2":
 		var body struct {
 			APIVersion string `json:"apiVersion"`
@@ -112,12 +146,8 @@ func checkBody(e Entry, digest, sig []byte, cert *x509.Certificate) error {
 						Digest    string `json:"digest"`
 					} `json:"data"`
 					Signature struct {
-						Content  string `json:"content"`
-						Verifier struct {
-							X509Certificate *struct {
-								RawBytes string `json:"rawBytes"`
-							} `json:"x509Certificate"`
-						} `json:"verifier"`
+						Content  string     `json:"content"`
+						Verifier verifierV2 `json:"verifier"`
 					} `json:"signature"`
 				} `json:"hashedRekordV002"`
 			} `json:"spec"`
@@ -133,18 +163,10 @@ func checkBody(e Entry, digest, sig []byte, cert *x509.Certificate) error {
 		if err != nil || spec.Data.Algorithm != "SHA2_256" || !bytes.Equal(logDigest, digest) {
 			return errors.New("the log entry records another file")
 		}
-		logged, err := base64.StdEncoding.DecodeString(spec.Signature.Content)
-		if err != nil || !bytes.Equal(logged, sig) {
-			return errors.New("the log entry records another signature")
+		if err := sameSignature(spec.Signature.Content, sig); err != nil {
+			return err
 		}
-		if spec.Signature.Verifier.X509Certificate == nil {
-			return errors.New("the log entry records a key rather than a certificate")
-		}
-		der, err := base64.StdEncoding.DecodeString(spec.Signature.Verifier.X509Certificate.RawBytes)
-		if err != nil || !bytes.Equal(der, cert.Raw) {
-			return errors.New("the log entry records another certificate")
-		}
-		return nil
+		return spec.Signature.Verifier.is(cert)
 	}
 	return fmt.Errorf("log entries of kind %s %s aren't supported", e.Kind, e.Version)
 }
@@ -275,14 +297,15 @@ func verifyCheckpoint(envelope string, log Log, p *InclusionProof) error {
 	return errors.New("the checkpoint isn't signed by the log")
 }
 
-// verifyEntry checks one log entry and returns the time it vouches for:
-// the time it was logged when the log signed that, or zero.
-func verifyEntry(root *TrustedRoot, e Entry, digest, sig []byte, cert *x509.Certificate) (time.Time, error) {
+// verifyEntry checks one log entry, which records must find to be of the
+// bundle's signature, and returns the time it vouches for: the time it was
+// logged when the log signed that, or zero.
+func verifyEntry(root *TrustedRoot, e Entry, records func(Entry) error) (time.Time, error) {
 	log, ok := findLog(root.TransparencyLogs, e.LogID)
 	if !ok {
 		return time.Time{}, errors.New("the entry is in a log the trusted root doesn't list")
 	}
-	if err := checkBody(e, digest, sig, cert); err != nil {
+	if err := records(e); err != nil {
 		return time.Time{}, err
 	}
 	if e.SET == nil && e.Proof == nil {

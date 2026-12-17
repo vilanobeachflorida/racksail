@@ -1,7 +1,8 @@
 // Package sigstoretest stands in for Sigstore in tests: a certificate
 // authority, transparency logs, a certificate transparency log and a
-// timestamp authority of its own, the trusted root that lists them, and
-// bundles signed the way cosign sign-blob signs.
+// timestamp authority of its own, the trusted root that lists them, bundles
+// signed the way cosign sign-blob signs, and attestations like those of
+// GitHub's builds.
 package sigstoretest
 
 import (
@@ -23,6 +24,7 @@ import (
 	"fmt"
 	"math/big"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 )
@@ -165,45 +167,91 @@ func (s *Sigstore) SignDigest(digest []byte, identity, issuer string, opts Optio
 	key := newKey(elliptic.P256())
 	sig := must(ecdsa.SignASN1(rand.Reader, key, digest))
 	cert := s.certificate(key, identity, issuer, opts)
-	now := time.Now()
-	var entry map[string]any
-	var timestamps []any
+	spec := map[string]any{
+		"data":      map[string]any{"hash": map[string]string{"algorithm": "sha256", "value": hex.EncodeToString(digest)}},
+		"signature": map[string]any{"content": b64(sig), "publicKey": map[string]string{"content": pemCertificate(cert)}},
+	}
 	if opts.RekorV2 {
-		body := must(json.Marshal(map[string]any{
-			"kind": "hashedrekord", "apiVersion": "0.0.2",
-			"spec": map[string]any{"hashedRekordV002": map[string]any{
-				"data": map[string]string{"algorithm": "SHA2_256", "digest": b64(digest)},
-				"signature": map[string]any{"content": b64(sig), "verifier": map[string]any{
-					"x509Certificate": map[string]string{"rawBytes": b64(cert.Raw)}, "keyDetails": "PKIX_ECDSA_P256_SHA_256",
-				}},
-			}},
-		}))
-		entry = s.entry(body, "0.0.2", 0, nil, s.rekor2Key, logID(s.rekor2Key.Public()), "log2.rekor.sigstore.test")
-		timestamps = append(timestamps, map[string]string{"signedTimestamp": b64(s.Timestamp(sig, now))})
-	} else {
-		pemCert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw})
-		body := must(json.Marshal(map[string]any{
-			"apiVersion": "0.0.1", "kind": "hashedrekord",
-			"spec": map[string]any{
-				"data":      map[string]any{"hash": map[string]string{"algorithm": "sha256", "value": hex.EncodeToString(digest)}},
-				"signature": map[string]any{"content": b64(sig), "publicKey": map[string]string{"content": b64(pemCert)}},
-			},
-		}))
-		entry = s.entry(body, "0.0.1", now.Unix(), s.rekorKey, nil, logID(&s.rekorKey.PublicKey), "rekor.sigstore.test")
+		spec = map[string]any{"hashedRekordV002": map[string]any{
+			"data":      map[string]string{"algorithm": "SHA2_256", "digest": b64(digest)},
+			"signature": signatureV2(sig, cert),
+		}}
 	}
-	vm := map[string]any{"certificate": map[string]string{"rawBytes": b64(cert.Raw)}, "tlogEntries": []any{entry}}
-	if timestamps != nil {
-		vm["timestampVerificationData"] = map[string]any{"rfc3161Timestamps": timestamps}
+	return s.bundle("hashedrekord", spec, sig, cert, opts, "messageSignature", map[string]any{
+		"messageDigest": map[string]string{"algorithm": "SHA2_256", "digest": b64(digest)}, "signature": b64(sig),
+	})
+}
+
+// Attest signs a statement about files, such as the provenance of a build,
+// as identity, vouched for by issuer, and returns the bundle.
+func (s *Sigstore) Attest(statement []byte, identity, issuer string, opts Options) []byte {
+	const payloadType = "application/vnd.in-toto+json"
+	key := newKey(elliptic.P256())
+	signed := sha256.Sum256(fmt.Appendf(nil, "DSSEv1 %d %s %d %s", len(payloadType), payloadType, len(statement), statement))
+	sig := must(ecdsa.SignASN1(rand.Reader, key, signed[:]))
+	cert := s.certificate(key, identity, issuer, opts)
+	sum := sha256.Sum256(statement)
+	spec := map[string]any{
+		"payloadHash": map[string]string{"algorithm": "sha256", "value": hex.EncodeToString(sum[:])},
+		"signatures":  []any{map[string]string{"signature": b64(sig), "verifier": pemCertificate(cert)}},
 	}
+	if opts.RekorV2 {
+		spec = map[string]any{"dsseV002": map[string]any{
+			"payloadHash": map[string]string{"algorithm": "SHA2_256", "digest": b64(sum[:])},
+			"signatures":  []any{signatureV2(sig, cert)},
+		}}
+	}
+	return s.bundle("dsse", spec, sig, cert, opts, "dsseEnvelope", map[string]any{
+		"payload": b64(statement), "payloadType": payloadType, "signatures": []any{map[string]string{"sig": b64(sig)}},
+	})
+}
+
+// Provenance is a statement that an identity's build made a file, as
+// GitHub's attestations say it.
+func Provenance(name string, content []byte) []byte {
+	sum := sha256.Sum256(content)
 	return must(json.Marshal(map[string]any{
-		"mediaType":            "application/vnd.dev.sigstore.bundle.v0.3+json",
-		"verificationMaterial": vm,
-		"messageSignature":     map[string]any{"messageDigest": map[string]string{"algorithm": "SHA2_256", "digest": b64(digest)}, "signature": b64(sig)},
+		"_type":         "https://in-toto.io/Statement/v1",
+		"subject":       []any{map[string]any{"name": name, "digest": map[string]string{"sha256": hex.EncodeToString(sum[:])}}},
+		"predicateType": "https://slsa.dev/provenance/v1",
+		"predicate":     map[string]any{"buildDefinition": map[string]any{"buildType": "https://actions.github.io/buildtypes/workflow/v1"}},
 	}))
 }
 
+func pemCertificate(cert *x509.Certificate) string {
+	return b64(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw}))
+}
+
+// signatureV2 is a signature as the second log's entries hold it.
+func signatureV2(sig []byte, cert *x509.Certificate) map[string]any {
+	return map[string]any{"content": b64(sig), "verifier": map[string]any{
+		"x509Certificate": map[string]string{"rawBytes": b64(cert.Raw)}, "keyDetails": "PKIX_ECDSA_P256_SHA_256",
+	}}
+}
+
+// bundle logs a signature in an entry of the given kind and spec, and
+// returns the bundle that holds it with what it signs, under the name the
+// bundle has for that.
+func (s *Sigstore) bundle(kind string, spec map[string]any, sig []byte, cert *x509.Certificate, opts Options, name string, content map[string]any) []byte {
+	now := time.Now()
+	vm := map[string]any{"certificate": map[string]string{"rawBytes": b64(cert.Raw)}}
+	body := func(version string) []byte {
+		return must(json.Marshal(map[string]any{"apiVersion": version, "kind": kind, "spec": spec}))
+	}
+	if opts.RekorV2 {
+		vm["tlogEntries"] = []any{s.entry(body("0.0.2"), kind, "0.0.2", 0, nil, s.rekor2Key, logID(s.rekor2Key.Public()), "log2.rekor.sigstore.test")}
+		vm["timestampVerificationData"] = map[string]any{"rfc3161Timestamps": []any{map[string]string{"signedTimestamp": b64(s.Timestamp(sig, now))}}}
+	} else {
+		vm["tlogEntries"] = []any{s.entry(body("0.0.1"), kind, "0.0.1", now.Unix(), s.rekorKey, nil, logID(&s.rekorKey.PublicKey), "rekor.sigstore.test")}
+	}
+	return must(json.Marshal(map[string]any{
+		"mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json", "verificationMaterial": vm, name: content,
+	}))
+}
+
+// certificate is a signing certificate for an identity, the address of a
+// workflow or a person's email address.
 func (s *Sigstore) certificate(key *ecdsa.PrivateKey, identity, issuer string, opts Options) *x509.Certificate {
-	u := must(url.Parse(identity))
 	start := time.Now().Add(-time.Minute)
 	end := time.Now().Add(10 * time.Minute)
 	if opts.Expired {
@@ -211,9 +259,14 @@ func (s *Sigstore) certificate(key *ecdsa.PrivateKey, identity, issuer string, o
 	}
 	issuerV2 := must(asn1.MarshalWithParams(issuer, "utf8"))
 	tmpl := &x509.Certificate{
-		SerialNumber: serial(), NotBefore: start, NotAfter: end, URIs: []*url.URL{u},
+		SerialNumber: serial(), NotBefore: start, NotAfter: end,
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageCodeSigning},
 		ExtraExtensions: []pkix.Extension{{Id: oidIssuerV1, Value: []byte(issuer)}, {Id: oidIssuerV2, Value: issuerV2}},
+	}
+	if strings.Contains(identity, "://") {
+		tmpl.URIs = []*url.URL{must(url.Parse(identity))}
+	} else {
+		tmpl.EmailAddresses = []string{identity}
 	}
 	if opts.NoSCT {
 		return must(x509.ParseCertificate(must(x509.CreateCertificate(rand.Reader, tmpl, s.CA, &key.PublicKey, s.caKey))))
@@ -250,7 +303,7 @@ func (s *Sigstore) certificate(key *ecdsa.PrivateKey, identity, issuer string, o
 
 // entry logs body in a tree with a few other entries and returns the log
 // entry a bundle carries.
-func (s *Sigstore) entry(body []byte, version string, integrated int64, ecKey *ecdsa.PrivateKey, edKey ed25519.PrivateKey, id []byte, origin string) map[string]any {
+func (s *Sigstore) entry(body []byte, kind, version string, integrated int64, ecKey *ecdsa.PrivateKey, edKey ed25519.PrivateKey, id []byte, origin string) map[string]any {
 	s.mu.Lock()
 	s.index++
 	global := s.index
@@ -277,7 +330,7 @@ func (s *Sigstore) entry(body []byte, version string, integrated int64, ecKey *e
 	envelope := text + "\n— " + origin + " " + b64(append(id[:4:4], noteSig...)) + "\n"
 	e := map[string]any{
 		"logIndex": fmt.Sprint(global), "logId": map[string]string{"keyId": b64(id)},
-		"kindVersion": map[string]string{"kind": "hashedrekord", "version": version},
+		"kindVersion": map[string]string{"kind": kind, "version": version},
 		"inclusionProof": map[string]any{
 			"logIndex": fmt.Sprint(at), "rootHash": b64(root), "treeSize": fmt.Sprint(len(leaves)), "hashes": proof,
 			"checkpoint": map[string]string{"envelope": envelope},
