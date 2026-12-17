@@ -6,8 +6,8 @@
 #
 # It downloads the script from GitHub's latest release, which is Racksail's
 # newest stable release. Until the first one, there is no latest release:
-# download it from the newest nightly build instead, as
-# .../releases/download/<tag>/install.sh, and add --channel nightly to its
+# download it from the newest beta instead, as
+# .../releases/download/<tag>/install.sh, and add --channel beta to its
 # options; https://vilanobeachflorida.github.io/racksail/install/download/
 # gives the tag.
 #

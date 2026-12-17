@@ -20,13 +20,13 @@ packages:
 
 runcmd:
   - [curl, --fail, --silent, --show-error, --location, --proto, "=https", --output, /root/racksail-install.sh, "https://github.com/vilanobeachflorida/racksail/releases/download/<tag>/install.sh"]
-  - [sh, /root/racksail-install.sh, --yes, --channel, nightly, --hostname, panel.example.com]
+  - [sh, /root/racksail-install.sh, --yes, --channel, beta, --hostname, panel.example.com]
   - [rm, -f, /root/racksail-install.sh]
 ```
 
 Change `<tag>` to the newest release's tag, which the [Download page](../download/) shows, and `panel` and `panel.example.com` to the name the panel will have. The install script verifies the release's signatures and checksums before anything runs, as it does when you run it by hand. `--yes` is needed because cloud-init has no terminal to ask on.
 
-Racksail has no stable release yet, so for now the script installs the newest nightly build, with `--channel nightly`. Only the 14 newest nightly builds are kept, so user data that names an older one stops working: take the newest tag when you create a server. Once there is a stable release, `https://github.com/vilanobeachflorida/racksail/releases/latest/download/install.sh` serves the newest stable release's script, and the script installs that release without `--channel`, as the repository's `user-data.yaml` does.
+Racksail has no stable release yet, so for now the script installs the newest beta, with `--channel beta`. Once there is a stable release, `https://github.com/vilanobeachflorida/racksail/releases/latest/download/install.sh` serves the newest stable release's script, and the script installs that release without `--channel`, as the repository's `user-data.yaml` does.
 
 The repository's [packaging/cloud-init](https://github.com/vilanobeachflorida/racksail/tree/main/packaging/cloud-init) directory has user data like this, which downloads the script from the latest release, and two others: one that pins a release, so every server of a fleet gets the same version, and one that installs [through a mirror](../existing-server/#through-a-mirror), for networks that can't reach GitHub or Sigstore.
 

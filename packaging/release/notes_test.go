@@ -132,7 +132,7 @@ func TestNotesLinkToPagesThatExist(t *testing.T) {
 	}
 }
 
-// The notes and the install pages say how many nightly builds are kept,
+// The notes and the Download page say how many nightly builds are kept,
 // which the release workflow decides when it deletes the older ones.
 func TestNightlyBuildsKeptIsTheWorkflows(t *testing.T) {
 	workflow, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "release.yml"))
@@ -145,14 +145,12 @@ func TestNightlyBuildsKeptIsTheWorkflows(t *testing.T) {
 	if !bytes.Contains(workflow, []byte("go run ./packaging/release notes -dir dist -tag \"$TAG\"")) {
 		t.Error("release.yml doesn't write the release notes with the notes command")
 	}
-	for _, page := range []string{"download.mdx", "cloud-images.md"} {
-		data, err := os.ReadFile(filepath.Join("..", "..", "docs", "site", "src", "content", "docs", "install", page))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if want := fmt.Sprintf("Only the %d newest nightly builds are kept", NightlyBuildsKept); !bytes.Contains(data, []byte(want)) {
-			t.Errorf("install/%s doesn't say %q", page, want)
-		}
+	page, err := os.ReadFile(filepath.Join("..", "..", "docs", "site", "src", "content", "docs", "install", "download.mdx"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := fmt.Sprintf("Only the %d newest nightly builds are kept", NightlyBuildsKept); !bytes.Contains(page, []byte(want)) {
+		t.Errorf("install/download.mdx doesn't say %q", want)
 	}
 }
 

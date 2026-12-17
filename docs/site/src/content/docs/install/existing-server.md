@@ -14,10 +14,10 @@ Download the install script from a release, read it, then run it as root. The [D
 ```sh
 curl -fsSLO https://github.com/vilanobeachflorida/racksail/releases/download/<tag>/install.sh
 less install.sh
-sudo sh install.sh --channel nightly
+sudo sh install.sh --channel beta
 ```
 
-Racksail has no stable release yet, only nightly builds, so for now the script needs `--channel nightly`. Once there is a stable release, `https://github.com/vilanobeachflorida/racksail/releases/latest/download/install.sh` serves the newest stable release's script, and `sudo sh install.sh` installs that release.
+Racksail has no stable release yet, so for now the script needs `--channel beta`. Once there is a stable release, `https://github.com/vilanobeachflorida/racksail/releases/latest/download/install.sh` serves the newest stable release's script, and `sudo sh install.sh` installs that release.
 
 The script:
 
@@ -111,7 +111,7 @@ sudo apt update
 sudo apt install ./racksail_1.2.3_amd64.deb
 ```
 
-The package installs the binary as `/usr/bin/racksail`, with shell completions, and starts the agent, the panel and the sockets. An upgrade restarts them, and leaves alone a service you disabled. Removing the package stops them, and installing it again starts them as they were; purging it keeps `/var/lib/racksail` and `/srv/racksail`, which hold the panel's state and your data. A server uses the package or the install script, not both: the install script refuses to run where the package is installed, and the package refuses to install on a server the script set up, whose services run `/usr/local/bin/racksail`.
+The package installs the binary as `/usr/bin/racksail`, with shell completions, and starts the agent, the panel and the sockets. Racksail doesn't update itself on such a server, since its program belongs to the package: install each new release's package the same way. An upgrade restarts them, and leaves alone a service you disabled. Removing the package stops them, and installing it again starts them as they were; purging it keeps `/var/lib/racksail` and `/srv/racksail`, which hold the panel's state and your data. A server uses the package or the install script, not both: the install script refuses to run where the package is installed, and the package refuses to install on a server the script set up, whose services run `/usr/local/bin/racksail`.
 
 ### From your own apt repository
 
@@ -119,4 +119,4 @@ If you keep the package in an apt repository of your own, the package carries te
 
 ## Afterwards
 
-Racksail keeps itself up to date from the panel; see [Updates and release channels](../updates/). The server stays on Debian 13 until you upgrade it from the panel, which snapshots the system first.
+Racksail installs its new releases by itself, unless it came from the Debian package; see [Updates and release channels](../updates/). The server stays on Debian 13 until you upgrade it from the panel, which snapshots the system first.

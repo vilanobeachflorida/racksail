@@ -542,6 +542,9 @@ func TestInstallScriptRefuses(t *testing.T) {
 		{"bad hostname", nil, []string{"--hostname", "Not A Host"}, "1.9.10", "isn't a hostname"},
 		{"bad version", nil, []string{"--version", "latest"}, "1.9.10", "isn't a version"},
 		{"nothing published", func(h *harness) { h.write(filepath.Join(h.files, "releases.json"), "[]\n", 0o644) }, nil, "1.9.10", "no stable release has been published yet\n"},
+		{"no stable release but a beta", func(h *harness) {
+			h.write(filepath.Join(h.files, "releases.json"), `[{"tag_name": "v0.2.0-beta.1.nightly.20261218.60"}, {"tag_name": "v0.2.0-beta.1"}]`+"\n", 0o644)
+		}, nil, "1.9.10", "no stable release has been published yet; run the script with --channel beta for the newest beta\n"},
 		{"only nightly builds published", func(h *harness) {
 			h.write(filepath.Join(h.files, "releases.json"), `[{"tag_name": "catalog"}, {"tag_name": "v0.1.0-alpha.nightly.20261214.55"}]`+"\n", 0o644)
 		}, nil, "1.9.10", "no stable release has been published yet; run the script with --channel nightly for the newest nightly build\n"},

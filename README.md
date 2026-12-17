@@ -71,20 +71,20 @@ Each area is a module. Modules ship in the binary but install nothing, open no p
 
 ## Status
 
-Racksail is in early development, and there is no stable release yet. Nightly builds of `main` are published for testing: try one on a virtual machine or a spare computer, not on a server you depend on. The complete feature list for 1.0 is in [docs/architecture/features.md](docs/architecture/features.md).
+Racksail is in beta, and there is no stable release yet. Try the newest beta on a virtual machine or a spare computer, not on a server you depend on. A server installs new releases by itself at night, and goes back by itself when one doesn't work. Nightly builds of `main` are published too, for testing what comes next. The complete feature list for 1.0 is in [docs/architecture/features.md](docs/architecture/features.md).
 
 ## Download and install
 
-The [Download page](https://vilanobeachflorida.github.io/racksail/install/download/) links to the newest nightly build. Each build is a prerelease on [GitHub Releases](https://github.com/vilanobeachflorida/racksail/releases), tagged like `v0.1.0-alpha.nightly.20261214.55`. Choose the file for where you're installing:
+The [Download page](https://vilanobeachflorida.github.io/racksail/install/download/) links to the newest release. They are all on [GitHub Releases](https://github.com/vilanobeachflorida/racksail/releases): betas are tagged like `v0.2.0-beta.1`, and nightly builds like `v0.2.0-beta.1.nightly.20261218.60`. Choose the file for where you're installing:
 
 | To install on | Download | Then |
 |---|---|---|
 | A new machine or a virtual machine | `racksail-<version>-amd64.iso`, or `-arm64.iso` for Arm | [Install from the ISO](https://vilanobeachflorida.github.io/racksail/install/iso/): it installs Debian 13 with Racksail, and erases the disks you choose |
 | Hardware that needs non-free firmware, such as some network cards, storage controllers and Wi-Fi | `racksail-<version>-<arch>-firmware.iso` | The same, with Debian's non-free firmware added |
 | A USB stick the server runs from, as Unraid does, with every drive bay free for data | `racksail-<version>-amd64-usb.img.xz` | [Run from a USB stick](https://vilanobeachflorida.github.io/racksail/install/usb-stick/): write it to a stick of 8 GB or more, and start the server from it |
-| A fresh Debian 13 server, such as a new VPS | `racksail_<version>_<arch>.deb`, or `install.sh` | [Convert an existing server](https://vilanobeachflorida.github.io/racksail/install/existing-server/) without reinstalling. Until there's a stable release, run `install.sh` with `--channel nightly` |
+| A fresh Debian 13 server, such as a new VPS | `install.sh` | [Convert an existing server](https://vilanobeachflorida.github.io/racksail/install/existing-server/) without reinstalling. Until there's a stable release, run it with `--channel beta`. There's also a Debian package, `racksail_<version>_<arch>.deb`, which doesn't update itself |
 
-Every build also has the `racksail-linux-amd64` and `racksail-linux-arm64` binaries, `SHA256SUMS`, a Sigstore signature for every file, and SBOMs. [Check the download](https://vilanobeachflorida.github.io/racksail/install/iso/#check-the-download) shows how to verify what you downloaded.
+Every release also has the `racksail-linux-amd64` and `racksail-linux-arm64` binaries, `SHA256SUMS`, a Sigstore signature for every file, and SBOMs. [Check the download](https://vilanobeachflorida.github.io/racksail/install/iso/#check-the-download) shows how to verify what you downloaded.
 
 Racksail runs on Debian 13 on amd64 or arm64, and needs at least 1 CPU core, 1 GB of memory and 20 GB of disk; 2 cores, 4 GB and 40 GB are better. [Requirements](https://vilanobeachflorida.github.io/racksail/install/requirements/) has the rest.
 

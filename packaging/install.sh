@@ -8,7 +8,7 @@
 #
 # https://vilanobeachflorida.github.io/racksail/install/download/ gives the
 # newest release's tag. Until the first stable release, run the script with
-# --channel nightly.
+# --channel beta.
 #
 # It checks that the machine runs Debian 13 on amd64 or arm64, downloads the
 # release for it, verifies the release's Sigstore signatures and SHA-256
@@ -261,6 +261,19 @@ newest() {
 	'
 }
 
+# newest_on prints the newest published version a server on a channel takes.
+# It takes releases from that channel and the ones above it: nightly takes
+# everything, beta takes beta and stable.
+newest_on() {
+	case $1 in
+	stable) accept='^v[0-9]+\.[0-9]+\.[0-9]+$' ;;
+	beta) accept='^v[0-9]+\.[0-9]+\.[0-9]+(-(beta|rc)\.[0-9]+)?$' ;;
+	nightly) accept='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' ;;
+	esac
+	grep -o '"tag_name": *"[^"]*"' "$TMP/releases.json" | sed 's/.*"\([^"]*\)"$/\1/' |
+		grep -E "$accept" | newest | sed 's/^v//'
+}
+
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 trap 'exit 130' INT TERM
@@ -268,18 +281,13 @@ trap 'exit 130' INT TERM
 if [ -z "$VERSION" ]; then
 	[ -z "$MIRROR" ] || die "--mirror needs --version, since a mirror can't list releases"
 	fetch "https://api.github.com/repos/$REPOSITORY/releases?per_page=100" "$TMP/releases.json"
-	# A server on a channel takes releases from that channel and the ones
-	# above it: nightly takes everything, beta takes beta and stable.
-	case $CHANNEL in
-	stable) ACCEPT='^v[0-9]+\.[0-9]+\.[0-9]+$' ;;
-	beta) ACCEPT='^v[0-9]+\.[0-9]+\.[0-9]+(-(beta|rc)\.[0-9]+)?$' ;;
-	nightly) ACCEPT='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' ;;
-	esac
-	VERSION=$(grep -o '"tag_name": *"[^"]*"' "$TMP/releases.json" | sed 's/.*"\([^"]*\)"$/\1/' |
-		grep -E "$ACCEPT" | newest | sed 's/^v//') || true
+	VERSION=$(newest_on "$CHANNEL")
 	if [ -z "$VERSION" ]; then
-		# Before the first stable release there are only nightly builds.
-		if [ "$CHANNEL" != nightly ] && grep -Eq '"tag_name": *"v[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.]*nightly' "$TMP/releases.json"; then
+		# Until the first stable release there are betas and nightly builds.
+		if [ "$CHANNEL" = stable ] && [ -n "$(newest_on beta)" ]; then
+			die "no stable release has been published yet; run the script with --channel beta for the newest beta"
+		fi
+		if [ "$CHANNEL" != nightly ] && [ -n "$(newest_on nightly)" ]; then
 			die "no $CHANNEL release has been published yet; run the script with --channel nightly for the newest nightly build"
 		fi
 		die "no $CHANNEL release has been published yet"

@@ -34,10 +34,10 @@ Releases such as `1.2.3+20261222` have nothing but new images for USB sticks: Ra
 
 Releases come on three channels: stable releases, betas and nightly builds; [Updates and release channels](../updates/#channels) says what each is for.
 
-Racksail has no stable release yet, so for now every release is a nightly build, named like `0.1.0-alpha.nightly.20261214.55`. Only the 14 newest nightly builds are kept, so a link to one stops working once 14 newer builds are out. Until the first stable release:
+Racksail has no stable release yet, so for now the newest one to use is a beta, named like `0.2.0-beta.1`. Nightly builds, named like `0.2.0-beta.1.nightly.20261218.60`, have each day's changes. Only the 14 newest nightly builds are kept, so a link to one stops working once 14 newer builds are out. Until the first stable release:
 
-- run the install script with `--channel nightly`, since it installs from the stable channel otherwise
-- a server installed from the ISO follows the channel of the build it was installed from, so one installed from a nightly build keeps getting nightly builds; choose another channel in **Settings → Updates**, or give `channel` in an [answers file](../unattended/)
+- run the install script with `--channel beta`, since it installs from the stable channel otherwise
+- a server installed from the ISO, or started from a USB stick, follows the channel of the release it came with, so one that came with a beta gets the betas after it, and stable releases once there are any; choose another channel in **Settings → Updates**, or give `channel` in an [answers file](../unattended/)
 - `https://github.com/vilanobeachflorida/racksail/releases/latest/download/install.sh`, which serves the newest stable release's install script, doesn't work yet
 
 ## Check a download
@@ -48,11 +48,11 @@ First check that the release workflow signed the checksums, with [cosign](https:
 
 ```sh
 cosign verify-blob --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity https://github.com/vilanobeachflorida/racksail/.github/workflows/release.yml@refs/heads/main \
+  --certificate-identity https://github.com/vilanobeachflorida/racksail/.github/workflows/release.yml@refs/tags/v0.2.0-beta.1 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
 ```
 
-That's the identity of a nightly build, which the workflow signs on `main`. A stable release or a beta is signed at its tag, so its identity ends in the tag instead, such as `release.yml@refs/tags/v1.2.3`.
+That's the identity of the beta `0.2.0-beta.1`: a stable release or a beta is signed at its tag, so its identity ends in the tag. A nightly build is signed on `main`, so its identity ends in `release.yml@refs/heads/main` instead.
 
 Then check your downloads against the checksums:
 

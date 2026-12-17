@@ -15,7 +15,7 @@ Every release has two images for each architecture on [GitHub Releases](https://
 | `racksail-<version>-arm64.iso` | Arm servers and virtual machines with UEFI |
 | `racksail-<version>-<arch>-firmware.iso` | The same, with Debian's non-free firmware added |
 
-Each image is under 2 GiB. Until Racksail's first stable release, every release is a nightly build. A server installed from one follows the nightly channel, so it keeps getting nightly builds; see [Which release](../download/#which-release).
+Each image is under 2 GiB. A server installed from a beta follows the beta channel, so it gets the betas after it, and stable releases once there are any; see [Which release](../download/#which-release).
 
 ### Check the download
 

@@ -18,10 +18,10 @@ Pick the way that fits the machine:
 
   ```sh
   curl -fsSLO https://github.com/vilanobeachflorida/racksail/releases/download/<tag>/install.sh
-  sudo sh install.sh --channel nightly
+  sudo sh install.sh --channel beta
   ```
 
-  Until Racksail's first stable release, every release is a nightly build, so the script needs `--channel nightly`.
+  Until Racksail's first stable release, the newest one is a beta, so the script needs `--channel beta`.
 
 - **A new cloud server**: give it [cloud-init user data](../../install/cloud-images/) that runs the conversion on its first boot.
 
