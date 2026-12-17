@@ -402,7 +402,9 @@ function Import() {
       .map((c) => c.fsType)
       .filter((t): t is string => fileSystems.has(t ?? ""));
     launch(
-      intl.formatMessage(m("storage.import.disksTitle")),
+      intl.formatMessage(m("storage.import.disksTitle"), {
+        count: chosenData.length + chosenParity.length,
+      }),
       nameForDisks(chosenData.map((c) => disksBySerial.get(c.members?.[0]?.serial ?? ""))),
       false,
       (name, inner) => ({
