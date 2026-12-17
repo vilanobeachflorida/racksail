@@ -196,6 +196,7 @@ func (u *Updater) Check(ctx context.Context) (CheckOutput, error) {
 	}
 	avail, err := u.find(ctx, s.Spec)
 	now := u.opts.Now().UTC()
+	found := false
 	serr := u.setStatus(ctx, func(st *SettingsStatus) {
 		st.Running, st.CheckedAt = u.opts.Build.Version, &now
 		st.CheckError = ""
@@ -203,20 +204,26 @@ func (u *Updater) Check(ctx context.Context) (CheckOutput, error) {
 			st.CheckError = reasonOf(err)
 			return
 		}
-		if avail != nil && (st.Available == nil || st.Available.Tag != avail.Tag) && u.opts.Events != nil {
-			data, _ := json.Marshal(avail)
-			u.opts.Events.Publish(ctx, events.Event{
-				Type: EventFound.Name, Severity: EventFound.Severity, Scope: store.ServerScope(), Kind: Kind.Name(), Subject: s.ID,
-				Actor: systemActor, Message: "Racksail " + avail.Version + " is available.", Data: data,
-			})
-		}
+		found = avail != nil && (st.Available == nil || st.Available.Tag != avail.Tag)
 		st.Available = avail
 	})
 	if err != nil {
 		return out, err
 	}
 	out.Available = avail
-	return out, serr
+	if serr != nil {
+		return out, serr
+	}
+	// The timeline is in the same database as the status, which takes one
+	// write at a time, so the event waits until the status is written.
+	if found && u.opts.Events != nil {
+		data, _ := json.Marshal(avail)
+		u.opts.Events.Publish(ctx, events.Event{
+			Type: EventFound.Name, Severity: EventFound.Severity, Scope: store.ServerScope(), Kind: Kind.Name(), Subject: s.ID,
+			Actor: systemActor, Message: "Racksail " + avail.Version + " is available.", Data: data,
+		})
+	}
+	return out, nil
 }
 
 // find returns the newest release on the channel newer than the running

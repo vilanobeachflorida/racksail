@@ -300,6 +300,7 @@ func (m *Module) checkName(ctx context.Context, id store.ID) (CheckOutput, error
 	}
 	st := obj.Status
 	checkErr := err
+	nowBehind := false
 	if err := m.updateStatus(ctx, obj.ID, func(r *store.Resource) error {
 		o, err := DynamicDNS.Decode(r)
 		if err != nil {
@@ -310,7 +311,7 @@ func (m *Module) checkName(ctx context.Context, id store.ID) (CheckOutput, error
 			o.Status.ChangedAt = now
 		}
 		o.Status.IPv4, o.Status.IPv6 = v4, v6
-		wasCarrier := o.Status.CarrierNAT
+		nowBehind = carrier && !o.Status.CarrierNAT
 		o.Status.CarrierNAT = carrier
 		// The status says how the check went, so a provider that refused
 		// the new address leaves the name degraded rather than current.
@@ -323,15 +324,15 @@ func (m *Module) checkName(ctx context.Context, id store.ID) (CheckOutput, error
 			}
 		}
 		published(&o.Status, o.Generation, statusErr, now)
-		if carrier && !wasCarrier {
-			publish(ctx, svc, events.Event{
-				Type: EventCarrierNAT, Severity: events.SeverityWarning, Subject: obj.ID, Kind: DynamicDNS.Name(), Scope: obj.Scope, Actor: actor(),
-				Message: "The internet connection is behind the carrier's own NAT, so " + obj.Spec.Name + " can't reach this server.",
-			}, AddressData{Name: obj.Spec.Name})
-		}
 		return encodeStatus(r, o.Status)
 	}); err != nil {
 		return out, err
+	}
+	if nowBehind {
+		publish(ctx, svc, events.Event{
+			Type: EventCarrierNAT, Severity: events.SeverityWarning, Subject: obj.ID, Kind: DynamicDNS.Name(), Scope: obj.Scope, Actor: actor(),
+			Message: "The internet connection is behind the carrier's own NAT, so " + obj.Spec.Name + " can't reach this server.",
+		}, AddressData{Name: obj.Spec.Name})
 	}
 	data := AddressData{Name: obj.Spec.Name, IPv4: v4, IPv6: v6, Was4: st.IPv4, Was6: st.IPv6}
 	switch {

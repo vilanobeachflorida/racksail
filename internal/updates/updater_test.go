@@ -255,9 +255,21 @@ func newServerOn(t *testing.T, g *github, machine *sim.Machine, version string, 
 		t.Fatal(err)
 	}
 	s.hooks.DeclareKind(Kind)
-	st := store.NewMemory(kinds)
+	// The settings and the timeline share one database, as on a server,
+	// where a write of one waits for a write of the other.
+	db, err := store.OpenDB(ctx, filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	st, err := store.NewSQLite(ctx, db, kinds)
+	if err != nil {
+		t.Fatal(err)
+	}
 	s.store = st
-	s.log = events.NewMemory(1000)
+	if s.log, err = events.NewSQL(ctx, db, events.Options{}); err != nil {
+		t.Fatal(err)
+	}
 	s.jobs = jobs.NewMemory(ctx, jobs.MemoryOptions{Workers: 2, Log: log})
 	t.Cleanup(func() { s.jobs.Stop(context.Background()) })
 	key, _ := secrets.NewKey()
@@ -270,7 +282,6 @@ func newServerOn(t *testing.T, g *github, machine *sim.Machine, version string, 
 		},
 	}
 	hookRunner := &hooks.Runner{Registry: s.hooks, Events: s.log, Audit: s.log, Log: log}
-	var err error
 	s.engine, err = changeset.NewEngine(changeset.Options{
 		Store: st, Kinds: kinds, Runner: runner, Jobs: s.jobs, Events: s.log, Audit: s.log, Secrets: vault,
 		Hooks: hookRunner, Authorizer: auth.NewRoleAuthorizer(nil), Log: log,
@@ -285,7 +296,7 @@ func newServerOn(t *testing.T, g *github, machine *sim.Machine, version string, 
 		},
 		Backup: func(ctx context.Context, dest string) error {
 			s.backups = append(s.backups, dest)
-			return os.WriteFile(dest, []byte("database"), 0o600)
+			return db.CopyTo(ctx, dest)
 		},
 		Health: func(ctx context.Context) error { return nil },
 		Build:  BuildInfo{Version: version, Channel: "stable"}, Arch: "amd64", Logger: log, ConfirmWithin: 200 * time.Millisecond,
