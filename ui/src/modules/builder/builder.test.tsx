@@ -172,6 +172,27 @@ describe("the build form's logic", () => {
     expect(changeVersion(pinned, older, "8.5.11").draft.version).toBe("8.5.11");
   });
 
+  it("follows the major version of Node.js", () => {
+    const node: Offer[] = [
+      {
+        runtime: "node",
+        title: "Node.js",
+        versions: [
+          { version: "22.23.3", line: "22", debian: "trixie", latest: true },
+          { version: "24.22.0", line: "24", debian: "trixie" },
+          { version: "24.24.0", line: "24", debian: "trixie", latest: true },
+        ],
+      },
+    ];
+    expect(versionsOf(node, "node").map((v) => v.version)).toEqual(["24.24.0", "22.23.3"]);
+    const draft = newDraft(node, "node");
+    expect(draft.version).toBe("24");
+    expect(versionOf(node, "node", "24")?.version).toBe("24.24.0");
+    expect(followLine(draft, node, false).version).toBe("24.24.0");
+    // One that names the minor version stays on it.
+    expect(versionOf(node, "node", "24.22")?.version).toBe("24.22.0");
+  });
+
   it("brings what an extension needs along, with default releases", () => {
     const v = versionOf(offers, "php", "7.4.33");
     if (!v) {

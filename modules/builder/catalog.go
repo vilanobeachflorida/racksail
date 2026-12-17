@@ -54,8 +54,16 @@ type Release struct {
 	EndOfLife bool
 }
 
-// Line is the release's major and minor version, such as 8.4.
-func (r Release) Line() string { return versionLine(r.Version) }
+// Line is what upstream keeps fixing with one release after another: the
+// major and minor version, such as 8.4, and for Node.js the major version,
+// such as 24.
+func (r Release) Line() string {
+	if r.Runtime == Node {
+		major, _, _ := strings.Cut(r.Version, ".")
+		return major
+	}
+	return versionLine(r.Version)
+}
 
 // DebianRelease is a release of Debian that build roots are made from.
 type DebianRelease struct {
@@ -303,24 +311,31 @@ func LookupRelease(runtime, version string) (Release, bool) {
 // release itself for an exact version, and the newest of the line for a
 // line such as 8.4.
 func ResolveRelease(runtime, version string) (Release, bool) {
-	if IsLine(version) {
+	if IsLine(runtime, version) {
 		return LatestRelease(runtime, version)
 	}
 	return LookupRelease(runtime, version)
 }
 
-var lineOnly = lazyregexp.New(`^[0-9]+\.[0-9]+$`)
+var (
+	lineOnly  = lazyregexp.New(`^[0-9]+\.[0-9]+$`)
+	majorOnly = lazyregexp.New(`^[0-9]+$`)
+)
 
-// IsLine reports whether a version names a line, such as 8.4, rather than
-// a release.
-func IsLine(version string) bool { return lineOnly.MatchString(version) }
+// IsLine reports whether a version of a runtime names a line, such as 8.4,
+// rather than a release. For Node.js that is a major version, such as 24;
+// recipes may also name one with its minor version, such as 24.22, and stay
+// on that.
+func IsLine(runtime, version string) bool {
+	return lineOnly.MatchString(version) || runtime == Node && majorOnly.MatchString(version)
+}
 
 // LatestRelease returns the newest release of a runtime line, such as 8.4.
 func LatestRelease(runtime, line string) (Release, bool) {
 	var best Release
 	found := false
 	for _, r := range data().releases[runtime] {
-		if r.Line() == line && (!found || compareVersions(r.Version, best.Version) > 0) {
+		if (r.Line() == line || versionLine(r.Version) == line) && (!found || compareVersions(r.Version, best.Version) > 0) {
 			best, found = r, true
 		}
 	}

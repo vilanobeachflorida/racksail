@@ -294,7 +294,7 @@ func recipeProblems(s RecipeSpec) []i18n.FieldError {
 	if !slices.Contains(runtimeNames, s.Runtime) {
 		return []i18n.FieldError{i18n.Field("spec.runtime", i18n.ErrBadValue, "reason", "use php, node, python or ruby")}
 	}
-	if !exactVersion.MatchString(s.Version) && !IsLine(s.Version) {
+	if !exactVersion.MatchString(s.Version) && !IsLine(s.Runtime, s.Version) {
 		example := LatestReleases(s.Runtime)
 		latest := example[len(example)-1]
 		return append(fields, i18n.Field("spec.version", ErrVersionForm, "example", latest.Version, "line", latest.Line()))

@@ -73,8 +73,8 @@ func siteRuntimeRef(spec SiteSpec) string {
 var majorOnly = lazyregexp.New(`^[0-9]+$`)
 
 // offeredVersion is what the builder offers of a version a site names: the
-// release it names, or the newest of a line. A Node.js line, such as 24,
-// is the builder's newest line of that major version.
+// release it names, or the newest of a line, such as 8.4, or 24 for
+// Node.js.
 func offeredVersion(offers []capabilities.RuntimeOffer, runtime, version string) (capabilities.RuntimeVersion, bool) {
 	var best capabilities.RuntimeVersion
 	found := false
@@ -86,8 +86,7 @@ func offeredVersion(offers []capabilities.RuntimeOffer, runtime, version string)
 			switch {
 			case v.Version == version:
 				return v, true
-			case v.Line == version && v.Latest,
-				majorOnly.MatchString(version) && strings.HasPrefix(v.Version, version+".") && (!found || newerVersion(v.Version, best.Version)):
+			case strings.HasPrefix(v.Version, version+".") && (!found || newerVersion(v.Version, best.Version)):
 				best, found = v, true
 			}
 		}
@@ -109,9 +108,9 @@ func newerVersion(a, b string) bool {
 	return len(pa) > len(pb)
 }
 
-// buildRecipe is the recipe of a site's runtime: its version, a Node.js
-// major line as the builder's newest line of it, and for PHP the usual
-// extensions its version has with those the site asks for.
+// buildRecipe is the recipe of a site's runtime: its version, a major one
+// as the builder's newest line of it, and for PHP the usual extensions its
+// version has with those the site asks for.
 func buildRecipe(offers []capabilities.RuntimeOffer, spec SiteSpec) capabilities.RuntimeRecipe {
 	name := runtimeNameOf(spec)
 	r := capabilities.RuntimeRecipe{Runtime: name, Version: spec.Runtime.Version}

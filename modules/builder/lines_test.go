@@ -69,6 +69,52 @@ func TestLinesFollowTheirNewestRelease(t *testing.T) {
 	}
 }
 
+// A line of Node.js is a major version, whose newest release is the one
+// that's offered and built ahead. A recipe that names the minor version, too,
+// stays on that.
+func TestALineOfNodeIsAMajorVersion(t *testing.T) {
+	saved := slices.Clone(nodeReleases)
+	t.Cleanup(func() {
+		nodeReleases = saved
+		resetCatalog()
+	})
+	next := nodeReleases[0]
+	if next.Version != "18.20.8" {
+		t.Fatalf("the first release of Node.js is %s", next.Version)
+	}
+	next.Version = "18.21.0"
+	nodeReleases = append(nodeReleases, next)
+	resetCatalog()
+
+	for version, want := range map[string]string{"18": "18.21.0", "18.20": "18.20.8", "18.20.8": "18.20.8"} {
+		if rel, _ := ResolveRelease(Node, version); rel.Version != want {
+			t.Errorf("Node.js %s is %s, want %s", version, rel.Version, want)
+		}
+		if problems := recipeProblems(RecipeSpec{Runtime: Node, Version: version}); len(problems) > 0 {
+			t.Errorf("a recipe of Node.js %s: %+v", version, problems)
+		}
+	}
+	majors := map[string]int{}
+	for _, rel := range LatestReleases(Node) {
+		majors[rel.Line()]++
+		if rel.Version == "18.20.8" {
+			t.Error("18.20.8 is offered beside 18.21.0")
+		}
+	}
+	for line, n := range majors {
+		if n != 1 {
+			t.Errorf("%d releases of Node.js %s are offered", n, line)
+		}
+	}
+	for _, offer := range Offers() {
+		for _, v := range offer.Versions {
+			if offer.Runtime == Node && strings.HasPrefix(v.Version, "18.") && (v.Line != "18" || v.Latest != (v.Version == "18.21.0")) {
+				t.Errorf("the offer of Node.js 18: %+v", v)
+			}
+		}
+	}
+}
+
 // A build in use stays in use when the tables no longer have its
 // release, as after going back to an older Racksail: the recipe says it
 // can't be built again, and the cleanup keeps its build.

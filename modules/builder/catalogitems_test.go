@@ -202,7 +202,7 @@ func renderBuildItem(t *testing.T, rel Release) string {
 		t.Fatal(err)
 	}
 	deb, _ := Debian(rel.Debian)
-	title := runtimeTitles[rel.Runtime] + " " + itemLine(rel)
+	title := runtimeTitles[rel.Runtime] + " " + rel.Line()
 	with := ""
 	if slices.Contains(c.Flags, "yjit") {
 		with = " with the YJIT just-in-time compiler"
@@ -269,18 +269,7 @@ func builderLines(t *testing.T) []Release {
 }
 
 func itemID(rel Release) string {
-	return rel.Runtime + "-" + strings.ReplaceAll(itemLine(rel), ".", "-")
-}
-
-// itemLine is the line a release's item is for, as sites name it: the
-// major version for Node.js, whose even majors are its lines, and the
-// minor version for the others.
-func itemLine(rel Release) string {
-	if rel.Runtime == Node {
-		major, _, _ := strings.Cut(rel.Version, ".")
-		return major
-	}
-	return rel.Line()
+	return rel.Runtime + "-" + strings.ReplaceAll(rel.Line(), ".", "-")
 }
 
 func renderItem(t *testing.T, rel Release) (recipe, icon string) {
@@ -357,9 +346,9 @@ func TestTheTablesMarkTheLinesTheItemsSayEnded(t *testing.T) {
 	for _, rel := range builderLines(t) {
 		ended, day := lineEnd(t, rel)
 		for _, r := range Releases(rel.Runtime) {
-			if itemLine(r) == itemLine(rel) && r.EndOfLife != ended {
+			if r.Line() == rel.Line() && r.EndOfLife != ended {
 				t.Errorf("as of %s, %s %s reached its end of life on %s: %v, but the builder's tables mark %s end of life: %v",
-					recipestest.ItemsAsOf, runtimeTitles[rel.Runtime], itemLine(rel), day, ended, r.Version, r.EndOfLife)
+					recipestest.ItemsAsOf, runtimeTitles[rel.Runtime], rel.Line(), day, ended, r.Version, r.EndOfLife)
 			}
 		}
 	}

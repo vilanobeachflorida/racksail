@@ -19,8 +19,11 @@ export interface Draft {
   ini: { key: string; value: string }[];
 }
 
-/** Whether a recipe's version names a line, such as 8.4, which follows its newest release. */
-export const isLine = (version: string) => /^[0-9]+\.[0-9]+$/.test(version);
+/**
+ * Whether a recipe's version names a line, such as 8.4, or 24 for Node.js,
+ * which follows its newest release.
+ */
+export const isLine = (version: string) => /^[0-9]+(\.[0-9]+)?$/.test(version);
 
 /** The newest release of each line of a runtime the builder offers, newest first. */
 export function versionsOf(offers: readonly Offer[], runtime: Runtime): RuntimeVersion[] {
@@ -39,7 +42,8 @@ export function versionOf(
 ): RuntimeVersion | undefined {
   const all = offers.find((o) => o.runtime === runtime)?.versions ?? [];
   if (isLine(version)) {
-    const line = all.filter((v) => v.line === version);
+    // Recipes for Node.js may name a line with its minor version, too.
+    const line = all.filter((v) => v.line === version || v.version.startsWith(`${version}.`));
     return line.find((v) => v.latest) ?? line[line.length - 1];
   }
   return all.find((v) => v.version === version);

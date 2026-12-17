@@ -12,7 +12,7 @@ The builder is in no profile. It needs the web hosting module, and while web hos
 A recipe says what to build:
 
 - the **runtime**: PHP, Node.js, Python or Ruby
-- its **version**: a release, such as `8.4.26`, which the recipe stays on, or a line, such as `8.4`, which follows the line's newest release. When an update of Racksail brings a new release of the line, the recipe moves to it as it would for any change of yours, and back if the new build's checks fail
+- its **version**: a release, such as `8.4.26`, which the recipe stays on, or a line, such as `8.4`, or `24` for Node.js, which follows the line's newest release. When an update of Racksail brings a new release of the line, the recipe moves to it as it would for any change of yours, and back if the new build's checks fail
 - for PHP, the **extensions** to build in, besides those every build has (`ctype`, `json`, `pdo_sqlite`, `openssl`, `zlib` and the other defaults). Extensions from PECL, such as `redis` or `imagick`, come with a release; the builder picks the newest one that supports the PHP version, and you can choose another where it offers more than one
 - **build options**, such as a thread-safe PHP (`zts`), Argon2 password hashing (`argon2`), Python's profile-guided optimization (`optimizations`) or Ruby's YJIT (`yjit`)
 - for PHP, **php.ini defaults** the build carries in its own `php.ini`, such as `memory_limit`. They apply where PHP reads the build's `php.ini`: the `php` command and other commands run from the build, and modules that run the build as it is. A site's PHP-FPM reads only the site's `php.ini`, which web hosting writes from the site's settings, so set what a site needs there; the defaults don't reach it

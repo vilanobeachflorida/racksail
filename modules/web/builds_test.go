@@ -65,9 +65,9 @@ func TestValidateBuilderSites(t *testing.T) {
 	}
 }
 
-// What a site asks the builder for: its version, a Node.js major line as
-// the builder's newest line of it, and for PHP the extensions every PHP
-// site gets where its version has them, with its own.
+// What a site asks the builder for: its version, a major one as the
+// builder's newest line of it, and for PHP the extensions every PHP site
+// gets where its version has them, with its own.
 func TestBuildRecipes(t *testing.T) {
 	offers := []capabilities.RuntimeOffer{
 		{Runtime: "php", Versions: []capabilities.RuntimeVersion{
@@ -80,7 +80,7 @@ func TestBuildRecipes(t *testing.T) {
 			}},
 		}},
 		{Runtime: "node", Versions: []capabilities.RuntimeVersion{
-			{Version: "22.21.1", Line: "22.21", Latest: true}, {Version: "24.10.0", Line: "24.10", Latest: true}, {Version: "24.11.1", Line: "24.11", Latest: true},
+			{Version: "22.21.1", Line: "22", Latest: true}, {Version: "24.10.0", Line: "24"}, {Version: "24.11.1", Line: "24", Latest: true},
 		}},
 	}
 	names := func(r capabilities.RuntimeRecipe) []string {
@@ -100,7 +100,7 @@ func TestBuildRecipes(t *testing.T) {
 		t.Errorf("PHP 5.6 asks for %v", names(r))
 	}
 	node := SiteSpec{Name: "app", Stack: StackNode, Runtime: RuntimeRef{Version: "24", Builder: true}}
-	if r := buildRecipe(offers, node); r.Runtime != "node" || r.Version != "24.11" || len(r.Extensions) != 0 {
+	if r := buildRecipe(offers, node); r.Runtime != "node" || r.Version != "24" || len(r.Extensions) != 0 {
 		t.Errorf("Node.js 24: %+v", r)
 	}
 	node.Runtime.Version = "24.10.0"
