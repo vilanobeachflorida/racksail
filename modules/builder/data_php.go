@@ -209,7 +209,10 @@ var phpExtensions = []Extension{
 	}},
 	{Name: "opentelemetry", Summary: "OpenTelemetry auto-instrumentation", Builds: []ExtensionBuild{
 		peclBuild("8.0", "8.0", pecl("opentelemetry", "1.1.3", "8371225bbc4dbd6ba3e966b1588c22c81c6a87fcbece64cd2b3294cc03b2885d", 32071), nil),
-		peclBuild("8.1", "", pecl("opentelemetry", "1.4.2", "a355329259f373c5c7327e66310481726cfabac50cb5483eba000bec791d5017", 34310), nil),
+		{From: "8.1", PECL: []PECLRelease{
+			pecl("opentelemetry", "1.5.0", "796676e071b2c6502c4dbdacccd1a2b29e12bf81d5d514b7ba85ce37de232073", 53570),
+			pecl("opentelemetry", "1.4.2", "a355329259f373c5c7327e66310481726cfabac50cb5483eba000bec791d5017", 34310),
+		}},
 	}},
 	{Name: "pcntl", Summary: "Process control, for command-line workers", Builds: []ExtensionBuild{bundled("5.4", "", []string{"--enable-pcntl"})}},
 	{Name: "pcov", Summary: "Code coverage for tests", Builds: []ExtensionBuild{
