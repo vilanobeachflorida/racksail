@@ -59718,8 +59718,12 @@
       "SMARTAttribute": {
         "additionalProperties": false,
         "properties": {
+          "failedInPast": {
+            "description": "Whether the attribute was past its threshold at some time, though it isn't now",
+            "type": "boolean"
+          },
           "failing": {
-            "description": "Whether the attribute is past its threshold",
+            "description": "Whether the attribute is past its threshold now",
             "type": "boolean"
           },
           "id": {
@@ -59730,6 +59734,10 @@
           "name": {
             "description": "The attribute's name",
             "type": "string"
+          },
+          "preFailure": {
+            "description": "Whether the attribute warns of a coming failure when past its threshold, rather than of age or wear",
+            "type": "boolean"
           },
           "raw": {
             "description": "The raw value the disk counts, such as sectors or hours",

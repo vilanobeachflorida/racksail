@@ -217,11 +217,8 @@ func diskHealth(rep system.SMARTReport, spec DiskSpec, set SettingsSpec) (string
 	if rep.PercentageUsed >= 90 {
 		warning = append(warning, "worn")
 	}
-	for _, a := range rep.Attributes {
-		if a.Failing {
-			failing = append(failing, "attribute_failing")
-			break
-		}
+	if slices.ContainsFunc(rep.Attributes, func(a system.SMARTAttribute) bool { return a.Failing }) {
+		failing = append(failing, "attribute_failing")
 	}
 	warn, crit := spec.TemperatureWarnC, spec.TemperatureCritC
 	if warn == 0 {
@@ -236,6 +233,14 @@ func diskHealth(rep system.SMARTReport, spec DiskSpec, set SettingsSpec) (string
 	case rep.TemperatureC >= warn && warn > 0:
 		warning = append(warning, "temperature")
 	}
+	// An attribute that was past its threshold only in the past is a
+	// warning if it is a pre-failure one, as the disk once looked about to
+	// fail, and comes after what is wrong now. An old-age one, such as the
+	// airflow temperature a disk once reached on a hot day, isn't a problem
+	// by itself.
+	if slices.ContainsFunc(rep.Attributes, func(a system.SMARTAttribute) bool { return a.FailedInPast && a.PreFailure }) {
+		warning = append(warning, "attribute_failed_in_past")
+	}
 	switch {
 	case len(failing) > 0:
 		return HealthFailing, append(failing, warning...)
@@ -247,19 +252,20 @@ func diskHealth(rep system.SMARTReport, spec DiskSpec, set SettingsSpec) (string
 
 // problemMessages say what a disk's problems are, in English.
 var problemMessages = map[string]string{
-	"missing":               "The disk isn't in the server.",
-	"no_smart":              "The disk doesn't report its health.",
-	"smart_failed":          "The disk says it is failing.",
-	"self_test_failed":      "The disk's latest self-test failed.",
-	"reallocated_sectors":   "The disk moved sectors that failed.",
-	"pending_sectors":       "The disk has sectors it couldn't read.",
-	"nvme_critical_warning": "The disk reports a critical warning.",
-	"media_errors":          "The disk had errors reading or writing.",
-	"worn":                  "The disk is nearly worn out.",
-	"attribute_failing":     "A health attribute of the disk is past its limit.",
-	"temperature_critical":  "The disk is too hot.",
-	"temperature":           "The disk runs hot.",
-	"burn_in_failed":        "The disk failed its burn-in test.",
+	"missing":                  "The disk isn't in the server.",
+	"no_smart":                 "The disk doesn't report its health.",
+	"smart_failed":             "The disk says it is failing.",
+	"self_test_failed":         "The disk's latest self-test failed.",
+	"reallocated_sectors":      "The disk moved sectors that failed.",
+	"pending_sectors":          "The disk has sectors it couldn't read.",
+	"nvme_critical_warning":    "The disk reports a critical warning.",
+	"media_errors":             "The disk had errors reading or writing.",
+	"worn":                     "The disk is nearly worn out.",
+	"attribute_failing":        "A health attribute of the disk is past its limit now.",
+	"attribute_failed_in_past": "A health attribute of the disk that warns of failure reached its limit in the past.",
+	"temperature_critical":     "The disk is too hot.",
+	"temperature":              "The disk runs hot.",
+	"burn_in_failed":           "The disk failed its burn-in test.",
 }
 
 func problemsMessage(st DiskStatus) string {

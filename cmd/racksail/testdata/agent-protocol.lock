@@ -1,6 +1,6 @@
 # The agent protocol as a panel calls it, recorded at its version by
 # go test ./cmd/racksail -run TestAgentProtocolVersion -update
-version 4.5.0
+version 4.6.0
 GET /v1/events in
 GET /v1/events out by drift drift.kind! drift.owner drift.reason! drift.target! fingerprint message time! token type! undone
 GET /v1/health in
@@ -78,7 +78,7 @@ POST /v1/ops/DialMail out connected! duration! error greeting remote
 POST /v1/ops/DisableUnits in ?Racksail-Owner ?check ifPresent names! now
 POST /v1/ops/DisableUnits out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/DiskHealth in ?Racksail-Owner ?check name!
-POST /v1/ops/DiskHealth out attributes attributes[].failing! attributes[].id! attributes[].name! attributes[].raw! attributes[].threshold! attributes[].value! attributes[].worst! availableSpare criticalWarning dataReadBytes dataWrittenBytes firmware healthy! mediaErrors model pendingSectors percentageUsed powerCycles powerOnHours protocol reallocatedSectors selfTest selfTest.lifetimeHours selfTest.remainingPercent selfTest.status! selfTest.type serial supported! temperatureC unsafeShutdowns
+POST /v1/ops/DiskHealth out attributes attributes[].failedInPast attributes[].failing! attributes[].id! attributes[].name! attributes[].preFailure attributes[].raw! attributes[].threshold! attributes[].value! attributes[].worst! availableSpare criticalWarning dataReadBytes dataWrittenBytes firmware healthy! mediaErrors model pendingSectors percentageUsed powerCycles powerOnHours protocol reallocatedSectors selfTest selfTest.lifetimeHours selfTest.remainingPercent selfTest.status! selfTest.type serial supported! temperatureC unsafeShutdowns
 POST /v1/ops/EdgeRequest in ?Racksail-Owner ?check body method! path!
 POST /v1/ops/EdgeRequest out body status!
 POST /v1/ops/EnableUnits in ?Racksail-Owner ?check ifPresent names! now
@@ -222,7 +222,7 @@ POST /v1/ops/PutPanelCopy out changed! effects effects[].action! effects[].contr
 POST /v1/ops/QueryPackages in ?Racksail-Owner ?check installedOnly names!
 POST /v1/ops/QueryPackages out candidates! candidates[].arch candidates[].downloadBytes candidates[].installedBytes candidates[].name! candidates[].origin candidates[].version! installed! installed[].arch installed[].downloadBytes installed[].installedBytes installed[].name! installed[].origin installed[].version!
 POST /v1/ops/ReadDiskState in ?Racksail-Owner ?check name!
-POST /v1/ops/ReadDiskState out power! smart smart.attributes smart.attributes[].failing! smart.attributes[].id! smart.attributes[].name! smart.attributes[].raw! smart.attributes[].threshold! smart.attributes[].value! smart.attributes[].worst! smart.availableSpare smart.criticalWarning smart.dataReadBytes smart.dataWrittenBytes smart.firmware smart.healthy! smart.mediaErrors smart.model smart.pendingSectors smart.percentageUsed smart.powerCycles smart.powerOnHours smart.protocol smart.reallocatedSectors smart.selfTest smart.selfTest.lifetimeHours smart.selfTest.remainingPercent smart.selfTest.status! smart.selfTest.type smart.serial smart.supported! smart.temperatureC smart.unsafeShutdowns
+POST /v1/ops/ReadDiskState out power! smart smart.attributes smart.attributes[].failedInPast smart.attributes[].failing! smart.attributes[].id! smart.attributes[].name! smart.attributes[].preFailure smart.attributes[].raw! smart.attributes[].threshold! smart.attributes[].value! smart.attributes[].worst! smart.availableSpare smart.criticalWarning smart.dataReadBytes smart.dataWrittenBytes smart.firmware smart.healthy! smart.mediaErrors smart.model smart.pendingSectors smart.percentageUsed smart.powerCycles smart.powerOnHours smart.protocol smart.reallocatedSectors smart.selfTest smart.selfTest.lifetimeHours smart.selfTest.remainingPercent smart.selfTest.status! smart.selfTest.type smart.serial smart.supported! smart.temperatureC smart.unsafeShutdowns
 POST /v1/ops/ReadFile in ?Racksail-Owner ?check maxBytes path!
 POST /v1/ops/ReadFile out content!
 POST /v1/ops/ReadJournal in ?Racksail-Owner ?check query! query.after query.grep query.limit query.namespace query.newest query.priority query.since query.units query.until

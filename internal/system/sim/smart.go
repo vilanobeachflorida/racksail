@@ -134,9 +134,11 @@ func (s simDisks) SMART(ctx context.Context, name string) (system.SMARTReport, e
 		}
 		return 100
 	}
+	// The first two are pre-failure attributes, as on real disks; the
+	// others tell of age and wear.
 	r.Attributes = []system.SMARTAttribute{
-		{ID: 1, Name: "Raw_Read_Error_Rate", Value: 100, Worst: 100, Threshold: 16},
-		{ID: 5, Name: "Reallocated_Sector_Ct", Value: value(h.Reallocated), Worst: value(h.Reallocated), Threshold: 10, Raw: h.Reallocated, Failing: h.Reallocated > 90},
+		{ID: 1, Name: "Raw_Read_Error_Rate", Value: 100, Worst: 100, Threshold: 16, PreFailure: true},
+		{ID: 5, Name: "Reallocated_Sector_Ct", Value: value(h.Reallocated), Worst: value(h.Reallocated), Threshold: 10, Raw: h.Reallocated, Failing: h.Reallocated > 90, PreFailure: true},
 		{ID: 9, Name: "Power_On_Hours", Value: 99, Worst: 99, Raw: int64(hours)},
 		{ID: 12, Name: "Power_Cycle_Count", Value: 100, Worst: 100, Raw: int64(r.PowerCycles)},
 		{ID: 194, Name: "Temperature_Celsius", Value: 100 - temp, Worst: 60, Raw: int64(temp)},

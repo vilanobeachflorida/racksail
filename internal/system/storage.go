@@ -268,7 +268,12 @@ type SMARTAttribute struct {
 	Worst     int    `json:"worst" doc:"The worst normalized value it had"`
 	Threshold int    `json:"threshold" doc:"The value below which the disk counts it as failing"`
 	Raw       int64  `json:"raw" doc:"The raw value the disk counts, such as sectors or hours"`
-	Failing   bool   `json:"failing" doc:"Whether the attribute is past its threshold"`
+	// Failing and FailedInPast are what smartctl shows as FAILING_NOW and
+	// In_the_past, and PreFailure is its Pre-fail type, the other being
+	// Old_age.
+	Failing      bool `json:"failing" doc:"Whether the attribute is past its threshold now"`
+	FailedInPast bool `json:"failedInPast,omitempty" doc:"Whether the attribute was past its threshold at some time, though it isn't now"`
+	PreFailure   bool `json:"preFailure,omitempty" doc:"Whether the attribute warns of a coming failure when past its threshold, rather than of age or wear"`
 }
 
 // PartitionSpec is a partition to create.

@@ -206,6 +206,31 @@ describe("the storage screens", () => {
     );
   });
 
+  it("say that a health attribute that warns of failure reached its limit in the past", async () => {
+    const warned = resource(
+      "disk_2",
+      "storage.disk",
+      { serial: "H0003", label: "Bay 3" },
+      {
+        present: true,
+        health: "warning",
+        problems: ["attribute_failed_in_past"],
+        temperatureC: 24,
+        rotational: true,
+      },
+    );
+    renderShell({
+      modules: [storage],
+      messages,
+      path: "/storage",
+      api: api({ "GET /api/v1/storage/disks": () => json({ items: [warned] }) }),
+    });
+    expect(await screen.findByText("The disk Bay 3 needs attention")).toBeInTheDocument();
+    expect(
+      screen.getByText("A health attribute that warns of failure reached its limit in the past."),
+    ).toBeInTheDocument();
+  });
+
   it("filter the pools with tabs whose panel is the list", async () => {
     const user = userEvent.setup();
     renderShell({ modules: [storage], messages, path: "/storage/pools", api: api() });

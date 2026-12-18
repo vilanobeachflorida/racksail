@@ -47432,7 +47432,9 @@ export interface components {
             username: string;
         };
         SMARTAttribute: {
-            /** @description Whether the attribute is past its threshold */
+            /** @description Whether the attribute was past its threshold at some time, though it isn't now */
+            failedInPast?: boolean;
+            /** @description Whether the attribute is past its threshold now */
             failing: boolean;
             /**
              * Format: int64
@@ -47441,6 +47443,8 @@ export interface components {
             id: number;
             /** @description The attribute's name */
             name: string;
+            /** @description Whether the attribute warns of a coming failure when past its threshold, rather than of age or wear */
+            preFailure?: boolean;
             /**
              * Format: int64
              * @description The raw value the disk counts, such as sectors or hours

@@ -314,6 +314,94 @@ func TestSMARTParsing(t *testing.T) {
 	}
 }
 
+// smartOnceTooHot is what smartctl reports of a disk whose airflow
+// temperature reached its threshold once, at 55 °C, with nothing else ever
+// wrong with it. smartctl passes it, and exits with 32 only to say that an
+// attribute was past its threshold in the past.
+const smartOnceTooHot = `{"json_format_version":[1,0],"smartctl":{"version":[7,4],"exit_status":32},
+"device":{"name":"/dev/sdb","info_name":"/dev/sdb [SAT]","type":"sat","protocol":"ATA"},
+"model_family":"Seagate Desktop HDD.15","model_name":"ST4000DM000-1F2168","firmware_version":"CC54",
+"smart_support":{"available":true,"enabled":true},"smart_status":{"passed":true},
+"ata_smart_attributes":{"revision":10,"table":[
+{"id":1,"name":"Raw_Read_Error_Rate","value":117,"worst":99,"thresh":6,"when_failed":"","flags":{"value":15,"string":"POSR-- ","prefailure":true,"updated_online":true,"performance":true,"error_rate":true,"event_count":false,"auto_keep":false},"raw":{"value":158523520,"string":"158523520"}},
+{"id":5,"name":"Reallocated_Sector_Ct","value":100,"worst":100,"thresh":10,"when_failed":"","flags":{"value":51,"string":"PO--CK ","prefailure":true,"updated_online":true,"performance":false,"error_rate":false,"event_count":true,"auto_keep":true},"raw":{"value":0,"string":"0"}},
+{"id":187,"name":"Reported_Uncorrect","value":100,"worst":100,"thresh":0,"when_failed":"","flags":{"value":50,"string":"-O--CK ","prefailure":false,"updated_online":true,"performance":false,"error_rate":false,"event_count":true,"auto_keep":true},"raw":{"value":0,"string":"0"}},
+{"id":188,"name":"Command_Timeout","value":100,"worst":100,"thresh":0,"when_failed":"","flags":{"value":50,"string":"-O--CK ","prefailure":false,"updated_online":true,"performance":false,"error_rate":false,"event_count":true,"auto_keep":true},"raw":{"value":0,"string":"0 0 0"}},
+{"id":190,"name":"Airflow_Temperature_Cel","value":76,"worst":45,"thresh":45,"when_failed":"past","flags":{"value":34,"string":"-O---K ","prefailure":false,"updated_online":true,"performance":false,"error_rate":false,"event_count":false,"auto_keep":true},"raw":{"value":924123160,"string":"24 (Min/Max 21/55)"}},
+{"id":197,"name":"Current_Pending_Sector","value":100,"worst":100,"thresh":0,"when_failed":"","flags":{"value":18,"string":"-O--C- ","prefailure":false,"updated_online":true,"performance":false,"error_rate":false,"event_count":true,"auto_keep":false},"raw":{"value":0,"string":"0"}},
+{"id":198,"name":"Offline_Uncorrectable","value":100,"worst":100,"thresh":0,"when_failed":"","flags":{"value":16,"string":"----C- ","prefailure":false,"updated_online":false,"performance":false,"error_rate":false,"event_count":true,"auto_keep":false},"raw":{"value":0,"string":"0"}},
+{"id":199,"name":"UDMA_CRC_Error_Count","value":200,"worst":200,"thresh":0,"when_failed":"","flags":{"value":62,"string":"-OSRCK ","prefailure":false,"updated_online":true,"performance":true,"error_rate":true,"event_count":true,"auto_keep":true},"raw":{"value":0,"string":"0"}}]},
+"power_on_time":{"hours":32780},"power_cycle_count":77,"temperature":{"current":24}}`
+
+// An attribute that was past its threshold only in the past isn't read as
+// failing, nor is the exit status smartctl says so with read as an error.
+func TestSMARTOfADiskOnceTooHot(t *testing.T) {
+	b, _, _, _ := newTestBackend(t, func(cmd system.Command) (system.Output, error) {
+		if cmd.Path != progSmartctl {
+			return system.Output{}, nil
+		}
+		return system.Output{Stdout: []byte(smartOnceTooHot), ExitCode: 32}, &system.ExitError{Program: cmd.Path, ExitCode: 32}
+	})
+	r, err := b.Disks.SMART(context.Background(), "sdb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Supported || !r.Healthy || r.ReallocatedSectors != 0 || r.PendingSectors != 0 || r.TemperatureC != 24 || len(r.Attributes) != 8 {
+		t.Fatalf("report = %+v", r)
+	}
+	for _, a := range r.Attributes {
+		if a.Failing || a.FailedInPast != (a.ID == 190) || a.PreFailure != (a.ID == 1 || a.ID == 5) {
+			t.Errorf("attribute %d, %s = %+v", a.ID, a.Name, a)
+		}
+	}
+}
+
+// smartctl tells an attribute past its threshold now from one that was
+// only in the past, and a pre-failure attribute from an old-age one.
+func TestSMARTAttributesFailNowOrInThePast(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		attr string
+		want system.SMARTAttribute
+	}{
+		{
+			"never past its threshold",
+			`{"id":1,"name":"Raw_Read_Error_Rate","value":117,"worst":99,"thresh":6,"when_failed":"","flags":{"value":15,"string":"POSR-- ","prefailure":true,"updated_online":true,"performance":true,"error_rate":true,"event_count":false,"auto_keep":false},"raw":{"value":158523520,"string":"158523520"}}`,
+			system.SMARTAttribute{ID: 1, Name: "Raw_Read_Error_Rate", Value: 117, Worst: 99, Threshold: 6, Raw: 158523520, PreFailure: true},
+		},
+		{
+			"an old-age attribute past its threshold in the past",
+			`{"id":190,"name":"Airflow_Temperature_Cel","value":76,"worst":45,"thresh":45,"when_failed":"past","flags":{"value":34,"string":"-O---K ","prefailure":false,"updated_online":true,"performance":false,"error_rate":false,"event_count":false,"auto_keep":true},"raw":{"value":924123160,"string":"24 (Min/Max 21/55)"}}`,
+			system.SMARTAttribute{ID: 190, Name: "Airflow_Temperature_Cel", Value: 76, Worst: 45, Threshold: 45, Raw: 924123160, FailedInPast: true},
+		},
+		{
+			"a pre-failure attribute past its threshold in the past",
+			`{"id":3,"name":"Spin_Up_Time","value":178,"worst":20,"thresh":21,"when_failed":"past","flags":{"value":39,"string":"POS--K ","prefailure":true,"updated_online":true,"performance":true,"error_rate":false,"event_count":false,"auto_keep":true},"raw":{"value":6075,"string":"6075"}}`,
+			system.SMARTAttribute{ID: 3, Name: "Spin_Up_Time", Value: 178, Worst: 20, Threshold: 21, Raw: 6075, FailedInPast: true, PreFailure: true},
+		},
+		{
+			"an old-age attribute past its threshold now",
+			`{"id":190,"name":"Airflow_Temperature_Cel","value":44,"worst":44,"thresh":45,"when_failed":"now","flags":{"value":34,"string":"-O---K ","prefailure":false,"updated_online":true,"performance":false,"error_rate":false,"event_count":false,"auto_keep":true},"raw":{"value":940900408,"string":"56 (Min/Max 21/56)"}}`,
+			system.SMARTAttribute{ID: 190, Name: "Airflow_Temperature_Cel", Value: 44, Worst: 44, Threshold: 45, Raw: 940900408, Failing: true},
+		},
+		{
+			"a pre-failure attribute past its threshold now",
+			`{"id":3,"name":"Spin_Up_Time","value":20,"worst":20,"thresh":21,"when_failed":"now","flags":{"value":39,"string":"POS--K ","prefailure":true,"updated_online":true,"performance":true,"error_rate":false,"event_count":false,"auto_keep":true},"raw":{"value":9480,"string":"9480"}}`,
+			system.SMARTAttribute{ID: 3, Name: "Spin_Up_Time", Value: 20, Worst: 20, Threshold: 21, Raw: 9480, Failing: true, PreFailure: true},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, err := parseSmartctl([]byte(`{"ata_smart_attributes":{"revision":10,"table":[` + tc.attr + `]}}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(r.Attributes) != 1 || r.Attributes[0] != tc.want {
+				t.Errorf("attributes = %+v, want %+v", r.Attributes, tc.want)
+			}
+		})
+	}
+}
+
 // A file whose modification time was set back, as Samba keeps it when it
 // moves a deleted file into a recycle bin, still tells when it changed.
 func TestBeneathTellsWhenAFileChanged(t *testing.T) {

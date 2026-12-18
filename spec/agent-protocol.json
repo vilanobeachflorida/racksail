@@ -18766,8 +18766,12 @@
       "SMARTAttribute": {
         "additionalProperties": false,
         "properties": {
+          "failedInPast": {
+            "description": "Whether the attribute was past its threshold at some time, though it isn't now",
+            "type": "boolean"
+          },
           "failing": {
-            "description": "Whether the attribute is past its threshold",
+            "description": "Whether the attribute is past its threshold now",
             "type": "boolean"
           },
           "id": {
@@ -18778,6 +18782,10 @@
           "name": {
             "description": "The attribute's name",
             "type": "string"
+          },
+          "preFailure": {
+            "description": "Whether the attribute warns of a coming failure when past its threshold, rather than of age or wear",
+            "type": "boolean"
           },
           "raw": {
             "description": "The raw value the disk counts, such as sectors or hours",
@@ -24780,7 +24788,7 @@
   "info": {
     "description": "The typed operations the panel can ask the agent to run. Every operation validates its input and is idempotent; with check=true it reports what it would change without changing anything. Every call is recorded in the agent's audit trail. Streams move data too large for JSON, such as Btrfs send streams.",
     "title": "Racksail agent protocol",
-    "version": "4.5.0"
+    "version": "4.6.0"
   },
   "openapi": "3.1.0",
   "paths": {

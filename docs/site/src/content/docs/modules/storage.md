@@ -11,11 +11,13 @@ Nothing here changes a disk without a preview first. A change that destroys data
 
 **Storage → Disks** lists every disk the server sees: its model, serial number, size, whether it spins, and what uses it now: the system, a pool, or nothing. Choose **Watch** for the disks you care about, or **Watch all**, which includes the disk the system runs from. For a watched disk, Racksail installs smartmontools the first time it is needed, reads the disk's SMART data, and tells you when it starts to fail:
 
-- **Failing**: the disk itself says so, a self-test failed, or it is too hot.
-- **Needs attention**: it moved sectors that failed, has sectors it couldn't read, wears out, or runs warm.
+- **Failing**: the disk itself says so, a self-test failed, a SMART attribute is past its threshold now, or it is too hot.
+- **Needs attention**: it moved sectors that failed, has sectors it couldn't read, wears out, runs warm, or a SMART attribute that warns of failure was past its threshold in the past.
 - **Gone**: a watched disk is no longer in the server.
 
 Each of these shows on the overview and in the attention inbox, and goes out as an event to your notification channels. A disk that sleeps isn't woken just to be read.
+
+An attribute that was past its threshold only in the past, which smartctl shows as `In_the_past`, needs attention only if it is one of the `Pre-fail` attributes, which warn of failure. An `Old_age` attribute tells of age or wear instead, such as the airflow temperature a disk once reached on a hot day, and isn't a problem by itself.
 
 A disk's page shows its temperature, how long it has run, its sector counts, its latest self-test and its SMART attributes. **Short test** and **Long test** start a self-test, which the disk runs while it keeps working. **Edit** sets what you call the disk, its own temperature limits, and **Spin-down**: after how many idle minutes hd-idle spins it down. A parity pool reads only the disk that holds the file you open, so the others can sleep.
 

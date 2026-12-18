@@ -263,7 +263,10 @@ type smartctlJSON struct {
 			Worst      int    `json:"worst"`
 			Thresh     int    `json:"thresh"`
 			WhenFailed string `json:"when_failed"`
-			Raw        struct {
+			Flags      struct {
+				Prefailure bool `json:"prefailure"`
+			} `json:"flags"`
+			Raw struct {
 				Value int64 `json:"value"`
 			} `json:"raw"`
 		} `json:"table"`
@@ -338,9 +341,13 @@ func parseSmartctl(data []byte) (system.SMARTReport, error) {
 		PowerCycles:  doc.PowerCycleCount,
 	}
 	for _, a := range doc.ATA.Table {
+		// when_failed is "now" while the value is at or below the
+		// threshold, "past" when only the worst value was, and empty
+		// otherwise. The FAILING_NOW and In_the_past of smartctl's text
+		// output never show in its JSON.
 		attr := system.SMARTAttribute{
 			ID: a.ID, Name: a.Name, Value: a.Value, Worst: a.Worst, Threshold: a.Thresh, Raw: a.Raw.Value,
-			Failing: a.WhenFailed != "" && a.WhenFailed != "-",
+			Failing: a.WhenFailed == "now", FailedInPast: a.WhenFailed == "past", PreFailure: a.Flags.Prefailure,
 		}
 		r.Attributes = append(r.Attributes, attr)
 		switch a.ID {

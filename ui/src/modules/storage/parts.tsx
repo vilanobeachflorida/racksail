@@ -227,6 +227,7 @@ const diskProblems: Record<string, MessageDescriptor> = {
   worn: m("storage.problem.worn"),
   nvme_critical_warning: m("storage.problem.nvme_critical_warning"),
   attribute_failing: m("storage.problem.attribute_failing"),
+  attribute_failed_in_past: m("storage.problem.attribute_failed_in_past"),
   burn_in_failed: m("storage.problem.burn_in_failed"),
   no_smart: m("storage.problem.no_smart"),
   missing: m("storage.problem.missing"),
