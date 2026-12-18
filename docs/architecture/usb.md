@@ -12,8 +12,8 @@ In virtual machines with two processors and 2 GB of memory. What says "prototype
 
 | | Measured |
 |---|---|
-| Image | 523 MB to download. On the stick it takes 531: Debian with the NAS software 422, Racksail 42, the kernel and its start files 50, the kernel's headers 17. It builds in about 8 minutes |
-| Image with non-free firmware | 665 MB to download: one more layer of 110 MB, and start files that are 20 MB larger. It takes 0.15 GB more memory |
+| Image | 598 MB to download. On the stick it takes 626: Debian with the NAS software 497, Racksail 42, the kernel and its start files 70, the kernel's headers 17. It builds in about 8 minutes |
+| Image with non-free firmware | 739 MB to download: one more layer of 128 MB, and larger start files. It takes 0.15 GB more memory |
 | Stick | About 1.1 GB with the current image and the one before it |
 | Start | 11 to 15 seconds from the kernel's start until every service runs. With the prototype, 20 seconds from a stick that reads 30 MB a second, about what USB 2 allows |
 | Memory in use, nothing turned on | 0.85 GB, of which the image takes 0.45. It leaves 1.1 of 2 GB |
@@ -27,7 +27,7 @@ In virtual machines with two processors and 2 GB of memory. What says "prototype
 | ZFS | Compiles in about 4 minutes, in 6 minutes and 45 seconds with the server's data on a ZFS pool, and takes up to 1 GB of memory with the cache of the files it reads. The layer is 5 MB |
 | Software outside the image | MariaDB, PHP, Apache, mail and DNS (109 packages) install again from the data pool's cache in 22 seconds and take 0.4 GB of memory (prototype) |
 
-A server that runs from a stick uses about 0.45 GB more memory than an installed one, since the image stays in memory.
+A server that runs from a stick uses about half a gigabyte more memory than an installed one, and 0.65 GB with the firmware image, since the image stays in memory.
 
 ## The image
 

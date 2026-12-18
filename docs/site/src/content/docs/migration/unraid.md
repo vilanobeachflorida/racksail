@@ -78,7 +78,7 @@ Disks Unraid encrypted are opened with **Encryption key**: the passphrase the ol
 
 ### Parity
 
-The old parity disks never join the pool: Racksail builds new parity with SnapRAID on the disks you name in **Disks for the new parity**, by their serial numbers separated by commas, up to six. Each has to be empty and at least as large as the largest data disk, and none may be one of the old server's disks: the scan refuses a serial number of the old array or a cache pool. With no disk named, the array comes over without parity, and you can add a parity disk to the pool later.
+The old parity disks never join the pool: Racksail builds new parity with SnapRAID on the disks you name in **Disks for the new parity**, by their serial numbers separated by commas, up to six. Each has to be empty and at least as large as the largest data disk, larger still when that disk is nearly full, as [Parity pools](../../modules/storage/#parity-pools) explains, and none may be one of the old server's disks: the scan refuses a serial number of the old array or a cache pool. With no disk named, the array comes over without parity, and you can add a parity disk to the pool later.
 
 Parity is built when you make the pool writable on its page in **Storage**, once the migration has finished, and it takes hours. Leave the old parity disk as it is, unplugged or unused, until the new parity has been built and a check of it passes: until then it still protects the old array, which you can put back into the Unraid server as it was. Once the check passes, the old parity disk is yours to wipe or add to a pool.
 

@@ -10,7 +10,7 @@ A server with a disk to spare for the system is better off with [Racksail instal
 | | Installed to a disk | From a USB stick |
 |---|---|---|
 | The system is | On a disk of its own, or on two as a mirror | On the stick, and in memory while the server runs |
-| Memory | 1 GB or more | 2 GB or more: the system takes about 0.45 GB of it |
+| Memory | 1 GB or more | 2 GB or more: the system takes about half a gigabyte of it |
 | Debian's updates | Install while the server runs | Come as a new image, which takes a restart |
 | Databases, PHP, mail and other software a NAS doesn't need | On the system disk | Installed into memory at each start, from a copy on the pool |
 | Packages and files under `/etc` you change by hand | Stay | Are gone after a restart |
@@ -20,7 +20,7 @@ Everything else is the same, the panel and its modules included.
 
 ## What you need
 
-- **A USB stick of 8 GB or more.** USB 2 is fast enough: the server reads about half a gigabyte from it when it starts, and hardly anything after that.
+- **A USB stick of 8 GB or more.** USB 2 is fast enough: the server reads about 0.6 GB from it when it starts, and hardly anything after that.
 - **2 GB of memory**, better 4 GB, and 8 GB for virtual machines or ZFS.
 - **A machine that starts from USB**, with UEFI or BIOS and an amd64 processor. Secure Boot can stay on.
 - **A disk for the server's own data**: its settings, users and logs, and what its services remember. It goes in a folder of its own on a pool, beside your files if you like. An SSD suits it best, since the server writes to it all the time, which also keeps hard disks from sleeping.
