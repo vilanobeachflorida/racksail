@@ -20282,6 +20282,8 @@ export interface components {
             budget?: number;
             /** @description Whether the server has a model for the assistant: a provider that is on, or a local model. Without one nobody gets an answer, and the assistant's screens say how to add one */
             configured: boolean;
+            /** @description Whether the local model service is down: it was set up, but its socket doesn't listen, or llama.cpp or the proxy in front of it failed. Local models don't answer until it is back, and the service's log says why */
+            localDown?: boolean;
             /** @description Whether only local models may be used */
             localOnly?: boolean;
             /**

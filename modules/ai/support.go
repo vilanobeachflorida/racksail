@@ -92,6 +92,33 @@ func (m *Module) HealthChecks() []modules.HealthCheck {
 	}
 }
 
+// localDown reports whether the local model service can't answer: it was
+// set up, but its socket doesn't listen, or what the socket starts, the
+// proxy or llama.cpp, failed, as when a library llama.cpp needs is missing.
+// One that sleeps until it is asked isn't down, nor one that is being set
+// up, nor one whose units the agent can't say anything of.
+func localDown(ctx context.Context, svc *modules.Services) bool {
+	if svc.Agent == nil {
+		return false
+	}
+	local, err := singleLocal(ctx, svc.Store)
+	if err != nil || local == nil || local.Deleted() || local.Spec.Model == "" || local.Status.Socket == "" {
+		return false
+	}
+	list, err := agent.ListUnits.Call(ctx, svc.Agent, agent.ListUnitsInput{Patterns: llamaUnits}, agent.CallOptions{})
+	if err != nil {
+		return false
+	}
+	listens := false
+	for _, u := range list.Units {
+		if u.Failed() {
+			return true
+		}
+		listens = listens || (u.Name == llamaUnits[0] && u.Active())
+	}
+	return !listens
+}
+
 // hasModel reports whether a provider is on or a local model is set up,
 // which the assistant's status says.
 func (m *Module) hasModel(ctx context.Context, rd store.Reader) (bool, error) {

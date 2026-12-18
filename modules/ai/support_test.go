@@ -81,3 +81,45 @@ func TestHealthOfTheLocalService(t *testing.T) {
 		t.Error("the local model service doesn't listen, and passes")
 	}
 }
+
+// The assistant's status says when the local model service can't answer:
+// llama.cpp failed, or its socket doesn't listen. One that sleeps until it
+// is asked, or answers, isn't down.
+func TestTheStatusSaysWhenTheLocalServiceIsDown(t *testing.T) {
+	te := newTestEnv(t)
+	e := te.e
+	e.MustApply(t, changeset.Request{Title: "Download a model", Changes: []changeset.Change{
+		{Op: changeset.OpCreate, Kind: Model.Name(), ID: store.NewID(Model.Info().Prefix), Scope: store.ServerScope(), Spec: mustRaw(testModel(e))},
+	}})
+	down := func() bool {
+		t.Helper()
+		var st Status
+		c, body := te.do("admin", http.MethodGet, "/api/v1/ai/status", nil)
+		if err := json.Unmarshal(body, &st); c != http.StatusOK || err != nil {
+			t.Fatalf("the status = %d %s", c, body)
+		}
+		return st.LocalDown
+	}
+	if down() {
+		t.Error("a local model service that waits to be asked is down")
+	}
+	wake(t, e)
+	if down() {
+		t.Error("a local model service that runs is down")
+	}
+	e.Machine.CrashUnit(llamaUnits[2])
+	e.RequireUnit(t, llamaUnits[2], "failed")
+	if !down() {
+		t.Error("llama.cpp failed, and the local model service isn't down")
+	}
+	wake(t, e)
+	if down() {
+		t.Error("llama.cpp started again, and the local model service is still down")
+	}
+	if _, err := agent.StopUnit.Call(ctx, e.Agent, agent.UnitInput{Name: llamaUnits[0]}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if !down() {
+		t.Error("the local model service's socket doesn't listen, and it isn't down")
+	}
+}

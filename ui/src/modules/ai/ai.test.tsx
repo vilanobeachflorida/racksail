@@ -1561,4 +1561,37 @@ describe("the local models", () => {
     expect(screen.getByText("1,200 of 100,000 tokens this month")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open the assistant" })).toHaveAttribute("href", "/ai");
   });
+
+  it("say on the home screen when their service is down", async () => {
+    const down: Status = {
+      ...status,
+      models: [
+        { ref: "local/qwen3-8b", provider: "local", model: "qwen3-8b", local: true, default: true },
+      ],
+      localDown: true,
+    };
+    const { unmount } = renderShell({
+      modules: [ai],
+      messages,
+      path: "/",
+      api: api({ "GET /api/v1/ai/status": () => json(down) }),
+    });
+    const main = await screen.findByRole("main");
+    expect(
+      await within(main).findByText("qwen3-8b doesn't answer: the local model service is down"),
+    ).toBeInTheDocument();
+    expect(within(main).queryByText("Answers with qwen3-8b on this server")).toBeNull();
+    unmount();
+
+    // A provider's model still answers.
+    renderShell({
+      modules: [ai],
+      messages,
+      path: "/",
+      api: api({ "GET /api/v1/ai/status": () => json({ ...status, localDown: true }) }),
+    });
+    const shown = await screen.findByRole("main");
+    expect(await within(shown).findByText("Answers with gpt-4o-mini")).toBeInTheDocument();
+    expect(within(shown).queryByText(/the local model service is down/)).toBeNull();
+  });
 });

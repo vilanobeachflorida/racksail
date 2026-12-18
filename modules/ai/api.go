@@ -72,6 +72,9 @@ type Status struct {
 	// downloaded, while it downloads: the assistant waits for it rather
 	// than lacking a model.
 	Preparing *PreparingModel `json:"preparing,omitempty" doc:"The local model being downloaded for the assistant to answer with, while it downloads"`
+	// LocalDown tells a local model that can't answer from one that sleeps
+	// until it is asked, which the assistant's screens show alike.
+	LocalDown bool `json:"localDown,omitempty" doc:"Whether the local model service is down: it was set up, but its socket doesn't listen, or llama.cpp or the proxy in front of it failed. Local models don't answer until it is back, and the service's log says why"`
 }
 
 // PreparingModel is a local model the assistant waits for.
@@ -116,6 +119,9 @@ func (m *Module) registerStatus(a huma.API, svc *modules.Services, base string) 
 		}
 		if out.Preparing, err = preparing(ctx, svc.Store); err != nil {
 			return nil, err
+		}
+		if out.Preparing == nil {
+			out.LocalDown = localDown(ctx, svc)
 		}
 		def, defErr := m.resolveModel(ctx, svc, p, JobChat, "")
 		choices, localOnly, err := m.choices(ctx, svc, p)

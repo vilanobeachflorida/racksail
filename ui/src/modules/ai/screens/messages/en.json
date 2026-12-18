@@ -282,6 +282,7 @@
   "ai.settings.help.shellTool": "Whether server admins' assistant may propose shell commands, each of which they approve on its own before it runs as root.",
   "ai.card.model": "Answers with {model}",
   "ai.card.local": "Answers with {model} on this server",
+  "ai.card.localDown": "{model} doesn't answer: the local model service is down",
   "ai.card.noModel": "No model is set up yet",
   "ai.card.preparing": "Downloading {model} for the assistant",
   "ai.card.preparingFailed": "{model} couldn't be downloaded",

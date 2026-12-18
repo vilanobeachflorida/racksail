@@ -40,8 +40,10 @@ function Summary() {
   const intl = useIntl();
   const status = useStatus();
   const preparing = status.data?.preparing;
-  // A local model still downloading doesn't answer yet.
+  // A local model still downloading doesn't answer yet, nor one whose
+  // service is down.
   const model = status.data?.models?.find((c) => !(preparing && c.local));
+  const down = model?.local === true && status.data?.localDown === true;
   const budget = status.data?.budget;
   const used = status.data?.usedTokens ?? 0;
   return (
@@ -76,12 +78,19 @@ function Summary() {
               </>
             ) : (
               <StatusDot
-                status={model ? "ok" : "warning"}
+                status={down ? "error" : model ? "ok" : "warning"}
                 label={
                   model
-                    ? intl.formatMessage(m(model.local ? "ai.card.local" : "ai.card.model"), {
-                        model: model.model,
-                      })
+                    ? intl.formatMessage(
+                        m(
+                          down
+                            ? "ai.card.localDown"
+                            : model.local
+                              ? "ai.card.local"
+                              : "ai.card.model",
+                        ),
+                        { model: model.model },
+                      )
                     : intl.formatMessage(m("ai.card.noModel"))
                 }
               />

@@ -9,7 +9,7 @@ Turning the module on installs nothing. llama.cpp is installed the first time yo
 
 ## Where answers come from
 
-The assistant needs at least one model: a provider's, a local one, or both. Until it has one, the dock, the assistant's screen and its settings say so, with links to add a provider or download a model, and only its own commands, such as `/docs` and `/help`, answer; diagnostics run all the same. Having no model yet is a state, which the status's `configured` reports, not a failure: the panel's health stays fine. Once the local model service has a model, the health report's `ai.local` check fails while the service doesn't listen.
+The assistant needs at least one model: a provider's, a local one, or both. Until it has one, the dock, the assistant's screen and its settings say so, with links to add a provider or download a model, and only its own commands, such as `/docs` and `/help`, answer; diagnostics run all the same. Having no model yet is a state, which the status's `configured` reports, not a failure: the panel's health stays fine. Once the local model service has a model, the health report's `ai.local` check fails while the service doesn't listen. The status's `localDown` says when the service is down: it doesn't listen, or llama.cpp or the proxy in front of it failed, which the service's log under **Monitoring → Logs** says more of. A service that sleeps until it is asked isn't down.
 
 ### Providers
 
@@ -102,7 +102,7 @@ A small local model can answer the command bar quickly while a provider's larger
 
 ## The dock
 
-The assistant's dock sits at the side of every screen. It is open from the start on wide screens; elsewhere the assistant's button opens it. Questions typed in the command bar open it too. The home screen's **Assistant** card shows the model that answers and the tokens used this month, against the budget when there is one.
+The assistant's dock sits at the side of every screen. It is open from the start on wide screens; elsewhere the assistant's button opens it. Questions typed in the command bar open it too. The home screen's **Assistant** card shows the model that answers and the tokens used this month, against the budget when there is one. When that model is a local one and the local model service is down, the card says so in red.
 
 ### What it knows about
 
