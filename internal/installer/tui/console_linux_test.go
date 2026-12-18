@@ -78,8 +78,12 @@ func TestTheStatusScreenComesBackAfterKernelMessages(t *testing.T) {
 				again = again && bytes.Count(all, []byte(w)) > 3
 			}
 			if again {
-				written <- true
-				// Whoever writes to the console waits until it's read.
+				// Whoever writes to the console waits until it's read, so
+				// this goes on reading.
+				select {
+				case written <- true:
+				default:
+				}
 				all = nil
 			}
 		}

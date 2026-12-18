@@ -92,7 +92,7 @@ func NewConsole(ctx context.Context, env ConsoleEnv, opts ConsoleOptions) *Model
 
 // RunConsole shows the console until ctx ends.
 func RunConsole(ctx context.Context, env ConsoleEnv, opts ConsoleOptions, teaOpts ...tea.ProgramOption) error {
-	_, err := tea.NewProgram(NewConsole(ctx, env, opts), append([]tea.ProgramOption{tea.WithAltScreen(), tea.WithContext(ctx)}, teaOpts...)...).Run()
+	_, err := run(ctx, NewConsole(ctx, env, opts), teaOpts...)
 	if err != nil && ctx.Err() != nil {
 		return nil
 	}

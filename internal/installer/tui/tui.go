@@ -146,12 +146,25 @@ func (m *Model) Answers() installer.Answers { return m.answers }
 
 // Run shows the installer on the terminal until it ends.
 func Run(ctx context.Context, env Env, opts Options, teaOpts ...tea.ProgramOption) (Outcome, error) {
-	m := New(ctx, env, opts)
-	final, err := tea.NewProgram(m, append([]tea.ProgramOption{tea.WithAltScreen(), tea.WithContext(ctx)}, teaOpts...)...).Run()
+	final, err := run(ctx, New(ctx, env, opts), teaOpts...)
 	if err != nil {
 		return Quit, err
 	}
 	return final.(*Model).outcome, nil
+}
+
+// run shows a model on the terminal until it ends, or ctx does, which
+// gives ctx's error. The end of ctx quits the program as leaving it would:
+// one that is killed closes its input while it may still be reading it.
+func run(ctx context.Context, m tea.Model, teaOpts ...tea.ProgramOption) (tea.Model, error) {
+	p := tea.NewProgram(m, append([]tea.ProgramOption{tea.WithAltScreen()}, teaOpts...)...)
+	stop := context.AfterFunc(ctx, p.Quit)
+	defer stop()
+	final, err := p.Run()
+	if err == nil {
+		err = ctx.Err()
+	}
+	return final, err
 }
 
 // Init implements tea.Model.
