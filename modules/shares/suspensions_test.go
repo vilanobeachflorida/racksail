@@ -78,9 +78,10 @@ func TestSuspendedAccount(t *testing.T) {
 	eventually(t, "the suspended account's share user to be turned away", func() bool {
 		return !signsIn(t, te, "jo", "jo's password") && sambaOff("jo")
 	})
-	if strings.Contains(te.read(t, webdavConf), `Alias "/Shop"`) {
-		t.Error("the WebDAV server serves the suspended account's share")
-	}
+	// The WebDAV server's configuration is written after Samba's.
+	eventually(t, "the WebDAV server to stop serving the suspended account's share", func() bool {
+		return !strings.Contains(te.read(t, webdavConf), `Alias "/Shop"`)
+	})
 	if !served("Docs") || te.share(t, docs).Status.Suspended {
 		t.Error("the server's own share follows the account's suspension")
 	}
@@ -95,9 +96,11 @@ func TestSuspendedAccount(t *testing.T) {
 		return !te.share(t, shop).Status.Suspended && !te.user(t, jo).Status.Suspended
 	})
 	eventually(t, "smb.conf to serve the share again", func() bool { return served("Shop") })
-	if !signsIn(t, te, "jo", "jo's password") || sambaOff("jo") {
-		t.Error("the share user can't sign in once the account is let go")
-	}
+	// jo's sign-in comes back with jo's own reconcile, which may come after
+	// the share's.
+	eventually(t, "the share user to sign in again once the account is let go", func() bool {
+		return signsIn(t, te, "jo", "jo's password") && !sambaOff("jo")
+	})
 }
 
 // A share's plan makes the sign-ins of share users who have none, as the
