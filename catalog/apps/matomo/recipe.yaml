@@ -3,7 +3,7 @@ kind: app
 id: matomo
 name: Matomo
 # renovate: datasource=docker depName=matomo
-version: "6.0.0"
+version: "6.0.1"
 summary: "Web statistics that stay on your own server: who visits your sites, from where and what they read."
 description: >-
   Matomo counts the visits to your sites and apps and shows where people come from, what they read and what
@@ -82,8 +82,8 @@ resources:
       name: matomo
       description: Matomo web statistics
       # renovate: datasource=docker depName=matomo
-      image: matomo:6.0.0
-      digest: sha256:c910520f0006f49d7e7679dfcd22f9e593b237c0a3761a7a6dbb20ed6b710e3b
+      image: matomo:6.0.1
+      digest: sha256:d5368318041f2d27d8c0a92cec4297c11240c633391f9a180e8993a075f267a8
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       # The image copies Matomo into its volume only while that is empty, so a
