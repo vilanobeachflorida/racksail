@@ -508,6 +508,50 @@ func TestMeshFlow(t *testing.T) {
 	}
 }
 
+// A mesh network set up with an older release of Headscale runs the new one
+// once Racksail's update brings it: the panel reconciles everything when it
+// starts, and Headscale starts again with the release its service names.
+// Afterwards a reconcile leaves it running.
+func TestMeshRunsANewRelease(t *testing.T) {
+	te := newEnv(t)
+	ctx := context.Background()
+	mesh := store.NewID(Mesh.Info().Prefix)
+	te.apply(t, "Set up the mesh network", create(t, Mesh.Name(), mesh, MeshSpec{Host: "mesh.example.com"}, nil))
+	units := te.Machine.Backend().Units
+	pid := func() int {
+		t.Helper()
+		st, err := units.Status(ctx, headscaleUnit)
+		if err != nil || !st.Active() {
+			t.Fatalf("Headscale = %+v, %v; want it running", st, err)
+		}
+		return st.MainPID
+	}
+	st := get(t, te, Mesh, mesh).Status
+	st.Version = "0.29.4"
+	if err := te.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.UpdateStatus(ctx, mesh, mustJSON(st))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	before := pid()
+	if err := te.Runner.Reconcile(ctx, mesh, nil); err != nil {
+		t.Fatal(err)
+	}
+	after := pid()
+	if after == before {
+		t.Error("Headscale didn't start again with the new release")
+	}
+	if got := get(t, te, Mesh, mesh).Status.Version; got != headscaleRelease.Version {
+		t.Errorf("the mesh network runs Headscale %q, not %q", got, headscaleRelease.Version)
+	}
+	if err := te.Runner.Reconcile(ctx, mesh, nil); err != nil {
+		t.Fatal(err)
+	}
+	if pid() != after {
+		t.Error("Headscale started again with the release it had")
+	}
+}
+
 // A mesh network on a host an account's site publishes is refused with the
 // edge's own answer however often it's asked for, as previews are.
 // Refusing isn't failing, so the hook that publishes Headscale stays on

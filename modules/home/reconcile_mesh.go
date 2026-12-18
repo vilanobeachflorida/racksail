@@ -50,17 +50,24 @@ func (r *meshReconciler) Plan(ctx context.Context, obj *store.Object[MeshSpec, M
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
+	steps := []agent.Step{
+		InstallHeadscale.Titled("Install Headscale "+headscaleRelease.Version, NoInput{}),
+		agent.EnsureUser.Titled("Make the user Headscale runs as", agent.EnsureUserInput{
+			Name: headscaleUser, System: true, Home: "/nonexistent", Locked: true, Comment: "Racksail mesh network",
+		}),
+		ConfigureHeadscale.Titled("Configure Headscale for "+cfg.Host, HeadscaleInput{Config: cfg}),
+		agent.EnsureUnit.Titled("Install Headscale's service", agent.EnsureUnitInput{Name: headscaleUnit, Content: unit}),
+		agent.EnableUnits.Step(agent.UnitsInput{Names: []string{headscaleUnit}}),
+		agent.StartUnit.Titled("Start Headscale", agent.UnitInput{Name: headscaleUnit}),
+	}
+	// A release comes with Racksail's, into a directory of its own that the
+	// service names: the Headscale that runs keeps running the one before
+	// until it starts again.
+	if v := obj.Status.Version; v != "" && v != headscaleRelease.Version {
+		steps = append(steps, agent.RestartUnit.Titled("Restart Headscale with "+headscaleRelease.Version, agent.UnitInput{Name: headscaleUnit}))
+	}
 	return reconcile.Plan{
-		Steps: []agent.Step{
-			InstallHeadscale.Titled("Install Headscale "+headscaleRelease.Version, NoInput{}),
-			agent.EnsureUser.Titled("Make the user Headscale runs as", agent.EnsureUserInput{
-				Name: headscaleUser, System: true, Home: "/nonexistent", Locked: true, Comment: "Racksail mesh network",
-			}),
-			ConfigureHeadscale.Titled("Configure Headscale for "+cfg.Host, HeadscaleInput{Config: cfg}),
-			agent.EnsureUnit.Titled("Install Headscale's service", agent.EnsureUnitInput{Name: headscaleUnit, Content: unit}),
-			agent.EnableUnits.Step(agent.UnitsInput{Names: []string{headscaleUnit}}),
-			agent.StartUnit.Titled("Start Headscale", agent.UnitInput{Name: headscaleUnit}),
-		},
+		Steps:   steps,
 		Checks:  []reconcile.HealthCheck{{Name: "Headscale runs", Type: reconcile.CheckUnit, Target: headscaleUnit}},
 		Effects: append([]system.Effect{{Type: system.EffectProcess, Action: "run", Target: "Headscale", MemoryBytes: 60 << 20}}, patched...),
 	}, nil
