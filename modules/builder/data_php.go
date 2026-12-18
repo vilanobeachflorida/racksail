@@ -67,7 +67,10 @@ var phpExtensions = []Extension{
 	{Name: "amqp", Summary: "RabbitMQ and other AMQP 0-9-1 brokers", Builds: []ExtensionBuild{
 		peclBuild("5.4", "5.5", pecl("amqp", "1.9.4", "b66b8b8264749cb7a69ae4d09665dad1559b6c4f01430206c8e4187bcd8c782d", 102604), []string{"librabbitmq-dev"}, LibraryNeed{"librabbitmq", "0.5.2"}),
 		peclBuild("5.6", "7.3", pecl("amqp", "1.11.0", "dc5212b4785f59955118a219bbfbcedb7aa6ab2a91e8038a0ad1898f331c2f08", 108493), []string{"librabbitmq-dev"}, LibraryNeed{"librabbitmq", "0.7.1"}),
-		peclBuild("7.4", "", pecl("amqp", "2.2.0", "5ae624bd785e299523f6132c204bd562cc73066dd33a10a12aa96389f55a4de7", 119893), []string{"librabbitmq-dev"}, LibraryNeed{"librabbitmq", "0.8.0"}),
+		{From: "7.4", Packages: []string{"librabbitmq-dev"}, Needs: []LibraryNeed{{"librabbitmq", "0.8.0"}}, PECL: []PECLRelease{
+			pecl("amqp", "2.3.0", "05120c822763743d5f2d527d9a57e6d570f00004f21872afc052d098ed0b621a", 155219),
+			pecl("amqp", "2.2.0", "5ae624bd785e299523f6132c204bd562cc73066dd33a10a12aa96389f55a4de7", 119893),
+		}},
 	}},
 	{Name: "apcu", Summary: "In-memory cache for user data", Builds: []ExtensionBuild{
 		peclBuild("5.4", "5.6", pecl("apcu", "4.0.11", "454f302ec13a6047ca4c39e081217ce5a61bbea815aec9c1091fb849e70b4d00", 119535), nil),
