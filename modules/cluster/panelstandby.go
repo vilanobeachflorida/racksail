@@ -35,10 +35,10 @@ import (
 // litestreamRelease is the release of Litestream the module installs, with
 // the SHA-256 GitHub made of each build when it was published.
 var litestreamRelease = modules.Release{
-	Version: "0.5.17",
+	Version: "0.5.20",
 	Files: map[string]modules.Download{
-		"amd64": {URL: "https://github.com/benbjohnson/litestream/releases/download/v0.5.17/litestream-0.5.17-linux-x86_64.tar.gz", SHA256: "cfb371176d164437ae869f8351cfde49bd1804ae71c61923f75c9cba9c9c006d", Size: 13540484},
-		"arm64": {URL: "https://github.com/benbjohnson/litestream/releases/download/v0.5.17/litestream-0.5.17-linux-arm64.tar.gz", SHA256: "f8ca4a050095c1efbda2c4365172e61bf9d955ea0d9ac42f448b52e51819baa5", Size: 12336596},
+		"amd64": {URL: "https://github.com/benbjohnson/litestream/releases/download/v0.5.20/litestream-0.5.20-linux-x86_64.tar.gz", SHA256: "4e1688865b0b3e064de9ca3c6b4145389c4835b05c416e584f034b9c3bf424f6", Size: 17670285},
+		"arm64": {URL: "https://github.com/benbjohnson/litestream/releases/download/v0.5.20/litestream-0.5.20-linux-arm64.tar.gz", SHA256: "3d6161620c67fbaa040e17a3cc829216199ecb6b0e0773d77ea93b0c75230328", Size: 16039536},
 	},
 }
 
