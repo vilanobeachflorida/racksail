@@ -151,7 +151,10 @@ var phpExtensions = []Extension{
 	{Name: "mailparse", Summary: "Email message parsing", Requires: []string{"mbstring"}, Builds: []ExtensionBuild{
 		peclBuild("5.4", "5.6", pecl("mailparse", "2.1.6", "73705197d2b2ee782efa5477eb2a21432f592c2cb05a72c3a037bbe39e02b5cc", 36538), nil),
 		peclBuild("7.0", "7.2", pecl("mailparse", "3.0.4", "9da0ab0f15323f8265fcfb867f0318ec985b306007cff1f7653cb61e477d563b", 940428), nil),
-		peclBuild("7.3", "", pecl("mailparse", "3.2.0", "cc5111ae17bfa36efcc5ef23dcf75b6501593ac264c196aad3e39cd4ad765332", 953328), nil),
+		{From: "7.3", PECL: []PECLRelease{
+			pecl("mailparse", "3.2.2", "3d7219423e72e01bc525b2b3307724ebf5820aba642a122cbd4876f50c1db073", 960188),
+			pecl("mailparse", "3.2.0", "cc5111ae17bfa36efcc5ef23dcf75b6501593ac264c196aad3e39cd4ad765332", 953328),
+		}},
 	}},
 	{Name: "maxminddb", Summary: "MaxMind GeoIP2 databases", Builds: []ExtensionBuild{
 		peclBuild("7.2", "", pecl("maxminddb", "1.14.0", "c06351f1360bd651057ea73e0186d8fec744292839a4b49c71ce886072c4fff7", 23065), []string{"maxminddb"}),
