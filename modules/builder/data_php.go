@@ -261,7 +261,10 @@ var phpExtensions = []Extension{
 	{Name: "ssh2", Summary: "SSH and SFTP through libssh2", Builds: []ExtensionBuild{
 		peclBuild("5.4", "5.6", pecl("ssh2", "0.13", "cb2cb8ab840b5b36bcd8a8df06ea4a970a61e4cb3980f3c0ac5c913522e6c1be", 28984), []string{"libssh2-1-dev"}),
 		peclBuild("7.0", "7.4", pecl("ssh2", "1.4.1", "7bca5b23f731db9d8ed0aea5db9bb15da8ff133b0fbba96102b82e95da4d8764", 34265), []string{"libssh2-1-dev"}),
-		peclBuild("8.0", "", pecl("ssh2", "1.5.0", "a943427fae39a5503c813179018ae6c500323c8c9fb434e1a9a665fb32a4d7b4", 36787), []string{"libssh2-1-dev"}),
+		{From: "8.0", Packages: []string{"libssh2-1-dev"}, PECL: []PECLRelease{
+			pecl("ssh2", "1.6.1", "2212d8266df54654b282ca681ee9b82f312a776e801b667b288d80f3541741ed", 41544),
+			pecl("ssh2", "1.5.0", "a943427fae39a5503c813179018ae6c500323c8c9fb434e1a9a665fb32a4d7b4", 36787),
+		}},
 	}},
 	{Name: "swoole", Summary: "Coroutines and asynchronous servers", Builds: []ExtensionBuild{
 		peclBuild("5.4", "5.6", pecl("swoole", "1.10.5", "5c1dc0b82772ca1c352de4ddf20deeb35f06e4c5a01beba5a446d78a1f747bd2", 730797), nil),
