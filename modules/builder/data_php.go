@@ -280,7 +280,10 @@ var phpExtensions = []Extension{
 	{Name: "sysvshm", Summary: "System V shared memory", Builds: []ExtensionBuild{bundled("5.4", "", []string{"--enable-sysvshm"})}},
 	{Name: "tidy", Summary: "HTML cleaning through Tidy", Builds: []ExtensionBuild{bundled("5.4", "", []string{"--with-tidy"}, "libtidy-dev")}},
 	{Name: "timezonedb", Summary: "Current time zone rules, newer than the PHP version's own", Builds: []ExtensionBuild{
-		peclBuild("5.4", "", pecl("timezonedb", "2026.5", "affcad3175b7d2d3dde359ca2737addc8c8c95de355c2c73a2bab69bbbc2e012", 645239), nil),
+		{From: "5.4", PECL: []PECLRelease{
+			pecl("timezonedb", "2026.6", "17241d407602c04083b27d469b9c3362558bdac5e62b5940ac3dfdc430686d00", 645547),
+			pecl("timezonedb", "2026.5", "affcad3175b7d2d3dde359ca2737addc8c8c95de355c2c73a2bab69bbbc2e012", 645239),
+		}},
 	}},
 	{Name: "uuid", Summary: "UUIDs through libuuid", Builds: []ExtensionBuild{
 		peclBuild("5.4", "5.6", pecl("uuid", "1.0.5", "f762c53cfdc408f015384188c174b503a734b59d7be82738b89ec3ffd3e6b8f4", 14946), []string{"uuid-dev"}),
