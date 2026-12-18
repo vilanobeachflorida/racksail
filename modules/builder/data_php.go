@@ -78,7 +78,10 @@ var phpExtensions = []Extension{
 	}},
 	{Name: "ast", Summary: "PHP's abstract syntax tree, for static analysers", Builds: []ExtensionBuild{
 		peclBuild("7.0", "7.1", pecl("ast", "1.0.16", "45bda34b780c4661ce77cf65cd8a504fb56526d4b456edcc97d791c86f3879ce", 50369), nil),
-		peclBuild("7.2", "", pecl("ast", "1.1.3", "528b54aabcfce6bf0e94b5940a73cca357d4a52fad9fef4cd4dc025abc1a9fbd", 56561), nil),
+		{From: "7.2", PECL: []PECLRelease{
+			pecl("ast", "1.1.4", "28728fb8bfd8b0eddccd241f92f0be0a45d83250e5a0cd6e1876c0c533ab3658", 56819),
+			pecl("ast", "1.1.3", "528b54aabcfce6bf0e94b5940a73cca357d4a52fad9fef4cd4dc025abc1a9fbd", 56561),
+		}},
 	}},
 	{Name: "bcmath", Summary: "Arbitrary precision arithmetic", Builds: []ExtensionBuild{bundled("5.4", "", []string{"--enable-bcmath"})}},
 	{Name: "bz2", Summary: "bzip2 compression", Builds: []ExtensionBuild{bundled("5.4", "", []string{"--with-bz2"}, "libbz2-dev")}},
