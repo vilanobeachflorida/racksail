@@ -731,6 +731,100 @@ describe("adding a share", () => {
     expect(screen.getByRole("switch", { name: "Snapshots" })).toBeDisabled();
   });
 
+  it("makes a share of a folder where it is, read-only for as long as its pool is", async () => {
+    const old = {
+      id: "pool_01k70000000000000000000003",
+      name: "old",
+      type: "parity",
+      sizeBytes: 16000 * GiB,
+      freeBytes: 2000 * GiB,
+      healthy: true,
+      quotas: false,
+      snapshots: false,
+      readOnly: true,
+    };
+    const folder = "/mnt/racksail/old/Movies";
+    const { sent } = show(
+      `/shares/shares/new?pool=${old.id}&existing=${encodeURIComponent(folder)}&name=Movies`,
+      {
+        "GET /api/v1/shares/pools": () => json({ available: true, pools: [tank, old] }),
+        "POST /api/v1/shares/shares": () =>
+          json(changeSet({ id: "chg_folder", title: "Share Movies" })),
+      },
+    );
+    expect(await screen.findByText("Shared where it is")).toBeInTheDocument();
+    expect(screen.getByText(folder)).toHaveAttribute("translate", "no");
+    // Once the pools load, the form knows the folder's is read-only.
+    expect(await screen.findByText(/the share is read-only until then/)).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Movies");
+    const pool = await screen.findByRole("combobox", { name: "Pool" });
+    expect(pool).toHaveTextContent("old");
+    expect(pool).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "Quota, in GB" })).toBeDisabled();
+    const readOnly = screen.getByRole("switch", { name: "Read-only" });
+    expect(readOnly).toBeChecked();
+    expect(readOnly).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "Snapshots" })).toBeDisabled();
+    expect(screen.getByText("A folder shared where it is takes no snapshots.")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Guests may read and change files" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Preview the share" }));
+    const sentRequest = await request(sent, "POST", "/api/v1/shares/shares");
+    expect(sentRequest.body).toMatchObject({
+      spec: {
+        name: "Movies",
+        pool: old.id,
+        existing: folder,
+        openFiles: true,
+        readOnly: true,
+        snapshots: { enabled: false },
+      },
+    });
+    expect((sentRequest.body as { spec: object }).spec).not.toHaveProperty("quotaBytes");
+    expect(sentRequest.body).not.toHaveProperty("scope");
+  });
+
+  it("keeps the folder a share is made of when its settings change", async () => {
+    const movies = {
+      ...backups,
+      id: "share_01k70000000000000000000004",
+      spec: {
+        name: "Movies",
+        pool: tank.id,
+        existing: "/mnt/racksail/tank/Movies",
+        openFiles: true,
+        protocols: { smb: true },
+        snapshots: { enabled: false },
+      },
+      status: {
+        phase: "ready",
+        volume: "vol_01k70000000000000000000002",
+        path: "/mnt/racksail/tank/Movies",
+      },
+    };
+    const { sent } = show(`/shares/shares/${movies.id}/edit`, {
+      [`GET /api/v1/shares/shares/${movies.id}`]: () => json(movies),
+      [`PUT /api/v1/shares/shares/${movies.id}`]: () =>
+        json(changeSet({ id: "chg_movies", title: "Change Movies" })),
+    });
+    expect(await screen.findByText("Shared where it is")).toBeInTheDocument();
+    expect(screen.queryByText(/the share is read-only until then/)).not.toBeInTheDocument();
+    // In a writable pool it may be writable.
+    const readOnly = screen.getByRole("switch", { name: "Read-only" });
+    expect(readOnly).toBeEnabled();
+    expect(readOnly).not.toBeChecked();
+    await userEvent.type(screen.getByRole("textbox", { name: "Description" }), "Films");
+    await userEvent.click(screen.getByRole("button", { name: "Preview the change" }));
+    const sentRequest = await request(sent, "PUT", `/api/v1/shares/shares/${movies.id}`);
+    expect(sentRequest.body).toMatchObject({
+      spec: {
+        name: "Movies",
+        description: "Films",
+        existing: "/mnt/racksail/tank/Movies",
+        openFiles: true,
+      },
+    });
+  });
+
   it("offers snapshots on a ZFS pool", async () => {
     const deep = { ...tank, id: "pool_01k70000000000000000000002", name: "deep", type: "zfs" };
     show("/shares/shares/new", {

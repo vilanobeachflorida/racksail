@@ -27,6 +27,8 @@ export type Inventory = Schemas["StorageInventory"];
 export type InventoryDisk = Schemas["StorageInventoryDisk"];
 export type ImportCandidate = Schemas["StorageImportCandidate"];
 export type ZFSState = Schemas["StorageZFSState"];
+export type PoolFolders = Schemas["StoragePoolFolders"];
+export type PoolFolder = Schemas["StoragePoolFolder"];
 export type Health = PoolStatus["health"] | DiskStatus["health"];
 
 /** A resource with its spec and status read as its kind's schemas say. */
@@ -157,6 +159,20 @@ export function useInventory() {
     queryKey: inventoryKey,
     queryFn: () => unwrap(api.GET("/api/v1/storage/inventory")),
     refetchInterval: 60_000,
+  });
+}
+
+/**
+ * The folders at the top of a pool, which the server reads without
+ * changing anything. They load again whenever a volume changes, as the one
+ * a share makes of a folder does, and when the pool is mounted or isn't.
+ */
+export function usePoolFolders(pool: string, mounted: boolean) {
+  const api = useApi();
+  return useQuery({
+    queryKey: [...resourcesKey(kindNames.volume), "folders", pool, mounted],
+    queryFn: () =>
+      unwrap(api.GET("/api/v1/storage/pools/{id}/folders", { params: { path: { id: pool } } })),
   });
 }
 

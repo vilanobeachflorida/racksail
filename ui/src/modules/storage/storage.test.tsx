@@ -8,6 +8,7 @@ import { shellMessages } from "@/lib/i18n";
 import { fakeApi, json, renderShell, renderWithProviders } from "@/test/render";
 import { changeSet } from "@/test/resources";
 import { redundancy, usableBytes } from "./data";
+import { shareNameFor } from "./folders";
 import storage from "./index";
 import catalogEntry from "./messages/en.json";
 import catalogRest from "./messages/rest/en.json";
@@ -171,6 +172,8 @@ function api(extra: Record<string, Route> = {}) {
     "GET /api/v1/kinds": () => json({ kinds }),
     "GET /api/v1/storage/pools": () => json({ items: [pool] }),
     "GET /api/v1/storage/pools/pool_1": () => json(pool),
+    "GET /api/v1/storage/pools/pool_1/folders": () =>
+      json({ mount: "/mnt/racksail/media", mounted: true, folders: [] }),
     "GET /api/v1/storage/disks": () => json({ items: [failing] }),
     "GET /api/v1/storage/volumes": () => json({ items: [] }),
     "GET /api/v1/storage/settings": () => json({ items: [] }),
@@ -988,6 +991,121 @@ describe("the storage screens", () => {
     expect(screen.getByText("Not yet")).toBeInTheDocument();
   });
 
+  it("list the folders at the top of a pool, with what each is shared as, and share one where it is", async () => {
+    const shareKind = {
+      ...kind("shares.share", "shares", "Share", "name"),
+      module: "shares",
+      path: "/api/v1/shares/shares",
+    } as Kind;
+    renderShell({
+      modules: [storage],
+      messages,
+      path: "/storage/pools/pool_1",
+      api: api({
+        "GET /api/v1/kinds": () => json({ kinds: [...kinds, shareKind] }),
+        "GET /api/v1/storage/pools/pool_1/folders": () =>
+          json({
+            mount: "/mnt/racksail/media",
+            mounted: true,
+            folders: [
+              { name: "Films de l'été", path: "/mnt/racksail/media/Films de l'été" },
+              { name: "Photos", path: "/mnt/racksail/media/Photos", volume: "vol_2", inside: true },
+              {
+                name: "TV shows",
+                path: "/mnt/racksail/media/TV shows",
+                volume: "vol_1",
+                owner: "share_1",
+                ownerKind: "shares.share",
+                ownerName: "TV-shows",
+              },
+            ],
+          }),
+      }),
+    });
+    expect(
+      await screen.findByRole("heading", { name: "Folders at the top of the pool" }),
+    ).toBeInTheDocument();
+    const share = await screen.findByRole("link", {
+      name: "Share the folder Films de l'été where it is",
+    });
+    const href = new URL(share.getAttribute("href") ?? "", "https://panel.example.com");
+    expect(href.pathname).toBe("/shares/shares/new");
+    expect(Object.fromEntries(href.searchParams)).toEqual({
+      pool: "pool_1",
+      existing: "/mnt/racksail/media/Films de l'été",
+      name: "Films-de-lete",
+    });
+    expect(screen.getByText("/mnt/racksail/media/Films de l'été")).toHaveAttribute(
+      "translate",
+      "no",
+    );
+    // A folder shared already links to its share, and offers no second one.
+    expect(screen.getByText("Shared as")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "TV-shows" })).toHaveAttribute(
+      "href",
+      "/shares/shares/share_1",
+    );
+    expect(
+      screen.queryByRole("link", { name: "Share the folder TV shows where it is" }),
+    ).not.toBeInTheDocument();
+    // Nor does one that holds a volume, which it names.
+    expect(screen.getByRole("link", { name: "vol_2" })).toHaveAttribute(
+      "href",
+      "/storage/volumes/vol_2",
+    );
+    expect(
+      screen.queryByRole("link", { name: "Share the folder Photos where it is" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offer to share no folder while shares are off, or to someone who may not make them", async () => {
+    const folders = {
+      mount: "/mnt/racksail/media",
+      mounted: true,
+      folders: [{ name: "Movies", path: "/mnt/racksail/media/Movies" }],
+    };
+    const shareKind = {
+      ...kind("shares.share", "shares", "Share", "name"),
+      module: "shares",
+    } as Kind;
+    const first = renderShell({
+      modules: [storage],
+      messages,
+      path: "/storage/pools/pool_1",
+      api: api({ "GET /api/v1/storage/pools/pool_1/folders": () => json(folders) }),
+    });
+    expect(await screen.findByText("/mnt/racksail/media/Movies")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Share the folder/ })).not.toBeInTheDocument();
+    first.unmount();
+    renderShell({
+      modules: [storage],
+      messages,
+      path: "/storage/pools/pool_1",
+      can: (permission) => permission !== "shares.share.create",
+      api: api({
+        "GET /api/v1/kinds": () => json({ kinds: [...kinds, shareKind] }),
+        "GET /api/v1/storage/pools/pool_1/folders": () => json(folders),
+      }),
+    });
+    expect(await screen.findByText("/mnt/racksail/media/Movies")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Share the folder/ })).not.toBeInTheDocument();
+  });
+
+  it("list no folders of a pool that isn't mounted", async () => {
+    renderShell({
+      modules: [storage],
+      messages,
+      path: "/storage/pools/pool_1",
+      api: api({
+        "GET /api/v1/storage/pools/pool_1/folders": () =>
+          json({ mount: "/mnt/racksail/media", mounted: false, folders: [] }),
+      }),
+    });
+    expect(
+      await screen.findByText("The pool isn't mounted, so its folders can't be listed now"),
+    ).toBeInTheDocument();
+  });
+
   it("explain the steps ZFS takes before it can be used, and allow it through a preview", async () => {
     let body: unknown;
     const user = userEvent.setup();
@@ -1151,6 +1269,16 @@ describe("the storage tab of a share, an app or a machine", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText("photos")).not.toBeInTheDocument();
+  });
+});
+
+describe("the name of a share made of a folder", () => {
+  it("is made of the folder's as a migration's are", () => {
+    expect(shareNameFor("Movies")).toBe("Movies");
+    expect(shareNameFor("TV shows")).toBe("TV-shows");
+    expect(shareNameFor("Films de l'été")).toBe("Films-de-lete");
+    expect(shareNameFor("._Rock+Roll")).toBe("Rock-Roll");
+    expect(shareNameFor("x".repeat(80))).toHaveLength(64);
   });
 });
 

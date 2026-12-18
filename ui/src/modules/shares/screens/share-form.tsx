@@ -1,6 +1,6 @@
-import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { ArrowLeft, FolderTree, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useIntl } from "react-intl";
 import { createResource, updateResource } from "@/app/screens/resources/api";
 import { newResourceID } from "@/app/screens/resources/ids";
@@ -90,6 +90,11 @@ interface FormState {
    * the share is made, as a migration does, so the form only passes it on.
    */
   openFiles: boolean;
+  /**
+   * The folder of the pool the share is made of where it is, as a pool's
+   * page offers, which is settled when the share is made too.
+   */
+  existing: string;
 }
 
 const blank: FormState = {
@@ -114,7 +119,35 @@ const blank: FormState = {
   keep: "14",
   clients: [],
   openFiles: false,
+  existing: "",
 };
+
+/** What a pool's page asks of a new share of one of its folders. */
+interface FolderSearch {
+  pool?: unknown;
+  existing?: unknown;
+  name?: unknown;
+}
+
+/**
+ * A new share of a folder where it is, as a pool's page opens the form:
+ * the folder's pool, the folder, and a name made of the folder's. Its
+ * files keep their owners, so they stay open to the server's apps.
+ */
+function fromFolder(search: FolderSearch): FormState | undefined {
+  const { pool, existing, name } = search;
+  if (typeof pool !== "string" || typeof existing !== "string" || !pool || !existing) {
+    return undefined;
+  }
+  return {
+    ...blank,
+    pool,
+    existing,
+    // The router reads a name of digits alone, such as 2024, as a number.
+    name: typeof name === "string" || typeof name === "number" ? String(name) : "",
+    openFiles: true,
+  };
+}
 
 /** The form's state of a share there is. */
 function fromShare(share: Share): FormState {
@@ -150,6 +183,7 @@ function fromShare(share: Share): FormState {
       squash: (c.squash as Squash | undefined) || "all",
     })),
     openFiles: Boolean(s.openFiles),
+    existing: s.existing ?? "",
   };
 }
 
@@ -198,20 +232,25 @@ function toSpec(f: FormState): ShareSpec {
             }))
         : [],
     },
-    ...(f.openFiles ? { openFiles: true } : {}),
+    ...(f.openFiles || f.existing ? { openFiles: true } : {}),
+    ...(f.existing ? { existing: f.existing } : {}),
   } as ShareSpec;
 }
 
 /**
- * Why a share can't take snapshots, as the server would refuse them: its
- * pool keeps none or is read-only, or its volume is a folder taken in place
- * from another server, which an existing share's status says by naming no
- * way of taking them.
+ * Why a share can't take snapshots, as the server would refuse them: it is
+ * a folder shared where it is, its pool keeps none or is read-only, or its
+ * volume is a folder taken in place from another server, which an existing
+ * share's status says by naming no way of taking them.
  */
 function snapshotsUnavailable(
   share: Share | undefined,
   pool: { snapshots: boolean; readOnly?: boolean } | undefined,
+  inPlace: boolean,
 ): Parameters<typeof m>[0] | undefined {
+  if (inPlace) {
+    return "shares.form.snapshotsFolder";
+  }
   if (pool && !pool.snapshots) {
     return "shares.form.snapshotsUnavailable";
   }
@@ -283,16 +322,20 @@ function Form({ share }: { share?: Share }) {
   const owners = useOwners();
   const { users } = useShareUsers();
   const { groups } = useShareGroups();
+  const search = useSearch({ strict: false }) as FolderSearch;
   const [id] = useState(() => share?.id ?? newResourceID("share"));
   const [form, setForm] = useState<FormState>(() => {
     if (share) {
       return fromShare(share);
     }
-    return blank;
+    return fromFolder(search) ?? blank;
   });
+  // A folder shared where it is keeps its files as they are, so its pool,
+  // quota and snapshots are settled, and only the server's own shares are.
+  const inPlace = form.existing !== "";
   // An account's own people make shares for their account; an admin
   // makes the server's unless they choose an account.
-  const owner = form.owner || (share ? "" : owners.only);
+  const owner = inPlace ? "" : form.owner || (share ? "" : owners.only);
   const pools = usePools(owner || undefined);
   const change = useChange({ onApplied: () => void navigate({ to: paths.share(id) }) });
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
@@ -300,10 +343,16 @@ function Form({ share }: { share?: Share }) {
   const scope = ownerScope(owner);
   const ownUsers = users.filter((u) => sameScope(u.scope, scope));
   const ownGroups = groups.filter((g) => sameScope(g.scope, scope));
-  const found = problems(form, intl);
-  const ready = form.name !== "" && Object.keys(found).length === 0 && kinds.share !== undefined;
   const chosenPool = pools.data?.pools.find((p) => p.id === form.pool) ?? pools.data?.pools[0];
-  const noSnapshots = snapshotsUnavailable(share, chosenPool);
+  // A share in a read-only pool is read-only until the pool is writable,
+  // as the server holds it to, so guests can't write either.
+  const frozen = Boolean(chosenPool?.readOnly);
+  const settled: FormState = frozen
+    ? { ...form, readOnly: true, guest: form.guest === "write" ? "read" : form.guest }
+    : form;
+  const found = problems(settled, intl);
+  const ready = form.name !== "" && Object.keys(found).length === 0 && kinds.share !== undefined;
+  const noSnapshots = snapshotsUnavailable(share, chosenPool, inPlace);
   // A share user or group is listed once, so each row offers those the
   // other rows don't name.
   const free =
@@ -316,7 +365,7 @@ function Form({ share }: { share?: Share }) {
     if (!kind || !ready) {
       return;
     }
-    const spec = toSpec(form);
+    const spec = toSpec(settled);
     if (share) {
       change.start(intl.formatMessage(m("shares.form.change"), { name: spec.name }), undefined, {
         send: (options) =>
@@ -363,7 +412,24 @@ function Form({ share }: { share?: Share }) {
           <CardTitle>{intl.formatMessage(m("shares.form.what"))}</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
-          {!share && owners.choose ? (
+          {inPlace ? (
+            <Alert tone="info" title={intl.formatMessage(m("shares.form.inPlaceTitle"))}>
+              <p>
+                {intl.formatMessage(m("shares.form.inPlace"), {
+                  path: form.existing,
+                  folder: (chunks: ReactNode[]) => (
+                    <span className="break-all font-mono" translate="no">
+                      {chunks}
+                    </span>
+                  ),
+                })}
+              </p>
+              {frozen ? (
+                <p className="mt-1">{intl.formatMessage(m("shares.form.inPlaceReadOnly"))}</p>
+              ) : null}
+            </Alert>
+          ) : null}
+          {!share && owners.choose && !inPlace ? (
             <OwnerField
               value={form.owner}
               accounts={owners.accounts}
@@ -424,20 +490,26 @@ function Form({ share }: { share?: Share }) {
           ) : (
             <Field
               label={intl.formatMessage(m("shares.form.pool"))}
-              description={intl.formatMessage(m("shares.form.poolHelp"))}
+              description={intl.formatMessage(
+                m(inPlace ? "shares.form.poolInPlace" : "shares.form.poolHelp"),
+              )}
             >
               {(control) => (
                 <Select
                   value={form.pool || chosenPool?.id || ""}
                   onValueChange={(v) => set("pool", v)}
-                  disabled={share !== undefined}
+                  disabled={share !== undefined || inPlace}
                 >
                   <SelectTrigger {...control} className="max-w-md">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     {pools.data.pools.map((p) => (
-                      <SelectItem key={p.id} value={p.id} disabled={Boolean(p.readOnly)}>
+                      <SelectItem
+                        key={p.id}
+                        value={p.id}
+                        disabled={Boolean(p.readOnly) && !(inPlace && p.id === form.pool)}
+                      >
                         {intl.formatMessage(m("shares.form.poolChoice"), {
                           name: p.name,
                           free: format.bytes(p.freeBytes, { binary: true }),
@@ -453,9 +525,11 @@ function Form({ share }: { share?: Share }) {
             label={intl.formatMessage(m("shares.form.quota"))}
             description={intl.formatMessage(
               m(
-                chosenPool && !chosenPool.quotas
-                  ? "shares.form.quotaUnavailable"
-                  : "shares.form.quotaHelp",
+                inPlace
+                  ? "shares.form.quotaInPlace"
+                  : chosenPool && !chosenPool.quotas
+                    ? "shares.form.quotaUnavailable"
+                    : "shares.form.quotaHelp",
               ),
             )}
           >
@@ -463,8 +537,8 @@ function Form({ share }: { share?: Share }) {
               <Input
                 {...control}
                 inputMode="decimal"
-                value={form.quota}
-                disabled={chosenPool !== undefined && !chosenPool.quotas}
+                value={inPlace ? "" : form.quota}
+                disabled={inPlace || (chosenPool !== undefined && !chosenPool.quotas)}
                 placeholder={intl.formatMessage(m("shares.form.noLimit"))}
                 onChange={(e) => set("quota", e.target.value)}
                 className="max-w-40"
@@ -611,7 +685,7 @@ function Form({ share }: { share?: Share }) {
                 {intl.formatMessage(m("shares.form.guests"))}
               </legend>
               <RadioGroup
-                value={form.guest}
+                value={settled.guest}
                 onValueChange={(v) => set("guest", v as Guest)}
                 className="flex flex-col gap-2"
               >
@@ -620,7 +694,7 @@ function Form({ share }: { share?: Share }) {
                     <RadioGroupItem
                       id={`guest-${g}`}
                       value={g}
-                      disabled={g === "write" && form.readOnly}
+                      disabled={g === "write" && settled.readOnly}
                     />
                     <Label htmlFor={`guest-${g}`} className="font-normal">
                       {intl.formatMessage(m("shares.form.guest"), { guest: g })}
@@ -638,7 +712,8 @@ function Form({ share }: { share?: Share }) {
 
           <Toggle
             id="read-only"
-            checked={form.readOnly}
+            checked={settled.readOnly}
+            disabled={frozen}
             onChange={(v) =>
               setForm((f) => ({
                 ...f,
@@ -647,7 +722,9 @@ function Form({ share }: { share?: Share }) {
               }))
             }
             label={intl.formatMessage(m("shares.form.readOnly"))}
-            help={intl.formatMessage(m("shares.form.readOnlyHelp"))}
+            help={intl.formatMessage(
+              m(frozen ? "shares.form.readOnlyPool" : "shares.form.readOnlyHelp"),
+            )}
           />
           <Toggle
             id="hidden"

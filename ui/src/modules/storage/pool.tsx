@@ -53,6 +53,7 @@ import {
   usePools,
   useVolumes,
 } from "./data";
+import { PoolFolders } from "./folders";
 import { m } from "./ids";
 import { KeyFields, keySecret } from "./key";
 import {
@@ -950,6 +951,7 @@ function PoolDetail() {
           </ul>
         )}
       </Section>
+      <PoolFolders pool={pool} volumes={volumes.items} />
       {allowed("storage.pool.delete") ? (
         <Section
           title={intl.formatMessage(m("storage.danger.title"))}
