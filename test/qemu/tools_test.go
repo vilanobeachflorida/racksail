@@ -298,7 +298,7 @@ func (p *appPanel) useTool(w http.ResponseWriter, what string, body map[string]a
 	case "GET /performance/capacity-tests":
 		fmt.Fprint(w, `{"items":[{"id":"captest_1"}]}`)
 	case "POST /performance/capacity-tests/captest_1/actions/run":
-		steps := cmp.Or(p.steps, `{"concurrency":1,"requests":900,"statuses":{"200":900}},{"concurrency":4,"requests":2500,"statuses":{"200":2500}}`)
+		steps := cmp.Or(p.steps, `{"concurrency":1,"requests":900,"statuses":{"200":900}},{"concurrency":4,"requests":2500,"statuses":{"200":2500},"errors":{"aborted due to deadline":4}}`)
 		act("load the site", fmt.Sprintf(`{"tool":"oha %s","steps":[%s]}`, release, strings.Trim(steps, "-")))
 
 	case "GET /ai/models":
@@ -549,6 +549,7 @@ func TestWhatProgramsFailAt(t *testing.T) {
 		{program: "oha", name: "a run that fails", broken: map[string]string{"load the site 2.0.0": "oha printed no report"}, want: "loading the site: the change is failed: oha printed no report"},
 		{program: "oha", name: "no steps", server: toolServer{steps: "-"}, want: "the panel doesn't say how the site did"},
 		{program: "oha", name: "requests that aren't answered", server: toolServer{steps: `{"concurrency":4,"requests":20,"statuses":{"200":15},"errors":{"connection refused":5}}`}, want: "with 4 requests at a time, 20 were answered, with the statuses map[200:15] and the errors map[connection refused:5]"},
+		{program: "oha", name: "more cut short than were on their way", server: toolServer{steps: `{"concurrency":2,"requests":20,"statuses":{"200":20},"errors":{"aborted due to deadline":3}}`}, want: "with 2 requests at a time, 20 were answered, with the statuses map[200:20] and the errors map[aborted due to deadline:3]"},
 		{program: "oha", name: "a site that isn't there", server: toolServer{steps: `{"concurrency":4,"requests":20,"statuses":{"404":20}}`}, want: "with 4 requests at a time, 20 were answered, with the statuses map[404:20] and the errors map[]"},
 
 		{program: "wsdd", name: "nobody who answers", broken: map[string]string{"discover 2.0.0": "no device answers on the network"}, never: true, want: "looking for the server on its network: exit status 22: no device answers on the network"},

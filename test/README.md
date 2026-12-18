@@ -211,7 +211,7 @@ Some modules install a program of their own to do their work. The catalog has no
 | restic | backs a folder up twice, deletes the backups that aren't kept any more, checks the rest, and restores each into an empty folder, where every file has to be as it was |
 | Headscale | has devices with Tailscale join the mesh network, and talk to each other through Headscale's relay and their own tunnel |
 | Litestream | changes something in the panel, and looks for it in the database that the standby server restores |
-| oha | loads a site, which has to answer every request |
+| oha | loads a site, which has to answer every request that oha sends before its time is up |
 | llama.cpp | measures how fast a model answers, and asks the assistant something |
 | wsdd | looks for the server on its network the way Windows does |
 

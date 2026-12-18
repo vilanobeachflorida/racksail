@@ -13,20 +13,21 @@ import (
 // trialFolder is the folder that the items made to try restic back up.
 const trialFolder = "/srv/racksail/trial"
 
-// fillScript changes what is in that folder: names with more than plain
-// letters, another owner and another mode, a link, and more random data than
-// restic packs into one of its files.
+// fillScript changes what is in that folder: a folder in a folder, another
+// owner and another mode, a link, and more random data than restic packs into
+// one of its files. Its names are plain, as the check of a destination
+// restores files by name, which the backups module takes only so.
 const fillScript = `# Changes the folder that is backed up.
 set -e
-mkdir -p "` + trialFolder + `/Fotos/Grüße aus Köln"
+mkdir -p "` + trialFolder + `/Fotos/Gruesse-aus-Koeln"
 cd "` + trialFolder + `"
-echo "So war es beim $1. Mal." >"Fotos/Grüße aus Köln/lies mich.txt"
+echo "So war es beim $1. Mal." >"Fotos/Gruesse-aus-Koeln/lies-mich.txt"
 echo "$1" >>journal
 chown 1234:2345 journal
 chmod 640 journal
 head -c 20M /dev/urandom >"Fotos/$1.raw"
 rm -f "Fotos/$(($1 - 2)).raw"
-ln -sfn "Fotos/Grüße aus Köln/lies mich.txt" latest
+ln -sfn "Fotos/Gruesse-aus-Koeln/lies-mich.txt" latest
 `
 
 // holdsScript lists what is in the folder: of each thing the type, the mode,

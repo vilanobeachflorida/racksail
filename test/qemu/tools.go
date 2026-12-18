@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -180,12 +181,20 @@ func (a *appServer) useLoadTest(ctx context.Context, release string) error {
 		return fmt.Errorf("the panel doesn't say how the site did: %+v", run)
 	}
 	for _, s := range run.Steps {
-		if s.Requests == 0 || s.Statuses["200"] != s.Requests || len(s.Errors) > 0 {
+		// oha ends a step when its time is up and counts the requests still
+		// on their way then, one at most for each at a time, as errors.
+		others := maps.Clone(s.Errors)
+		cut := others[deadlineError]
+		delete(others, deadlineError)
+		if s.Requests == 0 || s.Statuses["200"] != s.Requests || len(others) > 0 || cut > s.Concurrency {
 			return fmt.Errorf("with %d requests at a time, %d were answered, with the statuses %v and the errors %v", s.Concurrency, s.Requests, s.Statuses, s.Errors)
 		}
 	}
 	return nil
 }
+
+// deadlineError is how oha counts a request that a step's end cut short.
+const deadlineError = "aborted due to deadline"
 
 // useModel has llama.cpp answer with the model: its benchmark first, and then
 // the assistant, which tells a model what it is and which tools it may call.
