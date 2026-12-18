@@ -3,7 +3,7 @@ kind: app
 id: umami
 name: Umami
 # renovate: datasource=docker depName=ghcr.io/umami-software/umami
-version: "3.4.1"
+version: "3.5.1"
 summary: Privacy-friendly website analytics without cookies, with a dashboard for every site you track.
 description: >-
   Runs Umami's official image with PostgreSQL 17 beside it as a container stack, the way Umami's own compose
@@ -63,7 +63,7 @@ resources:
         services:
           umami:
             # renovate: datasource=docker depName=ghcr.io/umami-software/umami
-            image: ghcr.io/umami-software/umami:3.4.1@sha256:e69d1a7932e9dab0fc523edc7be1f3a53f3c261f57856fc2167ae74a8fc022e8
+            image: ghcr.io/umami-software/umami:3.5.1@sha256:3a7d6bc4a873db874c0674fd38cddb2507d416dc7beccacd19e2d196d02222a0
             restart: unless-stopped
             depends_on:
               db:
@@ -75,7 +75,7 @@ resources:
               DISABLE_TELEMETRY: "1"
           db:
             # renovate: datasource=docker depName=postgres versioning=regex:^(?<major>17)\.(?<minor>\d+)-(?<compatibility>alpine)$
-            image: postgres:17.11-alpine@sha256:e5d2edd28b1f8d40a0a6c0c9cdc545b19b56a0d5d88f94bc11a97d970d4700d0
+            image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
             restart: unless-stopped
             environment:
               POSTGRES_DB: umami
