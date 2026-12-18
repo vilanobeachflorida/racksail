@@ -6,7 +6,7 @@ id: woocommerce-shop
 # new WooCommerce would deploy nothing.
 name: WordPress with WooCommerce
 # renovate: datasource=github-tags depName=WordPress/WordPress
-version: "7.1.4"
+version: "7.2"
 summary: An online shop on WordPress with WooCommerce, installed with its database and an admin account.
 description: >-
   Installs WordPress from wordpress.org as a PHP site with its own MariaDB or MySQL database and user, creates the
@@ -66,11 +66,11 @@ inputs:
     options: [{value: "8.3", label: PHP 8.3}, {value: "8.4", label: PHP 8.4}]
 downloads:
   # renovate: datasource=github-tags depName=WordPress/WordPress
-  - url: https://wordpress.org/wordpress-7.1.4.tar.gz
+  - url: https://wordpress.org/wordpress-7.2.tar.gz
     sha256: 881e53a4681ff2cd911651b11cccdede5ae477ddf0765af5d6a1a8b219a1d835
     size: 35378819
   # renovate: datasource=github-tags depName=woocommerce/woocommerce
-  - url: https://downloads.wordpress.org/plugin/woocommerce.11.2.2.zip
+  - url: https://downloads.wordpress.org/plugin/woocommerce.11.4.1.zip
     sha256: a4746183efd951de5837396aad119f7cf508f06cb699ccb590a01cada4c44932
     size: 18070260
 resources:
@@ -104,7 +104,7 @@ resources:
         type: archive
         archive:
           # renovate: datasource=github-tags depName=WordPress/WordPress
-          url: https://wordpress.org/wordpress-7.1.4.tar.gz
+          url: https://wordpress.org/wordpress-7.2.tar.gz
           sha256: 881e53a4681ff2cd911651b11cccdede5ae477ddf0765af5d6a1a8b219a1d835
           size: 35378819
           strip: 1
@@ -122,7 +122,7 @@ resources:
         WORDPRESS_ADMIN_EMAIL: "${inputs.adminEmail}"
         # The WooCommerce release the hooks install, as the downloads pin it.
         # renovate: datasource=github-tags depName=woocommerce/woocommerce
-        WOOCOMMERCE_URL: https://downloads.wordpress.org/plugin/woocommerce.11.2.2.zip
+        WOOCOMMERCE_URL: https://downloads.wordpress.org/plugin/woocommerce.11.4.1.zip
         WOOCOMMERCE_SHA256: a4746183efd951de5837396aad119f7cf508f06cb699ccb590a01cada4c44932
       secretNames: [WORDPRESS_ADMIN_PASSWORD]
       secrets: '{"WORDPRESS_ADMIN_PASSWORD":"${inputs.adminPassword}"}'
