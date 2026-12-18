@@ -227,7 +227,10 @@ var phpExtensions = []Extension{
 		peclBuild("7.0", "7.4", pecl("protobuf", "3.24.4", "46a1cfa2e7680e8ad08d0e0aee6d51588502fb7112b6f2e1388f0f4c6ebf1385", 222593), nil),
 		peclBuild("8.0", "8.0", pecl("protobuf", "3.25.9", "144e3505bf77534603bd720a80148a6ab296e4d25b3ad446382b5ce78accf449", 222210), nil),
 		peclBuild("8.1", "8.1", pecl("protobuf", "4.33.6", "4b1e2d13c2086d647be6b6dd6648101d5ce36d83943834c724b0f399a4ecf836", 492899), nil),
-		peclBuild("8.2", "", pecl("protobuf", "5.36.2", "f0a17c67de29df0fb0e5215a381df9b155125e1ace6252dd617bf16b4194dd5b", 546033), nil),
+		{From: "8.2", PECL: []PECLRelease{
+			pecl("protobuf", "5.37.0", "e22f2710dd60bbdf0083d19ce7e377e22ed0bb6f720a2f688e4e94ab2cfed032", 578636),
+			pecl("protobuf", "5.36.2", "f0a17c67de29df0fb0e5215a381df9b155125e1ace6252dd617bf16b4194dd5b", 546033),
+		}},
 	}},
 	{Name: "pspell", Summary: "Spell checking through Aspell", Builds: []ExtensionBuild{
 		bundled("5.4", "8.3", []string{"--with-pspell"}, "libpspell-dev"),
