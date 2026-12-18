@@ -1148,7 +1148,8 @@ describe("an assistant without a model", () => {
     expect(started).toBe(false);
     unmount();
 
-    // The home screen's card follows it too, and says when it failed.
+    // The home screen's card follows it too, and says when it failed. The
+    // dock, still open, says so as well, outside the page.
     const failed = { ...waiting, preparing: { ...waiting.preparing, failed: true } };
     renderShell({
       modules: [ai],
@@ -1158,7 +1159,8 @@ describe("an assistant without a model", () => {
         "GET /api/v1/ai/status": () => json(failed),
       }),
     });
-    expect(await screen.findByText("Qwen3 4B couldn't be downloaded")).toBeInTheDocument();
+    const main = await screen.findByRole("main");
+    expect(await within(main).findByText("Qwen3 4B couldn't be downloaded")).toBeInTheDocument();
     expect(screen.queryByText("No model is set up yet")).toBeNull();
   });
 
