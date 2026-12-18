@@ -43,6 +43,7 @@ knot
 knot-dnssecutils
 libaio1t64
 libclamav12
+libgomp1
 libncurses6
 libnuma1
 libsasl2-modules

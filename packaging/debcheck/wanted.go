@@ -24,6 +24,7 @@ import (
 // until it is added here and the record is written again.
 var inCode = map[string]string{
 	"gdisk":               "the agent, to partition disks",
+	"libgomp1":            "the ai module, for llama.cpp's builds",
 	"python3":             "the shares module, to run wsdd",
 	"unattended-upgrades": "the agent, for automatic updates",
 	"xfsprogs":            "the agent, to format disks",

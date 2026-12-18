@@ -53,13 +53,18 @@ func lifecycleUse() modulestest.Use {
 				t.Fatalf("the local service = %+v, %v", local, err)
 			}
 			e.RequireUnit(t, llamaUnits[0], "active")
+			// llama.cpp's builds don't start without the OpenMP runtime.
+			if installed, err := e.Machine.Backend().Packages.Installed(ctx, openMP); err != nil || len(installed) != 1 {
+				t.Errorf("%s = %+v, %v; want it installed", openMP, installed, err)
+			}
 		},
 	}
 }
 
 // TestLifecycle turns the module on, which installs nothing; downloads a
-// model and turns the local model service on, which installs llama.cpp;
-// and removes the module: nothing it installed, wrote or started is left.
+// model and turns the local model service on, which installs llama.cpp and
+// the OpenMP runtime; and removes the module: nothing it installed, wrote or
+// started is left but the runtime, which a compiler needs too.
 func TestLifecycle(t *testing.T) {
 	modulestest.Lifecycle(t, New(), lifecycleUse(), standIns(capabilitiestest.NewPlans())...)
 }

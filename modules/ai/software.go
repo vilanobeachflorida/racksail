@@ -57,13 +57,24 @@ func llamaArchive(arch string) (*system.Archive, error) {
 // Downloads are the release's builds.
 func Downloads() []modules.Download { return llamaRelease.Downloads() }
 
-// installSteps install the release, unless it is there already.
+// openMP is Debian's package of the OpenMP runtime that llama.cpp's builds
+// share their work between the cores with. Debian installs it only with a
+// compiler, which needs it as well, so it stays when the module is removed.
+const openMP = "libgomp1"
+
+// installSteps install the release, unless it is there already, and the
+// OpenMP runtime.
 func (m *Module) installSteps(ctx context.Context, rd store.Reader, facts system.MachineFacts) ([]agent.Step, error) {
 	a, err := llamaArchive(facts.Arch)
 	if err != nil {
 		return nil, err
 	}
-	return modules.InstallSteps(ctx, rd, m.Manifest(), "llama-cpp", modules.Install{Version: llamaRelease.Version, Archive: a})
+	steps, err := modules.InstallSteps(ctx, rd, m.Manifest(), "llama-cpp", modules.Install{Version: llamaRelease.Version, Archive: a})
+	if err != nil {
+		return nil, err
+	}
+	openmp := agent.InstallPackages.Titled("Install the OpenMP runtime llama.cpp runs with", agent.InstallPackagesInput{Packages: []system.PackageRequest{{Name: openMP}}})
+	return append([]agent.Step{openmp}, steps...), nil
 }
 
 // serviceSettings are what the local service runs with, the defaults
