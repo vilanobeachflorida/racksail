@@ -951,7 +951,10 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 		if (r.Synced || r.Built) && r.Sync != "running" {
 			st.ParityBuilt = true
 		}
-		if r.Sync == "failed" {
+		switch {
+		case r.Sync == "failed" && r.Full:
+			problems = append(problems, "parity_full")
+		case r.Sync == "failed":
 			problems = append(problems, "sync_failed")
 		}
 		if r.Errors > 0 {
@@ -1027,7 +1030,7 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 		// keep fewer copies until they are converted. A failed removal
 		// leaves the disk in the pool with its data, which only needs
 		// saying.
-		return slices.Contains([]string{"degraded", "data_errors", "sync_failed", "parity_errors", "scrub_errors", "mover_failed", "cache_unreadable", "mixed_profiles", "rebuild_waiting"}, p)
+		return slices.Contains([]string{"degraded", "data_errors", "sync_failed", "parity_full", "parity_errors", "scrub_errors", "mover_failed", "cache_unreadable", "mixed_profiles", "rebuild_waiting"}, p)
 	}):
 		st.Health = HealthDegraded
 	default:
@@ -1179,6 +1182,7 @@ var poolProblems = map[string]string{
 	"disks_missing":    "Disks of the pool are missing or failed.",
 	"data_errors":      "The pool found errors in its data.",
 	"sync_failed":      "The last parity sync failed.",
+	"parity_full":      "The parity disks have no room for the parity of all the files, so the last sync failed. Sparse files, such as virtual machines' disk images, count at their full size, and many small files take more parity than they hold. Use larger parity disks, or move files off the fullest data disk.",
 	"rebuild_waiting":  "A disk's rebuild from parity hasn't finished and isn't running. Until it has finished, the pool's parity isn't brought up to date. If its job failed, retry it from the job's page.",
 	"parity_errors":    "The parity found errors in the data.",
 	"scrub_errors":     "The last scrub found errors.",

@@ -322,6 +322,9 @@ func (m *Machine) runUnitProgram(ctx context.Context, unit string, cmds []system
 		if err != nil {
 			if rt := m.units[unit]; rt != nil {
 				rt.active, rt.sub = "failed", "failed"
+				if errors.As(err, &exit) {
+					rt.exit = exit.ExitCode
+				}
 			}
 			m.logSystemd(unit, system.PriorityError, "%s failed: %v", unit, err)
 			m.changed()

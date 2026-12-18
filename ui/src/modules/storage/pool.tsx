@@ -97,6 +97,9 @@ const stateMessages: Record<PoolDevice["state"], ReturnType<typeof m>> = {
   removing: m("storage.device.removing"),
 };
 
+/** The problems a disk that failed or went missing makes, which replacing it sets right. */
+const lostDisks = new Set(["degraded", "disks_missing", "faulted"]);
+
 /** Picks one of the disks nothing uses, for a disk to add or to rebuild onto. */
 function DiskChoice({
   disks,
@@ -380,7 +383,9 @@ function ScrubCard({ status, type }: { status: PoolStatus | undefined; type: Poo
               {f.percent(parity.scrubbedPercent / 100, 0)}
             </Fact>
             <Fact label={intl.formatMessage(m("storage.pool.parityOldest"))}>
-              {intl.formatMessage(m("storage.pool.days"), { count: parity.oldestScrubDays })}
+              {parity.scrubbedPercent > 0
+                ? intl.formatMessage(m("storage.pool.days"), { count: parity.oldestScrubDays })
+                : intl.formatMessage(m("storage.pool.neverChecked"))}
             </Fact>
             <Fact label={intl.formatMessage(m("storage.pool.parityErrors"))}>
               {f.number(parity.errors)}
@@ -713,7 +718,9 @@ function PoolDetail() {
           )}
         >
           <ProblemList problems={s.problems} of="pool" />
-          <p className="mt-1">{intl.formatMessage(m("storage.pool.degradedHelp"))}</p>
+          {s.problems?.some((p) => lostDisks.has(p)) ? (
+            <p className="mt-1">{intl.formatMessage(m("storage.pool.degradedHelp"))}</p>
+          ) : null}
         </Alert>
       ) : null}
       {s?.rebuild ? (

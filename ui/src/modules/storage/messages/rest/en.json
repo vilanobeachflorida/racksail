@@ -271,6 +271,7 @@
   "storage.kinds.pool.status.parity": "Parity",
   "storage.kinds.pool.status.parity.built": "Built in full",
   "storage.kinds.pool.status.parity.errors": "Errors",
+  "storage.kinds.pool.status.parity.full": "No room for all the parity",
   "storage.kinds.pool.status.parity.oldestScrubDays": "Oldest check, in days",
   "storage.kinds.pool.status.parity.rebuilding": "Disks being rebuilt",
   "storage.kinds.pool.status.parity.scrub": "Scrub",

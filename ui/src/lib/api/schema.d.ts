@@ -44731,6 +44731,8 @@ export interface components {
              * @description What SnapRAID found wrong
              */
             errors: number;
+            /** @description Whether the last sync failed because the parity disks have no room for the parity of all the files */
+            full?: boolean;
             /**
              * Format: int64
              * @description How many days ago the least recently checked block was checked

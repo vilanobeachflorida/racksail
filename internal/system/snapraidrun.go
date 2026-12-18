@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // SnapraidRun is the command that syncs or scrubs a parity pool, or
@@ -44,7 +47,16 @@ type SnapraidLog struct {
 	// Exit is how SnapRAID summed up its run last: ok, recovered or
 	// unrecoverable at the end of a fix, which says it came to its end.
 	Exit string
+	// OutOfParity is how many files the parity disks have no room for, and
+	// MissingParity how many bytes more SnapRAID needed to hold the parity
+	// of all of them.
+	OutOfParity   int
+	MissingParity int64
 }
+
+// NoRoom says the parity disks have no room for the parity of all the
+// files, which a sync doesn't go on without.
+func (l SnapraidLog) NoRoom() bool { return l.OutOfParity > 0 || l.MissingParity > 0 }
 
 // What racksail parity-run ends with besides SnapRAID's own, neither a
 // failure of its service. SnapraidStopped is a run's that was told to
@@ -57,6 +69,15 @@ const (
 	SnapraidStopped = 75
 	SnapraidPartial = 65
 )
+
+// SnapraidNoRoom is what racksail parity-run ends with when the parity
+// disks have no room for the parity of all the files: a failure of its
+// service, told from the others by what it takes to set it right.
+const SnapraidNoRoom = 73
+
+// snapraidMissing is what SnapRAID says when the parity disks have no room
+// for the parity of all the files.
+var snapraidMissing = lazyregexp.New(`Failed to allocate all the required parity space\. You miss ([0-9]+) bytes`)
 
 // OnlyChanges reports whether all that went wrong is that files changed or
 // went while SnapRAID ran. It ends with an error then too, but on a pool in
@@ -115,6 +136,9 @@ func ReadSnapraidLog(r io.Reader, w io.Writer) (SnapraidLog, error) {
 		if strings.HasPrefix(line, "summary:error_io:") || strings.HasPrefix(line, "summary:error_data:") {
 			summed = true
 		}
+		if m := snapraidMissing.FindStringSubmatch(line); m != nil {
+			l.MissingParity, _ = strconv.ParseInt(m[1], 10, 64)
+		}
 		switch {
 		case line == "summary:error_io:0":
 			disks = true
@@ -130,6 +154,16 @@ func ReadSnapraidLog(r io.Reader, w io.Writer) (SnapraidLog, error) {
 			} else if l.Unrecoverable == snapraidErrorsNamed+1 {
 				fmt.Fprintln(w, "More blocks than these couldn't be rebuilt.")
 			}
+		case tag == "outofparity":
+			// <disk>:<file>, which SnapRAID names for people as well, by
+			// its whole path, a line for each.
+			disk, file, _ := strings.Cut(rest, ":")
+			if l.OutOfParity++; l.OutOfParity <= snapraidFilesNamed {
+				fmt.Fprintf(w, "No room in the parity for: %s on %s\n", snapraidPath.Replace(file), disk)
+			} else if l.OutOfParity == snapraidFilesNamed+1 {
+				fmt.Fprintln(w, "More files than these have no room.")
+			}
+		case strings.HasPrefix(line, "outofparity /"):
 		case tag == "sigint":
 			l.Stopped = true
 		case strings.HasPrefix(line, "summary:exit:"):

@@ -151,6 +151,43 @@ func TestParityDiskJoinsOnceTheFirstBuildIsDone(t *testing.T) {
 	}
 }
 
+// A first build that fails because the parity disk has no room for the
+// parity of all the files says why, and isn't started again with every
+// look at the pool.
+func TestParityBuildWithoutRoom(t *testing.T) {
+	e := newEnv(t, modulestest.Options{Machine: fastMachine()})
+	addDisks(t, e.Machine, hdd("sdc", "P0001", 8))
+	var mu sync.Mutex
+	syncs := 0
+	e.Machine.SetProgram("/usr/bin/racksail", func(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+		if slices.Contains(cmd.Args, "sync") {
+			mu.Lock()
+			syncs++
+			mu.Unlock()
+			return system.Output{ExitCode: system.SnapraidNoRoom}, &system.ExitError{Program: "racksail", ExitCode: system.SnapraidNoRoom}
+		}
+		return simulateParityRun(ctx, m, cmd)
+	})
+	media := createPool(t, PoolSpec{Name: "media", Type: TypeParity, Disks: []PoolDisk{{Serial: "H0001"}, {Serial: "H0002"}}})
+	e.MustApply(t, changeset.Request{Title: "Media", Changes: []changeset.Change{media}})
+	e.MustApply(t, changeset.Request{Title: "Parity", Changes: []changeset.Change{action(media.ID, Pool.Name(), "add_disk", AddDiskInput{Serial: "P0001", Role: RoleParity, Confirm: "P0001"})}})
+	for range 3 {
+		resync(t, e, media.ID)
+	}
+	p := getPool(t, e, media.ID)
+	if !slices.Equal(p.Status.Problems, []string{"parity_full"}) || p.Status.Health != HealthDegraded || p.Status.ParityBuilt {
+		t.Errorf("after a build without room: %+v, parity %+v", p.Status, p.Status.Parity)
+	}
+	if !strings.Contains(p.Status.Message, "no room for the parity of all the files") {
+		t.Errorf("says %q", p.Status.Message)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if syncs != 1 {
+		t.Errorf("the build ran %d times, want once", syncs)
+	}
+}
+
 // A rebuild told to stop, as the server shuts down, ends as if it had
 // rebuilt all, and a sync after it would give up the parity of the files
 // not rebuilt yet. So the pool's syncs wait, and the rebuild goes on a

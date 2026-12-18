@@ -31,6 +31,7 @@ func newParityRunCommand() *cobra.Command {
 			"as does a rebuild told to stop, which SnapRAID ends as if it had finished. While the agent notes that one of the pool's disks is " +
 			fmt.Sprintf("being rebuilt, a sync or a scrub ends with %d at once: a sync would give up the parity of the files not rebuilt yet. ", system.SnapraidStopped) +
 			fmt.Sprintf("A rebuild that came to its end without rebuilding all ends with %d: SnapRAID renamed the files it couldn't give back. ", system.SnapraidPartial) +
+			fmt.Sprintf("A sync whose parity disks have no room for the parity of all the files ends with %d. ", system.SnapraidNoRoom) +
 			"With --lock it first takes the pool's lock, which the pool's other runs and its mover take in turn, waiting for the one that holds it.",
 		Example: "  racksail parity-run --lock media -- sync",
 		Args:    cobra.MinimumNArgs(2),
@@ -138,6 +139,13 @@ func runSnapraid(c system.Command, fix bool, stdout, stderr io.Writer) error {
 		fmt.Fprintf(stderr, "The rebuild came to its end, but the parity couldn't give back %d blocks. "+
 			"The files they belong to now end in .unrecoverable.\n", said.Unrecoverable)
 		return exitError{code: system.SnapraidPartial}
+	case err != nil && !fix && exit.ExitCode() > 0 && said.NoRoom():
+		more := ""
+		if said.MissingParity > 0 {
+			more = fmt.Sprintf(": it takes %.1f GB more than they hold", float64(said.MissingParity)/1e9)
+		}
+		fmt.Fprintf(stderr, "The parity disks have no room for the parity of all the files%s. Use larger parity disks, or move files off the fullest data disk.\n", more)
+		return exitError{code: system.SnapraidNoRoom}
 	case err != nil && (fix || exit.ExitCode() < 0 || !said.OnlyChanges()):
 		return exitError{code: max(1, exit.ExitCode())}
 	case err != nil:

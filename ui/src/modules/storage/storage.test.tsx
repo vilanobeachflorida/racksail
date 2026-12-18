@@ -287,6 +287,7 @@ describe("the storage screens", () => {
       }),
     });
     expect(await screen.findByText("This pool is degraded")).toBeInTheDocument();
+    expect(screen.getByText(/Replace the disk that failed or went missing/)).toBeInTheDocument();
     const row = screen.getByText("H0002").closest("tr") as HTMLElement;
     expect(within(row).getByText("Missing")).toBeInTheDocument();
     await user.click(within(row).getByRole("button", { name: "Replace" }));
@@ -905,6 +906,61 @@ describe("the storage screens", () => {
     expect(
       screen.queryByText(/Some of the pool's files are still on a cache it no longer uses/),
     ).not.toBeInTheDocument();
+  });
+
+  it("say a parity pool's first build had no room, without sending anyone to replace a disk", async () => {
+    const full = resource(
+      "pool_3",
+      "storage.pool",
+      {
+        name: "array",
+        type: "parity",
+        fileSystem: "xfs",
+        disks: [
+          { serial: "H0003", role: "data", slot: "disk1" },
+          { serial: "P0001", role: "parity", slot: "parity1" },
+        ],
+      },
+      {
+        phase: "degraded",
+        health: "degraded",
+        problems: ["parity_full"],
+        mounted: true,
+        mount: "/mnt/racksail/array",
+        redundancy: 1,
+        parity: {
+          sync: "failed",
+          scrub: "idle",
+          synced: false,
+          built: false,
+          full: true,
+          errors: 0,
+          scrubbedPercent: 0,
+          oldestScrubDays: 0,
+        },
+        devices: [],
+      },
+    );
+    renderShell({
+      modules: [storage],
+      messages,
+      path: "/storage/pools/pool_3",
+      api: api({
+        "GET /api/v1/storage/pools": () => json({ items: [full] }),
+        "GET /api/v1/storage/pools/pool_3": () => json(full),
+      }),
+    });
+    expect(await screen.findByText("This pool is degraded")).toBeInTheDocument();
+    expect(
+      screen.getByText(/The parity disks have no room for the parity of all the files/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Replace the disk that failed/)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Parity isn't complete yet. Until it is, a disk that fails loses its own files.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Not yet")).toBeInTheDocument();
   });
 
   it("explain the steps ZFS takes before it can be used, and allow it through a preview", async () => {

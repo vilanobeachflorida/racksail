@@ -16698,6 +16698,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "full": {
+            "description": "Whether the last sync failed because the parity disks have no room for the parity of all the files",
+            "type": "boolean"
+          },
           "oldestScrubDays": {
             "description": "How many days ago the least recently checked block was checked",
             "format": "int64",
@@ -42530,7 +42534,7 @@
     },
     "/v1/ops/StartPoolRun": {
       "post": {
-        "description": "Starts a parity pool's sync, a pool's scrub, or the mover of a cache, now rather than on schedule. It runs in the background; doing it while it runs does nothing, and neither does asking for the sync that builds a pool's parity once that was built. The sync after a disk's rebuild from parity first lifts the rebuild's hold on the pool's syncs, once the rebuild has ended well since the server started.",
+        "description": "Starts a parity pool's sync, a pool's scrub, or the mover of a cache, now rather than on schedule. It runs in the background; doing it while it runs does nothing, and neither does asking for the sync that builds a pool's parity once that was built, or once it failed, which the schedule's sync or one asked for tries again. The sync after a disk's rebuild from parity first lifts the rebuild's hold on the pool's syncs, once the rebuild has ended well since the server started.",
         "operationId": "StartPoolRun",
         "parameters": [
           {

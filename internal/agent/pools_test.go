@@ -208,6 +208,62 @@ func TestParityNeverSyncedIsNotSynced(t *testing.T) {
 	}
 }
 
+// A first build that fails because the parity disks have no room for the
+// parity of all the files says so, and isn't started again with every look
+// at the pool, each of which would read all its disks.
+func TestParityBuildWithoutRoom(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	install(t, c, "snapraid")
+	runs := 0
+	m.SetProgram("/usr/bin/racksail", func(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+		runs++
+		return system.Output{ExitCode: system.SnapraidNoRoom}, &system.ExitError{Program: "racksail", ExitCode: system.SnapraidNoRoom}
+	})
+	m.SetProgram("/usr/bin/snapraid", func(context.Context, *sim.Machine, system.Command) (system.Output, error) {
+		return system.Output{Stdout: []byte(statusBeforeFirstSync)}, nil
+	})
+	for _, dir := range []string{"/mnt/racksail", "/mnt/racksail/media.disk1", "/mnt/racksail/media.parity1"} {
+		if err := m.Backend().Files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+			t.Fatal(err)
+		}
+	}
+	for i, dir := range []string{"media.disk1", "media.parity1"} {
+		dev := []string{diskA, diskB}[i]
+		if _, err := EnsureFilesystem.Call(ctx, c, FilesystemInput{Devices: []string{dev}, Type: "xfs", Label: "p" + strconv.Itoa(i)}, CallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := EnsurePoolMount.Call(ctx, c, PoolMountInput{Name: dir, Description: dir, Source: dev, FSType: "xfs"}, CallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := EnsureParity.Call(ctx, c, ParityInput{
+		Pool: "media", Parity: []string{"/mnt/racksail/media.parity1/snapraid.parity"}, Content: []string{"/mnt/racksail/media.disk1/.snapraid.content"},
+		Data: []system.SnapraidData{{Name: "disk1", Dir: "/mnt/racksail/media.disk1"}},
+		Sync: system.Schedule{Every: "daily", At: "02:30"}, Scrub: system.Schedule{Every: "weekly"}, ScrubPct: 8, ScrubAge: 10,
+	}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	build := PoolRunInput{Pool: "media", Run: "sync", Parity: true, First: true}
+	for range 3 {
+		if _, err := StartPoolRun.Call(ctx, c, build, CallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		r, err := ParityStatus.Call(ctx, c, PoolNameInput{Pool: "media"}, CallOptions{})
+		if err != nil || r.Sync != "failed" || !r.Full || r.Synced || r.Built {
+			t.Fatalf("after a build without room the parity is %+v, %v", r, err)
+		}
+	}
+	if runs != 1 {
+		t.Errorf("the build ran %d times, want once", runs)
+	}
+	// One asked for tries again.
+	build.First = false
+	if res, err := StartPoolRun.Call(ctx, c, build, CallOptions{}); err != nil || !res.Changed || runs != 2 {
+		t.Errorf("a sync asked for = %+v, %v after %d runs", res, err, runs)
+	}
+}
+
 // SnapRAID reads all it knows of a pool to say how its parity is, which for
 // a big array is more than a gigabyte, so it is only asked when a run
 // changed that. And a pool's parity is built only once.

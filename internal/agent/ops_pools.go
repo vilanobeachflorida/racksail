@@ -2105,7 +2105,7 @@ var StartPoolRun = Register(Def[PoolRunInput, Result]{
 	Name:    "StartPoolRun",
 	Summary: "Start a pool's sync, scrub or mover now",
 	Description: "Starts a parity pool's sync, a pool's scrub, or the mover of a cache, now rather than on schedule. It runs in the background; doing it while it runs does nothing, " +
-		"and neither does asking for the sync that builds a pool's parity once that was built. The sync after a disk's rebuild from parity first lifts the rebuild's hold " +
+		"and neither does asking for the sync that builds a pool's parity once that was built, or once it failed, which the schedule's sync or one asked for tries again. The sync after a disk's rebuild from parity first lifts the rebuild's hold " +
 		"on the pool's syncs, once the rebuild has ended well since the server started.",
 	Effects: func(in PoolRunInput) []system.Effect {
 		effects := []system.Effect{{Type: system.EffectService, Action: "start", Target: in.unit()}}
@@ -2137,7 +2137,10 @@ var StartPoolRun = Register(Def[PoolRunInput, Result]{
 			if err != nil {
 				return Result{}, err
 			}
-			if r.Built {
+			// A build that failed isn't tried again with every look at
+			// the pool, reading all its disks each time, but by the
+			// schedule's sync or one asked for.
+			if r.Built || r.Sync == "failed" {
 				return changedIf(lifted), nil
 			}
 		}
@@ -2366,6 +2369,9 @@ type ParityReport struct {
 	// stopped, and left out only files that changed while it ran, which the
 	// next one takes up.
 	Built bool `json:"built" doc:"Whether the parity was worked out in full, but for files that changed while it was"`
+	// Full says the last sync failed because the parity disks have no room
+	// for the parity of all the files.
+	Full bool `json:"full,omitempty" doc:"Whether the last sync failed because the parity disks have no room for the parity of all the files"`
 	// Rebuilding are the disks held for a rebuild from parity, by their
 	// SnapRAID names: until the sync after it, the pool's syncs and scrubs
 	// don't run.
@@ -2452,28 +2458,29 @@ func parityStatus(ctx context.Context, env *Env, in PoolNameInput) (ParityReport
 		return r, err
 	}
 	syncState, scrubState := runState(sync), runState(scrub)
+	runs := ParityReport{Sync: syncState, Scrub: scrubState, Full: syncState == "failed" && sync.ExitStatus == system.SnapraidNoRoom}
 	if syncState == "missing" || syncState == "running" || scrubState == "running" {
 		// SnapRAID keeps its lock while it runs, and status would wait.
-		return ParityReport{Sync: syncState, Scrub: scrubState}, nil
+		return runs, nil
 	}
 	ok, err := packageInstalled(ctx, env, snapraidPackage)
 	if err != nil || !ok {
-		return ParityReport{Sync: syncState, Scrub: scrubState}, err
+		return runs, err
 	}
 	// Status runs as root too, so it is confined to the pool's disks
 	// as its runs are.
 	cfg, mounted, missing, err := parityMounts(ctx, env, in.Pool)
 	switch {
 	case errors.Is(err, system.ErrNotFound):
-		return ParityReport{Sync: syncState, Scrub: scrubState}, nil
+		return runs, nil
 	case err != nil:
 		return r, err
 	case len(mounted) == 0:
 		// None of its disks is there to report on.
-		return ParityReport{Sync: syncState, Scrub: scrubState}, nil
+		return runs, nil
 	}
 	r, err = snapraidReport(ctx, env, cfg, mounted, missing)
-	r.Sync, r.Scrub = syncState, scrubState
+	r.Sync, r.Scrub, r.Full = runs.Sync, runs.Scrub, runs.Full
 	if err != nil {
 		return r, err
 	}

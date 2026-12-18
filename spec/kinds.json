@@ -46589,6 +46589,10 @@
                 "format": "int64",
                 "type": "integer"
               },
+              "full": {
+                "description": "Whether the last sync failed because the parity disks have no room for the parity of all the files",
+                "type": "boolean"
+              },
               "oldestScrubDays": {
                 "description": "How many days ago the least recently checked block was checked",
                 "format": "int64",

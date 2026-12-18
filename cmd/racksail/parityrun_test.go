@@ -53,6 +53,15 @@ func TestRunSnapraid(t *testing.T) {
 		// rebuilt that share its parity to a second parity level, when the
 		// pool has one.
 		"a rebuild that met a file that went": {"error:0:disk1:c.mkv: Open ENOENT error. No such file or directory\nfixed:0:disk2:d.mkv: Fixed data error\nsummary:error:1\nsummary:error_recovered:1\nsummary:error_unrecoverable:0\nsummary:exit:recovered\n", "0", 0, "", true},
+		// What SnapRAID 12.4 wrote of a sync whose parity disk was smaller
+		// than a data disk's files at their full size, shortened.
+		"no room for the parity": {
+			"msg:progress: Resizing...\nmsg:fatal: Failed to allocate all the required parity space. You miss 2458386432 bytes.\nFailed to allocate all the required parity space. You miss 2458386432 bytes.\n" +
+				"outofparity:disk4:domains/vm\\d1/disk.img\nmsg:fatal: outofparity /mnt/racksail/media.disk4/domains/vm:1/disk.img\noutofparity /mnt/racksail/media.disk4/domains/vm:1/disk.img\n" +
+				"msg:fatal: \nmsg:fatal: Insufficient parity space. Data requires more parity than available.\n\nInsufficient parity space. Data requires more parity than available.\n" +
+				"msg:fatal: WARNING! Without a usable Parity file, it isn't possible to sync.\nWARNING! Without a usable Parity file, it isn't possible to sync.\n",
+			"1", system.SnapraidNoRoom, "Failed to allocate all the required parity space. You miss 2458386432 bytes.\nNo room in the parity for: domains/vm:1/disk.img on disk4\n", false,
+		},
 		// SnapRAID writes what is fatal to its log and to the standard error,
 		// which its log goes to as well.
 		"a rebuild that couldn't start": {"msg:fatal: Error opening the parity file\nError opening the parity file\n", "1", 1, "Error opening the parity file\n", true},
@@ -95,6 +104,9 @@ func TestRunSnapraid(t *testing.T) {
 			}
 			if !strings.HasPrefix(stderr.String(), c.says) {
 				t.Errorf("said:\n%s\nwant it to begin with:\n%s", stderr.String(), c.says)
+			}
+			if c.code == system.SnapraidNoRoom && !strings.Contains(stderr.String(), "no room for the parity of all the files: it takes 2.5 GB more than they hold") {
+				t.Errorf("didn't say why:\n%s", stderr.String())
 			}
 		})
 	}
