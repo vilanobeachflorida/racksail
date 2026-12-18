@@ -22,6 +22,7 @@ var (
 	ErrNoQuotas          = i18n.Define("shares.no_quotas", http.StatusConflict, "The pool {pool} can't give a share a quota. Leave the quota out, or choose a pool that keeps quotas.")
 	ErrNoPool            = i18n.Define("shares.no_pool", http.StatusConflict, "There is no storage pool to keep shares in yet. Make one on the storage screen first.")
 	ErrPoolReadOnly      = i18n.Define("shares.pool_read_only", http.StatusConflict, "The pool {pool} is read-only until someone makes it writable, so shares can't be made in it.")
+	ErrStaysReadOnly     = i18n.Define("shares.stays_read_only", http.StatusConflict, "{share} keeps its files on the pool {pool}, which is read-only until someone makes it writable, so the share stays read-only until then.")
 	ErrNoVolume          = i18n.Define("shares.no_volume", http.StatusConflict, "{share} has no volume yet. Wait until the storage module made it, and try again.")
 	ErrForeignMember     = i18n.Define("shares.foreign_member", http.StatusUnprocessableEntity, "{name} belongs to someone else, so it can't be given access here. Choose share users and groups of the share's own owner.")
 	ErrNFSAccount        = i18n.Define("shares.nfs_account", http.StatusUnprocessableEntity, "NFS trusts whole machines rather than people, so only the server's own shares are reached over it. Use SMB or WebDAV for an account's shares.")
@@ -169,6 +170,7 @@ var Share = store.Define[ShareSpec, ShareStatus](store.KindInfo{
 			"timeMachine.maxBytes": {Widget: "size", Advanced: true},
 			"nfs":                  {Advanced: true},
 			"openFiles":            {CreateOnly: true, Advanced: true},
+			"existing":             {CreateOnly: true, Advanced: true},
 		},
 	},
 }).WithDefaults(defaultShare).WithValidator(validateShare)
@@ -245,6 +247,13 @@ func validateShare(ctx context.Context, obj, old *store.Object[ShareSpec, ShareS
 		fields = append(fields, i18n.Field("spec.openFiles", i18n.ErrImmutable))
 	case obj.Scope.Level == store.ScopeAccount && obj.Spec.OpenFiles:
 		fields = append(fields, i18n.Field("spec.openFiles", i18n.ErrBadValue, "reason", "only the server's own shares are open to everything on the server"))
+	}
+	switch {
+	case old != nil && old.Spec.Existing != obj.Spec.Existing:
+		// The volume stays where it was made.
+		fields = append(fields, i18n.Field("spec.existing", i18n.ErrImmutable))
+	case obj.Scope.Level == store.ScopeAccount && obj.Spec.Existing != "":
+		fields = append(fields, i18n.Field("spec.existing", i18n.ErrBadValue, "reason", "only the server's own shares are made of folders where they are"))
 	}
 	if obj.Scope.Level == store.ScopeAccount && obj.Spec.Protocols.NFS {
 		fields = append(fields, i18n.Field("spec.protocols", ErrNFSAccount))

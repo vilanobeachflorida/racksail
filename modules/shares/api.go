@@ -29,8 +29,9 @@ type Pool struct {
 	Snapshots bool `json:"snapshots" doc:"Whether shares in it can take snapshots, which Windows shows as previous versions"`
 	Quotas    bool `json:"quotas" doc:"Whether shares in it can have a quota"`
 	Healthy   bool `json:"healthy" doc:"Whether the pool and its disks are healthy"`
-	// ReadOnly pools take no new shares.
-	ReadOnly bool `json:"readOnly,omitempty" doc:"Whether the pool is read-only, so no share can be made in it"`
+	// ReadOnly pools take no new volumes, so a share made in one is made
+	// of a folder already there, and is read-only too.
+	ReadOnly bool `json:"readOnly,omitempty" doc:"Whether the pool is read-only, so a share can be made in it only of a folder already there, and stays read-only until the pool is writable"`
 }
 
 type sharePoolsInput struct {

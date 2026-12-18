@@ -271,7 +271,9 @@ func (r *shareReconciler) Plan(ctx context.Context, obj *store.Object[ShareSpec,
 	ref := ShareRef{Share: string(obj.ID)}
 	if obj.Deleted() {
 		var own []agent.Step
-		if obj.Status.Path != "" {
+		if obj.Status.Path != "" && obj.Spec.Existing == "" {
+			// A folder shared where it is takes no snapshots, and what is
+			// beside it on the pool is someone else's.
 			own = append(own, RemoveSnapshots.Titled("Remove the share's snapshots", SharePathInput{Path: obj.Status.Path}))
 		}
 		own = append(own, RemoveExport.Step(ref))

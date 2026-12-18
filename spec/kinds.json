@@ -44661,6 +44661,10 @@
           "description": {
             "order": 1
           },
+          "existing": {
+            "advanced": true,
+            "createOnly": true
+          },
           "name": {},
           "nfs": {
             "advanced": true
@@ -44854,6 +44858,14 @@
           "description": {
             "description": "What the share holds, shown next to its name",
             "maxLength": 200,
+            "type": "string"
+          },
+          "existing": {
+            "description": "A folder already on the share's pool, such as one at the top of disks taken in from another server, that becomes the share's data where it is, without copying or moving anything. Its files keep their owners, so it needs openFiles, and it has no quota or snapshots. On a pool that is read-only the share is read-only too until the pool is writable. Set when the share is made, and only for the server's own",
+            "examples": [
+              "/mnt/racksail/media/Movies"
+            ],
+            "maxLength": 4096,
             "type": "string"
           },
           "guest": {

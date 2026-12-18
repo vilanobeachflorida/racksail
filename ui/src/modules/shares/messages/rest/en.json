@@ -64,6 +64,7 @@
   "shares.kinds.share.fields.access[].group": "Share group",
   "shares.kinds.share.fields.access[].user": "Share user",
   "shares.kinds.share.fields.description": "Description",
+  "shares.kinds.share.fields.existing": "Folder shared where it is",
   "shares.kinds.share.fields.guest": "Guests",
   "shares.kinds.share.fields.hidden": "Hidden",
   "shares.kinds.share.fields.name": "Name",
@@ -138,6 +139,7 @@
   "shares.kinds.share.help.access[].group": "A share group, whose members all get the access",
   "shares.kinds.share.help.access[].user": "A share user",
   "shares.kinds.share.help.description": "What the share holds, shown next to its name",
+  "shares.kinds.share.help.existing": "A folder already on the pool, such as one at the top of disks taken in from another server, that becomes the share's data where it is, its files keeping their owners; it needs files open to apps and has no quota or snapshots",
   "shares.kinds.share.help.guest": "What people without a share user may do: nothing (the default), read, or read and write",
   "shares.kinds.share.help.hidden": "Leave the share out of the list computers browse; it can still be opened by name",
   "shares.kinds.share.help.name": "The share's name, as computers on the network see it",
@@ -172,6 +174,7 @@
   "shares.kinds.user.help.name": "The name the user signs in to shares with",
   "shares.kinds.user.help.password": "The password the user signs in to shares with",
   "shares.kinds.group.placeholders.name": "family",
+  "shares.kinds.share.placeholders.existing": "/mnt/racksail/media/Movies",
   "shares.kinds.share.placeholders.name": "Media",
   "shares.kinds.share.placeholders.nfs.clients[].network": "192.168.1.0/24",
   "shares.kinds.user.placeholders.name": "alice"

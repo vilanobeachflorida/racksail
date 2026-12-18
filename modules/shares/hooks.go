@@ -4,12 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -100,7 +104,9 @@ func changeSpec[S any](c changeset.ResourceChange) (S, error) {
 
 // checkPool refuses a share its pool can't keep: one there is no pool
 // for, in a pool that is read-only, with a quota a pool can't keep or
-// snapshots it can't take.
+// snapshots it can't take. A share made of a folder where it is can be
+// made in a read-only pool, as a migration takes one in place, but stays
+// read-only for as long as the pool is.
 func (m *Module) checkPool(ctx context.Context, c *hooks.Context) error {
 	svc := m.services()
 	if svc == nil || svc.Capabilities == nil || c.Change == nil || c.Change.Op == changeset.OpDelete {
@@ -133,11 +139,28 @@ func (m *Module) checkPool(ctx context.Context, c *hooks.Context) error {
 	if err != nil {
 		return err
 	}
-	// Only a new volume needs the pool writable: a share made from a
-	// directory already on it, as a migration takes one in place, comes
-	// with its volume.
-	if c.Change.Op == changeset.OpCreate && pool.ReadOnly && !has {
+	create := c.Change.Op == changeset.OpCreate
+	switch {
+	case create && spec.Existing != "" && !has:
+		if err := checkFolder(ctx, rd, storage, pool, spec.Existing, c.Change.ID); err != nil {
+			return err
+		}
+	case create && pool.ReadOnly && !has:
+		// Only a new volume needs the pool writable: a share made from a
+		// directory already on it, as a migration takes one in place,
+		// comes with its volume.
 		return ErrPoolReadOnly.New("pool", pool.Name)
+	}
+	if pool.ReadOnly && !spec.ReadOnly {
+		// Making it writable is what is refused: a share that is writable
+		// already takes other changes all the same.
+		before, err := changeSpec[ShareSpec](changeset.ResourceChange{After: c.Change.Before})
+		if err != nil {
+			return err
+		}
+		if create || before.ReadOnly {
+			return i18n.Invalid(ErrStaysReadOnly.New("share", spec.Name, "pool", pool.Name).At("spec.readOnly"))
+		}
 	}
 	if spec.QuotaBytes > 0 && !pool.Quotas {
 		return ErrNoQuotas.New("pool", pool.Name)
@@ -145,10 +168,34 @@ func (m *Module) checkPool(ctx context.Context, c *hooks.Context) error {
 	if !spec.Snapshots.Enabled {
 		return nil
 	}
+	if spec.Existing != "" {
+		return ErrSnapshotsInPlace.New("share", spec.Name)
+	}
 	if !has {
 		return snapshotsPossible(spec.Name, pool, nil)
 	}
 	return snapshotsPossible(spec.Name, pool, &vol)
+}
+
+// checkFolder says why a folder can't become a new share's data where it
+// is: it has to be a folder of the share's pool, and the storage module,
+// which knows the folders of a pool that are its own and the volumes
+// there, may refuse it too.
+func checkFolder(ctx context.Context, rd store.Reader, storage capabilities.StorageAllocation, pool capabilities.StoragePool, dir string, share store.ID) error {
+	if !strings.HasPrefix(dir, pool.Mount+"/") {
+		return i18n.Invalid(i18n.Field("spec.existing", i18n.ErrBadValue, "reason",
+			fmt.Sprintf("%s isn't a folder of the pool %s, which is mounted at %s", dir, pool.Name, pool.Mount)))
+	}
+	check, ok := storage.(capabilities.ExistingChecker)
+	if !ok {
+		return nil
+	}
+	err := check.CheckExisting(ctx, rd, pool.ID, dir, share)
+	var e *i18n.Error
+	if errors.As(err, &e) && e.Status < http.StatusInternalServerError {
+		return i18n.Invalid(e.At("spec.existing"))
+	}
+	return err
 }
 
 // poolOf finds the pool a share names, or the default one.

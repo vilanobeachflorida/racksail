@@ -3,12 +3,16 @@ package shares
 import (
 	"fmt"
 	"net/netip"
+	"path"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // Guest access to a share.
@@ -113,6 +117,13 @@ type ShareSpec struct {
 	// Files taken in place keep their owners and permissions, and new ones
 	// belong to the group users, which has the same ID on both.
 	OpenFiles bool `json:"openFiles,omitempty" doc:"Whether everything that runs on this server may read and change the share's files, whichever user it runs as, as on an Unraid server, so apps that came from one go on using them: files taken in place keep their owners, and new ones belong to the group users. Who reaches the share over the network stays as its access says. Set when the share is made, and only for the server's own"`
+	// Existing is a folder already on the pool, such as one at the top of
+	// disks taken in from an old server, that becomes the share's data
+	// where it is. Nothing is copied or moved, and nothing about the
+	// folder or its files changes, then or once the pool is writable,
+	// which is why it needs OpenFiles: the files keep their owners, as
+	// those of a share a migration takes in place do.
+	Existing string `json:"existing,omitempty" maxLength:"4096" doc:"A folder already on the share's pool, such as one at the top of disks taken in from another server, that becomes the share's data where it is, without copying or moving anything. Its files keep their owners, so it needs openFiles, and it has no quota or snapshots. On a pool that is read-only the share is read-only too until the pool is writable. Set when the share is made, and only for the server's own" example:"/mnt/racksail/media/Movies"`
 }
 
 // UserSpec is a share user's desired state: someone who signs in to
@@ -280,6 +291,14 @@ func checkShare(s ShareSpec) []i18n.FieldError {
 			bad("snapshots.keep", "keep 1 to 1000 snapshots")
 		}
 	}
+	if s.Existing != "" {
+		if reason := checkExisting(s); reason != "" {
+			bad("existing", "%s", reason)
+		}
+		if s.QuotaBytes > 0 {
+			bad("quotaBytes", "a folder shared where it is has no quota, so leave it out")
+		}
+	}
 	if len(s.NFS.Clients) > 0 && !p.NFS {
 		bad("nfs.clients", "turn NFS on to let clients mount the share")
 	}
@@ -305,6 +324,35 @@ func checkShare(s ShareSpec) []i18n.FieldError {
 		}
 	}
 	return fields
+}
+
+// checkExisting says what is wrong with the folder a share is made of
+// where it is, as far as the spec alone tells: the share's pool checks
+// that the folder is one of its own. The path goes into smb.conf, the
+// WebDAV server's configuration and /etc/exports as it is, so it has none
+// of the characters those would read as something else, and Samba would
+// lose a space it ends with.
+func checkExisting(s ShareSpec) string {
+	p := s.Existing
+	switch {
+	case s.Pool == "":
+		return "name the pool the folder is on too"
+	case !s.OpenFiles:
+		return "a folder shared where it is keeps its files' owners, so turn openFiles on too"
+	case !path.IsAbs(p) || path.Clean(p) != p || !strings.HasPrefix(p, system.DataDisksDir+"/"):
+		return fmt.Sprintf("name the folder by its whole path, such as %s/media/Movies", system.DataDisksDir)
+	case !utf8.ValidString(p) || strings.ContainsRune(p, utf8.RuneError):
+		// A name that isn't UTF-8 reaches the panel with U+FFFD in place of
+		// what it can't show, which names no folder there is.
+		return "the folder's name isn't valid UTF-8, so rename it first"
+	case strings.ContainsFunc(p, unicode.IsControl):
+		return "the folder's path has a control character, such as a line break"
+	case strings.ContainsAny(p, `%\"`):
+		return `Samba and the WebDAV server can't serve a folder whose path has %, \ or "; rename it first`
+	case strings.TrimRightFunc(p, unicode.IsSpace) != p:
+		return "Samba can't serve a folder whose name ends with a space; rename it first"
+	}
+	return ""
 }
 
 // parseNetwork reads an NFS client's address or network into its

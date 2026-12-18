@@ -184,9 +184,12 @@ func (m *Module) Hints() []modules.Hint {
 		{Kind: Share.Name(), Description: "A folder shared over SMB (Windows, macOS, Linux, phones), NFS (Unix machines on the network; the server's own shares only) " +
 			"or WebDAV (through the edge with HTTPS). Its data is a volume in a storage pool, so it has a quota and, on a Btrfs or ZFS pool, snapshots. " +
 			"access gives share users and share groups read or write; guest lets people in without signing in; readOnly lets nobody change files. " +
-			"timeMachine makes it a backup destination for Macs; recycleBin keeps files deleted over SMB for keepDays. listSharesPools lists the pools.",
+			"timeMachine makes it a backup destination for Macs; recycleBin keeps files deleted over SMB for keepDays. listSharesPools lists the pools. " +
+			"existing, with pool and openFiles, makes a folder already on a pool the share's data where it is, such as one listStoragePoolFolders finds " +
+			"at the top of disks taken in from an old server; on a read-only pool the share must be readOnly too.",
 			Examples: []string{"Share a folder called Media over SMB for the family group to read", "Make a Time Machine share for alice with a 1 TB limit",
-				"Let 192.168.1.40 mount Media over NFS read-only", "Turn on hourly snapshots for Documents, keeping 48"}},
+				"Let 192.168.1.40 mount Media over NFS read-only", "Turn on hourly snapshots for Documents, keeping 48",
+				"Share the Movies folder of the old array where it is"}},
 		{Kind: Share.Name(), Action: actionSnapshot, Description: "Takes a snapshot of the share now, which Windows lists among previous versions.",
 			Examples: []string{"Take a snapshot of Documents before I reorganize it"}},
 		{Kind: Share.Name(), Action: actionEmptyRecycle, Description: "Removes files from the share's recycle bin for good: all of them, or those deleted at least olderThanDays ago.",

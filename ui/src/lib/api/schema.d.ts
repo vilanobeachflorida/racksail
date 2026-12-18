@@ -49209,7 +49209,7 @@ export interface components {
             name: string;
             /** @description Whether shares in it can have a quota */
             quotas: boolean;
-            /** @description Whether the pool is read-only, so no share can be made in it */
+            /** @description Whether the pool is read-only, so a share can be made in it only of a folder already there, and stays read-only until the pool is writable */
             readOnly?: boolean;
             /**
              * Format: int64
@@ -49317,6 +49317,11 @@ export interface components {
             access?: components["schemas"]["SharesGrant"][] | null;
             /** @description What the share holds, shown next to its name */
             description?: string;
+            /**
+             * @description A folder already on the share's pool, such as one at the top of disks taken in from another server, that becomes the share's data where it is, without copying or moving anything. Its files keep their owners, so it needs openFiles, and it has no quota or snapshots. On a pool that is read-only the share is read-only too until the pool is writable. Set when the share is made, and only for the server's own
+             * @example /mnt/racksail/media/Movies
+             */
+            existing?: string;
             /**
              * @description What people without a share user may do: nothing (the default), read, or read and write
              * @enum {string}

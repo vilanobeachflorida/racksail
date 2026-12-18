@@ -410,3 +410,157 @@ func TestOpenInPlaceWithTheStorageModule(t *testing.T) {
 		}
 	}
 }
+
+// A folder at the top of disks taken in from an old server is shared where
+// it is: read-only for as long as its pool is, its files left as they came
+// when the pool is made writable, and left where they are when the share
+// goes.
+func TestFolderInPlaceWithTheStorageModule(t *testing.T) {
+	ctx := context.Background()
+	e, _ := withStorage(t)
+	files := e.Machine.Backend().Files
+	// An Unraid array: two data disks formatted with XFS and its parity
+	// disk.
+	data := func(name, serial string) system.Disk {
+		d := system.Disk{Name: name, Model: "SIM HDD", Serial: serial, SizeBytes: 8e12, Rotational: true, Transport: "sata"}
+		d.Partitions = []system.Partition{{Number: 1, SizeBytes: d.SizeBytes - 32768, FSType: "xfs", UUID: "uuid-" + serial}}
+		return d
+	}
+	parity := system.Disk{Name: "sdf", Model: "SIM HDD", Serial: "U0003", SizeBytes: 8e12, Rotational: true, Transport: "sata",
+		Partitions: []system.Partition{{Number: 1, SizeBytes: 8e12 - 32768}}}
+	for _, d := range []system.Disk{data("sdd", "U0001"), data("sde", "U0002"), parity} {
+		if err := e.Machine.AddDisk(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The simulator keeps files by their path, so the old server's are put
+	// where the pool's merged view of its disks shows them.
+	dir := "/mnt/racksail/array/Movies"
+	theirs := system.Owner{User: "nobody", Group: "users"}
+	for _, d := range []string{"/mnt/racksail/array", dir} {
+		if err := files.Mkdir(ctx, d, 0o775, theirs); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := files.WriteFile(ctx, dir+"/film.mkv", []byte("frames"), 0o644, theirs); err != nil {
+		t.Fatal(err)
+	}
+	alloc, err := capabilities.Storage.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := alloc.Adopt(ctx, e.Store, capabilities.AdoptRequest{
+		Owner: capabilities.Owner{ID: store.NewID("mig"), Kind: "migration.migration", Scope: store.ServerScope()}, Keep: true,
+		Pool: capabilities.PoolItem{Name: "array", Type: "parity", Disks: []capabilities.PoolDisk{
+			{Slot: "parity", Role: "parity", Serial: "U0003", SizeBytes: 8e12},
+			{Slot: "disk1", Role: "data", Serial: "U0001", SizeBytes: 8e12, FileSystem: "xfs"},
+			{Slot: "disk2", Role: "data", Serial: "U0002", SizeBytes: 8e12, FileSystem: "xfs"},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Take the array in", Changes: plan.Changes})
+	pool := plan.Pool.ID
+	reconcile := func(ids ...store.ID) {
+		t.Helper()
+		for _, id := range ids {
+			if err := e.Runner.Reconcile(ctx, id, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		e.Settle(t)
+	}
+	reconcile(pool)
+	unchanged := func(when string) {
+		t.Helper()
+		for p, want := range map[string]string{dir: "-rwxrwxr-x", dir + "/film.mkv": "-rw-r--r--"} {
+			info, err := files.Stat(ctx, p)
+			if err != nil || info.Owner != theirs.User || info.Group != theirs.Group || info.Perm().String() != want {
+				t.Errorf("%s, %s is %s:%s %s, want %s:%s %s: %v", when, p, info.Owner, info.Group, info.Perm(), theirs.User, theirs.Group, want, err)
+			}
+		}
+	}
+
+	movies := store.NewID("share")
+	spec := ShareSpec{Name: "Movies", Pool: pool, Existing: dir, OpenFiles: true, ReadOnly: true, Protocols: Protocols{SMB: true}, Guest: GuestRead}
+	writable := spec
+	writable.ReadOnly = false
+	if _, err := e.Submit(t, changeset.Request{Title: "Share Movies", Changes: []changeset.Change{
+		create(t, Share.Name(), movies, store.ServerScope(), writable, nil),
+	}}); !hasField(err, ErrStaysReadOnly) {
+		t.Fatalf("a writable share of a read-only pool: %v", err)
+	}
+	cs := e.MustApply(t, changeset.Request{Title: "Share Movies", Changes: []changeset.Change{create(t, Share.Name(), movies, store.ServerScope(), spec, nil)}})
+	// The share's change comes first, and the volume the storage module
+	// makes of the folder after it, which the pool takes while read-only.
+	share, volume := -1, -1
+	for i, c := range cs.Changes {
+		switch c.Kind {
+		case Share.Name():
+			share = i
+		case storagemod.Volume.Name():
+			volume = i
+			var v storagemod.VolumeSpec
+			if err := json.Unmarshal(c.After, &v); err != nil || v.Existing != dir || !v.KeepOwner || v.Pool != pool {
+				t.Errorf("the volume's change: %s (%v)", c.After, err)
+			}
+		}
+	}
+	if share != 0 || volume <= share {
+		t.Fatalf("the change set's changes are in the order %+v", cs.Changes)
+	}
+	vols, err := alloc.Volumes(ctx, e.Store, movies)
+	if err != nil || len(vols) != 1 || vols[0].Path != dir || vols[0].Snapshots != "" {
+		t.Fatalf("the share's volume: %+v, %v", vols, err)
+	}
+	reconcile(vols[0].ID, movies)
+	s, err := Share.Get(ctx, e.Store, movies)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Status.Phase != store.PhaseReady || s.Status.Path != dir {
+		t.Fatalf("the share is %+v", s.Status)
+	}
+	served := func() map[string]string {
+		t.Helper()
+		conf, err := files.ReadFile(ctx, sambaConfFile, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sambaSettings(string(conf), "Movies")
+	}
+	if got := served(); got["path"] != dir || got["read only"] != "yes" {
+		t.Errorf("smb.conf serves %+v", got)
+	}
+	unchanged("shared")
+
+	// Made writable, the pool leaves the folder as it is, and the share
+	// stays read-only until someone turns that off.
+	e.MustApply(t, changeset.Request{Title: "Writable", Changes: []changeset.Change{
+		action(storagemod.Pool.Name(), pool, "make_writable", storagemod.ConfirmInput{Confirm: "array"}),
+	}})
+	reconcile(pool, vols[0].ID, movies)
+	if p, err := storagemod.Pool.Get(ctx, e.Store, pool); err != nil || p.Spec.ReadOnly {
+		t.Fatalf("the pool made writable: %+v, %v", p, err)
+	}
+	unchanged("made writable")
+	if s, _ = Share.Get(ctx, e.Store, movies); !s.Spec.ReadOnly || served()["read only"] != "yes" {
+		t.Errorf("the share of a pool made writable: %+v", s.Spec)
+	}
+	spec.ReadOnly, spec.Guest = false, GuestWrite
+	e.MustApply(t, changeset.Request{Title: "Write to Movies", Changes: []changeset.Change{change(t, Share.Name(), movies, spec, nil)}})
+	reconcile(movies)
+	if got := served(); got["read only"] != "no" {
+		t.Errorf("smb.conf serves the writable share as %+v", got)
+	}
+	unchanged("writable")
+
+	// Deleted, the share leaves its folder and the files in it.
+	e.MustApply(t, changeset.Request{Title: "Delete Movies", Changes: []changeset.Change{remove(Share.Name(), movies)}})
+	e.Settle(t)
+	unchanged("deleted")
+	if left, err := alloc.Volumes(ctx, e.Store, movies); err != nil || len(left) != 0 {
+		t.Errorf("the share's volumes: %+v, %v", left, err)
+	}
+}

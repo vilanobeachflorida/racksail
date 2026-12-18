@@ -17,12 +17,13 @@ const webdavPublication = "webdav"
 // the share names, with its quota, and its directory belonging to the
 // shares' group, which everything that writes to shares acts with, and to
 // nobody else on the server. An open share's is open to the server's apps
-// too, and one taken in place stays as it is.
+// too, and one taken in place stays as it is, as does the folder a share
+// is made of where it is, which is always open.
 func volumeRequest(owner capabilities.Owner, s ShareSpec) capabilities.VolumeRequest {
 	req := capabilities.VolumeRequest{
 		Owner: owner, Name: volumeName, Purpose: capabilities.VolumeShare,
 		Pool: s.Pool, QuotaBytes: s.QuotaBytes,
-		FileOwner: shareFiles, Mode: 0o770,
+		FileOwner: shareFiles, Mode: 0o770, Existing: s.Existing,
 	}
 	if s.OpenFiles {
 		req.FileOwner, req.Mode, req.KeepOwner = openFiles, 0o777, true
