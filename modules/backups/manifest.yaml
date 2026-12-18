@@ -45,7 +45,7 @@ upstream:
     install: >-
       When the first destination is set up, into a directory of its release under
       /opt/racksail/runtimes/restic.
-    downloadMB: 10
+    downloadMB: 13
     diskMB: 28
 capabilities:
   provides: [backups.snapshots, backups.panel-copies, monitoring.targets]

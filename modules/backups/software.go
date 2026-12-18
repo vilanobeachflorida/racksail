@@ -41,10 +41,10 @@ func ResticKey() []byte { return resticKey }
 // resticRelease is the release of restic the module installs. Its checksums
 // are those in the release's signed SHA256SUMS.
 var resticRelease = modules.Release{
-	Version: "0.19.1",
+	Version: "0.20.0",
 	Files: map[string]modules.Download{
-		"amd64": {URL: "https://github.com/restic/restic/releases/download/v0.19.1/restic_0.19.1_linux_amd64.bz2", SHA256: "f415415624dcc452f2a02b8c33641791a8c6d6d3b65bbb3543fcf9a25151585c", Size: 10107515},
-		"arm64": {URL: "https://github.com/restic/restic/releases/download/v0.19.1/restic_0.19.1_linux_arm64.bz2", SHA256: "a5f64aaab53d51e311fa3829124c5b703f2d14cf187d8640b6be3b2b49376465", Size: 9044264},
+		"amd64": {URL: "https://github.com/restic/restic/releases/download/v0.20.0/restic_0.20.0_linux_amd64.bz2", SHA256: "0ccd9fa7885074a24603b051e01bf9bd8b5e45d6a1791e9d9887e9e9372107f7", Size: 12639573},
+		"arm64": {URL: "https://github.com/restic/restic/releases/download/v0.20.0/restic_0.20.0_linux_arm64.bz2", SHA256: "1188daded239bccb5952a01d2ad33e77a0d3dc34f9d9fc1e7fdda618d44938ef", Size: 11274882},
 	},
 }
 
