@@ -132,7 +132,7 @@ test("migrates an Unraid server's shares, share users, app and VMs over SSH", as
     await start(page, /^Unraid/, "Tower", unraid, true);
     await next(page, "Scan the source", "Scanned");
     const plan = page.getByRole("tabpanel", { name: "Plan" });
-    await expect(plan.getByText(/^Share users come over without their passwords/)).toBeVisible();
+    await expect(plan.getByText(/^Share users come over turned off and without their passwords/)).toBeVisible();
     await expect(plan.getByText("The server's own: 10 of 10")).toBeVisible();
   });
 
