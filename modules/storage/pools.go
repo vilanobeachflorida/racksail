@@ -1182,7 +1182,7 @@ var poolProblems = map[string]string{
 	"disks_missing":    "Disks of the pool are missing or failed.",
 	"data_errors":      "The pool found errors in its data.",
 	"sync_failed":      "The last parity sync failed.",
-	"parity_full":      "The parity disks have no room for the parity of all the files, so the last sync failed. Sparse files, such as virtual machines' disk images, count at their full size, and many small files take more parity than they hold. Use larger parity disks, or move files off the fullest data disk.",
+	"parity_full":      "The parity disks have no room for the parity of all the files, so the last sync failed. Sparse files, such as virtual machines' disk images, count at their full size, and many small files take more parity than they hold. Use larger parity disks, move files off the fullest data disk, or name the folders of files that change all the time, such as disk images, in Left out of parity under Advanced in the pool's settings.",
 	"rebuild_waiting":  "A disk's rebuild from parity hasn't finished and isn't running. Until it has finished, the pool's parity isn't brought up to date. If its job failed, retry it from the job's page.",
 	"parity_errors":    "The parity found errors in the data.",
 	"scrub_errors":     "The last scrub found errors.",

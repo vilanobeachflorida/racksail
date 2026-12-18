@@ -144,7 +144,7 @@ func runSnapraid(c system.Command, fix bool, stdout, stderr io.Writer) error {
 		if said.MissingParity > 0 {
 			more = fmt.Sprintf(": it takes %.1f GB more than they hold", float64(said.MissingParity)/1e9)
 		}
-		fmt.Fprintf(stderr, "The parity disks have no room for the parity of all the files%s. Use larger parity disks, or move files off the fullest data disk.\n", more)
+		fmt.Fprintf(stderr, "The parity disks have no room for the parity of all the files%s. Use larger parity disks, move files off the fullest data disk, or leave files such as disk images out of parity in the pool's settings.\n", more)
 		return exitError{code: system.SnapraidNoRoom}
 	case err != nil && (fix || exit.ExitCode() < 0 || !said.OnlyChanges()):
 		return exitError{code: max(1, exit.ExitCode())}
