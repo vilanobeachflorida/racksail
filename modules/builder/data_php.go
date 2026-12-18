@@ -157,7 +157,10 @@ var phpExtensions = []Extension{
 		}},
 	}},
 	{Name: "maxminddb", Summary: "MaxMind GeoIP2 databases", Builds: []ExtensionBuild{
-		peclBuild("7.2", "", pecl("maxminddb", "1.14.0", "c06351f1360bd651057ea73e0186d8fec744292839a4b49c71ce886072c4fff7", 23065), []string{"maxminddb"}),
+		{From: "7.2", Packages: []string{"maxminddb"}, PECL: []PECLRelease{
+			pecl("maxminddb", "1.15.0", "49412f02d31d28861f56c05f043ed21a1e8c444b53ac47292da502a4d1fdaa2b", 24185),
+			pecl("maxminddb", "1.14.0", "c06351f1360bd651057ea73e0186d8fec744292839a4b49c71ce886072c4fff7", 23065),
+		}},
 	}},
 	{Name: "mbstring", Summary: "Multibyte strings", Builds: []ExtensionBuild{
 		bundled("5.4", "7.3", []string{"--enable-mbstring"}),
