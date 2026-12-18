@@ -228,6 +228,22 @@ type ServerDataPool struct {
 	Refused error
 }
 
+// ExistingChecker is what a provider of storage.pools may also offer: a
+// check of a directory a person chose to become a volume as it is
+// (VolumeRequest.Existing), such as a folder at the top of a pool shared
+// where it is. Allocate takes any directory of a pool, as a migration
+// takes in the folders it found; a person's choice is held to more.
+// Consumers check for it and go without the check where it is missing.
+type ExistingChecker interface {
+	// CheckExisting says why dir can't become a volume of the pool for
+	// owner: the pool isn't mounted, dir isn't one of its directories or
+	// is one of the provider's own, such as where it puts the volumes it
+	// makes, or another volume is there, holds dir or lies inside it. It
+	// answers nil when dir can, and leaves out owner's own volumes, as a
+	// change that makes one checks it again.
+	CheckExisting(ctx context.Context, rd store.Reader, pool store.ID, dir string, owner store.ID) error
+}
+
 // VolumeSnapshotter is what a provider of storage.pools may also offer:
 // snapshots of the volumes it made, taken and deleted when their owner's
 // module asks, for owners that keep snapshots on a schedule of their own,

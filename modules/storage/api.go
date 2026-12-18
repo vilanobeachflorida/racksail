@@ -194,6 +194,30 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 	})
 
 	op = huma.Operation{
+		OperationID: "listStoragePoolFolders",
+		Method:      http.MethodGet,
+		Path:        api.Prefix + "/storage/pools/{id}/folders",
+		Summary:     "List the folders at the top of a pool",
+		Description: "Lists the folders at the top of a mounted pool, the merged view of a parity pool's disks, such as those an old server's disks " +
+			"brought along, with the volume that is each folder or lies inside it and what that volume keeps the data of, such as a share made of " +
+			"the folder where it is. It reads that one directory without changing anything, so it works on a read-only pool too, and leaves out " +
+			"hidden folders and Racksail's own: those it makes volumes in, SnapRAID's files and the server's own data on a USB stick server.",
+		Tags:     []string{"Storage"},
+		Security: api.Protected,
+	}
+	api.Describe(&op, api.Info{Kind: Pool.Name(), Operation: "folders", Permission: "storage.pool.read", Risk: store.RiskRead})
+	huma.Register(a, op, func(ctx context.Context, in *poolFoldersInput) (*poolFoldersOutput, error) {
+		if err := api.Authorize(ctx, svc.Authorizer, "storage.pool.read", auth.Target{Scope: store.ServerScope(), Object: in.ID}); err != nil {
+			return nil, err
+		}
+		folders, err := m.poolFolders(ctx, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		return &poolFoldersOutput{Body: folders}, nil
+	})
+
+	op = huma.Operation{
 		OperationID: "enrollStorageZFSKey",
 		Method:      http.MethodPost,
 		Path:        api.Prefix + "/storage/zfs/key",

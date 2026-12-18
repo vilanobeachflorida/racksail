@@ -17312,6 +17312,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/storage/pools/{id}/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the folders at the top of a pool
+         * @description Lists the folders at the top of a mounted pool, the merged view of a parity pool's disks, such as those an old server's disks brought along, with the volume that is each folder or lies inside it and what that volume keeps the data of, such as a share made of the folder where it is. It reads that one directory without changing anything, so it works on a read-only pool too, and leaves out hidden folders and Racksail's own: those it makes volumes in, SnapRAID's files and the server's own data on a USB stick server.
+         */
+        get: operations["listStoragePoolFolders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/storage/pools/{id}/history": {
         parameters: {
             query?: never;
@@ -50555,6 +50575,42 @@ export interface components {
             slot?: string;
             /** @description The ZFS pool an imported data disk formatted with ZFS is, as the old server named it; the disk's slot when empty */
             zpool?: string;
+        };
+        StoragePoolFolder: {
+            /** @description Whether that volume is a folder inside this one, rather than this folder itself */
+            inside?: boolean;
+            /**
+             * @description The folder's name
+             * @example Movies
+             */
+            name: string;
+            /** @description The resource the volume keeps the data of, such as a share */
+            owner?: string;
+            /**
+             * @description That resource's kind
+             * @example shares.share
+             */
+            ownerKind?: string;
+            /**
+             * @description That resource's name
+             * @example Movies
+             */
+            ownerName?: string;
+            /**
+             * @description Where the folder is on the server
+             * @example /mnt/racksail/media/Movies
+             */
+            path: string;
+            /** @description The volume that is the folder or lies inside it, such as the one a share made of the folder where it is keeps its files in; left out while the folder is in no volume */
+            volume?: string;
+        };
+        StoragePoolFolders: {
+            /** @description The folders at the top of the pool, by name, leaving out hidden ones and those that are Racksail's own */
+            folders: components["schemas"]["StoragePoolFolder"][] | null;
+            /** @description Where the pool is mounted, the merged view of a parity pool's disks */
+            mount: string;
+            /** @description Whether the pool is mounted; its folders are only listed while it is */
+            mounted: boolean;
         };
         StoragePoolImport: {
             /** @description The UUID of the mdadm array taken in */
@@ -104419,6 +104475,38 @@ export interface operations {
                 };
             };
             /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listStoragePoolFolders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The pool's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StoragePoolFolders"];
+                };
+            };
+            /** @description Error */
             default: {
                 headers: {
                     [name: string]: unknown;

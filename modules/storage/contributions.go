@@ -108,19 +108,7 @@ func volumeInUse(ctx context.Context, rd store.Reader, kinds *store.KindRegistry
 	if err := json.Unmarshal(ch.Before, &volume); err != nil || volume.Name == "" {
 		volume.Name = string(ch.ID)
 	}
-	kind := o.Kind
-	if kinds != nil {
-		if k, ok := kinds.Get(o.Kind); ok && k.Info().Title != "" {
-			kind = strings.ToLower(k.Info().Title)
-		}
-	}
-	name := string(owner)
-	var named struct {
-		Name string `json:"name"`
-	}
-	if json.Unmarshal(o.Spec, &named) == nil && named.Name != "" {
-		name = named.Name
-	}
+	kind, name := resourceWords(kinds, o)
 	return ErrVolumeOwned.New("volume", volume.Name, "kind", kind, "owner", name)
 }
 

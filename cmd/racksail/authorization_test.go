@@ -181,9 +181,10 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"listRoles":                 {open: true},
 
 		// The storage module's views of the hardware and the ZFS setup.
-		"getStorageInventory": {},
-		"getStorageZFS":       {},
-		"enrollStorageZFSKey": {body: map[string]any{"password": "one-time password"}},
+		"getStorageInventory":    {},
+		"getStorageZFS":          {},
+		"enrollStorageZFSKey":    {body: map[string]any{"password": "one-time password"}},
+		"listStoragePoolFolders": {path: map[string]string{"id": string(store.NewID("pool"))}},
 
 		// What a server that runs from a USB stick asks for.
 		"listUSBStickPools":  {},

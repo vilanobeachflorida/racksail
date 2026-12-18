@@ -66353,6 +66353,85 @@
         ],
         "type": "object"
       },
+      "StoragePoolFolder": {
+        "additionalProperties": false,
+        "properties": {
+          "inside": {
+            "description": "Whether that volume is a folder inside this one, rather than this folder itself",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "The folder's name",
+            "examples": [
+              "Movies"
+            ],
+            "type": "string"
+          },
+          "owner": {
+            "description": "The resource the volume keeps the data of, such as a share",
+            "type": "string"
+          },
+          "ownerKind": {
+            "description": "That resource's kind",
+            "examples": [
+              "shares.share"
+            ],
+            "type": "string"
+          },
+          "ownerName": {
+            "description": "That resource's name",
+            "examples": [
+              "Movies"
+            ],
+            "type": "string"
+          },
+          "path": {
+            "description": "Where the folder is on the server",
+            "examples": [
+              "/mnt/racksail/media/Movies"
+            ],
+            "type": "string"
+          },
+          "volume": {
+            "description": "The volume that is the folder or lies inside it, such as the one a share made of the folder where it is keeps its files in; left out while the folder is in no volume",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "path"
+        ],
+        "type": "object"
+      },
+      "StoragePoolFolders": {
+        "additionalProperties": false,
+        "properties": {
+          "folders": {
+            "description": "The folders at the top of the pool, by name, leaving out hidden ones and those that are Racksail's own",
+            "items": {
+              "$ref": "#/components/schemas/StoragePoolFolder"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "mount": {
+            "description": "Where the pool is mounted, the merged view of a parity pool's disks",
+            "type": "string"
+          },
+          "mounted": {
+            "description": "Whether the pool is mounted; its folders are only listed while it is",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mount",
+          "mounted",
+          "folders"
+        ],
+        "type": "object"
+      },
       "StoragePoolImport": {
         "additionalProperties": false,
         "properties": {
@@ -171804,6 +171883,62 @@
         "x-racksail-operation": "sync",
         "x-racksail-permission": "storage.pool.sync",
         "x-racksail-risk": "low"
+      }
+    },
+    "/api/v1/storage/pools/{id}/folders": {
+      "get": {
+        "description": "Lists the folders at the top of a mounted pool, the merged view of a parity pool's disks, such as those an old server's disks brought along, with the volume that is each folder or lies inside it and what that volume keeps the data of, such as a share made of the folder where it is. It reads that one directory without changing anything, so it works on a read-only pool too, and leaves out hidden folders and Racksail's own: those it makes volumes in, SnapRAID's files and the server's own data on a USB stick server.",
+        "operationId": "listStoragePoolFolders",
+        "parameters": [
+          {
+            "description": "The pool's ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The pool's ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoragePoolFolders"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List the folders at the top of a pool",
+        "tags": [
+          "Storage"
+        ],
+        "x-racksail-kind": "storage.pool",
+        "x-racksail-operation": "folders",
+        "x-racksail-permission": "storage.pool.read",
+        "x-racksail-risk": "read"
       }
     },
     "/api/v1/storage/pools/{id}/history": {

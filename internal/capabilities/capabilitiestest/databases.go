@@ -12,6 +12,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -167,6 +168,7 @@ type Storage struct {
 var (
 	_ capabilities.StorageAllocation = (*Storage)(nil)
 	_ capabilities.VolumeSnapshotter = (*Storage)(nil)
+	_ capabilities.ExistingChecker   = (*Storage)(nil)
 )
 
 // NewStorage returns a fake with the pools given, or one Btrfs pool called
@@ -258,6 +260,40 @@ func (s *Storage) Allocate(ctx context.Context, rd store.Reader, req capabilitie
 	}
 	s.volumes = append(s.volumes, v)
 	return capabilities.VolumePlan{Volume: v}, nil
+}
+
+// ownFolders are where the storage module makes volumes at the top of a
+// pool, one folder for each purpose.
+var ownFolders = []string{"shares", "apps", "vms", "backups"}
+
+// CheckExisting implements capabilities.ExistingChecker as the storage
+// module does: the folder is one of the pool's, neither a hidden one nor
+// one the module makes volumes in, and no other owner's volume is there,
+// holds it or lies inside it.
+func (s *Storage) CheckExisting(ctx context.Context, rd store.Reader, pool store.ID, dir string, owner store.ID) error {
+	if s.Err != nil {
+		return s.Err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := slices.IndexFunc(s.pools, func(p capabilities.StoragePool) bool { return p.ID == pool })
+	if i < 0 {
+		return store.ErrNotFound.New("what", string(pool))
+	}
+	p := s.pools[i]
+	rel, ok := strings.CutPrefix(dir, p.Mount+"/")
+	if !ok || rel == "" || path.Clean(dir) != dir {
+		return i18n.ErrBadValue.New("reason", fmt.Sprintf("%s isn't a folder of the pool %s", dir, p.Name))
+	}
+	if top, _, _ := strings.Cut(rel, "/"); strings.HasPrefix(top, ".") || slices.Contains(ownFolders, top) {
+		return i18n.ErrBadValue.New("reason", fmt.Sprintf("%s is where the pool keeps Racksail's own data", dir))
+	}
+	for _, v := range s.volumes {
+		if v.Owner != owner && v.Pool == pool && (v.Path == dir || strings.HasPrefix(v.Path, dir+"/") || strings.HasPrefix(dir, v.Path+"/")) {
+			return i18n.ErrBadValue.New("reason", fmt.Sprintf("%s keeps the data of %s", v.Path, v.Owner))
+		}
+	}
+	return nil
 }
 
 // SnapshotRequests lists what SnapshotSteps was asked, in order.
