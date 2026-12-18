@@ -38,7 +38,7 @@ upstream:
     install: >-
       On the first capacity test, as one program for the server's architecture in a directory of its
       release under /opt/racksail/runtimes.
-    downloadMB: 14
+    downloadMB: 12
     diskMB: 14
   - id: image-tools
     name: jpegoptim, OptiPNG and WebP

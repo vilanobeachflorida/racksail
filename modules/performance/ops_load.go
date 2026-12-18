@@ -31,10 +31,10 @@ const ohaUpstream = "oha"
 // a single static binary for each architecture, with the SHA-256 GitHub
 // made of it when it was published.
 var ohaRelease = modules.Release{
-	Version: "1.16.0",
+	Version: "1.17.0",
 	Files: map[string]modules.Download{
-		"amd64": {URL: "https://github.com/hatoo/oha/releases/download/v1.16.0/oha-linux-amd64", SHA256: "620bb9e16fb53eabc9a3fc45f88bdb41fefa3fee5c05e75892011ce320391716", Size: 13429032},
-		"arm64": {URL: "https://github.com/hatoo/oha/releases/download/v1.16.0/oha-linux-arm64", SHA256: "99a790eb8c3e0feaca974bd6b32f0f8d4426a0c5b289f39e833e5b2c7529cd39", Size: 11516216},
+		"amd64": {URL: "https://github.com/hatoo/oha/releases/download/v1.17.0/oha-linux-amd64", SHA256: "85c6eb98066b8c8bd513b2dd96fafd8f9863249ea653606bae1ca2e3a75c43d2", Size: 12529488},
+		"arm64": {URL: "https://github.com/hatoo/oha/releases/download/v1.17.0/oha-linux-arm64", SHA256: "0b360c858f6277a5fca691d38adbd2dbc8c344d049ddf1a12fee8a762351ea24", Size: 10621064},
 	},
 }
 
