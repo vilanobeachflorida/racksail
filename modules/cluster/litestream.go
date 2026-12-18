@@ -131,11 +131,11 @@ var EnsureLitestream = agent.Register(agent.Def[LitestreamInput, agent.Result]{
 			return agent.Result{}, err
 		}
 		newUnit := !bytes.Equal(curUnit, unit)
-		st := system.UnitState{}
-		if !newUnit {
-			if st, err = units.Status(ctx, LitestreamUnit); err != nil {
-				return agent.Result{}, err
-			}
+		// A Litestream that runs when its unit changes, as it does for a new
+		// release, runs the one before until it starts again.
+		st, err := units.Status(ctx, LitestreamUnit)
+		if err != nil {
+			return agent.Result{}, err
 		}
 		var effects []system.Effect
 		if newConfig {
