@@ -17,7 +17,15 @@ The module needs the storage module, and a pool to keep shares in. Its software 
 - **Who may use it**: share users and share groups, each allowed to read, or to read and change files, and whether guests come in.
 - **What it keeps**: Time Machine backups, a recycle bin and snapshots, each described below.
 
-An administrator chooses whether the share is the server's own or belongs to an account; an account's people make shares for their account. The preview lists what the change does before anything happens: the volume made for the share, the software installed the first time, the firewall opened for it and the settings Samba, the NFS server and the WebDAV server get. Deleting a share deletes its volume and the data in it.
+An administrator chooses whether the share is the server's own or belongs to an account; an account's people make shares for their account. The preview lists what the change does before anything happens: the volume made for the share, the software installed the first time, the firewall opened for it and the settings Samba, the NFS server and the WebDAV server get. Deleting a share deletes its volume and the data in it, unless the share is made of a folder that was on the pool already, as below: that folder stays.
+
+### A folder already on a pool
+
+A pool's page on the storage screen lists the folders at the top of the pool, such as those of disks [taken in](../storage/#checking-the-files-and-sharing-folders-where-they-are) from an old server, and **Share** beside one opens this form for a share of that folder where it is, on its pool and named after it; change the name if you like. Nothing is copied or moved. The folder and its files keep their owners and permissions, then and once the pool is writable, so, as with the shares of an Unraid server described below, the share's files are open to everything that runs on the server, and apps such as Plex reach them through the share. Such a share has no quota and takes no snapshots, and only the server's own shares are made this way.
+
+In a pool that is still read-only the share is read-only too, and stays so until the pool is writable: make it writable on its page, then turn **Read-only** off in the share's settings. A folder is shared once: a folder that is shared already links to its share instead, and a folder inside or around another share's folder, or one Racksail keeps its own data in, can't be. Deleting the share leaves the folder and its files where they are.
+
+Through the API, the command line and the assistant, such a share names its folder as `existing`, with its `pool` and `openFiles`, and `GET /api/v1/storage/pools/{id}/folders` lists the folders a pool has.
 
 ## Connecting
 
@@ -89,7 +97,7 @@ On Windows, right-click a file or folder in the share and choose **Restore previ
 
 Turning snapshots off stops taking them, but keeps those already taken, which still take space and still show among previous versions. The share's page lists them with **Remove** beside each, and **Remove all** once there are several; you type the snapshot's name, or the share's, before they go. Removed snapshots free their space and can't be brought back.
 
-Snapshots need a pool that takes them: a Btrfs or ZFS pool, or an mdadm array formatted with Btrfs. On Btrfs a share's snapshots are kept beside it, out of its quota; on ZFS the share is a dataset of its own, whose snapshots the storage module takes, and they also show among the volume's snapshots on the storage screen. A share a migration took in place keeps its files in a folder rather than a volume of its own, so it takes none, and a share on a pool that is read-only takes none until the pool is made writable.
+Snapshots need a pool that takes them: a Btrfs or ZFS pool, or an mdadm array formatted with Btrfs. On Btrfs a share's snapshots are kept beside it, out of its quota; on ZFS the share is a dataset of its own, whose snapshots the storage module takes, and they also show among the volume's snapshots on the storage screen. A share a migration took in place, or one made of a folder already on a pool, keeps its files in a folder rather than a volume of its own, so it takes none, and a share on a pool that is read-only takes none until the pool is made writable.
 
 ## NFS
 
