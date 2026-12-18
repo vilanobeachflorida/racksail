@@ -48,11 +48,11 @@ First check that the release workflow signed the checksums, with [cosign](https:
 
 ```sh
 cosign verify-blob --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity https://github.com/vilanobeachflorida/racksail/.github/workflows/release.yml@refs/tags/v0.2.0-beta.1 \
+  --certificate-identity https://github.com/vilanobeachflorida/racksail/.github/workflows/release.yml@refs/tags/v0.2.0-beta.2 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
 ```
 
-That's the identity of the beta `0.2.0-beta.1`: a stable release or a beta is signed at its tag, so its identity ends in the tag. A nightly build is signed on `main`, so its identity ends in `release.yml@refs/heads/main` instead.
+That's the identity of the beta `0.2.0-beta.2`: a stable release or a beta is signed at its tag, so its identity ends in the tag. A nightly build is signed on `main`, so its identity ends in `release.yml@refs/heads/main` instead.
 
 Then check your downloads against the checksums:
 
