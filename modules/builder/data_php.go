@@ -314,7 +314,10 @@ var phpExtensions = []Extension{
 	}},
 	{Name: "zstd", Summary: "Zstandard compression", Builds: []ExtensionBuild{
 		peclBuild("5.4", "5.6", pecl("zstd", "0.11.0", "5832e1b2d52de9668541e1193b572811232958a42dfda6bdc2c0529359bf552e", 357465), nil),
-		peclBuild("7.0", "", pecl("zstd", "0.18.0", "223d0f77eb5a5e73cf5e7a0652dd8fde7ffdcc843e7f30eeb3998283dec847b9", 506184), nil),
+		{From: "7.0", PECL: []PECLRelease{
+			pecl("zstd", "0.19.1", "b280d9e9c146586648b0d4c14720220b9e1aaa1a3083a31ab1665784c90601d0", 572287),
+			pecl("zstd", "0.18.0", "223d0f77eb5a5e73cf5e7a0652dd8fde7ffdcc843e7f30eeb3998283dec847b9", 506184),
+		}},
 	}},
 }
 

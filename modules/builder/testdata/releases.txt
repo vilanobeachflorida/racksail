@@ -489,16 +489,27 @@ pecl zstd 5.4 0.11.0
 pecl zstd 5.5 0.11.0
 pecl zstd 5.6 0.11.0
 pecl zstd 7.0 0.18.0
+pecl zstd 7.0 0.19.1
 pecl zstd 7.1 0.18.0
+pecl zstd 7.1 0.19.1
 pecl zstd 7.2 0.18.0
+pecl zstd 7.2 0.19.1
 pecl zstd 7.3 0.18.0
+pecl zstd 7.3 0.19.1
 pecl zstd 7.4 0.18.0
+pecl zstd 7.4 0.19.1
 pecl zstd 8.0 0.18.0
+pecl zstd 8.0 0.19.1
 pecl zstd 8.1 0.18.0
+pecl zstd 8.1 0.19.1
 pecl zstd 8.2 0.18.0
+pecl zstd 8.2 0.19.1
 pecl zstd 8.3 0.18.0
+pecl zstd 8.3 0.19.1
 pecl zstd 8.4 0.18.0
+pecl zstd 8.4 0.19.1
 pecl zstd 8.5 0.18.0
+pecl zstd 8.5 0.19.1
 php 5.4.45
 php 5.5.38
 php 5.6.40
