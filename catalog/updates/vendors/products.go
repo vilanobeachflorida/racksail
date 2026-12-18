@@ -847,8 +847,11 @@ func (c *Client) tags(ctx context.Context, project, prefix string) (map[string]g
 // and attaches nothing to it.
 const wsddProject = "christgau/wsdd"
 
+// The author's key on GitHub is as it was in 2022, and its signing key
+// expired there in May 2024. The author extended it in June 2024 and put
+// that on keys.openpgp.org, which tags since then need to be good with.
 var wsddSigner = signer{
-	url:          "https://github.com/christgau.gpg",
+	url:          "https://keys.openpgp.org/vks/v1/by-fingerprint/55147D9E2AD7D45CC252F1C530462C9368BAB499",
 	fingerprints: []string{"55147D9E2AD7D45CC252F1C530462C9368BAB499"},
 }
 
