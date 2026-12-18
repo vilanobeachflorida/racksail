@@ -3,7 +3,7 @@ kind: app
 id: medusa
 name: Medusa
 # renovate: datasource=docker depName=ghcr.io/linuxserver/medusa
-version: "1.0.27"
+version: "1.0.29"
 summary: Follows your series, downloads new episodes through your own apps and files them, anime included.
 description: >-
   Medusa looks after a collection of series, anime included. You pick the ones you follow; it watches the
@@ -51,8 +51,8 @@ resources:
       name: medusa
       description: Medusa series collection manager
       # renovate: datasource=docker depName=ghcr.io/linuxserver/medusa
-      image: ghcr.io/linuxserver/medusa:1.0.27
-      digest: sha256:dbec87158d62f97d2c87097c971a2339c431fc6eeb582cc5a7ae38cce5c61aee
+      image: ghcr.io/linuxserver/medusa:1.0.29
+      digest: sha256:ae8b2c86982dfc7703e250c8490db214874ef384aaed91e56484fd4a94a8e817
       updates: {policy: manual}
       # The share's files belong to the shares' group, whose number is the
       # server's own, so it is read from the share and given to the image's
