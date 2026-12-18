@@ -147,6 +147,30 @@ func TestImagesInstallThemselves(t *testing.T) {
 	}
 }
 
+// A look that failed, such as one as the server starts before its network
+// is up, is tried again an hour later rather than the next day.
+func TestAFailedLookIsTriedAgainSoon(t *testing.T) {
+	p := newKept(t)
+	p.images.broken = errors.New("lookup api.github.com: server misbehaving")
+	p.turn(0)
+	if st := p.status(); p.images.looks != 1 || st.CheckedAt == nil || st.CheckError == "" {
+		t.Fatalf("after %d looks the stick is %+v", p.images.looks, st)
+	}
+	p.turn(30 * time.Minute)
+	if p.images.looks != 1 {
+		t.Error("looked again half an hour later")
+	}
+	p.images.broken, p.images.newest = nil, "1.0.0+20261222"
+	p.turn(30 * time.Minute)
+	if st := p.status(); p.images.looks != 2 || st.CheckError != "" || st.Available == nil || st.Available.Version != "1.0.0+20261222" {
+		t.Fatalf("after %d looks the stick is %+v", p.images.looks, st)
+	}
+	p.turn(time.Hour)
+	if p.images.looks != 2 {
+		t.Error("looked again an hour after a look that worked")
+	}
+}
+
 // Racksail's own updates stay with whoever does them, though Debian's
 // install themselves.
 func TestImagesKeepRacksail(t *testing.T) {

@@ -49,7 +49,7 @@ Between releases, the workflow looks once a day whether Debian has a security up
 
 ## Updating
 
-The panel looks for releases on its channel every day, and **Check now** looks at once. When there is a newer one, **Settings → Updates** shows it with its release notes, and the panel publishes `core.update.found`, which reaches admins through their [notifications](../../notifications/).
+The panel looks for releases on its channel every day, and an hour after a look that failed, such as one as the server starts before its network is up. **Check now** looks at once. When there is a newer one, **Settings → Updates** shows it with its release notes, and the panel publishes `core.update.found`, which reaches admins through their [notifications](../../notifications/).
 
 The panel only offers a release whose `release.json` is signed by the release workflow for that release's tag, checked against Sigstore's trusted root as Racksail pins it, the same one the install script pins. **Preview installing it** shows what the update does: the download, the copy of the panel's database, the snapshots, the new binary and the services that restart. Applying it:
 

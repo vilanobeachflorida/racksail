@@ -31,8 +31,13 @@ type Images interface {
 }
 
 // imageEvery is how often the server looks for a new image and, if the
-// last attempt failed, puts it on the stick.
-const imageEvery = 24 * time.Hour
+// last attempt failed, puts it on the stick. A look that failed, such as
+// one as the server starts, before its network is up, is tried again
+// after imageAgain instead of a day later.
+const (
+	imageEvery = 24 * time.Hour
+	imageAgain = time.Hour
+)
 
 // CheckImage looks for a newer image now.
 func (s *Service) CheckImage(ctx context.Context) (FoundImage, error) {
@@ -69,7 +74,11 @@ func (s *Service) follow(ctx context.Context) {
 		return
 	}
 	now := s.opts.Now()
-	if at := obj.Status.CheckedAt; now.Sub(s.checked) >= imageEvery && (at == nil || now.Sub(*at) >= imageEvery) {
+	every := imageEvery
+	if obj.Status.CheckError != "" {
+		every = imageAgain
+	}
+	if at := obj.Status.CheckedAt; now.Sub(s.checked) >= every && (at == nil || now.Sub(*at) >= every) {
 		s.checked = now
 		if _, err := s.CheckImage(ctx); err != nil {
 			if !updates.ErrDevBuild.Is(err) {

@@ -475,6 +475,7 @@ func (u *Updater) Run(ctx context.Context) {
 	tick := time.NewTicker(time.Hour)
 	defer tick.Stop()
 	var lastCheck time.Time
+	failed := false
 	for {
 		if err := u.RefreshOS(ctx); err != nil && ctx.Err() == nil {
 			u.opts.Logger.Warn("reading the server's release and reboot state", "error", err)
@@ -482,9 +483,11 @@ func (u *Updater) Run(ctx context.Context) {
 		// A development build has no releases to look for, but its
 		// server's packages are kept up to date all the same.
 		if now := u.opts.Now(); !u.dev() {
-			if now.Sub(lastCheck) >= u.opts.CheckEvery {
+			if u.checkDue(now, lastCheck, failed) {
 				lastCheck = now
-				if _, err := u.Check(ctx); err != nil && ctx.Err() == nil {
+				_, err := u.Check(ctx)
+				failed = err != nil
+				if err != nil && ctx.Err() == nil {
 					u.opts.Logger.Warn("checking for updates", "error", err)
 				}
 			}
@@ -497,6 +500,23 @@ func (u *Updater) Run(ctx context.Context) {
 		case <-tick.C:
 		}
 	}
+}
+
+// checkAgain is how soon the hourly loop looks for releases again after a
+// look that failed, such as the one as the panel starts, which can come
+// before the server's network is up: at its next turn rather than a day
+// later. It is under the hour, so that a turn that comes a little early
+// still looks.
+const checkAgain = 45 * time.Minute
+
+// checkDue says whether the loop looks for releases now, its last look
+// having been at last and having failed or not.
+func (u *Updater) checkDue(now, last time.Time, failed bool) bool {
+	every := u.opts.CheckEvery
+	if failed {
+		every = min(every, checkAgain)
+	}
+	return now.Sub(last) >= every
 }
 
 // automatic installs what the last check found, when updates install

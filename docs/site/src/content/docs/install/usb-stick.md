@@ -77,7 +77,7 @@ Racksail writes every service's configuration again at each start. So a file you
 
 **Debian's updates** come as a new image, since what is installed into memory would be gone after a restart. Images come out with every release of Racksail, and within a day when Debian fixes a security hole in something they have. **Settings → Updates** shows them under **System image**:
 
-1. The server looks for a new image every day. **Put it on the stick** downloads what the stick lacks of it, checks its signature and writes it beside the one the server runs. **Only Debian's updates** does the same but keeps the Racksail you have.
+1. The server looks for a new image every day, and an hour after a look that failed. **Put it on the stick** downloads what the stick lacks of it, checks its signature and writes it beside the one the server runs. **Only Debian's updates** does the same but keeps the Racksail you have.
 2. The next restart tries the new image. If it doesn't work, or doesn't start at all, the server goes back to the image before by itself, after 15 minutes at most. Should it stand still before that, switch it off and on again, which has the same effect.
 3. **Go back to** the image before is there afterwards as well. If that one has an older Racksail, the panel has its settings from before the update again.
 

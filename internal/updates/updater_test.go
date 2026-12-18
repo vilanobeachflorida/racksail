@@ -503,6 +503,33 @@ func TestUpdateConfirmAndRollBack(t *testing.T) {
 
 // New releases install themselves on a new server, at night, and one that
 // was rolled back isn't tried again every night.
+// The loop looks for releases once a day, and a look that failed, such as
+// the one as the panel starts before the server's network is up, again at
+// its next turn an hour later.
+func TestAFailedCheckIsTriedAgainSoon(t *testing.T) {
+	u := &Updater{opts: Options{CheckEvery: 24 * time.Hour}}
+	last := time.Date(2026, time.December, 18, 4, 20, 0, 0, time.UTC)
+	if !u.checkDue(last, time.Time{}, false) {
+		t.Error("the first look waits")
+	}
+	for _, c := range []struct {
+		after       time.Duration
+		failed, due bool
+	}{
+		{time.Hour, false, false},
+		{23 * time.Hour, false, false},
+		{24 * time.Hour, false, true},
+		{30 * time.Minute, true, false},
+		// The next turn can come a moment early.
+		{59 * time.Minute, true, true},
+		{time.Hour, true, true},
+	} {
+		if got := u.checkDue(last.Add(c.after), last, c.failed); got != c.due {
+			t.Errorf("%v after a look that failed (%t): due %t, want %t", c.after, c.failed, got, c.due)
+		}
+	}
+}
+
 func TestReleasesInstallThemselves(t *testing.T) {
 	ctx := context.Background()
 	g := newGitHub(t, release{"v1.3.0", []byte("racksail 1.3.0")})
