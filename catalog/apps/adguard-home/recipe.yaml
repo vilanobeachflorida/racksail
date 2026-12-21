@@ -3,7 +3,7 @@ kind: app
 id: adguard-home
 name: AdGuard Home
 # renovate: datasource=docker depName=adguard/adguardhome extractVersion=^v(?<version>.+)$
-version: "1.0.2"
+version: "1.0.3"
 summary: A DNS server for your network that blocks ads and trackers, with rules for each device.
 description: >-
   AdGuard Home answers the DNS queries of your network and refuses the ones for advertising and tracking
@@ -66,8 +66,8 @@ resources:
       name: adguard-home
       description: AdGuard Home DNS
       # renovate: datasource=docker depName=adguard/adguardhome
-      image: adguard/adguardhome:v1.0.2
-      digest: sha256:bf07bd1fcdc47c4b5878897442d77ff8ed103de9cbe65c6b1d868829bf86d152
+      image: adguard/adguardhome:v1.0.3
+      digest: sha256:3b4649c9b1488ba0f4aca57c9a054bf70af1d712d34accd061c7d6fb7e450eb5
       updates: {policy: manual}
       # A new AdGuard Home waits for whoever opens its setup page first. Here
       # it goes through that setup by itself before anyone can reach it: it
