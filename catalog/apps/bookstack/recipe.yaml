@@ -3,7 +3,7 @@ kind: app
 id: bookstack
 name: BookStack
 # renovate: datasource=docker depName=ghcr.io/linuxserver/bookstack
-version: "26.12.20261208"
+version: "26.12.20261215"
 summary: "A wiki that is ordered like a library: shelves, books, chapters and pages."
 description: >-
   BookStack keeps documentation in a shape everyone knows: pages in chapters, chapters in books, books on
@@ -95,8 +95,8 @@ resources:
       name: bookstack
       description: BookStack documentation
       # renovate: datasource=docker depName=ghcr.io/linuxserver/bookstack
-      image: ghcr.io/linuxserver/bookstack:26.12.20261208
-      digest: sha256:bdee00a7d882e3cedc70aee7b2c66dcdca4d0008a1f92f764f3f6396516fa7be
+      image: ghcr.io/linuxserver/bookstack:26.12.20261215
+      digest: sha256:4bd21edb058599a3fe825d301c8304e4ff7fcb2c49985408da4df3a8ef90b5af
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       env:
