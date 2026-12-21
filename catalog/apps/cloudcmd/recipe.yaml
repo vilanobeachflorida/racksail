@@ -3,7 +3,7 @@ kind: app
 id: cloudcmd
 name: Cloud Commander
 # renovate: datasource=docker depName=coderaiser/cloudcmd
-version: "19.25.4"
+version: "20.0.2"
 summary: A two-panel file manager in the browser, worked from the keyboard like the commanders of old.
 description: >-
   Cloud Commander shows the files on a file share in two panels side by side: copy and move between them,
@@ -48,8 +48,8 @@ resources:
       name: cloudcmd
       description: Cloud Commander file manager
       # renovate: datasource=docker depName=coderaiser/cloudcmd
-      image: coderaiser/cloudcmd:19.25.4
-      digest: sha256:0c2f865200ea6c26323a5c5cdedc9c2f7c662bf5abbd6f946098ef2cb0c86cd3
+      image: coderaiser/cloudcmd:20.0.2
+      digest: sha256:6e427317dcad6b608dbfa4e14fe6bfcb04082882cefa1ee1d236d689005dcf5b
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       # The image runs everything as root. Here root only gives the settings
