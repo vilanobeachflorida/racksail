@@ -3,7 +3,7 @@ kind: app
 id: syncthing
 name: Syncthing
 # renovate: datasource=docker depName=syncthing/syncthing
-version: "2.1.7"
+version: "2.2.0"
 summary: Keeps folders in sync between your computers, phones and the server, directly and encrypted.
 description: >-
   Syncthing syncs folders between devices continuously, over encrypted connections straight from one device
@@ -62,8 +62,8 @@ resources:
       name: syncthing
       description: Syncthing file synchronisation
       # renovate: datasource=docker depName=syncthing/syncthing
-      image: syncthing/syncthing:2.1.7
-      digest: sha256:2b71da7c0d0a91a6ae5285ad079226fecc0a365d08b27720e1f7037b018f7546
+      image: syncthing/syncthing:2.2.0
+      digest: sha256:49a99e4b6c1304ecd7b726a0fc04c6481a51aa47b5b1cecfb7b595f2ef4f9078
       updates: {policy: manual}
       hostname: "${inputs.deviceName}"
       network: {mode: network, network: "${resources.network.id}"}
