@@ -3,7 +3,7 @@ kind: app
 id: snipe-it
 name: Snipe-IT
 # renovate: datasource=docker depName=snipe/snipe-it extractVersion=^v(?<version>.+)$
-version: "8.8.6"
+version: "8.8.7"
 summary: Keeps track of laptops, phones, licenses and other things you own, and who has them.
 description: >-
   Snipe-IT is an inventory for an office, a school or a club: every laptop, phone, license and cable, what
@@ -97,8 +97,8 @@ resources:
       name: snipe-it
       description: Snipe-IT inventory
       # renovate: datasource=docker depName=snipe/snipe-it
-      image: snipe/snipe-it:v8.8.6
-      digest: sha256:9a97631866cf9afb08c041a50d9ec3b6e3fd9f369959a9f6bba3cf08931de889
+      image: snipe/snipe-it:v8.8.7
+      digest: sha256:9e28c4fb0da8d4f55f542eab2ebb854fa6010efa0517d70a6a2be86cbbf31846
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       env:
