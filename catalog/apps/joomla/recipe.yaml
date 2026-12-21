@@ -3,7 +3,7 @@ kind: app
 id: joomla
 name: Joomla
 # renovate: datasource=github-releases depName=joomla/joomla-cms
-version: "6.2.0"
+version: "6.2.2"
 summary: The content management system, installed with its database and an admin account.
 description: >-
   Installs Joomla from its full package as a PHP site with its own MariaDB, MySQL or PostgreSQL database and user,
@@ -59,9 +59,9 @@ inputs:
     options: [{value: "8.3", label: PHP 8.3}, {value: "8.4", label: PHP 8.4}, {value: "8.5", label: PHP 8.5}]
 downloads:
   # renovate: datasource=github-releases depName=joomla/joomla-cms
-  - url: https://github.com/joomla/joomla-cms/releases/download/6.2.0/Joomla_6.2.0-Stable-Full_Package.tar.gz
-    sha256: f7a4c3962c4a8682f5847ea9d47d2848f6eb475109805935c9e19a5c6511829d
-    size: 28645199
+  - url: https://github.com/joomla/joomla-cms/releases/download/6.2.2/Joomla_6.2.2-Stable-Full_Package.tar.gz
+    sha256: b8987dfdef77427af23f5133670d847411f922fceefac24154a191905fb32283
+    size: 29195846
 resources:
   - name: database
     kind: databases.database
@@ -94,9 +94,9 @@ resources:
         type: archive
         archive:
           # renovate: datasource=github-releases depName=joomla/joomla-cms
-          url: https://github.com/joomla/joomla-cms/releases/download/6.2.0/Joomla_6.2.0-Stable-Full_Package.tar.gz
-          sha256: f7a4c3962c4a8682f5847ea9d47d2848f6eb475109805935c9e19a5c6511829d
-          size: 28645199
+          url: https://github.com/joomla/joomla-cms/releases/download/6.2.2/Joomla_6.2.2-Stable-Full_Package.tar.gz
+          sha256: b8987dfdef77427af23f5133670d847411f922fceefac24154a191905fb32283
+          size: 29195846
       env:
         JOOMLA_SITE_NAME: "${inputs.title}"
         JOOMLA_ADMIN_USER: "${inputs.adminUser}"
