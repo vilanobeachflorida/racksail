@@ -3,7 +3,7 @@ kind: app
 id: wordpress-site
 name: WordPress
 # renovate: datasource=github-tags depName=WordPress/WordPress
-version: "7.1.4"
+version: "7.2"
 summary: The blogging platform and content management system, installed with its database and an admin account.
 description: >-
   Installs WordPress from wordpress.org as a PHP site with its own MariaDB or MySQL database and user, and creates
@@ -60,9 +60,9 @@ inputs:
     options: [{value: "8.3", label: PHP 8.3}, {value: "8.4", label: PHP 8.4}]
 downloads:
   # renovate: datasource=github-tags depName=WordPress/WordPress
-  - url: https://wordpress.org/wordpress-7.1.4.tar.gz
-    sha256: 881e53a4681ff2cd911651b11cccdede5ae477ddf0765af5d6a1a8b219a1d835
-    size: 35378819
+  - url: https://wordpress.org/wordpress-7.2.tar.gz
+    sha256: acacf7a3a824549863e0815ad0f6b2733af8e57483957d44144bf1ba0fa8fc40
+    size: 42072901
 resources:
   - name: database
     kind: databases.database
@@ -94,9 +94,9 @@ resources:
         type: archive
         archive:
           # renovate: datasource=github-tags depName=WordPress/WordPress
-          url: https://wordpress.org/wordpress-7.1.4.tar.gz
-          sha256: 881e53a4681ff2cd911651b11cccdede5ae477ddf0765af5d6a1a8b219a1d835
-          size: 35378819
+          url: https://wordpress.org/wordpress-7.2.tar.gz
+          sha256: acacf7a3a824549863e0815ad0f6b2733af8e57483957d44144bf1ba0fa8fc40
+          size: 42072901
           strip: 1
       # The preset keeps wp-content/uploads; what admins install is kept too.
       shared: [wp-content/plugins, wp-content/themes, wp-content/languages]
