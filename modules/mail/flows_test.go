@@ -484,6 +484,32 @@ func TestCyrusSendsSignedIn(t *testing.T) {
 	e.RequireUnit(t, render.AuthSocketUnit(mailauth.SocketPostfixCyrusSASL), "active")
 }
 
+// Sites send through the mail service, whose sendmail socket every user
+// reaches, and which alone signs in to Postfix's port for sites' mail,
+// where nothing leaves without Rspamd's look at it.
+func TestSitesSendThroughTheMailService(t *testing.T) {
+	e := newMailEnv(t)
+	master := string(readFile(t, e.Env, render.PostfixDir+"/master.cf"))
+	for _, s := range []string{render.SitesSubmission + " inet", "smtpd_sasl_path=" + render.SitesSASLName, "smtpd_milters=" + render.SitesMilters} {
+		if !strings.Contains(master, s) {
+			t.Errorf("master.cf lacks %s:\n%s", s, master)
+		}
+	}
+	if !strings.Contains(string(readFile(t, e.Env, render.SASLDir+"/"+render.SitesSASLName+".conf")), mailauth.SocketPostfixSitesSASL) {
+		t.Error("the sign-ins on the port for sites aren't checked on its socket")
+	}
+	if !strings.Contains(string(readFile(t, e.Env, render.RspamdLocalLua)), `local SITES = "`+mailauth.SitesSender+`"`) {
+		t.Error("Rspamd doesn't know the mail service's sign-in")
+	}
+	for socket, mode := range map[string]string{mailauth.SocketSendmail: "SocketMode=0666", mailauth.SocketPostfixSitesSASL: "SocketMode=0600"} {
+		unit := render.AuthSocketUnit(socket)
+		e.RequireUnit(t, unit, "active")
+		if text := string(readFile(t, e.Env, "/etc/systemd/system/"+unit)); !strings.Contains(text, "\n"+mode+"\n") {
+			t.Errorf("%s doesn't have %s:\n%s", unit, mode, text)
+		}
+	}
+}
+
 // Archives' paths can't have an @, so a mailbox's mail is under its domain,
 // and what else its local part has that they can't is written out in hex,
 // without two mailboxes ever sharing a file.

@@ -273,6 +273,17 @@ func TestRspamdKnowsWhoSent(t *testing.T) {
 		{"site as a domain elsewhere", message{headers: site("20001"), smtp: []string{"info@shop.example"}, from: []string{"info@shop.example"}}, verdict{account: "acme", rated: "acme"}},
 		{"site naming root after itself", message{headers: site("20001", "X-Racksail-Uid: 0"), smtp: []string{"ceo@beta.example"}, from: []string{"ceo@beta.example"}}, verdict{action: "reject", account: "acme", rated: "acme"}},
 		{"account the map doesn't have yet", message{headers: site("20003"), smtp: []string{"newbie@mail.example.net"}, from: []string{"info@example.com"}}, verdict{action: "reject", account: "uid-20003", rated: "uid-20003"}},
+		// What a site sends with Racksail's sendmail, which the mail
+		// service hands over, is held just the same; the service names
+		// accounts' users alone, first.
+		{"site through the mail service", message{user: "racksail-sites", headers: site("20001"), smtp: []string{"acme@mail.example.net"}, from: []string{"info@example.com"}}, verdict{account: "acme", rated: "acme", sign: key("example.com", "rs1")}},
+		{"site through the mail service as another account", message{user: "racksail-sites", headers: site("20001"), smtp: []string{"acme@mail.example.net"}, from: []string{"ceo@beta.example"}}, verdict{action: "reject", account: "acme", rated: "acme"}},
+		{"site through the mail service as the panel", message{user: "racksail-sites", headers: site("20001"), smtp: []string{"racksail@mail.example.net"}, from: []string{"racksail@mail.example.net"}}, verdict{action: "reject", account: "acme", rated: "acme"}},
+		{"new account through the mail service", message{user: "racksail-sites", headers: site("20003"), smtp: []string{"newbie@mail.example.net"}, from: []string{"newbie@mail.example.net"}}, verdict{account: "uid-20003", rated: "uid-20003"}},
+		{"mail service naming root", message{user: "racksail-sites", headers: site("0"), smtp: []string{"root@srv.example"}, from: []string{"root@srv.example"}}, verdict{action: "soft reject"}},
+		{"mail service naming a system user", message{user: "racksail-sites", headers: site("33"), smtp: []string{"www-data@mail.example.net"}, from: []string{"www-data@mail.example.net"}}, verdict{action: "soft reject"}},
+		{"mail service naming nobody", message{user: "racksail-sites", smtp: []string{"acme@mail.example.net"}, from: []string{"acme@mail.example.net"}}, verdict{action: "soft reject"}},
+		{"mail service naming a user further down", message{user: "racksail-sites", headers: []string{"Subject: Hi", "X-Racksail-Uid: 20001"}, smtp: []string{"acme@mail.example.net"}, from: []string{"acme@mail.example.net"}}, verdict{action: "soft reject"}},
 		// Nothing the sendmail command sends goes unnamed.
 		{"user named further down", message{headers: []string{"Subject: Hi", "X-Racksail-Uid: 0"}, smtp: []string{"ceo@beta.example"}, from: []string{"ceo@beta.example"}}, verdict{action: "soft reject"}},
 		{"nobody named", message{smtp: []string{"acme@mail.example.net"}, from: []string{"acme@mail.example.net"}}, verdict{action: "soft reject"}},

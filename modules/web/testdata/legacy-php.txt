@@ -71,6 +71,7 @@ allow_url_fopen = On
 allow_url_include = Off
 default_socket_timeout = 60
 cgi.fix_pathinfo = 0
+sendmail_path = "/usr/bin/racksail sendmail -t -i"
 pcre.jit = 0
 
 [Date]
@@ -100,14 +101,20 @@ opcache.jit_buffer_size = 0
 
 === file /etc/racksail/generated/web/site_01k70000000000000000000004/php.d/sandbox.ini (640, group "acme")
 ; # Managed by Racksail. Changes made here are overwritten.
-; What the site's sandbox doesn't allow.
+; What the site's sandbox asks of PHP.
 [PHP]
+sendmail_path = "/usr/bin/racksail sendmail -t -i"
 pcre.jit = 0
 
 === file /etc/racksail/generated/web/site_01k70000000000000000000004/bin/php (750, group "acme")
 #!/bin/sh
 # Managed by Racksail. Changes made here are overwritten.
 exec /usr/bin/php7.4 "$@"
+
+=== file /etc/racksail/generated/web/site_01k70000000000000000000004/bin/sendmail (750, group "acme")
+#!/bin/sh
+# Managed by Racksail. Changes made here are overwritten.
+exec /usr/bin/racksail sendmail "$@"
 
 === unit racksail-site-acme-old-proxy.service
 # Managed by Racksail. Changes made here are overwritten.
@@ -149,6 +156,7 @@ ProcSubset=pid
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 RemoveIPC=yes
 UMask=0027
+TemporaryFileSystem=/var/spool:ro
 BindPaths=/run/racksail-sites/acme-old
 SocketBindDeny=any
 
@@ -201,6 +209,7 @@ ProcSubset=pid
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 RemoveIPC=yes
 UMask=0027
+TemporaryFileSystem=/var/spool:ro
 BindPaths=/srv/racksail/accounts/acme/sites/old
 SocketBindDeny=any
 

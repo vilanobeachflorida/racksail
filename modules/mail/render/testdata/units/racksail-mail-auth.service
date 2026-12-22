@@ -38,11 +38,13 @@ SocketBindDeny=any
 Sockets=racksail-mail-auth-postfix-sasl.socket
 Sockets=racksail-mail-auth-postfix-sasl-local.socket
 Sockets=racksail-mail-auth-postfix-sasl-cyrus.socket
+Sockets=racksail-mail-auth-postfix-sasl-sites.socket
 Sockets=racksail-mail-auth-cyrus-sasl.socket
 Sockets=racksail-mail-auth-cyrus-sasl-local.socket
 Sockets=racksail-mail-auth-postfix-map.socket
 Sockets=racksail-mail-auth-postfix-policy.socket
 Sockets=racksail-mail-auth-reports.socket
+Sockets=racksail-mail-auth-sendmail.socket
 
 [Install]
 WantedBy=multi-user.target

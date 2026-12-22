@@ -29,10 +29,13 @@ const (
 
 // whose says who connects to each of the service's sockets: Postfix for
 // its lookups, policy, reports and sign-ins, and Cyrus for its sign-ins.
+// Every user connects to the sendmail socket, which the service tells
+// them apart on by what the kernel says of each connection.
 var whose = map[string]string{
 	mailauth.SocketPostfixSASL:      "postfix",
 	mailauth.SocketPostfixLocalSASL: "postfix",
 	mailauth.SocketPostfixCyrusSASL: "postfix",
+	mailauth.SocketPostfixSitesSASL: "postfix",
 	mailauth.SocketCyrusSASL:        "cyrus",
 	mailauth.SocketCyrusLocalSASL:   "cyrus",
 	mailauth.SocketMaps:             "postfix",
@@ -55,19 +58,22 @@ func AuthUnitNames() []string {
 // AuthUnits renders the mail service and its sockets, by unit name. The
 // service runs from binary, racksail, as racksail-mail in a sandbox that
 // reads the data directory and writes its state; each socket is its
-// client's alone.
+// client's alone but the sendmail socket, which sites reach from their
+// sandboxes. That one goes when it stops, so Racksail's sendmail tells a
+// server whose mail is off from one whose mail service is down.
 func AuthUnits(binary string) (map[string][]byte, error) {
 	out := map[string][]byte{}
 	var sockets []string
 	for _, name := range mailauth.Sockets {
 		var u system.UnitFile
 		u.Section("Unit").Add("Description", "Racksail mail service ("+name+" socket)").Add("PartOf", AuthService)
-		u.Section("Socket").
-			Add("ListenStream", mailauth.SocketPath(name)).
-			Add("SocketUser", whose[name]).
-			Add("SocketMode", fmt.Sprintf("%04o", uint32(fs.FileMode(0o600)))).
-			Add("FileDescriptorName", name).
-			Add("Service", AuthService)
+		sock := u.Section("Socket").Add("ListenStream", mailauth.SocketPath(name))
+		if name == mailauth.SocketSendmail {
+			sock.Add("SocketMode", fmt.Sprintf("%04o", uint32(fs.FileMode(0o666)))).Add("RemoveOnStop", "yes")
+		} else {
+			sock.Add("SocketUser", whose[name]).Add("SocketMode", fmt.Sprintf("%04o", uint32(fs.FileMode(0o600))))
+		}
+		sock.Add("FileDescriptorName", name).Add("Service", AuthService)
 		u.Section("Install").Add("WantedBy", "sockets.target")
 		data, err := u.Render()
 		if err != nil {

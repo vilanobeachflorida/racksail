@@ -15,8 +15,9 @@ import (
 // Postfix's configuration: main.cf with what every message is checked and
 // looked up with, and master.cf with the services, among them submission
 // on 587 and 465, a loopback submission port the panel and webmail use,
-// another Cyrus IMAP sends its mailboxes' mail through, and a transport
-// per outgoing address.
+// another Cyrus IMAP sends its mailboxes' mail through, a third the mail
+// service sends sites' mail through, and a transport per outgoing
+// address.
 
 // LocalSubmission is where the panel and webmail hand Postfix their mail,
 // signed in, without TLS since it never leaves the server.
@@ -28,6 +29,12 @@ const LocalSubmission = "127.0.0.1:10587"
 // message is for, so the policy service holds the mailbox to its limits
 // and tells Rspamd which it is.
 const CyrusSubmission = "127.0.0.1:10588"
+
+// SitesSubmission is where the mail service hands Postfix what sites send
+// with Racksail's sendmail: signed in as itself, which only it can, with
+// the user who sent each message named in its first header, which Rspamd
+// holds the message to the user's account by (mailauth.Sendmail).
+const SitesSubmission = mailauth.SitesSubmission
 
 // The cleanup services Postfix's own is joined by. SRSCleanup takes the
 // mail port 25 receives and what Cyrus passes on, and rewrites every
@@ -44,7 +51,7 @@ const LocalHeaderChecks = PostfixDir + "/racksail-local.regexp"
 
 // UIDHeader names the user who ran the sendmail command, as the first
 // header of what it sent.
-const UIDHeader = "X-Racksail-Uid"
+const UIDHeader = mailauth.UIDHeader
 
 // LocalHeaderChecksFile writes LocalHeaderChecks. Pickup starts each
 // message the sendmail command takes with a Received header naming the
@@ -305,7 +312,7 @@ func (m MasterService) doc() Patched {
 // masterOrder is the order Postfix's own master.cf lists its services
 // in; services patched in come after, by name.
 var masterOrder = []string{
-	"smtp/inet", "submission/inet", "submissions/inet", LocalSubmission + "/inet", CyrusSubmission + "/inet",
+	"smtp/inet", "submission/inet", "submissions/inet", LocalSubmission + "/inet", CyrusSubmission + "/inet", SitesSubmission + "/inet",
 	"pickup/unix", "cleanup/unix", SRSCleanup + "/unix", LocalCleanup + "/unix", "qmgr/unix", "tlsmgr/unix",
 	"rewrite/unix", "bounce/unix", "defer/unix", "trace/unix", "verify/unix", "flush/unix", "proxymap/unix",
 	"proxywrite/unix", "smtp/unix", "relay/unix", "showq/unix", "error/unix", "retry/unix", "discard/unix",
@@ -407,6 +414,27 @@ func MasterDoc(s Server) Patched {
 		"milter_macro_daemon_name":    "ORIGINATING",
 	}
 	services[CyrusSubmission+"/inet"] = cyrus
+	// The mail service signs in on its own port, where nobody else can,
+	// and sends for the users of the server's accounts, each message
+	// starting with the user's ID, which the default cleanup leaves where
+	// it is. Rspamd holds each message to the user's account, so nothing
+	// goes out without it: while it's away, Postfix says to try again, as
+	// non_smtpd_milters has it for Postfix's own sendmail.
+	sites := svc("n", "-", "-", "-", "smtpd")
+	sites.Options = map[string]string{
+		"syslog_name":               "postfix/sites",
+		"smtpd_sasl_auth_enable":    "yes",
+		"smtpd_sasl_path":           SitesSASLName,
+		"smtpd_tls_security_level":  "none",
+		"smtpd_tls_auth_only":       "no",
+		"smtpd_client_restrictions": "permit_sasl_authenticated,reject",
+		"smtpd_sender_restrictions": "",
+		"smtpd_relay_restrictions":  "permit_sasl_authenticated,reject",
+		"smtpd_milters":             SitesMilters,
+		"cleanup_service_name":      "cleanup",
+		"milter_macro_daemon_name":  "ORIGINATING",
+	}
+	services[SitesSubmission+"/inet"] = sites
 	for _, t := range s.Transports {
 		tr := svc("-", "-", "-", "-", "smtp")
 		tr.Options = map[string]string{"smtp_bind_address": t.Address, "syslog_name": "postfix/" + t.Name}
@@ -427,8 +455,9 @@ func MasterDoc(s Server) Patched {
 
 // guarded are the options of master.cf's services that keep mail safe,
 // which stay as the module writes them: who signs in on which port and
-// may send as whom, and the cleanups that rewrite the senders of mail
-// passed on and name the users of the sendmail command.
+// may send as whom, the cleanups that rewrite the senders of mail passed
+// on and name the users of the sendmail command, and that Rspamd checks
+// every message sites send.
 var guarded = map[string][]string{
 	"smtp/inet":               {"cleanup_service_name"},
 	"submission/inet":         {"smtpd_client_restrictions", "smtpd_sender_restrictions", "smtpd_relay_restrictions"},
@@ -436,6 +465,8 @@ var guarded = map[string][]string{
 	LocalSubmission + "/inet": {"smtpd_client_restrictions", "smtpd_sender_restrictions", "smtpd_relay_restrictions", "smtpd_sasl_path"},
 	CyrusSubmission + "/inet": {"smtpd_client_restrictions", "smtpd_sender_restrictions", "smtpd_relay_restrictions", "smtpd_sasl_path",
 		"smtpd_data_restrictions", "smtpd_discard_ehlo_keywords", "cleanup_service_name"},
+	SitesSubmission + "/inet": {"smtpd_client_restrictions", "smtpd_sender_restrictions", "smtpd_relay_restrictions", "smtpd_sasl_path",
+		"smtpd_milters", "cleanup_service_name"},
 	"pickup/unix":          {"cleanup_service_name"},
 	SRSCleanup + "/unix":   {"sender_canonical_maps"},
 	LocalCleanup + "/unix": {"header_checks"},
@@ -558,11 +589,18 @@ func WriteMaster(doc Patched) []byte {
 }
 
 // LocalSASLName names the SASL settings of the loopback submission port,
-// local.conf beside smtpd.conf, and CyrusSASLName those of Cyrus's port.
+// local.conf beside smtpd.conf, CyrusSASLName those of Cyrus's port and
+// SitesSASLName those of the port for sites' mail.
 const (
 	LocalSASLName = "local"
 	CyrusSASLName = "mailstore"
+	SitesSASLName = "sites"
 )
+
+// SitesMilters are the milters of the port for sites' mail: Rspamd, and
+// try again later while it's away. Postfix reads a milter's settings in
+// braces at commas, so it needs no space a master.cf option can't hold.
+const SitesMilters = "{" + RspamdMilter + ",default_action=tempfail}"
 
 // SASLConfig is Cyrus SASL's smtpd.conf for Postfix: passwords are checked
 // by the mail service, over saslauthd's protocol.
@@ -577,6 +615,11 @@ func LocalSASLConfig() []byte { return saslConfig(mailauth.SocketPostfixLocalSAS
 // whose sign-ins the mail service checks on a socket where only Cyrus's
 // sign in.
 func CyrusSASLConfig() []byte { return saslConfig(mailauth.SocketPostfixCyrusSASL) }
+
+// SitesSASLConfig is sites.conf, for the port the mail service sends
+// sites' mail through, whose sign-ins it checks on a socket where it alone
+// signs in.
+func SitesSASLConfig() []byte { return saslConfig(mailauth.SocketPostfixSitesSASL) }
 
 func saslConfig(socket string) []byte {
 	return []byte(header("#") +

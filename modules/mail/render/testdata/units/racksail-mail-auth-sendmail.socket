@@ -1,0 +1,15 @@
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Racksail mail service (sendmail socket)
+PartOf=racksail-mail-auth.service
+
+[Socket]
+ListenStream=/run/racksail-mail/sendmail.sock
+SocketMode=0666
+RemoveOnStop=yes
+FileDescriptorName=sendmail
+Service=racksail-mail-auth.service
+
+[Install]
+WantedBy=sockets.target

@@ -144,7 +144,7 @@ Variables in **Settings → Environment** reach every process, build and job of 
 
 ## PHP
 
-**Settings → PHP** sets the memory limit, upload and form sizes, time limits, input variables, the number of workers, the time zone, extensions and OPcache, including its JIT. Lines of your own, such as `max_input_time = 120`, go in the advanced php.ini editor and come after Racksail's.
+**Settings → PHP** sets the memory limit, upload and form sizes, time limits, input variables, the number of workers, the time zone, extensions and OPcache, including its JIT. Lines of your own, such as `max_input_time = 120`, go in the advanced php.ini editor and come after Racksail's. PHP's `mail()`, like the `sendmail` command in every site's path, sends through the [Mail](../mail/#from-sites) module.
 
 ## Rules
 
@@ -185,7 +185,7 @@ With the [Multi-server](../cluster/) module, a site runs on the server its accou
 - A site's files are in `/srv/racksail/accounts/<account>/sites/<name>`: `releases`, `shared`, `logs`, `tmp` and the `current` link, or `files` for a site edited in place. Its generated configuration is in `/etc/racksail/generated/web/<site>`.
 - Its units are named `racksail-site-<account>-<name>`: the socket the edge connects to, the wake proxy, the processes and the timers of its jobs. Apache runs as `racksail-apache-<account>`.
 - Runtimes are in `/opt/racksail/runtimes/<runtime>/<version>`, with a link from each line to its current patch release.
-- Every process runs as the account's user with the account sandbox: a read-only system, no access to other accounts or to Racksail's own sockets, no new privileges and no listening sockets but its own.
+- Every process runs as the account's user with the account sandbox: a read-only system, no access to other accounts, to the system's spool or to Racksail's own sockets but the one sites send mail through, no new privileges and no listening sockets but its own.
 - Two system hook points let add-ons patch what the module generates: `system.phpfpm.pool`, a site's PHP-FPM pool, and `system.caddy.config`, each route the edge serves a site with. Patches can't change the pool's sockets and error log, or a route's names and certificates, and a patched document has to load.
 - The module adds the `web.site`, `web.runtime`, `web.preview` and `web.certificate` kinds, with the usual permissions for each operation and action.
 - An uploaded certificate is installed in `/etc/racksail/certs/<certificate>`, as `fullchain.pem` and `privkey.pem`, which only root and the edge can read.

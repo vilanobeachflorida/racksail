@@ -167,7 +167,7 @@ func (r SandboxRun) systemdRun(unit string) ([]string, error) {
 	// of Next.js's do.
 	box := system.Sandbox{
 		User: r.Site.Account, Group: r.Site.Account, BindPaths: []string{r.Site.Path()},
-		BindReadOnlyPaths: r.ReadOnly, AnyFreePort: true, AllowWriteExecute: r.JIT, Legacy: r.Legacy,
+		BindReadOnlyPaths: r.ReadOnly, Hidden: []string{spoolDir}, AnyFreePort: true, AllowWriteExecute: r.JIT, Legacy: r.Legacy,
 	}
 	entries, err := box.Entries()
 	if err != nil {

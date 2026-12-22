@@ -426,9 +426,7 @@ func pathEnv(c *siteConfig) string {
 	if c.Runtime != nil {
 		dirs = append(dirs, c.Runtime.Bin...)
 	}
-	if c.packagedPHP() {
-		dirs = append(dirs, c.phpBinDir())
-	}
+	dirs = append(dirs, c.binDir())
 	for _, name := range slices.Sorted(maps.Keys(c.Tools)) {
 		dirs = append(dirs, c.Tools[name].Bin...)
 	}
@@ -444,7 +442,7 @@ func siteEnv(c *siteConfig, spec SiteSpec, in siteInputs) map[string]string {
 		"PATH": pathEnv(c), "HOME": path.Join(c.Dir, ".home"), "TMPDIR": path.Join(c.Dir, "tmp"),
 		"RACKSAIL_SITE": spec.Name, "RACKSAIL_ACCOUNT": in.Account,
 	}
-	if c.PHP != nil && !c.allowsWriteExecute() {
+	if c.PHP != nil {
 		env[phpScanVar] = c.phpScanDirs()
 	}
 	if c.Preset != nil {

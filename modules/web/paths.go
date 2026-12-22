@@ -30,6 +30,8 @@ const (
 	edgeUser = "racksail-edge"
 	// edgeGroup may connect to the sockets of sites.
 	edgeGroup = "racksail-edge"
+	// spoolDir is the system's spool, which sites' sandboxes hide.
+	spoolDir = "/var/spool"
 )
 
 // siteDirOf is a site's directory.

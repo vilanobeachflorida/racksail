@@ -21,6 +21,7 @@ local HOSTNAME = "mail.example.net"
 local PLATFORM = "racksail-platform"
 local SIEVE = "racksail-sieve"
 local JMAP = "racksail-jmap"
+local SITES = "racksail-sites"
 local UID_HEADER = "X-Racksail-Uid"
 local MAILBOX_HEADER = "X-Racksail-Mailbox"
 local ACCOUNT_HEADER = "X-Racksail-Account"
@@ -86,6 +87,29 @@ local function login_of(uid)
   return nil
 end
 
+-- Who ran a sendmail command, by the user the message's first header
+-- names.
+local function ran_sendmail(task)
+  local uid = first_header(task, UID_HEADER)
+  if not uid or not string.match(uid, "^%d+$") then
+    return { kind = "unknown" }
+  end
+  if uid == "0" then
+    return { kind = "root", uid = uid }
+  end
+  local account = uids:get_key(uid)
+  local n = tonumber(uid)
+  if not account and n >= ACCOUNT_UID_MIN and n <= ACCOUNT_UID_MAX then
+    -- An account the map doesn't list yet is an account all the same.
+    account = "uid-" .. uid
+  end
+  local kind = "system"
+  if account then
+    kind = "site"
+  end
+  return { kind = kind, account = account, uid = uid, login = login_of(uid) }
+end
+
 -- Who sent a message, as a table whose kind is
 --   "platform": the panel, signed in;
 --   "mailbox": a mailbox signed in, or Cyrus sending what the mailbox's
@@ -93,9 +117,10 @@ end
 --     JMAP, as mailbox of account;
 --   "relayed": Cyrus passing on what someone else wrote, which a filter
 --     of mailbox redirects;
---   "site": the sendmail command, run by an account's user;
---   "root": the sendmail command, run by root;
---   "system": the sendmail command, run by another of the server's users;
+--   "site": Postfix's sendmail run by an account's user, or Racksail's,
+--     which the mail service hands over for them alone;
+--   "root": Postfix's sendmail, run by root;
+--   "system": Postfix's sendmail, run by another of the server's users;
 --   "inbound": another server;
 --   "unknown": the server didn't say, which it always does.
 local function classify(task)
@@ -104,6 +129,14 @@ local function classify(task)
     user = string.lower(user)
     if user == PLATFORM then
       return { kind = "platform" }
+    end
+    if user == SITES then
+      local s = ran_sendmail(task)
+      local n = tonumber(s.uid or "")
+      if s.kind ~= "site" or not n or n < ACCOUNT_UID_MIN or n > ACCOUNT_UID_MAX then
+        return { kind = "unknown" }
+      end
+      return s
     end
     if user == SIEVE or user == JMAP then
       local mailbox = first_header(task, MAILBOX_HEADER)
@@ -128,24 +161,7 @@ local function classify(task)
   if ip and ip:is_valid() and not ip:is_local() then
     return { kind = "inbound" }
   end
-  local uid = first_header(task, UID_HEADER)
-  if not uid or not string.match(uid, "^%d+$") then
-    return { kind = "unknown" }
-  end
-  if uid == "0" then
-    return { kind = "root", uid = uid }
-  end
-  local account = uids:get_key(uid)
-  local n = tonumber(uid)
-  if not account and n >= ACCOUNT_UID_MIN and n <= ACCOUNT_UID_MAX then
-    -- An account the map doesn't list yet is an account all the same.
-    account = "uid-" .. uid
-  end
-  local kind = "system"
-  if account then
-    kind = "site"
-  end
-  return { kind = kind, account = account, uid = uid, login = login_of(uid) }
+  return ran_sendmail(task)
 end
 
 local function sender_of(task)

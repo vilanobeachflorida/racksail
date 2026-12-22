@@ -2,11 +2,16 @@
 # Managed by Racksail. Changes made here are overwritten.
 HOME="/srv/racksail/accounts/acme/sites/shop/.home"
 NODE_ENV="production"
-PATH="/opt/racksail/runtimes/node/24/bin:/usr/local/bin:/usr/bin:/bin"
+PATH="/opt/racksail/runtimes/node/24/bin:/etc/racksail/generated/web/site_01k70000000000000000000001/bin:/usr/local/bin:/usr/bin:/bin"
 RACKSAIL_ACCOUNT="acme"
 RACKSAIL_SITE="shop"
 STRIPE_KEY="sk_test_123"
 TMPDIR="/srv/racksail/accounts/acme/sites/shop/tmp"
+
+=== file /etc/racksail/generated/web/site_01k70000000000000000000001/bin/sendmail (750, group "acme")
+#!/bin/sh
+# Managed by Racksail. Changes made here are overwritten.
+exec /usr/bin/racksail sendmail "$@"
 
 === unit racksail-site-acme-shop-job-report.service
 # Managed by Racksail. Changes made here are overwritten.
@@ -43,6 +48,7 @@ CapabilityBoundingSet=
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 InaccessiblePaths=-/run/racksail
+TemporaryFileSystem=/var/spool:ro
 BindPaths=/srv/racksail/accounts/acme/sites/shop
 BindReadOnlyPaths=/opt/racksail/runtimes/node/24
 SocketBindDeny=any
@@ -98,6 +104,7 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 InaccessiblePaths=-/run/racksail
 MemoryDenyWriteExecute=yes
+TemporaryFileSystem=/var/spool:ro
 SocketBindDeny=any
 
 === unit racksail-site-acme-shop-worker-queue-1.service
@@ -138,6 +145,7 @@ CapabilityBoundingSet=
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 InaccessiblePaths=-/run/racksail
+TemporaryFileSystem=/var/spool:ro
 BindPaths=/srv/racksail/accounts/acme/sites/shop
 BindReadOnlyPaths=/opt/racksail/runtimes/node/24
 SocketBindDeny=any
@@ -183,6 +191,7 @@ CapabilityBoundingSet=
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 InaccessiblePaths=-/run/racksail
+TemporaryFileSystem=/var/spool:ro
 BindPaths=/srv/racksail/accounts/acme/sites/shop
 BindReadOnlyPaths=/opt/racksail/runtimes/node/24
 SocketBindDeny=any
@@ -232,6 +241,7 @@ CapabilityBoundingSet=
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 InaccessiblePaths=-/run/racksail
+TemporaryFileSystem=/var/spool:ro
 BindPaths=/srv/racksail/accounts/acme/sites/shop
 BindReadOnlyPaths=/opt/racksail/runtimes/node/24
 SocketBindDeny=any

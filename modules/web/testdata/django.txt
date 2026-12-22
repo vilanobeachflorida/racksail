@@ -1,11 +1,16 @@
 === file /etc/racksail/generated/web/site_01k70000000000000000000005/env (600, group "")
 # Managed by Racksail. Changes made here are overwritten.
 HOME="/srv/racksail/accounts/acme/sites/app/.home"
-PATH="/opt/racksail/runtimes/python/3.13/current/bin:/opt/racksail/runtimes/uv/0.13:/usr/local/bin:/usr/bin:/bin"
+PATH="/opt/racksail/runtimes/python/3.13/current/bin:/etc/racksail/generated/web/site_01k70000000000000000000005/bin:/opt/racksail/runtimes/uv/0.13:/usr/local/bin:/usr/bin:/bin"
 RACKSAIL_ACCOUNT="acme"
 RACKSAIL_SITE="app"
 STRIPE_KEY="sk_test_123"
 TMPDIR="/srv/racksail/accounts/acme/sites/app/tmp"
+
+=== file /etc/racksail/generated/web/site_01k70000000000000000000005/bin/sendmail (750, group "acme")
+#!/bin/sh
+# Managed by Racksail. Changes made here are overwritten.
+exec /usr/bin/racksail sendmail "$@"
 
 === unit racksail-site-acme-app-proxy.service
 # Managed by Racksail. Changes made here are overwritten.
@@ -42,6 +47,7 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 InaccessiblePaths=-/run/racksail
 MemoryDenyWriteExecute=yes
+TemporaryFileSystem=/var/spool:ro
 BindPaths=/run/racksail-sites/acme-app
 SocketBindDeny=any
 
@@ -88,6 +94,7 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 InaccessiblePaths=-/run/racksail
 MemoryDenyWriteExecute=yes
+TemporaryFileSystem=/var/spool:ro
 BindPaths=/srv/racksail/accounts/acme/sites/app
 BindReadOnlyPaths=/opt/racksail/runtimes/python/3.13
 SocketBindDeny=any

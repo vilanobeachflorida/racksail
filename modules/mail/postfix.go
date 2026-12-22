@@ -132,6 +132,7 @@ func (in PostfixInput) files() []postfixFile {
 		{render.SASLDir + "/smtpd.conf", render.SASLConfig()},
 		{render.SASLDir + "/" + render.LocalSASLName + ".conf", render.LocalSASLConfig()},
 		{render.SASLDir + "/" + render.CyrusSASLName + ".conf", render.CyrusSASLConfig()},
+		{render.SASLDir + "/" + render.SitesSASLName + ".conf", render.SitesSASLConfig()},
 	}
 }
 
@@ -143,6 +144,7 @@ var postfixOwnFiles = []string{render.SASLDir, render.OwnAddressesTable, render.
 var postfixFiles = []string{
 	render.PostfixDir + "/main.cf", render.PostfixDir + "/master.cf", render.OwnAddressesTable, render.LocalHeaderChecks,
 	render.SASLDir + "/smtpd.conf", render.SASLDir + "/" + render.LocalSASLName + ".conf", render.SASLDir + "/" + render.CyrusSASLName + ".conf",
+	render.SASLDir + "/" + render.SitesSASLName + ".conf",
 }
 
 // ConfigurePostfix writes Postfix's configuration and has it reload.

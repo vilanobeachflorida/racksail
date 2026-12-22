@@ -15,12 +15,29 @@ import (
 
 // Roles are the commands of the racksail binary this package adds, which
 // run on the mail server rather than call the panel.
-var Roles = []string{"mail-auth", "mail-tool"}
+var Roles = []string{"mail-auth", "mail-tool", "sendmail"}
 
-// Commands returns the racksail commands that run the service and the
-// tool.
+// Commands returns the racksail commands that run the service, the tool
+// and Racksail's sendmail.
 func Commands() []*cobra.Command {
-	return []*cobra.Command{serviceCommand(), toolCommand()}
+	return []*cobra.Command{serviceCommand(), toolCommand(), sendmailCommand()}
+}
+
+func sendmailCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "sendmail [OPTION]... [RECIPIENT]...",
+		Short: "Send a message from a site, as Postfix's sendmail does",
+		Long: "Sends the message on stdin through the mail server, as the user who runs it, from inside a site's sandbox, " +
+			"where Postfix's own sendmail can't run. It takes the options of Postfix's sendmail that send mail: -t, -i or " +
+			"-oi, -f or -r, -F, and -bs for an SMTP session on stdin and stdout. Sites find it as sendmail on their path, " +
+			"and PHP as its sendmail_path. It ends with 0 once Postfix took the message, and otherwise says why on stderr " +
+			"and ends with sendmail's exit status, 75 for a message that can be tried again later.",
+		DisableFlagParsing: true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			os.Exit(RunSendmail(cmd.Context(), args, os.Stdin, os.Stdout, os.Stderr))
+			return nil
+		},
+	}
 }
 
 func serviceCommand() *cobra.Command {

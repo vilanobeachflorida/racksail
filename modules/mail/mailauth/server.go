@@ -2,6 +2,7 @@ package mailauth
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,20 +22,26 @@ import (
 // Postfix and Cyrus check passwords for their loopback listeners on
 // sockets of their own, so the service knows a sign-in came from the
 // server itself, and Postfix those of the port Cyrus sends through on
-// another, where only Cyrus signs in.
+// another, where only Cyrus signs in, and of the port the service sends
+// sites' mail through on a third, where only the service signs in. Every
+// user may connect to the sendmail socket, which takes what sites send
+// with Racksail's sendmail (sendmail.go); the others are their clients'
+// alone.
 const (
 	SocketPostfixSASL      = "postfix-sasl"
 	SocketPostfixLocalSASL = "postfix-sasl-local"
 	SocketPostfixCyrusSASL = "postfix-sasl-cyrus"
+	SocketPostfixSitesSASL = "postfix-sasl-sites"
 	SocketCyrusSASL        = "cyrus-sasl"
 	SocketCyrusLocalSASL   = "cyrus-sasl-local"
 	SocketMaps             = "postfix-map"
 	SocketPolicy           = "postfix-policy"
 	SocketReports          = "reports"
+	SocketSendmail         = "sendmail"
 )
 
 // Sockets lists every socket of the service, by name.
-var Sockets = []string{SocketPostfixSASL, SocketPostfixLocalSASL, SocketPostfixCyrusSASL, SocketCyrusSASL, SocketCyrusLocalSASL, SocketMaps, SocketPolicy, SocketReports}
+var Sockets = []string{SocketPostfixSASL, SocketPostfixLocalSASL, SocketPostfixCyrusSASL, SocketPostfixSitesSASL, SocketCyrusSASL, SocketCyrusLocalSASL, SocketMaps, SocketPolicy, SocketReports, SocketSendmail}
 
 // SocketPath is where systemd listens for a socket of the service.
 func SocketPath(name string) string { return RuntimeDir + "/" + name + ".sock" }
@@ -52,6 +59,12 @@ type Options struct {
 	// StatsEvery is how often the counters are written out; a minute when
 	// zero.
 	StatsEvery time.Duration
+	// SitesDial reaches Postfix's port for sites' mail; SitesSubmission
+	// when nil.
+	SitesDial func(context.Context) (net.Conn, error)
+	// SitesUsers are the first and last user ID whose mail the sendmail
+	// socket takes; accounts' when zero.
+	SitesUsers [2]uint32
 }
 
 // Stats is what the service writes to stats.json for the panel: what went
@@ -93,7 +106,11 @@ func Serve(ctx context.Context, opts Options) error {
 		return errors.New("no sockets to answer on; the service runs from its systemd socket units")
 	}
 	st := NewStore(opts.DataDir)
-	a := &Authenticator{Store: st, Log: opts.Log}
+	// The service signs in to Postfix's port for sites with a password it
+	// makes now and checks itself, which nothing else ever learns.
+	token := rand.Text()
+	a := &Authenticator{Store: st, Log: opts.Log, SitesToken: token}
+	sites := &Sendmail{Store: st, Log: opts.Log, Token: token, Dial: opts.SitesDial, Users: opts.SitesUsers}
 	rates := NewRates()
 	prev := readStats(opts.StateDir)
 	rates.Restore(prev.Sent, time.Now())
@@ -112,6 +129,10 @@ func Serve(ctx context.Context, opts Options) error {
 			handle = func(ctx context.Context, c net.Conn) { serveSASL(ctx, a, Loopback, c) }
 		case SocketPostfixCyrusSASL:
 			handle = func(ctx context.Context, c net.Conn) { serveSASL(ctx, a, Cyrus, c) }
+		case SocketPostfixSitesSASL:
+			handle = func(ctx context.Context, c net.Conn) { serveSASL(ctx, a, Sites, c) }
+		case SocketSendmail:
+			handle = sites.serve
 		case SocketMaps:
 			handle = func(ctx context.Context, c net.Conn) { serveMaps(ctx, maps, c) }
 		case SocketPolicy:

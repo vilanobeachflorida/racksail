@@ -55,7 +55,7 @@ Each account is a Linux user and a systemd slice, so the kernel keeps accounts a
 - system calls limited to those services need, and memory that can't be both written and run where the runtime allows it;
 - only their own socket or port to listen on, and the panel's and agent's sockets out of reach. The programs of a build may also listen on a free port the system picks, as Next.js's do to talk to each other. The system picks none of the ports the panel gives out.
 
-The agent refuses to install a service for an account without these settings.
+The agent refuses to install a service for an account without these settings. The mail they send goes through the mail service's socket for sites, which knows a site by the user the kernel says connected, never by what the site says, so it goes out as the account's, held to the account's limits and domains ([Mail](../../modules/mail/#from-sites)).
 
 ## What it defends against
 

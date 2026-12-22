@@ -94,8 +94,9 @@ func (p *Policy) Decide(attrs map[string]string, now time.Time) string {
 		return p.cyrus(srv, login, attrs, now)
 	}
 	// Only Cyrus's port asks at DATA; elsewhere the end of the message
-	// decides.
-	if user == srv.Platform.Username || attrs["protocol_state"] == "DATA" {
+	// decides. Rspamd counts what sites send through the service toward
+	// their accounts' rates.
+	if user == srv.Platform.Username || user == SitesSender || attrs["protocol_state"] == "DATA" {
 		return "DUNNO"
 	}
 	mb, ok, err := p.Store.Mailbox(user)

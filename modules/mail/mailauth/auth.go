@@ -24,6 +24,8 @@ const (
 	reasonListener  = "signs in on loopback only"
 	reasonCyrusPort = "only Cyrus IMAP signs in there"
 	reasonCyrusOnly = "signs in on Cyrus IMAP's port only"
+	reasonSitesPort = "only the mail service signs in there"
+	reasonSitesOnly = "signs in on the port for sites' mail only"
 )
 
 // Lockout says when repeated failures lock a name out for a while. The
@@ -52,6 +54,9 @@ type Authenticator struct {
 	locked   map[string]time.Time
 	// logins are when each mailbox, or app password, last signed in.
 	logins map[string]time.Time
+	// SitesToken is the password the service signs in to Postfix's port
+	// for sites' mail with, as SitesSender, which it makes as it starts.
+	SitesToken string
 }
 
 func (a *Authenticator) now() time.Time {
@@ -77,9 +82,10 @@ var dummy = sync.OnceValue(func() string {
 })
 
 // Listener says where a sign-in came in: the ports the world reaches, the
-// loopback ones only the server's own processes reach, or the loopback
-// port Cyrus IMAP sends its mailboxes' mail through, where Cyrus alone
-// signs in.
+// loopback ones only the server's own processes reach, the loopback port
+// Cyrus IMAP sends its mailboxes' mail through, where Cyrus alone signs
+// in, or the loopback port the service sends sites' mail through, where
+// the service alone signs in.
 type Listener int
 
 // Listeners.
@@ -87,6 +93,7 @@ const (
 	Public Listener = iota
 	Loopback
 	Cyrus
+	Sites
 )
 
 // Check reports whether password signs user in to service on a port the
@@ -98,10 +105,10 @@ func (a *Authenticator) Check(ctx context.Context, user, password, service strin
 
 // CheckOn reports whether password signs user in to service on a
 // listener. The administrator and the panel's sender sign in on loopback
-// alone, Cyrus's senders on their own port alone, where nobody else does,
-// and failures never lock them: their passwords are long random secrets,
-// and a lock anyone could trip would stop the mail tool, the panel's mail
-// and the mailboxes' automatic replies.
+// alone, Cyrus's senders and the service on their own ports alone, where
+// nobody else does, and failures never lock them: their passwords are long
+// random secrets, and a lock anyone could trip would stop the mail tool,
+// the panel's mail, the mailboxes' automatic replies and sites' mail.
 func (a *Authenticator) CheckOn(ctx context.Context, on Listener, user, password, service string) bool {
 	user = strings.ToLower(strings.TrimSpace(user))
 	service = strings.ToLower(service)
@@ -126,6 +133,19 @@ func (a *Authenticator) check(ctx context.Context, on Listener, user, password, 
 	internal := user == AdminUser || srv.Platform.Username != "" && user == srv.Platform.Username
 	cyrus, isCyrus := srv.Cyrus.login(user)
 	switch {
+	case on == Sites && user != SitesSender:
+		return false, reasonSitesPort, ""
+	case user == SitesSender && on != Sites:
+		return false, reasonSitesOnly, ""
+	case user == SitesSender:
+		if service != ServiceSMTP {
+			return false, reasonService, ""
+		}
+		if a.SitesToken == "" || subtle.ConstantTimeCompare([]byte(password), []byte(a.SitesToken)) != 1 {
+			return false, reasonPassword, ""
+		}
+		// Not a mailbox, so no sign-in time is kept.
+		return true, "", ""
 	case isCyrus && on != Cyrus:
 		return false, reasonCyrusOnly, ""
 	case on == Cyrus && !isCyrus:

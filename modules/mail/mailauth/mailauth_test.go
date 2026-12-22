@@ -126,7 +126,7 @@ func bytesHex(b []byte) []byte {
 func TestAuthenticator(t *testing.T) {
 	_, st := fixture(t)
 	now := time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)
-	a := &Authenticator{Store: st, Log: quiet, Now: func() time.Time { return now }, Lockout: Lockout{Failures: 3, Window: time.Minute, Duration: time.Hour}}
+	a := &Authenticator{Store: st, Log: quiet, Now: func() time.Time { return now }, Lockout: Lockout{Failures: 3, Window: time.Minute, Duration: time.Hour}, SitesToken: "sites token"}
 	ctx := context.Background()
 	token, err := MintToken("token-key", "jo@example.com", now.Add(time.Hour))
 	if err != nil {
@@ -163,6 +163,18 @@ func TestAuthenticator(t *testing.T) {
 		{Cyrus, "jo@example.com", "correct horse", ServiceSMTP, false},
 		{Cyrus, "racksail-platform", "platform pass", ServiceSMTP, false},
 		{Cyrus, AdminUser, "admin pass", ServiceSMTP, false},
+		// The service signs in where it sends sites' mail, and nobody
+		// else signs in there.
+		{Sites, SitesSender, "sites token", ServiceSMTP, true},
+		{Sites, SitesSender, "sites token ", ServiceSMTP, false},
+		{Sites, SitesSender, "sites token", ServiceIMAP, false},
+		{Loopback, SitesSender, "sites token", ServiceSMTP, false},
+		{Public, SitesSender, "sites token", ServiceSMTP, false},
+		{Cyrus, SitesSender, "sites token", ServiceSMTP, false},
+		{Sites, "jo@example.com", "correct horse", ServiceSMTP, false},
+		{Sites, "racksail-platform", "platform pass", ServiceSMTP, false},
+		{Sites, SieveSender, "sieve pass", ServiceSMTP, false},
+		{Sites, AdminUser, "admin pass", ServiceSMTP, false},
 	} {
 		if got := a.CheckOn(ctx, tc.on, tc.user, tc.password, tc.service); got != tc.ok {
 			t.Errorf("CheckOn(%v, %s, %s, %s) = %v", tc.on, tc.user, tc.password, tc.service, got)
@@ -174,10 +186,15 @@ func TestAuthenticator(t *testing.T) {
 		a.CheckOn(ctx, Loopback, AdminUser, "wrong", ServiceIMAP)
 		a.CheckOn(ctx, Public, "racksail-platform", "wrong", ServiceSMTP)
 		a.CheckOn(ctx, Cyrus, SieveSender, "wrong", ServiceSMTP)
+		a.CheckOn(ctx, Sites, SitesSender, "wrong", ServiceSMTP)
 	}
 	if !a.CheckOn(ctx, Loopback, AdminUser, "admin pass", ServiceIMAP) || !a.CheckOn(ctx, Loopback, "racksail-platform", "platform pass", ServiceSMTP) ||
-		!a.CheckOn(ctx, Cyrus, SieveSender, "sieve pass", ServiceSMTP) {
+		!a.CheckOn(ctx, Cyrus, SieveSender, "sieve pass", ServiceSMTP) || !a.CheckOn(ctx, Sites, SitesSender, "sites token", ServiceSMTP) {
 		t.Error("failures locked the server's own names out")
+	}
+	// Without a password of its own, the service's name signs in nowhere.
+	if (&Authenticator{Store: st, Log: quiet}).CheckOn(ctx, Sites, SitesSender, "sites token", ServiceSMTP) {
+		t.Error("the service's name signed in with no password set")
 	}
 	// Three failures lock the name, even for the right password.
 	for range 3 {

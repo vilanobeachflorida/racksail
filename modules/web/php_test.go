@@ -92,7 +92,7 @@ func TestRenderPHPOfEveryAge(t *testing.T) {
 
 // The compiler PHP has for regular expressions needs memory a site's sandbox
 // refuses, so it's off in every PHP the site runs: PHP-FPM, which keeps its
-// environment when it reloads, by its php.ini, and the rest by a directory
+// environment when it reloads, by its php.ini, and the rest by the directory
 // their environment names, beside the one their PHP has built in. With PHP's
 // own JIT compiler on, the sandbox allows that memory, and PHP-FPM is told of
 // it once more, since the settings of Debian's package, which it reads after
@@ -129,8 +129,8 @@ func TestPHPRunsWithoutTheMemoryItsSandboxRefuses(t *testing.T) {
 		if got := strings.Contains(string(out.Units[c.Base+".service"]), " --define opcache.jit=tracing "); got != tc.allows {
 			t.Errorf("%+v: PHP-FPM turns its JIT compiler on: %v\n%s", tc, got, out.Units[c.Base+".service"])
 		}
-		if got := strings.Contains(files["env"], `PHP_INI_SCAN_DIR=":`+c.ConfigDir+`/php.d"`) || strings.Contains(files["env"], "PHP_INI_SCAN_DIR=:"+c.ConfigDir+"/php.d\n"); got == tc.allows {
-			t.Errorf("%+v: the environment names php.d: %v\n%s", tc, got, files["env"])
+		if got := strings.Contains(files["env"], `PHP_INI_SCAN_DIR=":`+c.ConfigDir+`/php.d"`) || strings.Contains(files["env"], "PHP_INI_SCAN_DIR=:"+c.ConfigDir+"/php.d\n"); !got {
+			t.Errorf("%+v: the environment doesn't name php.d\n%s", tc, files["env"])
 		}
 		for name, unit := range out.Units {
 			if strings.HasSuffix(name, "-proxy.service") || !strings.HasSuffix(name, ".service") {
@@ -184,6 +184,67 @@ func TestProgramsFindTheSitesPHP(t *testing.T) {
 		if path.Dir(f.Path) != dir || f.Mode != 0o750 || f.Group != c.Account || !strings.HasPrefix(string(f.Content), "#!/bin/sh\n") ||
 			!strings.HasSuffix(string(f.Content), "\nexec "+tc.php+" \"$@\"\n") {
 			t.Errorf("%+v: the path is %s, and %s (%o, %s) is\n%s", tc.runtime, c.Env["PATH"], f.Path, f.Mode, f.Group, f.Content)
+		}
+	}
+}
+
+// Postfix's sendmail can't hand mail over from inside a site's sandbox, so
+// every site has Racksail's in its path, ahead of the system's programs,
+// and PHP sends with it unless the site's own settings name another
+// sendmail; the sandbox hides Postfix's queue, so Postfix's own says at
+// once that it can't send rather than trying again and again.
+func TestSitesSendWithRacksailsSendmail(t *testing.T) {
+	const sendmail = `"/usr/bin/racksail sendmail -t -i"`
+	for _, tc := range []struct {
+		name string
+		spec SiteSpec
+		// path is sendmail_path, empty for a site without PHP.
+		path string
+	}{
+		{"php", SiteSpec{Name: "shop", Stack: StackPHP, Runtime: RuntimeRef{Version: "8.4"}}, sendmail},
+		{"php with the JIT", SiteSpec{Name: "shop", Stack: StackPHP, Runtime: RuntimeRef{Version: "8.4"}, PHP: PHPSettings{OPcache: OPcacheSettings{JIT: true}}}, sendmail},
+		{"php's own sendmail", SiteSpec{Name: "shop", Stack: StackPHP, Runtime: RuntimeRef{Version: "8.3"}, PHP: PHPSettings{INI: "; ours\nsendmail_path = '/usr/bin/msmtp -t'\n"}}, `"/usr/bin/msmtp -t"`},
+		{"apache", SiteSpec{Name: "shop", Stack: StackApache, Runtime: RuntimeRef{Version: "7.4"}}, sendmail},
+		{"node", SiteSpec{Name: "app", Stack: StackNode, Processes: []Process{{Name: "web", Command: "node server.js"}}}, ""},
+	} {
+		c := configFor(t, testID(55), tc.spec, SiteStatus{})
+		out, err := renderSite(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files := map[string]renderedFile{}
+		for _, f := range out.Files {
+			files[strings.TrimPrefix(f.Path, c.ConfigDir+"/")] = f
+		}
+		bin := files["bin/sendmail"]
+		if bin.Mode != 0o750 || bin.Group != c.Account || string(bin.Content) != "#!/bin/sh\n"+system.GeneratedHeader+"\nexec /usr/bin/racksail sendmail \"$@\"\n" {
+			t.Errorf("%s: bin/sendmail (%o, %s) is\n%s", tc.name, bin.Mode, bin.Group, bin.Content)
+		}
+		dirs := strings.Split(c.Env["PATH"], ":")
+		if i := slices.Index(dirs, path.Join(c.ConfigDir, "bin")); i < 0 || i > slices.Index(dirs, "/usr/bin") {
+			t.Errorf("%s: the path is %s", tc.name, c.Env["PATH"])
+		}
+		if tc.path != "" {
+			if !strings.Contains(string(files["php.ini"].Content), "\nsendmail_path = "+sendmail+"\n") {
+				t.Errorf("%s: php.ini doesn't send with Racksail's sendmail\n%s", tc.name, files["php.ini"].Content)
+			}
+			if !strings.Contains(string(files["php.d/sandbox.ini"].Content), "\nsendmail_path = "+tc.path+"\n") {
+				t.Errorf("%s: php.d sends with something else than %s\n%s", tc.name, tc.path, files["php.d/sandbox.ini"].Content)
+			}
+		} else if _, ok := files["php.d/sandbox.ini"]; ok {
+			t.Errorf("%s: a site without PHP has PHP settings", tc.name)
+		}
+		for name, unit := range out.Units {
+			if strings.HasSuffix(name, ".service") && !strings.HasSuffix(name, "-proxy.service") && !strings.Contains(string(unit), "\nTemporaryFileSystem=/var/spool:ro\n") {
+				t.Errorf("%s: %s shows the system's spool\n%s", tc.name, name, unit)
+			}
+		}
+		args, err := sandboxRun(c, tc.spec).systemdRun("racksail-run-x.service")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(args, "--property=TemporaryFileSystem=/var/spool:ro") {
+			t.Errorf("%s: builds and tools see the system's spool: %q", tc.name, args)
 		}
 	}
 }

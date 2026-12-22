@@ -73,6 +73,7 @@ allow_url_fopen = On
 allow_url_include = Off
 default_socket_timeout = 60
 cgi.fix_pathinfo = 0
+sendmail_path = "/usr/bin/racksail sendmail -t -i"
 pcre.jit = 0
 
 [Date]
@@ -106,14 +107,20 @@ max_input_time = 120
 
 === file /etc/racksail/generated/web/site_01k70000000000000000000003/php.d/sandbox.ini (640, group "acme")
 ; # Managed by Racksail. Changes made here are overwritten.
-; What the site's sandbox doesn't allow.
+; What the site's sandbox asks of PHP.
 [PHP]
+sendmail_path = "/usr/bin/racksail sendmail -t -i"
 pcre.jit = 0
 
 === file /etc/racksail/generated/web/site_01k70000000000000000000003/bin/php (750, group "acme")
 #!/bin/sh
 # Managed by Racksail. Changes made here are overwritten.
 exec /usr/bin/php8.4 "$@"
+
+=== file /etc/racksail/generated/web/site_01k70000000000000000000003/bin/sendmail (750, group "acme")
+#!/bin/sh
+# Managed by Racksail. Changes made here are overwritten.
+exec /usr/bin/racksail sendmail "$@"
 
 === unit racksail-site-acme-blog-job-wp-cron.service
 # Managed by Racksail. Changes made here are overwritten.
@@ -151,6 +158,7 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 InaccessiblePaths=-/run/racksail
 MemoryDenyWriteExecute=yes
+TemporaryFileSystem=/var/spool:ro
 BindPaths=/srv/racksail/accounts/acme/sites/blog
 SocketBindDeny=any
 TimeoutStartSec=3600s
@@ -205,6 +213,7 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 InaccessiblePaths=-/run/racksail
 MemoryDenyWriteExecute=yes
+TemporaryFileSystem=/var/spool:ro
 BindPaths=/run/racksail-sites/acme-blog
 SocketBindDeny=any
 
@@ -252,6 +261,7 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 InaccessiblePaths=-/run/racksail
 MemoryDenyWriteExecute=yes
+TemporaryFileSystem=/var/spool:ro
 BindPaths=/srv/racksail/accounts/acme/sites/blog
 SocketBindDeny=any
 

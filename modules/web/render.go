@@ -52,9 +52,12 @@ func (c *siteConfig) allowsWriteExecute() bool {
 }
 
 // sandboxFor is the confinement of a site's processes: its account's user,
-// its own directory and its runtime's.
+// its own directory and its runtime's. It hides the system's spool, where
+// Postfix's queue is, so Postfix's own sendmail, which can't hand mail over
+// from inside the sandbox, says so at once rather than trying again every
+// few seconds; the site sends with Racksail's.
 func sandboxFor(c *siteConfig, port int) *system.Sandbox {
-	s := &system.Sandbox{User: c.Account, Group: c.Account, BindPaths: []string{c.Dir}, Legacy: c.Legacy, AllowWriteExecute: c.allowsWriteExecute()}
+	s := &system.Sandbox{User: c.Account, Group: c.Account, BindPaths: []string{c.Dir}, Hidden: []string{spoolDir}, Legacy: c.Legacy, AllowWriteExecute: c.allowsWriteExecute()}
 	if c.Runtime != nil && c.Runtime.Dir != "/usr" {
 		s.BindReadOnlyPaths = append(s.BindReadOnlyPaths, c.Runtime.Dir)
 	}
@@ -183,13 +186,12 @@ func renderSite(c *siteConfig) (*rendered, error) {
 			renderedFile{Path: path.Join(c.ConfigDir, "php-fpm.conf"), Content: fpm, Mode: 0o640, Group: c.Account},
 			renderedFile{Path: path.Join(c.ConfigDir, "php.ini"), Content: ini, Mode: 0o640, Group: c.Account},
 		)
-		if !c.allowsWriteExecute() {
-			r.Files = append(r.Files, renderedFile{Path: path.Join(c.phpIniDir(), sandboxINI), Content: renderSandboxINI(), Mode: 0o640, Group: c.Account})
-		}
+		r.Files = append(r.Files, renderedFile{Path: path.Join(c.phpIniDir(), sandboxINI), Content: renderSandboxINI(c), Mode: 0o640, Group: c.Account})
 		if c.packagedPHP() {
-			r.Files = append(r.Files, renderedFile{Path: path.Join(c.phpBinDir(), "php"), Content: renderPHPCommand(c), Mode: 0o750, Group: c.Account})
+			r.Files = append(r.Files, renderedFile{Path: path.Join(c.binDir(), "php"), Content: renderPHPCommand(c), Mode: 0o750, Group: c.Account})
 		}
 	}
+	r.Files = append(r.Files, renderedFile{Path: path.Join(c.binDir(), "sendmail"), Content: renderSendmailCommand(c), Mode: 0o750, Group: c.Account})
 	if !c.Suspended {
 		if err := renderProcesses(c, r); err != nil {
 			return nil, err

@@ -103,15 +103,60 @@ func (c *siteConfig) phpProgram() string {
 	return "/usr/bin/php"
 }
 
-// phpBinDir comes first in the path of a site whose PHP comes from
-// packages. The php in it is the site's: the system's is the newest version
-// installed, whichever the site uses, and it's what a program with PHP in
-// its first line runs with, such as those Composer puts in vendor/bin.
-func (c *siteConfig) phpBinDir() string { return path.Join(c.ConfigDir, "bin") }
+// binDir is in the path of every site, ahead of the system's programs. Its
+// sendmail is Racksail's, which sends from inside the site's sandbox, where
+// Postfix's can't. For a site whose PHP comes from packages, the php in it
+// is the site's: the system's is the newest version installed, whichever
+// the site uses, and it's what a program with PHP in its first line runs
+// with, such as those Composer puts in vendor/bin.
+func (c *siteConfig) binDir() string { return path.Join(c.ConfigDir, "bin") }
 
-// renderPHPCommand renders the php in phpBinDir.
+// renderPHPCommand renders the php in binDir.
 func renderPHPCommand(c *siteConfig) []byte {
 	return []byte("#!/bin/sh\n" + system.GeneratedHeader + "\nexec " + c.phpProgram() + " \"$@\"\n")
+}
+
+// renderSendmailCommand renders the sendmail in binDir.
+func renderSendmailCommand(c *siteConfig) []byte {
+	return []byte("#!/bin/sh\n" + system.GeneratedHeader + "\nexec " + c.racksail() + " sendmail \"$@\"\n")
+}
+
+// racksail is the racksail executable the site's server has.
+func (c *siteConfig) racksail() string {
+	if c.Binary != "" {
+		return c.Binary
+	}
+	return system.PackagedRacksail
+}
+
+// sendmailPath is PHP's sendmail_path for a site: the one its own settings
+// name, or Racksail's sendmail, which mail() and the libraries that read
+// the setting, such as PHPMailer and Symfony's native transport, then send
+// with. Postfix's own sendmail can't run in the site's sandbox.
+func (c *siteConfig) sendmailPath() string {
+	if v, ok := iniSetting(c.PHP.INI, "sendmail_path"); ok {
+		return v
+	}
+	return c.racksail() + " sendmail -t -i"
+}
+
+// iniSetting is the value the last line of php.ini text gives a setting,
+// unquoted.
+func iniSetting(ini, name string) (string, bool) {
+	var value string
+	found := false
+	for line := range strings.Lines(ini) {
+		k, v, ok := strings.Cut(line, "=")
+		if !ok || strings.TrimSpace(k) != name {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		if len(v) >= 2 && (v[0] == '"' && v[len(v)-1] == '"' || v[0] == '\'' && v[len(v)-1] == '\'') {
+			v = v[1 : len(v)-1]
+		}
+		value, found = v, true
+	}
+	return value, found
 }
 
 // phpScanVar names the directories PHP reads ini files from after its
@@ -121,7 +166,7 @@ const phpScanVar = "PHP_INI_SCAN_DIR"
 // phpIniDir is where a site keeps the settings its sandbox asks of every
 // PHP process it runs, not of PHP-FPM alone, which is all php.ini reaches:
 // its workers and jobs, its builds, and the PHP that any of them starts, as
-// Composer does for a package's scripts.
+// Composer does for a package's scripts. PHP reads them after php.ini.
 func (c *siteConfig) phpIniDir() string { return path.Join(c.ConfigDir, "php.d") }
 
 // phpScanDirs is PHP_INI_SCAN_DIR for a site: the directory its PHP has
@@ -139,9 +184,17 @@ const noRegexCompiler = "pcre.jit = 0\n"
 // sandboxINI is the file in phpIniDir with what renderSandboxINI renders.
 const sandboxINI = "sandbox.ini"
 
-// renderSandboxINI renders the settings a site's sandbox asks of PHP.
-func renderSandboxINI() []byte {
-	return []byte("; " + system.GeneratedHeader + "\n; What the site's sandbox doesn't allow.\n[PHP]\n" + noRegexCompiler)
+// renderSandboxINI renders the settings a site's sandbox asks of PHP: the
+// sendmail that sends from inside it, and no compiler for regular
+// expressions where the sandbox denies the memory one needs.
+func renderSandboxINI(c *siteConfig) []byte {
+	var b strings.Builder
+	b.WriteString("; " + system.GeneratedHeader + "\n; What the site's sandbox asks of PHP.\n[PHP]\n")
+	b.WriteString("sendmail_path = " + iniValue(c.sendmailPath()) + "\n")
+	if !c.allowsWriteExecute() {
+		b.WriteString(noRegexCompiler)
+	}
+	return []byte(b.String())
 }
 
 // forceStderrSince is the first PHP whose PHP-FPM logs to its error output
@@ -227,6 +280,7 @@ func renderPHP(c *siteConfig) (fpm, ini []byte) {
 	line("allow_url_include", "Off")
 	line("default_socket_timeout", "60")
 	line("cgi.fix_pathinfo", "0")
+	line("sendmail_path", iniValue(c.racksail()+" sendmail -t -i"))
 	if !c.allowsWriteExecute() {
 		// PHP-FPM reads this again as it reloads, unlike its environment,
 		// which names the directory of the site's other PHP settings.
