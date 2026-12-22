@@ -3,7 +3,7 @@ kind: app
 id: synapse
 name: Matrix Synapse
 # renovate: datasource=docker depName=ghcr.io/element-hq/synapse extractVersion=^v(?<version>.+)$
-version: "1.167.0"
+version: "1.167.1"
 summary: Your own Matrix server, for encrypted chat with people here and on every other Matrix server.
 description: >-
   Synapse is the server behind Matrix, an open network for chat with end-to-end encryption. People with an
@@ -73,8 +73,8 @@ resources:
       name: synapse
       description: Matrix Synapse chat server
       # renovate: datasource=docker depName=ghcr.io/element-hq/synapse
-      image: ghcr.io/element-hq/synapse:v1.167.0
-      digest: sha256:f71842bcef5d2b5e233944500f60ac1e11220425dccb125f8e1212ec25e3138a
+      image: ghcr.io/element-hq/synapse:v1.167.1
+      digest: sha256:7349ce7195d8154b9aa1ba683cbae695d94b8eae172819bd3b372b94f2eb0550
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       # Synapse takes its settings from files alone. The image's own script
