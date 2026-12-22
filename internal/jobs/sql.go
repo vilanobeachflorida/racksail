@@ -158,7 +158,7 @@ func (s *sqlStorage) saveProgress(ctx context.Context, id store.ID, p Progress) 
 }
 
 func (s *sqlStorage) retryOf(ctx context.Context, id store.ID) (*Job, error) {
-	list, err := s.query(ctx, `SELECT `+jobColumns+` FROM jobs WHERE retry_of = ? ORDER BY id LIMIT 1`, id)
+	list, err := s.query(ctx, `SELECT `+jobColumns+` FROM jobs WHERE retry_of = ? AND retry_of <> '' ORDER BY id LIMIT 1`, id)
 	if err != nil || len(list) == 0 {
 		return nil, err
 	}
@@ -238,6 +238,24 @@ func (s *sqlStorage) query(ctx context.Context, query string, args ...any) ([]*J
 }
 
 func (s *sqlStorage) list(ctx context.Context, f Filter) ([]*Job, string, error) {
+	stmt, args, err := listQuery(f)
+	if err != nil {
+		return nil, "", err
+	}
+	out, err := s.query(ctx, stmt, args...)
+	if err != nil {
+		return nil, "", err
+	}
+	if limit := f.limit(); len(out) > limit {
+		out = out[:limit]
+		return out, store.EncodeCursor(out[limit-1].ID), nil
+	}
+	return out, "", nil
+}
+
+// listQuery returns the statement that reads the jobs a filter keeps, newest
+// first and one more than its limit, with its arguments.
+func listQuery(f Filter) (string, []any, error) {
 	var where []string
 	var args []any
 	add := func(clause string, a ...any) {
@@ -247,7 +265,7 @@ func (s *sqlStorage) list(ctx context.Context, f Filter) ([]*Job, string, error)
 	if f.Cursor != "" {
 		before, err := store.DecodeCursor(f.Cursor)
 		if err != nil {
-			return nil, "", err
+			return "", nil, err
 		}
 		add("id < ?", before)
 	}
@@ -257,11 +275,13 @@ func (s *sqlStorage) list(ctx context.Context, f Filter) ([]*Job, string, error)
 	if f.Type != "" {
 		add("type = ?", f.Type)
 	}
+	// The indexes of these leave out the jobs without one, and SQLite uses
+	// them only for queries that say so, word for word.
 	if f.ChangeSet != "" {
-		add("change_set = ?", f.ChangeSet)
+		add("change_set = ? AND change_set <> ''", f.ChangeSet)
 	}
 	if f.Resource != "" {
-		add("resource = ?", f.Resource)
+		add("resource = ? AND resource <> ''", f.Resource)
 	}
 	if len(f.Scopes) > 0 {
 		var alts []string
@@ -288,16 +308,7 @@ func (s *sqlStorage) list(ctx context.Context, f Filter) ([]*Job, string, error)
 	if len(where) > 0 {
 		clause = " WHERE " + strings.Join(where, " AND ")
 	}
-	limit := f.limit()
-	out, err := s.query(ctx, `SELECT `+jobColumns+` FROM jobs`+clause+` ORDER BY id DESC LIMIT ?`, append(args, limit+1)...)
-	if err != nil {
-		return nil, "", err
-	}
-	if len(out) > limit {
-		out = out[:limit]
-		return out, store.EncodeCursor(out[limit-1].ID), nil
-	}
-	return out, "", nil
+	return `SELECT ` + jobColumns + ` FROM jobs` + clause + ` ORDER BY id DESC LIMIT ?`, append(args, f.limit()+1), nil
 }
 
 func (s *sqlStorage) runnable(ctx context.Context, now time.Time, limit int) ([]*Job, error) {

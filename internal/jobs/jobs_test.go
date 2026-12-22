@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/store/storetest"
 )
 
 var attempts atomic.Int32
@@ -682,6 +684,28 @@ func TestListFilters(t *testing.T) {
 			t.Errorf("a bad cursor: %v", err)
 		}
 	})
+}
+
+// The jobs of a resource or a change set are read from their index, not
+// looked for among every job kept.
+func TestJobsAreReadFromTheirIndexes(t *testing.T) {
+	db := openTestDB(t)
+	if err := db.Migrate(context.Background(), MigrationOwner, Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	for index, f := range map[string]Filter{
+		"jobs_by_resource":   {Resource: store.NewID("site")},
+		"jobs_by_change_set": {ChangeSet: store.NewID("chg")},
+		"jobs_by_state":      {State: StateFailed},
+	} {
+		stmt, args, err := listQuery(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if plan := storetest.Plan(t, db.Reader(), stmt, args...); !strings.Contains(plan, index) || strings.Contains(plan, "FOR ORDER BY") {
+			t.Errorf("not read from %s in order:\n%s", index, plan)
+		}
+	}
 }
 
 func TestRetention(t *testing.T) {

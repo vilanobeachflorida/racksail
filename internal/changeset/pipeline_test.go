@@ -19,6 +19,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/store/storetest"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
@@ -1027,22 +1028,8 @@ func TestChangeSetsAreReadInOrder(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		rows, err := db.Reader().QueryContext(ctx, "EXPLAIN QUERY PLAN "+stmt, args...)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for rows.Next() {
-			var id, parent, unused int
-			var step string
-			if err := rows.Scan(&id, &parent, &unused, &step); err != nil {
-				t.Fatal(err)
-			}
-			if strings.Contains(step, "FOR ORDER BY") {
-				t.Errorf("%s: %s", name, step)
-			}
-		}
-		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-			t.Fatal(err)
+		if plan := storetest.Plan(t, db.Reader(), stmt, args...); strings.Contains(plan, "FOR ORDER BY") {
+			t.Errorf("%s: SQLite sorts them:\n%s", name, plan)
 		}
 	}
 }

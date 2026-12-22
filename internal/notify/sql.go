@@ -250,14 +250,34 @@ func (s *sqlStorage) get(ctx context.Context, id store.ID) (*Notification, error
 }
 
 func (s *sqlStorage) list(ctx context.Context, f DeliveryFilter) ([]*Notification, string, error) {
+	where, args, err := listQuery(f)
+	if err != nil {
+		return nil, "", err
+	}
+	out, err := s.query(ctx, false, where, args...)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(out) > f.Limit {
+		out = out[:f.Limit]
+		return out, store.EncodeCursor(out[f.Limit-1].ID), nil
+	}
+	return out, "", nil
+}
+
+// listQuery returns the end of the statement that reads the deliveries a
+// filter keeps, newest first and one more than its limit, with its arguments.
+func listQuery(f DeliveryFilter) (string, []any, error) {
 	where := `WHERE 1 = 1`
 	var args []any
+	// The indexes of these leave out the deliveries without one, and SQLite
+	// uses them only for queries that say so, word for word.
 	if f.Channel != "" {
-		where += ` AND channel = ?`
+		where += ` AND channel = ? AND channel <> ''`
 		args = append(args, f.Channel)
 	}
 	if f.Person != "" {
-		where += ` AND person = ?`
+		where += ` AND person = ? AND person <> ''`
 		args = append(args, f.Person)
 	}
 	if f.State != "" {
@@ -267,20 +287,12 @@ func (s *sqlStorage) list(ctx context.Context, f DeliveryFilter) ([]*Notificatio
 	if f.Cursor != "" {
 		before, err := store.DecodeCursor(f.Cursor)
 		if err != nil {
-			return nil, "", err
+			return "", nil, err
 		}
 		where += ` AND id < ?`
 		args = append(args, before)
 	}
-	out, err := s.query(ctx, false, where+` ORDER BY id DESC LIMIT ?`, append(args, f.Limit+1)...)
-	if err != nil {
-		return nil, "", err
-	}
-	if len(out) > f.Limit {
-		out = out[:f.Limit]
-		return out, store.EncodeCursor(out[f.Limit-1].ID), nil
-	}
-	return out, "", nil
+	return where + ` ORDER BY id DESC LIMIT ?`, append(args, f.Limit+1), nil
 }
 
 func (s *sqlStorage) pending(ctx context.Context) (int, error) {

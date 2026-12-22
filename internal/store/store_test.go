@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/store/storetest"
 )
 
 // testClock returns a clock that moves one second every time it is read, so
@@ -632,26 +633,12 @@ func TestListLabelsPhasesAndSearch(t *testing.T) {
 // explaining asks SQLite how it goes about each query before running it.
 type explaining struct {
 	*sql.DB
-	plan []string
+	t    *testing.T
+	plan string
 }
 
 func (e *explaining) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	rows, err := e.DB.QueryContext(ctx, "EXPLAIN QUERY PLAN "+query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id, parent, unused int
-		var step string
-		if err := rows.Scan(&id, &parent, &unused, &step); err != nil {
-			return nil, err
-		}
-		e.plan = append(e.plan, step)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
+	e.plan += storetest.Plan(e.t, e.DB, query, args...) + "\n"
 	return e.DB.QueryContext(ctx, query, args...)
 }
 
@@ -669,13 +656,21 @@ func TestListsOfWhatFailedReadNothingElse(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, sort := range []string{"", "-" + SortUpdatedAt, SortCreatedAt, SortPhase, "domain"} {
-		reads := &explaining{DB: db.Reader()}
+		reads := &explaining{DB: db.Reader(), t: t}
 		if _, err := listResources(ctx, reads, reg, Query{Kind: "test.site", Phases: []Phase{PhaseFailed, PhaseDegraded}, Sort: sort}); err != nil {
 			t.Fatal(err)
 		}
-		if len(reads.plan) == 0 || !strings.Contains(reads.plan[0], "resources_by_phase (kind=? AND phase=?)") {
-			t.Errorf("sorted by %q, the list reads:\n%s", sort, strings.Join(reads.plan, "\n"))
+		if first, _, _ := strings.Cut(reads.plan, "\n"); !strings.Contains(first, "resources_by_phase (kind=? AND phase=?)") {
+			t.Errorf("sorted by %q, the list reads:\n%s", sort, reads.plan)
 		}
+	}
+	// So are the resources on a server of the cluster.
+	reads, server := &explaining{DB: db.Reader(), t: t}, NewID("srv")
+	if _, err := listResources(ctx, reads, reg, Query{Kind: "test.site", Server: &server}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(reads.plan, "resources_by_server (kind=? AND server=?)") {
+		t.Errorf("the list of a server's resources reads:\n%s", reads.plan)
 	}
 }
 

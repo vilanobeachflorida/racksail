@@ -110,6 +110,13 @@ func (w *where) add(clause string, args ...any) {
 	w.args = append(w.args, args...)
 }
 
+// is keeps the rows with a value in a column. The indexes of these columns
+// leave out the rows without one, and SQLite uses them only for queries that
+// say so, word for word.
+func (w *where) is(column string, value any) {
+	w.add(column+" = ? AND "+column+" <> ''", value)
+}
+
 func (w *where) sql() string {
 	if len(w.clauses) == 0 {
 		return ""
@@ -130,7 +137,7 @@ func (w *where) common(q Query, column string) {
 		w.add("time < ?", store.FormatTime(q.Until))
 	}
 	if q.Subject != "" {
-		w.add("subject = ?", q.Subject)
+		w.is("subject", q.Subject)
 	}
 	if q.Kind != "" {
 		w.add("kind = ?", q.Kind)
@@ -147,7 +154,7 @@ func (w *where) common(q Query, column string) {
 		w.clauses = append(w.clauses, "("+strings.Join(alts, " OR ")+")")
 	}
 	if q.ChangeSet != "" {
-		w.add("change_set = ?", q.ChangeSet)
+		w.is("change_set", q.ChangeSet)
 	}
 	if len(q.Types) > 0 {
 		// GLOB matches the way path.Match does for names without slashes,
@@ -206,12 +213,12 @@ func eventsQuery(q Query) (string, []any) {
 		w.add("seq > ?", q.After)
 	}
 	if q.Job != "" {
-		w.add("job = ?", q.Job)
+		w.is("job", q.Job)
 	}
 	if q.MinSeverity != "" {
 		w.add("severity_rank >= ?", severityRank[q.MinSeverity])
-		// SQLite uses the index of warnings and worse only for queries that
-		// say what the index does, word for word.
+		// As for the columns with a value, the index of warnings and worse
+		// is used only for queries that say what it holds.
 		if q.MinSeverity.AtLeast(SeverityWarning) {
 			w.add("severity_rank >= 2")
 		}
@@ -249,18 +256,40 @@ func (s *sqlStorage) queryEvents(ctx context.Context, q Query) ([]Event, string,
 	return out, "", nil
 }
 
-func (s *sqlStorage) queryAudit(ctx context.Context, q Query) ([]AuditRecord, string, error) {
-	var w where
-	w.common(q, "action")
+const auditColumns = `seq, id, time, actor, action, kind, subject, scope_level, scope_id, change_set, outcome, reason, summary, details, request_id, repeats, last_time`
+
+// auditQuery returns the statement that reads the audit records of a query,
+// newest first and one more than its limit, with its arguments.
+func auditQuery(q Query) (string, []any) {
+	// Someone's records are of what they did and of what was done for them,
+	// as with a token. Both have an index in the order of the list, and are
+	// read side by side: SQLite sorts every record of theirs when it's asked
+	// for one or the other in one go.
+	columns := []string{""}
 	if q.Actor != "" {
-		w.add("(actor_id = ? OR actor_user = ?)", q.Actor, q.Actor)
+		columns = []string{"actor_id", "actor_user"}
 	}
-	if q.Outcome != "" {
-		w.add("outcome = ?", q.Outcome)
+	var parts []string
+	var args []any
+	for _, column := range columns {
+		var w where
+		w.common(q, "action")
+		if q.Outcome != "" {
+			w.add("outcome = ?", q.Outcome)
+		}
+		if column != "" {
+			w.is(column, q.Actor)
+		}
+		parts = append(parts, `SELECT `+auditColumns+` FROM audit`+w.sql())
+		args = append(args, w.args...)
 	}
+	return strings.Join(parts, " UNION ") + ` ORDER BY seq DESC LIMIT ?`, append(args, q.limit()+1)
+}
+
+func (s *sqlStorage) queryAudit(ctx context.Context, q Query) ([]AuditRecord, string, error) {
 	limit := q.limit()
-	rows, err := s.db.Reader().QueryContext(ctx, `SELECT seq, id, time, actor, action, kind, subject, scope_level, scope_id, change_set, outcome, reason, summary, details, request_id, repeats, last_time
-		FROM audit`+w.sql()+` ORDER BY seq DESC LIMIT ?`, append(w.args, limit+1)...)
+	stmt, args := auditQuery(q)
+	rows, err := s.db.Reader().QueryContext(ctx, stmt, args...)
 	if err != nil {
 		return nil, "", fmt.Errorf("events: querying the audit log: %w", err)
 	}

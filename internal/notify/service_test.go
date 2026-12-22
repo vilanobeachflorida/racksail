@@ -22,6 +22,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/store/storetest"
 )
 
 // clock is a time the tests move by hand.
@@ -601,5 +602,31 @@ func TestPreferencesWant(t *testing.T) {
 	}
 	if (&NotificationPreferences{}).Wants(events.Event{Type: "web.site.failed", Severity: events.SeverityCritical}) {
 		t.Error("no email means nothing")
+	}
+}
+
+// The deliveries of a channel or to someone are read from their index, not
+// looked for among every one kept.
+func TestDeliveriesAreReadFromTheirIndexes(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.OpenDB(ctx, filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if err := db.Migrate(ctx, MigrationOwner, Migrations()); err != nil {
+		t.Fatal(err)
+	}
+	for index, f := range map[string]DeliveryFilter{
+		"notify_deliveries_by_channel": {Channel: store.NewID("chan"), Limit: 50},
+		"notify_deliveries_by_person":  {Person: store.NewID("user"), Limit: 50},
+	} {
+		where, args, err := listQuery(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if plan := storetest.Plan(t, db.Reader(), "SELECT id FROM notify_deliveries "+where, args...); !strings.Contains(plan, index) || strings.Contains(plan, "FOR ORDER BY") {
+			t.Errorf("not read from %s in order:\n%s", index, plan)
+		}
 	}
 }

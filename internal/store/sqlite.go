@@ -633,6 +633,11 @@ func listResources(ctx context.Context, q querier, reg *KindRegistry, query Quer
 	}
 	if query.Server != nil {
 		add("r.server = ?", *query.Server)
+		// The index of these leaves out the resources on this server, and
+		// SQLite uses it only for queries that say so, word for word.
+		if *query.Server != "" {
+			add("r.server <> ''")
+		}
 	}
 	for _, key := range slices.Sorted(maps.Keys(query.Labels)) {
 		add("json_extract(r.labels, ?) = ?", `$."`+key+`"`, query.Labels[key])

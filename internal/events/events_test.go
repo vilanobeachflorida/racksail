@@ -13,6 +13,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/store/storetest"
 )
 
 // forEachLog runs a test against a log kept in memory and one kept in the
@@ -247,10 +248,10 @@ func TestTimelineFilters(t *testing.T) {
 	})
 }
 
-// Warnings are read from the index they have, whatever else a query asks:
-// a timeline holds hundreds of thousands of events, and the inbox looks for
-// the few warnings among them on every page.
-func TestWarningsAreReadFromTheirIndex(t *testing.T) {
+// Lists are read from the index made for them, in order, whatever else a
+// query asks. The timeline holds hundreds of thousands of events and the
+// audit log more, and the inbox looks for the few warnings on every page.
+func TestListsAreReadFromTheirIndexes(t *testing.T) {
 	ctx := context.Background()
 	db, err := store.OpenDB(ctx, filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
@@ -261,19 +262,28 @@ func TestWarningsAreReadFromTheirIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	since := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
-	for name, q := range map[string]Query{
-		"warnings":        {MinSeverity: SeverityWarning},
-		"recent warnings": {MinSeverity: SeverityWarning, Since: since, Limit: store.MaxLimit},
-		"recent errors":   {MinSeverity: SeverityError, Since: since},
+	site, cs := store.NewID("site"), store.NewID("chg")
+	for name, tc := range map[string]struct {
+		query   func(Query) (string, []any)
+		q       Query
+		indexes []string
+	}{
+		"warnings":                {eventsQuery, Query{MinSeverity: SeverityWarning}, []string{"events_warnings"}},
+		"recent warnings":         {eventsQuery, Query{MinSeverity: SeverityWarning, Since: since, Limit: store.MaxLimit}, []string{"events_warnings"}},
+		"recent errors":           {eventsQuery, Query{MinSeverity: SeverityError, Since: since}, []string{"events_warnings"}},
+		"events of a resource":    {eventsQuery, Query{Subject: site, Since: since, Summary: true}, []string{"events_by_subject"}},
+		"events of a change set":  {eventsQuery, Query{ChangeSet: cs}, []string{"events_by_change_set"}},
+		"events of a job":         {eventsQuery, Query{Job: store.NewID("job")}, []string{"events_by_job"}},
+		"records of a resource":   {auditQuery, Query{Subject: site}, []string{"audit_by_subject"}},
+		"records of a change set": {auditQuery, Query{ChangeSet: cs}, []string{"audit_by_change_set"}},
+		"records of someone":      {auditQuery, Query{Actor: store.NewID("user"), Since: since, Outcome: OutcomeDenied}, []string{"audit_by_actor", "audit_by_user"}},
 	} {
-		stmt, args := eventsQuery(q)
-		var id, parent, unused int
-		var step string
-		if err := db.Reader().QueryRowContext(ctx, "EXPLAIN QUERY PLAN "+stmt, args...).Scan(&id, &parent, &unused, &step); err != nil {
-			t.Fatal(err)
-		}
-		if !strings.Contains(step, "events_warnings") {
-			t.Errorf("%s: %s", name, step)
+		stmt, args := tc.query(tc.q)
+		plan := storetest.Plan(t, db.Reader(), stmt, args...)
+		for _, index := range tc.indexes {
+			if !strings.Contains(plan, index) || strings.Contains(plan, "FOR ORDER BY") {
+				t.Errorf("%s aren't read from %s in order:\n%s", name, index, plan)
+			}
 		}
 	}
 }
@@ -344,6 +354,11 @@ func TestAudit(t *testing.T) {
 		// Records of the token count for the person behind it.
 		if mine, _, _ := m.QueryAudit(ctx, Query{Actor: user}); len(mine) != 2 {
 			t.Errorf("by actor = %+v", mine)
+		}
+		newest, older, _ := m.QueryAudit(ctx, Query{Actor: user, Limit: 1})
+		oldest, end, _ := m.QueryAudit(ctx, Query{Actor: user, Limit: 1, Cursor: older})
+		if len(newest) != 1 || newest[0].Action != "web.site.update" || len(oldest) != 1 || oldest[0].Action != "web.site.delete" || end != "" {
+			t.Errorf("by actor, in pages = %+v / %+v", newest, oldest)
 		}
 		if byToken, _, _ := m.QueryAudit(ctx, Query{Actor: token}); len(byToken) != 1 || byToken[0].Actor.Source != auth.SourceAPI {
 			t.Errorf("by token = %+v", byToken)
