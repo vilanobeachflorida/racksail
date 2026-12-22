@@ -27,6 +27,7 @@ var phpReleases = []Release{
 	phpRelease("8.2.37", "tar.xz", "aa378de49f461ec66f17e9f6ed6df755452744680fad67275df60e70b40c4263", 12255200, "bookworm", false),
 	phpRelease("8.3.35", "tar.xz", "ff4630fbbbd94359134b7d3c223db59329905bdc4f5a9ef93d257b48e358619a", 12623068, "bookworm", false),
 	phpRelease("8.3.37", "tar.xz", "0237af84478b7a7649d3964153f1b8653d622550b846f56d63062de683fb86bb", 12682796, "bookworm", false),
+	phpRelease("8.3.38", "tar.xz", "c66ae4a604629c44af9a702a60961053cbc989c3b1796c5d8f525a5a8f0ea415", 12701908, "bookworm", false),
 	phpRelease("8.4.26", "tar.xz", "32a2de53862ad44ed4a5005244ce4f1b50c271e74dced215449a4443b40569f1", 13791528, "bookworm", false),
 	phpRelease("8.4.28", "tar.xz", "0c8ec360e5dd8154f270b2fd50cd44ecc824e6ee39c85f911312b80d4daecd72", 13911008, "bookworm", false),
 	phpRelease("8.5.11", "tar.xz", "d9be75c08e8c316f4c8f4194d8fbe1750a15f6a6d9d4e3fe72082abeeb800360", 14469364, "trixie", false),
