@@ -24,14 +24,18 @@ func (m *Manager) Run(ctx context.Context) {
 		return
 	}
 	kinds := make([]string, 0, len(m.kinds))
-	for k := range m.kinds {
+	pending := map[string]bool{}
+	for k, id := range m.kinds {
 		kinds = append(kinds, k)
+		pending[id] = true
 	}
 	w := svc.Store.Watch(store.WatchFilter{Kinds: kinds}, 256)
 	defer w.Close()
-	pending := map[string]bool{}
-	timer := time.NewTimer(time.Hour)
-	timer.Stop()
+	// Every module is counted once the watch has begun, since no notice
+	// tells of a write before it: a job picked up again at start may
+	// create a resource first, and the panel may have stopped between a
+	// write and its count.
+	timer := time.NewTimer(usageDelay)
 	for {
 		select {
 		case <-ctx.Done():
