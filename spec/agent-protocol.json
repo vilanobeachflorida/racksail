@@ -7392,6 +7392,7 @@
           "algorithm": {
             "description": "The key's algorithm number",
             "format": "int32",
+            "maximum": 255,
             "minimum": 0,
             "type": "integer"
           },
@@ -7423,6 +7424,7 @@
           "tag": {
             "description": "The key's tag, which DS records name",
             "format": "int32",
+            "maximum": 65535,
             "minimum": 0,
             "type": "integer"
           }
@@ -8040,6 +8042,7 @@
           "cols": {
             "description": "The terminal's width, in columns",
             "format": "int32",
+            "maximum": 65535,
             "minimum": 0,
             "type": "integer"
           },
@@ -8064,6 +8067,7 @@
           "rows": {
             "description": "The terminal's height, in rows",
             "format": "int32",
+            "maximum": 65535,
             "minimum": 0,
             "type": "integer"
           },
@@ -18058,6 +18062,7 @@
           "containerPort": {
             "description": "The port in the container",
             "format": "int32",
+            "maximum": 65535,
             "minimum": 0,
             "type": "integer"
           },
@@ -18068,6 +18073,7 @@
           "hostPort": {
             "description": "The port on the server",
             "format": "int32",
+            "maximum": 65535,
             "minimum": 0,
             "type": "integer"
           },

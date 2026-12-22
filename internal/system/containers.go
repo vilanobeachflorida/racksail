@@ -394,8 +394,8 @@ type ContainerSpec struct {
 // PortBinding publishes a container port on the server.
 type PortBinding struct {
 	HostIP        string `json:"hostIp,omitempty" doc:"The server's address it listens on; every address when empty"`
-	HostPort      uint16 `json:"hostPort" doc:"The port on the server"`
-	ContainerPort uint16 `json:"containerPort" doc:"The port in the container"`
+	HostPort      uint16 `json:"hostPort" maximum:"65535" doc:"The port on the server"`
+	ContainerPort uint16 `json:"containerPort" maximum:"65535" doc:"The port in the container"`
 	Protocol      string `json:"protocol" enum:"tcp,udp" doc:"tcp or udp"`
 }
 

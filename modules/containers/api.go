@@ -658,7 +658,7 @@ type ComposeServiceSummary struct {
 	Mounts    []string      `json:"mounts,omitempty" doc:"What it mounts, as source:target"`
 	DependsOn []string      `json:"dependsOn,omitempty" doc:"The services it starts after"`
 	// WebPorts lists the container's TCP ports a web interface might be on.
-	WebPorts   []uint16 `json:"webPorts,omitempty" doc:"Ports of the container that a web interface may listen on, those it publishes over TCP"`
+	WebPorts   []uint16 `json:"webPorts,omitempty" maximum:"65535" doc:"Ports of the container that a web interface may listen on, those it publishes over TCP"`
 	Privileged bool     `json:"privileged,omitempty" doc:"Whether it asks to run privileged"`
 	HostNet    bool     `json:"hostNetwork,omitempty" doc:"Whether it asks for the server's own network"`
 }

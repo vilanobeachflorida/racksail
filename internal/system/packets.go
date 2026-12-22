@@ -19,7 +19,7 @@ type UDPPacket struct {
 	// Address is where it goes: a broadcast address such as
 	// 255.255.255.255 or 192.168.1.255, or one machine's address.
 	Address netip.Addr `json:"address" doc:"Where the packet goes, such as 255.255.255.255"`
-	Port    uint16     `json:"port" doc:"The UDP port it goes to"`
+	Port    uint16     `json:"port" maximum:"65535" doc:"The UDP port it goes to"`
 	Payload []byte     `json:"payload" doc:"What the packet carries"`
 }
 

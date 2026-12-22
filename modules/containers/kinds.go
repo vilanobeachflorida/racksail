@@ -63,8 +63,8 @@ type AppSpec struct {
 // AppPort is a port an app publishes.
 type AppPort struct {
 	Name      string `json:"name,omitempty" maxLength:"40" doc:"What the port is for, such as web or dlna" example:"web"`
-	Container uint16 `json:"container" minimum:"1" doc:"The port inside the container" example:"8096"`
-	Host      uint16 `json:"host" minimum:"1" doc:"The port on the server" example:"8096"`
+	Container uint16 `json:"container" minimum:"1" maximum:"65535" doc:"The port inside the container" example:"8096"`
+	Host      uint16 `json:"host" minimum:"1" maximum:"65535" doc:"The port on the server" example:"8096"`
 	Protocol  string `json:"protocol,omitempty" enum:"tcp,udp" doc:"tcp or udp; tcp when left out"`
 	// Address limits an open port to one of the server's addresses.
 	Address string `json:"address,omitempty" doc:"The server's address the port listens on while it is open in the firewall; every address when left out" example:"192.168.1.10"`
@@ -167,7 +167,7 @@ const (
 
 // AppWeb is an app's web interface.
 type AppWeb struct {
-	Port   uint16 `json:"port" minimum:"1" doc:"The port of the web interface inside the container" example:"8096"`
+	Port   uint16 `json:"port" minimum:"1" maximum:"65535" doc:"The port of the web interface inside the container" example:"8096"`
 	Path   string `json:"path,omitempty" maxLength:"512" doc:"The path its pages start at; / when left out"`
 	Scheme string `json:"scheme,omitempty" enum:"http,https" doc:"Whether the interface speaks http or https inside; http when left out"`
 	// Publish serves it through the edge, at Host or a temporary name.
@@ -175,7 +175,7 @@ type AppWeb struct {
 	Host    string `json:"host,omitempty" maxLength:"253" doc:"The host name it is served at; a temporary name under the server's when left out" example:"media.example.com"`
 	Access  string `json:"access,omitempty" enum:"public,panel" doc:"public lets everyone reach it, for interfaces with a sign-in of their own; panel lets in only people signed in to the panel who may use the app"`
 	// LocalPort is where the server reaches the interface, on loopback.
-	LocalPort uint16 `json:"localPort,omitempty" doc:"The port on the server's loopback address the edge reaches the interface at; chosen when left out"`
+	LocalPort uint16 `json:"localPort,omitempty" maximum:"65535" doc:"The port on the server's loopback address the edge reaches the interface at; chosen when left out"`
 	// HealthPath is checked to say whether the interface answers.
 	HealthPath string `json:"healthPath,omitempty" maxLength:"512" doc:"A path that answers when the app works, which monitoring checks"`
 }
@@ -323,19 +323,19 @@ type StackSpec struct {
 // StackWeb is the web interface of one of a stack's services.
 type StackWeb struct {
 	Service    string `json:"service" minLength:"1" doc:"The service whose interface it is"`
-	Port       uint16 `json:"port" minimum:"1" doc:"The port of the interface inside the service's container"`
+	Port       uint16 `json:"port" minimum:"1" maximum:"65535" doc:"The port of the interface inside the service's container"`
 	Path       string `json:"path,omitempty" maxLength:"512" doc:"The path its pages start at"`
 	Scheme     string `json:"scheme,omitempty" enum:"http,https" doc:"Whether it speaks http or https inside"`
 	Publish    bool   `json:"publish,omitempty" doc:"Whether the edge serves it with HTTPS"`
 	Host       string `json:"host,omitempty" maxLength:"253" doc:"The host name it is served at; a temporary name when left out"`
 	Access     string `json:"access,omitempty" enum:"public,panel" doc:"public or panel, as for an app"`
-	LocalPort  uint16 `json:"localPort,omitempty" doc:"The port on the server's loopback address the edge reaches it at; chosen when left out"`
+	LocalPort  uint16 `json:"localPort,omitempty" maximum:"65535" doc:"The port on the server's loopback address the edge reaches it at; chosen when left out"`
 	HealthPath string `json:"healthPath,omitempty" maxLength:"512" doc:"A path that answers when the service works"`
 }
 
 // StackOpening lets others reach a port a stack publishes.
 type StackOpening struct {
-	Port     uint16   `json:"port" minimum:"1" doc:"The published port on the server"`
+	Port     uint16   `json:"port" minimum:"1" maximum:"65535" doc:"The published port on the server"`
 	Protocol string   `json:"protocol,omitempty" enum:"tcp,udp" doc:"tcp or udp; tcp when left out"`
 	From     []string `json:"from,omitempty" maxItems:"16" doc:"The networks let in; everyone when left out"`
 }

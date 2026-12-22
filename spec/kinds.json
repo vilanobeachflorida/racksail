@@ -7954,6 +7954,7 @@
                   8096
                 ],
                 "format": "int32",
+                "maximum": 65535,
                 "minimum": 1,
                 "type": "integer"
               },
@@ -7974,6 +7975,7 @@
                   8096
                 ],
                 "format": "int32",
+                "maximum": 65535,
                 "minimum": 1,
                 "type": "integer"
               },
@@ -8161,6 +8163,7 @@
               "localPort": {
                 "description": "The port on the server's loopback address the edge reaches the interface at; chosen when left out",
                 "format": "int32",
+                "maximum": 65535,
                 "minimum": 0,
                 "type": "integer"
               },
@@ -8175,6 +8178,7 @@
                   8096
                 ],
                 "format": "int32",
+                "maximum": 65535,
                 "minimum": 1,
                 "type": "integer"
               },
@@ -8698,6 +8702,7 @@
               "containerPort": {
                 "description": "The port in the container",
                 "format": "int32",
+                "maximum": 65535,
                 "minimum": 0,
                 "type": "integer"
               },
@@ -8708,6 +8713,7 @@
               "hostPort": {
                 "description": "The port on the server",
                 "format": "int32",
+                "maximum": 65535,
                 "minimum": 0,
                 "type": "integer"
               },
@@ -9660,6 +9666,7 @@
               "port": {
                 "description": "The published port on the server",
                 "format": "int32",
+                "maximum": 65535,
                 "minimum": 1,
                 "type": "integer"
               },
@@ -9701,6 +9708,7 @@
               "localPort": {
                 "description": "The port on the server's loopback address the edge reaches it at; chosen when left out",
                 "format": "int32",
+                "maximum": 65535,
                 "minimum": 0,
                 "type": "integer"
               },
@@ -9712,6 +9720,7 @@
               "port": {
                 "description": "The port of the interface inside the service's container",
                 "format": "int32",
+                "maximum": 65535,
                 "minimum": 1,
                 "type": "integer"
               },
@@ -10159,6 +10168,7 @@
               "containerPort": {
                 "description": "The port in the container",
                 "format": "int32",
+                "maximum": 65535,
                 "minimum": 0,
                 "type": "integer"
               },
@@ -10169,6 +10179,7 @@
               "hostPort": {
                 "description": "The port on the server",
                 "format": "int32",
+                "maximum": 65535,
                 "minimum": 0,
                 "type": "integer"
               },
@@ -22853,6 +22864,7 @@
               "algorithm": {
                 "description": "The key's algorithm number",
                 "format": "int32",
+                "maximum": 255,
                 "minimum": 0,
                 "type": "integer"
               },
@@ -22884,6 +22896,7 @@
               "tag": {
                 "description": "The key's tag, which DS records name",
                 "format": "int32",
+                "maximum": 65535,
                 "minimum": 0,
                 "type": "integer"
               }
@@ -33649,6 +33662,7 @@
               "webPort": {
                 "description": "The container port its web interface listens on",
                 "format": "int32",
+                "maximum": 65535,
                 "minimum": 0,
                 "type": "integer"
               }
@@ -33668,6 +33682,7 @@
                   8096
                 ],
                 "format": "int32",
+                "maximum": 65535,
                 "minimum": 0,
                 "type": "integer"
               },
@@ -33677,6 +33692,7 @@
                   8096
                 ],
                 "format": "int32",
+                "maximum": 65535,
                 "minimum": 0,
                 "type": "integer"
               },
@@ -40447,6 +40463,7 @@
                   25
                 ],
                 "format": "int32",
+                "maximum": 65535,
                 "minimum": 0,
                 "type": "integer"
               },
@@ -40472,6 +40489,7 @@
               "toPort": {
                 "description": "The last port of a range that starts at port",
                 "format": "int32",
+                "maximum": 65535,
                 "minimum": 0,
                 "type": "integer"
               }
@@ -40538,6 +40556,7 @@
               "port": {
                 "description": "The port it is sent to; the same port when left out",
                 "format": "int32",
+                "maximum": 65535,
                 "minimum": 0,
                 "type": "integer"
               }

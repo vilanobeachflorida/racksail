@@ -79,8 +79,8 @@ type ComposeService struct {
 // ComposePort is a port a service publishes.
 type ComposePort struct {
 	HostIP    string `json:"hostIp,omitempty" doc:"The server's address it is published on; every one when left out"`
-	Host      uint16 `json:"host" doc:"The port on the server"`
-	Container uint16 `json:"container" doc:"The port in the container"`
+	Host      uint16 `json:"host" maximum:"65535" doc:"The port on the server"`
+	Container uint16 `json:"container" maximum:"65535" doc:"The port in the container"`
 	Protocol  string `json:"protocol" enum:"tcp,udp" doc:"tcp or udp"`
 }
 

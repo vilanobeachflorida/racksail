@@ -459,6 +459,19 @@ func TestOpenPortsNameNetworksTheirAddressIsReachedFrom(t *testing.T) {
 	}
 }
 
+// A port higher than any there is gets refused on its own field, so a form
+// can show which one it is.
+func TestPortsHigherThanAny(t *testing.T) {
+	e := newEnv(t, newFakes())
+	err := refusal(t, e, changeset.Change{
+		Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: store.ServerScope(),
+		Spec: json.RawMessage(`{"name": "board", "image": "nginx", "ports": [{"container": 80, "host": 70000}]}`),
+	})
+	if f := i18n.From(err).Fields; len(f) != 1 || f[0].Path != "spec.ports[0].host" || !strings.Contains(f[0].Message, "65535") {
+		t.Errorf("port 70000 is refused with %+v", f)
+	}
+}
+
 func TestAccountEnginesPublishOnlyTheirPorts(t *testing.T) {
 	rootless := system.EngineRef{Runtime: system.RuntimePodman, User: "acme"}
 	for _, c := range []struct {

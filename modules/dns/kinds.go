@@ -107,8 +107,8 @@ type ZoneSigned struct {
 
 // ZoneKey is one of a zone's signing keys.
 type ZoneKey struct {
-	Tag       uint16 `json:"tag" doc:"The key's tag, which DS records name"`
-	Algorithm uint8  `json:"algorithm" doc:"The key's algorithm number"`
+	Tag       uint16 `json:"tag" maximum:"65535" doc:"The key's tag, which DS records name"`
+	Algorithm uint8  `json:"algorithm" maximum:"255" doc:"The key's algorithm number"`
 	KSK       bool   `json:"ksk" doc:"Whether it is a key-signing key, rather than a zone-signing key"`
 	// State is where the key is in its life.
 	State     string     `json:"state" enum:"published,ready,active,retiring,removed" doc:"Where the key is: published before it is used, ready and waiting for its DS record, active, retiring, or removed"`

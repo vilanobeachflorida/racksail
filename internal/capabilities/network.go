@@ -321,8 +321,8 @@ type FirewallOpening struct {
 	// Protocol is tcp or udp; Port, with ToPort for a range, is where
 	// traffic goes.
 	Protocol string `json:"protocol" enum:"tcp,udp" doc:"tcp or udp"`
-	Port     uint16 `json:"port" doc:"The port traffic is let in to" example:"25"`
-	ToPort   uint16 `json:"toPort,omitempty" doc:"The last port of a range that starts at port"`
+	Port     uint16 `json:"port" maximum:"65535" doc:"The port traffic is let in to" example:"25"`
+	ToPort   uint16 `json:"toPort,omitempty" maximum:"65535" doc:"The last port of a range that starts at port"`
 	// From lets in only these networks; everyone when empty.
 	From []netip.Prefix `json:"from,omitempty" doc:"The networks let in; everyone when left out"`
 	// To narrows it to some of the server's addresses, such as a site's
@@ -340,7 +340,7 @@ type FirewallOpening struct {
 // PortForward sends traffic on to an address behind the server.
 type PortForward struct {
 	Address netip.Addr `json:"address" doc:"The address traffic is sent on to" example:"10.64.0.12"`
-	Port    uint16     `json:"port,omitempty" doc:"The port it is sent to; the same port when left out"`
+	Port    uint16     `json:"port,omitempty" maximum:"65535" doc:"The port it is sent to; the same port when left out"`
 }
 
 // OpeningsRequest asks for an owner's openings.

@@ -542,7 +542,7 @@ type AppItem struct {
 	// Network is bridge, host or the name of a custom network.
 	Network string `json:"network,omitempty" doc:"The network it attaches to"`
 	// WebPort is the container port of its web interface.
-	WebPort uint16 `json:"webPort,omitempty" doc:"The container port its web interface listens on"`
+	WebPort uint16 `json:"webPort,omitempty" maximum:"65535" doc:"The container port its web interface listens on"`
 	// Template is the source's own description of the app, such as an
 	// Unraid Docker template's XML, kept for what the other fields don't
 	// carry, as VMItem.Definition is; masked variables' values are left
@@ -552,8 +552,8 @@ type AppItem struct {
 
 // AppPort is a port a container app publishes.
 type AppPort struct {
-	Host      uint16 `json:"host" doc:"The port on the server" example:"8096"`
-	Container uint16 `json:"container" doc:"The port in the container" example:"8096"`
+	Host      uint16 `json:"host" maximum:"65535" doc:"The port on the server" example:"8096"`
+	Container uint16 `json:"container" maximum:"65535" doc:"The port in the container" example:"8096"`
 	Protocol  string `json:"protocol,omitempty" enum:"tcp,udp" doc:"tcp or udp; tcp when left out"`
 }
 

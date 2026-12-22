@@ -48,8 +48,8 @@ type ExecContainerInput struct {
 	Command []string `json:"command" doc:"The command and its arguments"`
 	User    string   `json:"user,omitempty" doc:"Who it runs as in the container; the container's user when empty"`
 	Tty     bool     `json:"tty,omitempty" doc:"Whether it gets a terminal"`
-	Cols    uint16   `json:"cols,omitempty" doc:"The terminal's width, in columns"`
-	Rows    uint16   `json:"rows,omitempty" doc:"The terminal's height, in rows"`
+	Cols    uint16   `json:"cols,omitempty" maximum:"65535" doc:"The terminal's width, in columns"`
+	Rows    uint16   `json:"rows,omitempty" maximum:"65535" doc:"The terminal's height, in rows"`
 }
 
 var execUserPattern = lazyregexp.New(`^[a-zA-Z0-9_.-]{1,64}(:[a-zA-Z0-9_.-]{1,64})?$`)
