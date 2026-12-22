@@ -22,7 +22,8 @@ import (
 // runs PHP there. The message the site sends to its account's mailbox
 // arrives tagged with the account; the one that claims the other account's
 // domain is refused; Postfix's own sendmail says at once that it can't
-// send from there; and with Postfix stopped, sending fails at once.
+// send from there; and with Postfix stopped, sending fails at once. In
+// between, other machines use the mail server (mailclients.go).
 const (
 	siteMailAccount     = "acme"
 	siteMailOther       = "beta"
@@ -34,6 +35,9 @@ const (
 	siteMailSpool = "/var/spool/cyrus/mail"
 	// siteMailWithin is how long sending may take when it can't be done.
 	siteMailWithin = 10 * time.Second
+	// siteMailOnTheWay is how long a message the server took may take to
+	// arrive in the mailbox.
+	siteMailOnTheWay = 3 * time.Minute
 )
 
 // siteMailRetry is how long the harness waits before it sends again, while
@@ -76,9 +80,10 @@ type siteMailResult struct {
 	}
 }
 
-// checkSiteMail checks that a PHP site sends mail, as the panel's first
-// admin, whose password goes in passwordFile, within timeout.
-func checkSiteMail(ctx context.Context, s SSH, panel, passwordFile string, timeout, every time.Duration) error {
+// checkSiteMail checks that a PHP site sends mail, and that other machines
+// can use the mail server at the ports dial connects to, as the panel's
+// first admin, whose password goes in passwordFile, within timeout.
+func checkSiteMail(ctx context.Context, s SSH, panel string, dial dialer, passwordFile string, timeout, every time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	log.Print("sending mail from a site")
@@ -90,28 +95,39 @@ func checkSiteMail(ctx context.Context, s SSH, panel, passwordFile string, timeo
 	if err != nil {
 		return err
 	}
-	site, err := p.siteToSendFrom(ctx, every)
+	mailbox := rand.Text()
+	site, err := p.siteToSendFrom(ctx, mailbox, every)
 	if err != nil {
 		return err
 	}
 	token := strings.ToLower(rand.Text()[:12])
-	if err := siteSends(ctx, s, p, site, token, every); err != nil {
-		return errors.Join(err, siteMailLogs(ctx, s))
+	// None of these needs another to have worked, and a run that says all
+	// that's wrong saves the next.
+	var errs []error
+	for _, check := range []func() error{
+		func() error { return siteSends(ctx, s, p, site, token, every) },
+		func() error { return shellSends(ctx, s, token, every) },
+		func() error { return clientsUseMail(ctx, s, p, dial, mailbox, token, every) },
+		func() error { return siteSendsWithPostfixDown(ctx, s, p, site, token, every) },
+	} {
+		if err := check(); err != nil {
+			errs = append(errs, err)
+		}
+		if ctx.Err() != nil {
+			break
+		}
 	}
-	if err := shellSends(ctx, s, token, every); err != nil {
-		return errors.Join(err, siteMailLogs(ctx, s))
+	if len(errs) > 0 {
+		return errors.Join(append(errs, siteMailLogs(ctx, s))...)
 	}
-	if err := siteSendsWithPostfixDown(ctx, s, p, site, token, every); err != nil {
-		return errors.Join(err, siteMailLogs(ctx, s))
-	}
-	log.Print("the site's and the shell's mail went out as their account's, and what can't go out failed at once")
+	log.Print("the site's and the shell's mail went out as their account's, what can't go out failed at once, and other machines send the server mail and read it there")
 	return nil
 }
 
 // siteToSendFrom turns mail, web hosting and shells on, opens the accounts
-// with their domains and the mailbox, makes the site, whose ID it returns,
-// and gives the first account a shell.
-func (p *session) siteToSendFrom(ctx context.Context, every time.Duration) (string, error) {
+// with their domains and the mailbox, whose password is given, makes the
+// site, whose ID it returns, and gives the first account a shell.
+func (p *session) siteToSendFrom(ctx context.Context, mailbox string, every time.Duration) (string, error) {
 	if err := p.turnOnAll(ctx, []string{"network", "web", "mail", "files"}, every); err != nil {
 		return "", err
 	}
@@ -133,7 +149,7 @@ func (p *session) siteToSendFrom(ctx context.Context, every time.Duration) (stri
 		{"the mail domain " + siteMailDomain, "/mail/domains", map[string]any{"scope": scopes[siteMailAccount], "spec": map[string]any{"name": siteMailDomain}}},
 		{"the mail domain " + siteMailOtherDomain, "/mail/domains", map[string]any{"scope": scopes[siteMailOther], "spec": map[string]any{"name": siteMailOtherDomain}}},
 		{"the mailbox " + siteMailbox, "/mail/mailboxes", map[string]any{"scope": scopes[siteMailAccount], "spec": map[string]any{"address": siteMailbox, "name": "Jo"},
-			"secrets": map[string]string{"password": rand.Text()}}},
+			"secrets": map[string]string{"password": mailbox}}},
 	} {
 		if err := p.change(ctx, c.path, c.in, every); err != nil {
 			return "", fmt.Errorf("making %s: %w", c.what, err)
@@ -296,6 +312,21 @@ func siteSends(ctx context.Context, s SSH, p *session, site, token string, every
 // is tagged with the account whose site sent it, and with nothing else that
 // says who sent it.
 func delivered(ctx context.Context, s SSH, subject string, every time.Duration) error {
+	headers, err := arrived(ctx, s, subject, every)
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(headers, "\nX-Racksail-Account: "+siteMailAccount+"\n") || strings.Contains(headers, "\nX-Racksail-Uid:") {
+		return fmt.Errorf("the message %q arrived with the headers\n%s", subject, headers)
+	}
+	return nil
+}
+
+// arrived waits for a message to arrive in the mailbox, and returns its
+// headers, each after a line break.
+func arrived(ctx context.Context, s SSH, subject string, every time.Duration) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, siteMailOnTheWay)
+	defer cancel()
 	var said string
 	late := func() error {
 		if said != "" {
@@ -307,25 +338,21 @@ func delivered(ctx context.Context, s SSH, subject string, every time.Duration) 
 		files, saying, err := spoolFiles(ctx, s, subject)
 		switch {
 		case err != nil && ctx.Err() != nil:
-			return late()
+			return "", late()
 		case err != nil:
-			return err
+			return "", err
 		}
 		said = saying
 		if len(files) > 0 {
 			out, err := s.Run(ctx, "sudo -n sed -n '1,/^\\r*$/p' "+files[0])
 			if err != nil {
-				return fmt.Errorf("reading the message %q: %w: %s", subject, err, bytes.TrimSpace(out))
+				return "", fmt.Errorf("reading the message %q: %w: %s", subject, err, bytes.TrimSpace(out))
 			}
-			headers := "\n" + strings.ReplaceAll(string(out), "\r", "")
-			if !strings.Contains(headers, "\nX-Racksail-Account: "+siteMailAccount+"\n") || strings.Contains(headers, "\nX-Racksail-Uid:") {
-				return fmt.Errorf("the message %q arrived with the headers\n%s", subject, headers)
-			}
-			return nil
+			return "\n" + strings.ReplaceAll(string(out), "\r", ""), nil
 		}
 		select {
 		case <-ctx.Done():
-			return late()
+			return "", late()
 		case <-time.After(every):
 		}
 	}
@@ -381,12 +408,12 @@ func siteSendsWithPostfixDown(ctx context.Context, s SSH, p *session, site, toke
 	return nil
 }
 
-// siteMailLogs is what the mail service, Postfix and Rspamd logged, for
-// errors.
+// siteMailLogs is what the mail service, Postfix, Rspamd and Cyrus logged,
+// for errors.
 func siteMailLogs(ctx context.Context, s SSH) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
-	out, err := s.Run(ctx, "sudo -n journalctl --unit=racksail-mail-auth.service --unit='postfix@*' --unit=rspamd.service --since=-30min --lines=40 --output=cat --no-pager")
+	out, err := s.Run(ctx, "sudo -n journalctl --unit=racksail-mail-auth.service --unit='postfix@*' --unit=rspamd.service --unit=cyrus-imapd.service --since=-30min --lines=80 --output=cat --no-pager")
 	if err != nil {
 		return nil
 	}

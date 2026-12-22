@@ -115,7 +115,8 @@ type Config struct {
 	Pool     bool
 	PoolType string
 
-	// SiteMail checks that a PHP site sends mail, with the mail module on.
+	// SiteMail checks that a PHP site sends mail and that other machines
+	// use the mail server, with the mail module on.
 	SiteMail bool
 
 	// Parity makes a parity pool through the panel of the machine's last
@@ -210,7 +211,7 @@ func parseFlags(args []string) (Config, error) {
 	flags.BoolVar(&c.Pool, "pool", false, "after the suites, make a pool through the panel on the machine's last disk, which the system must leave empty")
 	flags.StringVar(&c.PoolType, "pool-type", "btrfs", "the type of the pool -pool makes: btrfs, or zfs, which the storage module installs first")
 	flags.BoolVar(&c.Parity, "parity", false, "after the suites, make a parity pool of the machine's last three disks, which the system must leave empty, damage a file on a data disk, and check that SnapRAID finds it and the pool's repair gives it back")
-	flags.BoolVar(&c.SiteMail, "site-mail", false, "after the suites, turn mail and web hosting on and check that a PHP site sends mail from inside its sandbox")
+	flags.BoolVar(&c.SiteMail, "site-mail", false, "after the suites, turn mail and web hosting on and check that a PHP site sends mail from inside its sandbox, and that other machines send the server mail and read it there")
 	flags.BoolVar(&c.KernelErrors, "kernel-errors", false, "after the suites, have the kernel log an error that can mean failing hardware, and check that the panel warns of it until the warning is dismissed")
 	flags.StringVar(&c.App, "app", "", "folder of a catalog item to try instead of running the suites, such as catalog/apps/jellyfin; the machine gets the memory and the disks it needs")
 	flags.StringVar(&c.AppFrom, "app-from", "", "folder of the same item as people have it now, to upgrade to -app")
@@ -409,6 +410,12 @@ func run(ctx context.Context, c Config) error {
 
 	m.SerialLog = filepath.Join(logs, "boot-serial.log")
 	m.Hub = c.Second
+	if c.SiteMail {
+		m.Forwards = map[int]int{}
+		for _, port := range mailPorts {
+			m.Forwards[port] = 0
+		}
+	}
 	log.Print("booting the server")
 	vm, err := start(ctx, &m, media, filepath.Join(logs, "qemu-boot.txt"))
 	if err != nil {
@@ -564,7 +571,7 @@ func run(ctx context.Context, c Config) error {
 		}
 	}
 	if c.SiteMail && sshReady && setUp {
-		if err := checkSiteMail(ctx, ssh, panel, password, c.BootTimeout, 2*time.Second); err != nil {
+		if err := checkSiteMail(ctx, ssh, panel, m.dial, password, c.BootTimeout, 2*time.Second); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -818,6 +825,11 @@ func (m *Machine) findPorts() error {
 	if m.Hub {
 		ports = append(ports, &m.HubPort)
 	}
+	forwards := map[int]*int{}
+	for port := range m.Forwards {
+		forwards[port] = new(int)
+		ports = append(ports, forwards[port])
+	}
 	for _, port := range ports {
 		l, err := net.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
@@ -826,6 +838,9 @@ func (m *Machine) findPorts() error {
 		// Held until all are found, so they differ.
 		defer l.Close()
 		*port = l.Addr().(*net.TCPAddr).Port
+	}
+	for port, from := range forwards {
+		m.Forwards[port] = *from
 	}
 	return nil
 }

@@ -1,7 +1,11 @@
 package main
 
 import (
+	"context"
 	"fmt"
+	"maps"
+	"net"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -26,11 +30,24 @@ type Machine struct {
 	// other servers connect.
 	PanelPort, SSHPort, HubPort int
 	Hub                         bool
-	SerialLog                   string
+	// Forwards are more of the guest's ports to forward from 127.0.0.1,
+	// each with the port it is forwarded from.
+	Forwards  map[int]int
+	SerialLog string
 }
 
 // panel is where the guest's panel answers.
 func (m Machine) panel() string { return fmt.Sprintf("https://127.0.0.1:%d", m.PanelPort) }
+
+// dial connects to one of the guest's ports that Forwards has.
+func (m Machine) dial(ctx context.Context, port int) (net.Conn, error) {
+	from, ok := m.Forwards[port]
+	if !ok {
+		return nil, fmt.Errorf("the guest's port %d isn't forwarded", port)
+	}
+	var d net.Dialer
+	return d.DialContext(ctx, "tcp", fmt.Sprintf("127.0.0.1:%d", from))
+}
 
 // Media is what is plugged in for one boot.
 type Media struct {
@@ -151,6 +168,9 @@ func (m Machine) base() []string {
 	network := fmt.Sprintf("user,id=net0,hostfwd=tcp:127.0.0.1:%d-:8443,hostfwd=tcp:127.0.0.1:%d-:22", m.PanelPort, m.SSHPort)
 	if m.Hub {
 		network += fmt.Sprintf(",hostfwd=tcp:127.0.0.1:%d-:8444", m.HubPort)
+	}
+	for _, port := range slices.Sorted(maps.Keys(m.Forwards)) {
+		network += fmt.Sprintf(",hostfwd=tcp:127.0.0.1:%d-:%d", m.Forwards[port], port)
 	}
 	return append(args, "-netdev", network, "-device", "virtio-net-pci,netdev=net0")
 }

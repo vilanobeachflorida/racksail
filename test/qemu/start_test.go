@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,6 +51,35 @@ func TestStartFindsThePorts(t *testing.T) {
 	want = fmt.Sprintf("hostfwd=tcp:127.0.0.1:%d-:8443,hostfwd=tcp:127.0.0.1:%d-:22,hostfwd=tcp:127.0.0.1:%d-:8444 ", m.PanelPort, m.SSHPort, m.HubPort)
 	if m.HubPort == 0 || m.HubPort == m.PanelPort || m.HubPort == m.SSHPort || !strings.Contains(string(ran), want) {
 		t.Errorf("QEMU must forward the ports found (%s): %s", want, ran)
+	}
+
+	// And other machines its mail server at ports of its own.
+	m.Hub, m.Forwards = false, map[int]int{993: 0, 25: 0}
+	if vm, err = start(context.Background(), &m, Media{}, output); err != nil {
+		t.Fatal(err)
+	}
+	if err := vm.wait(); err != nil {
+		t.Fatal(err)
+	}
+	if ran, err = os.ReadFile(output); err != nil {
+		t.Fatal(err)
+	}
+	want = fmt.Sprintf(":%d-:22,hostfwd=tcp:127.0.0.1:%d-:25,hostfwd=tcp:127.0.0.1:%d-:993 ", m.SSHPort, m.Forwards[25], m.Forwards[993])
+	if m.Forwards[25] == 0 || m.Forwards[25] == m.Forwards[993] || !strings.Contains(string(ran), want) {
+		t.Errorf("QEMU must forward the ports found (%s): %s", want, ran)
+	}
+	l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", m.Forwards[25]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	conn, err := m.dial(context.Background(), 25)
+	if err != nil {
+		t.Fatalf("connecting to the guest's port 25: %v", err)
+	}
+	conn.Close()
+	if _, err := m.dial(context.Background(), 587); err == nil || !strings.Contains(err.Error(), "587 isn't forwarded") {
+		t.Errorf("connecting to a port that isn't forwarded: %v", err)
 	}
 }
 

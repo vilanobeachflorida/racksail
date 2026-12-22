@@ -1,6 +1,8 @@
 package main
 
 import (
+	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -24,17 +26,30 @@ type siteMailPanel struct {
 	busy int
 	// down is what mail() does with Postfix stopped.
 	down string
+	// hostname is the mail server's, and unready how many times the panel
+	// lists none first; giveUp, if set, is called at the last of them.
+	hostname string
+	unready  int
+	giveUp   func()
 
-	mu   sync.Mutex
-	did  []string
-	runs map[string]string
+	mu      sync.Mutex
+	did     []string
+	runs    map[string]string
+	mailbox string
+}
+
+// mailboxPassword is the password the mailbox was given.
+func (p *siteMailPanel) mailboxPassword() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.mailbox
 }
 
 func (p *siteMailPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var body map[string]any
-	if r.Method == http.MethodPost {
+	if r.Method != http.MethodGet {
 		json.NewDecoder(r.Body).Decode(&body)
 	}
 	text := func(v any) string { data, _ := json.Marshal(v); return string(data) }
@@ -64,10 +79,21 @@ func (p *siteMailPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"changeSet":{"id":"chg_%[1]s","state":"applied","changes":[{"op":"create","kind":"core.account","id":"acct_%[1]s"}]}}`, slug)
 	case what == "POST /mail/domains", what == "POST /mail/mailboxes":
 		if secrets, ok := body["secrets"].(map[string]any); ok && len(secrets["password"].(string)) >= 16 {
+			p.mailbox = secrets["password"].(string)
 			delete(body, "secrets")
 			body["password"] = "given"
 		}
 		p.did = append(p.did, strings.TrimPrefix(what, "POST ")+" "+text(body))
+		fmt.Fprint(w, `{"id":"chg_mail","state":"applied"}`)
+	case what == "GET /mail/servers" && p.unready > 0:
+		if p.unready--; p.unready == 0 && p.giveUp != nil {
+			p.giveUp()
+		}
+		fmt.Fprint(w, `{"items":[]}`)
+	case what == "GET /mail/servers":
+		fmt.Fprintf(w, `{"items":[{"id":"mxs_1","spec":{"spam":{"junkScore":6},"protocols":{}},"status":{"phase":"ready","hostname":%q}}]}`, p.hostname)
+	case what == "PUT /mail/servers/mxs_1":
+		p.did = append(p.did, "mail server "+text(body))
 		fmt.Fprint(w, `{"id":"chg_mail","state":"applied"}`)
 	case what == "POST /files/shells":
 		p.did = append(p.did, "shell "+text(body))
@@ -110,10 +136,10 @@ func (p *siteMailPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // siteMailSudo stands in for the server's sudo: Cyrus's spool has the
-// messages $DELIVERED names, with the headers in $HEADERS, systemctl notes
-// what it was asked in $STATE, and in the account's shell PHP prints
-// $SHELL_PHP, the sendmail in its path ends with $SHELL_SENDMAIL and
-// Postfix's with $SHELL_POSTFIX.
+// messages $DELIVERED names, with the headers in $HEADERS, and those other
+// machines sent, in $TAKEN; systemctl notes what it was asked in $STATE,
+// and in the account's shell PHP prints $SHELL_PHP, the sendmail in its
+// path ends with $SHELL_SENDMAIL and Postfix's with $SHELL_POSTFIX.
 const siteMailSudo = `#!/bin/sh
 case "$*" in
 "-n -u acme env SSH_ORIGINAL_COMMAND="*" racksail shell join acme")
@@ -132,52 +158,85 @@ case "$*" in
 	case " $DELIVERED " in
 	" sudo ") echo "sudo: a password is required" >&2; exit 1 ;;
 	*" ${5%% *} "*)
-		echo /var/spool/cyrus/mail/domain/a/acme.example/j/user/jo/cyrus.cache
-		echo /var/spool/cyrus/mail/domain/a/acme.example/j/user/jo/1. ;;
+		echo /var/spool/cyrus/mail/domain/acme.example/user/jo/cyrus.cache
+		echo /var/spool/cyrus/mail/domain/acme.example/user/jo/1. ;;
+	esac
+	case "${5%% *}" in
+	from-outside) [ ! -e "$TAKEN/from-outside" ] || echo /var/spool/cyrus/mail/domain/acme.example/user/jo/2. ;;
+	signed-in) [ ! -e "$TAKEN/signed-in" ] || echo /var/spool/cyrus/mail/domain/acme.example/user/jo/3. ;;
 	esac ;;
-"-n sed -n 1,/^\r*$/p /var/spool/cyrus/mail/domain/a/acme.example/j/user/jo/1.")
-	printf "$HEADERS" ;;
+"-n sed -n 1,/^\r*$/p /var/spool/cyrus/mail/domain/acme.example/user/jo/1.") printf "$HEADERS" ;;
+"-n sed -n 1,/^\r*$/p /var/spool/cyrus/mail/domain/acme.example/user/jo/2.") cat "$TAKEN/from-outside" ;;
+"-n sed -n 1,/^\r*$/p /var/spool/cyrus/mail/domain/acme.example/user/jo/3.") cat "$TAKEN/signed-in" ;;
 "-n systemctl "*) echo "$*" >> "$STATE" ;;
 "-n journalctl "*) echo "postfix/sites/smtpd[123]: connect from localhost[127.0.0.1]" ;;
 *) echo "sudo: $*: command not found" >&2; exit 1 ;;
 esac
 `
 
-func TestCheckSiteMail(t *testing.T) {
-	siteMailRetry = time.Millisecond
-	good := siteMailResult{Mail: true}
-	good.Postfix.Exit, good.Postfix.Seconds, good.Postfix.Said = 75, 0.02, "sendmail: fatal: chdir /var/spool/postfix: No such file or directory"
-	const tagged = "Return-Path: <acme@mail.example.net>\r\nX-Racksail-Account: acme\r\nSubject: mail() token\r\n\r\n"
-	const down = "sendmail: nothing was sent: Postfix isn't taking mail; try again later\nRESULT {\"mail\":false,\"seconds\":0.05}\n"
-	shell := map[string]string{"SHELL_PHP": `RESULT {"mail":true}`, "SHELL_SENDMAIL": "0", "SHELL_POSTFIX": "75"}
-	check := func(p *siteMailPanel, delivered, headers string, timeout time.Duration, change ...map[string]string) (string, error) {
-		for k, v := range shell {
-			t.Setenv(k, v)
-		}
-		for _, c := range change {
-			for k, v := range c {
-				t.Setenv(k, v)
-			}
-		}
-		state := filepath.Join(t.TempDir(), "systemctl")
-		t.Setenv("DELIVERED", delivered)
-		t.Setenv("HEADERS", headers)
-		t.Setenv("STATE", state)
-		installStubs(t, map[string]string{"ssh": sshStub, "sudo": siteMailSudo})
-		p.t, p.runs = t, map[string]string{}
-		if p.down == "" {
-			p.down = down
-		}
-		srv := httptest.NewTLSServer(p)
-		defer srv.Close()
-		err := checkSiteMail(t.Context(), SSH{Key: "unused", Port: 22, User: "admin"}, srv.URL, filepath.Join(t.TempDir(), "panel-password"), timeout, time.Millisecond)
-		asked, _ := os.ReadFile(state)
-		return strings.TrimSpace(string(asked)), err
-	}
+// siteMailSent is what the site's first script prints when all is well, and
+// siteMailAll are the messages that arrive then, with the headers in
+// siteMailTagged.
+var siteMailSent = func() siteMailResult {
+	r := siteMailResult{Mail: true}
+	r.Postfix.Exit, r.Postfix.Seconds, r.Postfix.Said = 75, 0.02, "sendmail: fatal: chdir /var/spool/postfix: No such file or directory"
+	return r
+}()
 
-	const all = "mail() sendmail shell-mail() shell-sendmail"
-	p := &siteMailPanel{sent: good, busy: 2}
-	asked, err := check(p, all, tagged, time.Minute)
+const (
+	siteMailAll    = "mail() sendmail shell-mail() shell-sendmail"
+	siteMailTagged = "Return-Path: <acme@mail.example.net>\r\nX-Racksail-Account: acme\r\nSubject: mail() token\r\n\r\n"
+)
+
+// siteMailRun is one run of checkSiteMail against stand-ins: all is well
+// but what it says.
+type siteMailRun struct {
+	ctx                context.Context
+	panel              *siteMailPanel
+	delivered, headers string
+	shell              map[string]string
+	fault              string // what the mail server gets wrong for other machines
+	timeout            time.Duration
+}
+
+// checkSite runs checkSiteMail, and returns what it asked systemctl for.
+func checkSite(t *testing.T, r siteMailRun) (string, error) {
+	t.Helper()
+	siteMailRetry = time.Millisecond
+	p := cmp.Or(r.panel, &siteMailPanel{})
+	if p.sent == (siteMailResult{}) {
+		p.sent = siteMailSent
+	}
+	p.t, p.runs, p.hostname = t, map[string]string{}, cmp.Or(p.hostname, "example.com")
+	p.down = cmp.Or(p.down, "sendmail: nothing was sent: Postfix isn't taking mail; try again later\nRESULT {\"mail\":false,\"seconds\":0.05}\n")
+	mail := newMailServer(t, p, r.fault)
+	state := filepath.Join(t.TempDir(), "systemctl")
+	for k, v := range map[string]string{
+		"SHELL_PHP": `RESULT {"mail":true}`, "SHELL_SENDMAIL": "0", "SHELL_POSTFIX": "75",
+		"DELIVERED": cmp.Or(r.delivered, siteMailAll), "HEADERS": cmp.Or(r.headers, siteMailTagged), "STATE": state, "TAKEN": mail.taken,
+	} {
+		t.Setenv(k, v)
+	}
+	for k, v := range r.shell {
+		t.Setenv(k, v)
+	}
+	installStubs(t, map[string]string{"ssh": sshStub, "sudo": siteMailSudo})
+	srv := httptest.NewTLSServer(p)
+	defer srv.Close()
+	ctx := r.ctx
+	if ctx == nil {
+		ctx = t.Context()
+	}
+	err := checkSiteMail(ctx, SSH{Key: "unused", Port: 22, User: "admin"}, srv.URL, mail.dial, filepath.Join(t.TempDir(), "panel-password"), cmp.Or(r.timeout, time.Minute), time.Millisecond)
+	asked, _ := os.ReadFile(state)
+	return strings.TrimSpace(string(asked)), err
+}
+
+func TestCheckSiteMail(t *testing.T) {
+	const all, tagged = siteMailAll, siteMailTagged
+	good := siteMailSent
+	p := &siteMailPanel{sent: good, busy: 2, unready: 1}
+	asked, err := checkSite(t, siteMailRun{panel: p})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +248,9 @@ func TestCheckSiteMail(t *testing.T) {
 		`/mail/mailboxes {"password":"given","scope":{"id":"acct_acme","level":"account"},"spec":{"address":"jo@acme.example","name":"Jo"}}`,
 		`site {"scope":{"id":"acct_acme","level":"account"},"spec":{"name":"mailer","stack":"php"}}`,
 		`shell {"scope":{"id":"acct_acme","level":"account"},"spec":{}}`,
-		"send while busy", "send while busy", "send", "send with Postfix stopped",
+		"send while busy", "send while busy", "send",
+		`mail server {"spec":{"protocols":{"jmap":true,"pop3":true},"spam":{"junkScore":6}}}`,
+		"send with Postfix stopped",
 	}
 	if !slices.Equal(p.did, want) {
 		t.Errorf("asked the panel for\n%s\nwant\n%s", strings.Join(p.did, "\n"), strings.Join(want, "\n"))
@@ -221,7 +282,7 @@ func TestCheckSiteMail(t *testing.T) {
 		{"Postfix's sendmail sending", &siteMailPanel{sent: postfix}, all, tagged, "the sendmail of Postfix's own ended with 0", nil},
 		{"Postfix's sendmail hanging", &siteMailPanel{sent: slow}, all, tagged, "after 75.0 seconds", nil},
 		{"a message without its account", &siteMailPanel{sent: good}, all, "Subject: mail() token\r\n\r\n", `the message "mail() `, nil},
-		{"a message naming its user still", &siteMailPanel{sent: good}, "mail() sendmail", tagged + "X-Racksail-Uid: 20001\r\n", "arrived with the headers", nil},
+		{"a message naming its user still", &siteMailPanel{sent: good}, all, tagged + "X-Racksail-Uid: 20001\r\n", "arrived with the headers", nil},
 		{"a message that never arrives", &siteMailPanel{sent: good}, "mail()", tagged, `the message "sendmail `, nil},
 		{"a spool sudo won't read", &siteMailPanel{sent: good}, "sudo", tagged, `didn't arrive, and looking for it said: sudo: a password is required: context deadline exceeded`, nil},
 		{"mail() with Postfix stopped", &siteMailPanel{sent: good, down: "RESULT {\"mail\":true,\"seconds\":0.1}\n"}, all, tagged, "with Postfix stopped, mail() returned true", nil},
@@ -237,7 +298,7 @@ func TestCheckSiteMail(t *testing.T) {
 		if tc.name == "a message that never arrives" || tc.name == "a spool sudo won't read" || tc.name == "a shell's messages that never arrive" {
 			timeout = 2 * time.Second
 		}
-		_, err := check(tc.panel, tc.delivered, tc.headers, timeout, tc.shell)
+		_, err := checkSite(t, siteMailRun{panel: tc.panel, delivered: tc.delivered, headers: tc.headers, timeout: timeout, shell: tc.shell})
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s must fail with %q: %v", tc.name, tc.want, err)
 		} else if !strings.Contains(err.Error(), "the mail server logged: postfix/sites/smtpd[123]") {
