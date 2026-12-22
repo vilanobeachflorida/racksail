@@ -5,10 +5,11 @@ name: End to end
 # and runs the API and browser suites against each. The matrix covers the
 # firmware, disk layouts, disk buses and network setups the installer
 # supports, both architectures, the firmware image, converting Debian's
-# cloud image on both architectures, and installing the Debian package on
-# one. It also runs servers from a USB stick, with each kind of pool for
-# their data, and updates them to another image and back. Upgrades from the
-# previous release are tested before every release, in the release workflow.
+# cloud image on both architectures, installing the Debian package on one,
+# and ZFS on an installed server. It also runs servers from a USB stick,
+# with each kind of pool for their data, and updates them to another image
+# and back. Upgrades from the previous release are tested before every
+# release, in the release workflow.
 #
 # New versions of the Go modules Racksail is built from are merged without
 # anyone looking at them (.github/renovate.json), so a pull request that
@@ -95,6 +96,13 @@ jobs:
             runner: ubuntu-24.04
             image: racksail-0.0.0-dev-amd64.iso
             flags: -firmware uefi -disks 3 -disk-bus sata -answers test/fixtures/answers/install-mirror.yaml -pool
+          # The first ZFS pool sets ZFS up: Debian's contrib for ZFS alone,
+          # the kernel's headers, and its module, which DKMS compiles.
+          - name: amd64, a ZFS pool on a server installed to a disk
+            arch: amd64
+            runner: ubuntu-24.04
+            image: racksail-0.0.0-dev-amd64.iso
+            flags: -firmware uefi -disks 2 -suites none -pool -pool-type zfs -boot-timeout 40m
           - name: amd64, NVMe with a static address
             arch: amd64
             runner: ubuntu-24.04

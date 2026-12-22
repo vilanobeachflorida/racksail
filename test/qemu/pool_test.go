@@ -128,7 +128,7 @@ func TestCheckPool(t *testing.T) {
 		srv := httptest.NewTLSServer(p)
 		defer srv.Close()
 		file := filepath.Join(t.TempDir(), "panel-password")
-		err := checkPool(ctx, SSH{Key: "unused", Port: 22, User: "admin"}, srv.URL, "racksail2", file, timeout, time.Millisecond)
+		err := checkPool(ctx, SSH{Key: "unused", Port: 22, User: "admin"}, srv.URL, "racksail2", "btrfs", file, timeout, time.Millisecond)
 		kept, _ := os.ReadFile(file)
 		return strings.TrimSpace(string(kept)), err
 	}

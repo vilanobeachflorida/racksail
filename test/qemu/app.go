@@ -305,7 +305,7 @@ func prepareApp(ctx context.Context, p *session, on trialServers, catalog *trial
 		a.scope = a.account
 	}
 	if it.has("shares.share") {
-		if err := p.makePool(ctx, serial, every); err != nil {
+		if err := p.makePool(ctx, serial, "btrfs", every); err != nil {
 			return nil, err
 		}
 	}

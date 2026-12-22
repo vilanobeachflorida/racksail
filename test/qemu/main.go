@@ -105,8 +105,11 @@ type Config struct {
 	Settle       time.Duration
 
 	// Pool makes a pool through the panel on the machine's last disk, which
-	// the system must leave empty.
-	Pool bool
+	// the system must leave empty, of the type PoolType: btrfs, or zfs,
+	// which the storage module installs first, from Debian's contrib, with
+	// the kernel's headers its module is compiled against.
+	Pool     bool
+	PoolType string
 
 	// App is the folder of a catalog item to try, and AppFrom that of the
 	// same item as people have it now, which is upgraded to it; next and
@@ -187,6 +190,7 @@ func parseFlags(args []string) (Config, error) {
 	flags.IntVar(&c.MemoryBudget, "memory-budget", 100, "MiB Racksail's services may hold once the server has settled, every module off; 0 skips the check")
 	flags.DurationVar(&c.Settle, "settle", time.Minute, "how long the server settles, once it has set itself up, before its idle memory is measured")
 	flags.BoolVar(&c.Pool, "pool", false, "after the suites, make a pool through the panel on the machine's last disk, which the system must leave empty")
+	flags.StringVar(&c.PoolType, "pool-type", "btrfs", "the type of the pool -pool makes: btrfs, or zfs, which the storage module installs first")
 	flags.StringVar(&c.App, "app", "", "folder of a catalog item to try instead of running the suites, such as catalog/apps/jellyfin; the machine gets the memory and the disks it needs")
 	flags.StringVar(&c.AppFrom, "app-from", "", "folder of the same item as people have it now, to upgrade to -app")
 	flags.StringVar(&c.BinaryFrom, "binary-from", "", "the racksail that servers have now, for an item of a program that comes with it: the server is converted with this, and updated to -binary")
@@ -226,6 +230,10 @@ func parseFlags(args []string) (Config, error) {
 		return c, errors.New("-upgrade-from needs -version, the version -deb holds, which the panel must report after the upgrade")
 	case c.Pool && c.Disks < 2:
 		return c, errors.New("-pool needs a disk the system leaves empty; give the machine one more with -disks")
+	case c.PoolType != "btrfs" && c.PoolType != "zfs":
+		return c, fmt.Errorf("-pool-type is btrfs or zfs, not %q", c.PoolType)
+	case c.PoolType != "btrfs" && !c.Pool:
+		return c, errors.New("-pool-type goes with -pool, which makes the pool")
 	case c.AppFrom != "" && c.App == "":
 		return c, errors.New("-app-from needs -app, the item to upgrade to")
 	case c.App != "" && c.Pool:
@@ -517,7 +525,7 @@ func run(ctx context.Context, c Config) error {
 	// After the suites, which test a panel nobody has signed in to yet.
 	password := filepath.Join(c.Work, "panel-password")
 	if c.Pool && sshReady && setUp {
-		if err := checkPool(ctx, ssh, panel, DiskSerial(len(m.Disks)-1), password, c.BootTimeout, 2*time.Second); err != nil {
+		if err := checkPool(ctx, ssh, panel, DiskSerial(len(m.Disks)-1), c.PoolType, password, c.BootTimeout, 2*time.Second); err != nil {
 			errs = append(errs, err)
 		}
 	}

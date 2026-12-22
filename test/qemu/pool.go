@@ -240,16 +240,16 @@ func (p *session) turnOnAll(ctx context.Context, modules []string, every time.Du
 	return nil
 }
 
-// checkPool makes a pool on a disk the install left empty, the way a person
-// does: as the panel's first admin, with the storage module turned on, on a
-// disk picked from those the panel lists. Then it checks on the server that
-// the pool is mounted from that disk. The admin's password goes in
-// passwordFile, for whoever keeps the machine. All of it must finish within
-// timeout.
-func checkPool(ctx context.Context, s SSH, panel, serial, passwordFile string, timeout, every time.Duration) error {
+// checkPool makes a pool of a type on a disk the install left empty, the way
+// a person does: as the panel's first admin, with the storage module turned
+// on, on a disk picked from those the panel lists, and for ZFS, allowed in
+// the module's settings first. Then it checks on the server that the pool is
+// mounted from that disk. The admin's password goes in passwordFile, for
+// whoever keeps the machine. All of it must finish within timeout.
+func checkPool(ctx context.Context, s SSH, panel, serial, poolType, passwordFile string, timeout, every time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	log.Printf("making a pool on the disk %s", serial)
+	log.Printf("making a %s pool on the disk %s", poolType, serial)
 	password := rand.Text()
 	if err := os.WriteFile(passwordFile, []byte(password+"\n"), 0o600); err != nil {
 		return err
@@ -258,8 +258,19 @@ func checkPool(ctx context.Context, s SSH, panel, serial, passwordFile string, t
 	if err != nil {
 		return err
 	}
-	if err := p.makePool(ctx, serial, every); err != nil {
+	if poolType == "zfs" {
+		if err := p.turnOn(ctx, "storage", every); err != nil {
+			return err
+		}
+		if err := p.allowZFS(ctx); err != nil {
+			return fmt.Errorf("allowing ZFS: %w", err)
+		}
+	}
+	if err := p.makePool(ctx, serial, poolType, every); err != nil {
 		return err
+	}
+	if poolType == "zfs" {
+		return checkZFS(ctx, s, serial)
 	}
 	out, err := s.Run(ctx, poolScript)
 	if err != nil {
@@ -272,9 +283,9 @@ func checkPool(ctx context.Context, s SSH, panel, serial, passwordFile string, t
 	return nil
 }
 
-// makePool turns the storage module on and makes a pool on a disk picked
-// from those the panel lists.
-func (p *session) makePool(ctx context.Context, serial string, every time.Duration) error {
+// makePool turns the storage module on and makes a pool of a type on a disk
+// picked from those the panel lists.
+func (p *session) makePool(ctx context.Context, serial, poolType string, every time.Duration) error {
 	if err := p.turnOn(ctx, "storage", every); err != nil {
 		return err
 	}
@@ -295,10 +306,42 @@ func (p *session) makePool(ctx context.Context, serial string, every time.Durati
 	}
 	pool := map[string]any{
 		"confirm": poolName,
-		"spec":    map[string]any{"name": poolName, "type": "btrfs", "layout": "single", "disks": []map[string]string{{"serial": serial}}},
+		"spec":    map[string]any{"name": poolName, "type": poolType, "layout": "single", "disks": []map[string]string{{"serial": serial}}},
 	}
 	if err := p.change(ctx, "/storage/pools", pool, every); err != nil {
 		return fmt.Errorf("making a pool on the disk %s: %w", serial, err)
 	}
+	return nil
+}
+
+// zfsChecks are what checkZFS runs on the server, each with what it shows
+// when it fails: the pool is there and healthy, mounted with ZFS, on the
+// disk; DKMS compiled the module for the kernel that runs; and apt takes
+// from Debian's contrib ZFS alone, so b43-fwcutter, which contrib has too,
+// isn't to be installed.
+var zfsChecks = []struct{ script, what string }{
+	{`test "$(sudo -n zpool list -H -o health ` + poolName + `)" = ONLINE`, "the ZFS pool isn't online"},
+	{`test "$(findmnt --noheadings --output FSTYPE --mountpoint /mnt/racksail/` + poolName + `)" = zfs`, "the pool isn't mounted with ZFS"},
+	{`sudo -n zpool status -P ` + poolName + ` | grep -q -- "$SERIAL"`, "the pool isn't on the disk"},
+	{`sudo -n dkms status -m zfs -k "$(uname -r)" | grep -q installed`, "DKMS didn't compile ZFS for the kernel that runs"},
+	{`dpkg-query -W -f '${Status}' linux-headers-"$(uname -r)" | grep -q 'install ok installed'`, "the kernel's headers aren't installed"},
+	{`test -f /etc/apt/sources.list.d/racksail-zfs.sources && test -f /etc/apt/preferences.d/racksail-zfs.pref`, "contrib isn't turned on for ZFS"},
+	{`apt-cache policy b43-fwcutter | grep -q 'Candidate: (none)'`, "apt would install from contrib what isn't ZFS"},
+}
+
+// checkZFS checks on the server that the ZFS pool is mounted from a disk,
+// and that ZFS came as the storage module sets it up.
+func checkZFS(ctx context.Context, s SSH, serial string) error {
+	var errs []error
+	for _, c := range zfsChecks {
+		if out, err := s.Run(ctx, "SERIAL="+serial+"; "+c.script); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w: %s", c.what, err, bytes.TrimSpace(out)))
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		out, _ := s.Run(ctx, "sudo -n zpool status -P; sudo -n dkms status; apt-cache policy zfsutils-linux b43-fwcutter; sudo -n tail -n 40 /var/log/racksail-zfs-build.log")
+		return fmt.Errorf("%w\n%s", err, out)
+	}
+	log.Printf("the ZFS pool is mounted from the disk %s", serial)
 	return nil
 }
