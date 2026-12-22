@@ -81,6 +81,13 @@ type simContainer struct {
 	Unhealthy bool `json:"unhealthy,omitempty"`
 }
 
+// simCrash is how a container's program dies as it starts, as CrashLoop
+// says: what it says and the code it ends with.
+type simCrash struct {
+	Code int    `json:"code"`
+	Line string `json:"line,omitempty"`
+}
+
 type simEngineNetwork struct {
 	system.NetworkInfo
 	// Next is the last host number given out on the network.
@@ -165,6 +172,79 @@ func (m *Machine) CrashContainer(e system.EngineRef, name string, code int) bool
 	c.write(c.FinishedAt, "stderr", fmt.Sprintf("exited with code %d", code))
 	m.changed()
 	return true
+}
+
+// CrashLoop makes the program of an engine's container called name, there
+// already or made later, die with code as soon as it runs, saying line,
+// until FixCrash, as a program that can't start does: the engine starts
+// the container again whenever its restart policy says so, and it dies
+// again. Each time something looks at the container stands in for the
+// seconds between one crash and the next, so a test sees the loop go round
+// without waiting for it. Its health check never passes meanwhile.
+func (m *Machine) CrashLoop(e system.EngineRef, name string, code int, line string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.crashes == nil {
+		m.crashes = map[string]*simCrash{}
+	}
+	m.crashes[e.String()+"/"+name] = &simCrash{Code: code, Line: line}
+	m.changed()
+}
+
+// FixCrash lets the program of an engine's container called name run from
+// its next start on, as fixing what made it crash does.
+func (m *Machine) FixCrash(e system.EngineRef, name string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.crashes, e.String()+"/"+name)
+	m.changed()
+}
+
+// crashOf is how a container's program dies as it starts, if it does. The
+// caller holds m.mu.
+func (m *Machine) crashOf(e system.EngineRef, c *simContainer) *simCrash {
+	return m.crashes[e.String()+"/"+c.Spec.Name]
+}
+
+// crashLoop moves a container on as the time since it was last looked at
+// would have: an engine starts again a container it was restarting, and
+// a program that crashes as it starts dies, which the container's
+// restart policy has the engine start it again for, Podman at once and
+// Docker after a pause in which the container is restarting. The caller
+// holds m.mu.
+func (m *Machine) crashLoop(e system.EngineRef, eng *simEngine, c *simContainer) {
+	crash := m.crashOf(e, c)
+	switch {
+	case c.State == "restarting" && !c.Stopped:
+		m.startContainer(eng, c)
+	case c.State == "running" && crash != nil:
+		now := m.now()
+		if crash.Line != "" {
+			c.write(now, "stderr", crash.Line)
+		}
+		c.State, c.FinishedAt, c.ExitCode = "exited", now, crash.Code
+		if !restartsOnExit(c) {
+			return
+		}
+		c.Restarts++
+		if e.Runtime == system.RuntimeDocker {
+			c.State = "restarting"
+			return
+		}
+		m.startContainer(eng, c)
+	}
+}
+
+// restartsOnExit reports whether an engine starts again a container whose
+// program ended on its own.
+func restartsOnExit(c *simContainer) bool {
+	switch c.Spec.Restart {
+	case "always", "unless-stopped":
+		return true
+	case "on-failure":
+		return c.ExitCode != 0 && (c.Spec.MaxRetries == 0 || c.Restarts < c.Spec.MaxRetries)
+	}
+	return false
 }
 
 // FailHealthCheck makes a running container's health check fail until it
@@ -968,7 +1048,11 @@ func (m *Machine) containerInfo(e system.EngineRef, eng *simEngine, c *simContai
 		// start period or not: the period only keeps the failures of one
 		// that has yet to pass from counting.
 		info.Health = "healthy"
-		if c.Unhealthy {
+		switch {
+		case m.crashOf(e, c) != nil:
+			// The program dies before its first check passes.
+			info.Health = "starting"
+		case c.Unhealthy:
 			info.Health = "unhealthy"
 		}
 	}
@@ -997,6 +1081,7 @@ func (s simContainers) ListContainers(ctx context.Context, e system.EngineRef, l
 			}
 		}
 		if match {
+			m.crashLoop(e, eng, c)
 			m.logActivity(c)
 			out = append(out, m.containerInfo(e, eng, c))
 		}
@@ -1019,6 +1104,7 @@ func (s simContainers) InspectContainer(ctx context.Context, e system.EngineRef,
 	if c == nil {
 		return system.ContainerInfo{}, notFound("container " + name)
 	}
+	m.crashLoop(e, eng, c)
 	return m.containerInfo(e, eng, c), nil
 }
 
@@ -1224,6 +1310,11 @@ func (s simContainers) StopContainer(ctx context.Context, e system.EngineRef, na
 	m.delay(ctx, opStop, 0)
 	return s.change(ctx, e, name, "stop", func(eng *simEngine, c *simContainer) error {
 		c.Stopped = true
+		if c.State == "restarting" {
+			// The engine doesn't start it again.
+			c.State = "exited"
+			return nil
+		}
 		if c.State != "running" && c.State != "paused" {
 			return nil
 		}

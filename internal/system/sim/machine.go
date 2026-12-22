@@ -104,6 +104,9 @@ type Machine struct {
 	engines  map[string]*simEngine
 	registry map[string]int
 	rootless map[string]time.Time
+	// crashes are how the programs of containers CrashLoop names die as
+	// they start, by engine and container.
+	crashes map[string]*simCrash
 	// virt is what the simulated Incus keeps, once something asked it.
 	virt *virtState
 	// offerOrigins are the archives offered upgrades come from when it

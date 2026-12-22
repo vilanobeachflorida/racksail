@@ -249,3 +249,94 @@ func TestContainersAreHealthyAtTheirFirstPassingCheck(t *testing.T) {
 		t.Errorf("started again: %q", info.Health)
 	}
 }
+
+// A container whose program can't start keeps stopping, and its engine
+// keeps starting it again as its restart policy says, each look at it
+// standing in for the time between crashes: Podman starts it again at
+// once, Docker after a pause in which it is restarting. Its health check
+// never passes, what it says as it dies is in its log, and once fixed it
+// stays up. A container the engine doesn't start again stays stopped.
+func TestContainersThatCantStartKeepStopping(t *testing.T) {
+	ctx := context.Background()
+	m, b := accountWithPodman(t)
+	if err := b.Units.Start(ctx, "docker.service"); err != nil {
+		t.Fatal(err)
+	}
+	docker, podman := system.EngineRef{Runtime: system.RuntimeDocker}, acmeEngine
+	const image = "ghcr.io/example/notes:1"
+	check := &system.HealthCheck{Test: []string{"CMD-SHELL", "curl -f http://localhost:3000"}, Interval: 30 * time.Second, Timeout: 10 * time.Second, Retries: 3}
+	start := func(e system.EngineRef, name, restart string) {
+		t.Helper()
+		if _, err := b.Containers.PullImage(ctx, e, image, nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.Containers.CreateContainer(ctx, e, system.ContainerSpec{Name: name, Image: image, Network: "none", Restart: restart, Health: check}); err != nil {
+			t.Fatal(err)
+		}
+		m.CrashLoop(e, name, 1, "Error: DATABASE_URL isn't set")
+		if err := b.Containers.StartContainer(ctx, e, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	look := func(e system.EngineRef, name string) system.ContainerInfo {
+		t.Helper()
+		info, err := b.Containers.InspectContainer(ctx, e, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info
+	}
+	start(podman, "notes", "unless-stopped")
+	for i := 1; i <= 3; i++ {
+		if info := look(podman, "notes"); info.State != "running" || info.RestartCount != i || info.Health != "starting" {
+			t.Errorf("Podman's container after %d crashes: %s, restarted %d times, health %q", i, info.State, info.RestartCount, info.Health)
+		}
+	}
+	start(docker, "notes", "always")
+	for i, want := range []string{"restarting", "running", "restarting", "running"} {
+		if info := look(docker, "notes"); info.State != want || info.RestartCount != (i+2)/2 {
+			t.Errorf("Docker's container at look %d: %s, restarted %d times; want %s", i+1, info.State, info.RestartCount, want)
+		}
+	}
+	lines, err := b.Containers.Logs(ctx, docker, "notes", system.LogOptions{Tail: 2})
+	if err != nil || len(lines) != 2 || lines[0].Text != "Error: DATABASE_URL isn't set" || lines[0].Stream != "stderr" || lines[1].Text != "Starting "+image {
+		t.Errorf("the log of Docker's container ends with %+v, %v", lines, err)
+	}
+	// Once fixed, it stays up, and its check passes.
+	m.FixCrash(docker, "notes")
+	for range 3 {
+		look(docker, "notes")
+	}
+	if info := look(docker, "notes"); info.State != "running" || info.RestartCount != 2 || info.Health != "healthy" {
+		t.Errorf("Docker's container once fixed: %s, restarted %d times, health %q", info.State, info.RestartCount, info.Health)
+	}
+	// A container that is stopped while it restarts isn't started again.
+	look(podman, "notes")
+	if err := b.Containers.StopContainer(ctx, podman, "notes", time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if info := look(podman, "notes"); info.State != "exited" {
+		t.Errorf("Podman's container once stopped: %s", info.State)
+	}
+	// Nor is one whose policy says not to, nor one that ran out of tries.
+	start(docker, "once", "no")
+	if info := look(docker, "once"); info.State != "exited" || info.ExitCode != 1 || info.RestartCount != 0 {
+		t.Errorf("a container that isn't started again: %s with %d, restarted %d times", info.State, info.ExitCode, info.RestartCount)
+	}
+	if _, err := b.Containers.PullImage(ctx, podman, image, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Containers.CreateContainer(ctx, podman, system.ContainerSpec{Name: "tries", Image: image, Network: "none", Restart: "on-failure", MaxRetries: 2}); err != nil {
+		t.Fatal(err)
+	}
+	m.CrashLoop(podman, "tries", 3, "")
+	if err := b.Containers.StartContainer(ctx, podman, "tries"); err != nil {
+		t.Fatal(err)
+	}
+	for range 4 {
+		look(podman, "tries")
+	}
+	if info := look(podman, "tries"); info.State != "exited" || info.ExitCode != 3 || info.RestartCount != 2 {
+		t.Errorf("a container out of tries: %s with %d, restarted %d times", info.State, info.ExitCode, info.RestartCount)
+	}
+}

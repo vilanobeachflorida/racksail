@@ -322,6 +322,8 @@ type snapshot struct {
 	Engines  map[string]*simEngine `json:"engines,omitempty"`
 	Registry map[string]int        `json:"registry,omitempty"`
 	Rootless map[string]time.Time  `json:"rootless,omitempty"`
+	// Crashes are the containers whose programs die as they start.
+	Crashes map[string]*simCrash `json:"crashes,omitempty"`
 	// Logins is what the server keeps of logins besides their users.
 	Logins *loginState `json:"logins,omitempty"`
 	// Pins are what the pins the server's engines mount hold.
@@ -370,7 +372,7 @@ func (m *Machine) snapshot() snapshot {
 		Procs: m.procs, NextPID: m.nextPID, Holds: m.holds, Smart: m.smart, Arrays: m.arrays, ZPools: m.zpools, LUKS: m.luks, Crypts: m.crypts, MOK: m.mok,
 		Journal: m.journal, NextLog: m.nextLog,
 		Activity: m.activity, Stats: m.stats, Virt: m.virt.sorted(), Logins: m.logins,
-		Engines: m.engines, Registry: m.registry, Rootless: m.rootless, Pins: m.pins, Image: m.image,
+		Engines: m.engines, Registry: m.registry, Rootless: m.rootless, Crashes: m.crashes, Pins: m.pins, Image: m.image,
 	}
 	for p, n := range m.files {
 		s.Files[p] = fileJSON{Mode: n.mode, UID: n.uid, GID: n.gid, Data: n.data, Target: n.target, ModTime: n.modTime, Touched: n.touched, NoCOW: n.noCOW}
@@ -471,7 +473,7 @@ func load(data []byte, opts Options) (*Machine, error) {
 	if m.activity == nil {
 		m.activity = map[string]time.Time{}
 	}
-	m.engines, m.registry, m.rootless = s.Engines, s.Registry, s.Rootless
+	m.engines, m.registry, m.rootless, m.crashes = s.Engines, s.Registry, s.Rootless, s.Crashes
 	if m.engines == nil {
 		m.engines = map[string]*simEngine{}
 	}
