@@ -41,6 +41,10 @@ type RunEvent struct {
 	Processed int64    `json:"processedBytes,omitempty" doc:"What it read, in bytes"`
 	Message   string   `json:"message,omitempty" doc:"What went wrong"`
 	Duration  string   `json:"duration,omitempty" doc:"How long it ran"`
+	// Frequency and Scopes say what the backup was of, which a later one
+	// has to have been of too to say that the backup works again.
+	Frequency string        `json:"frequency,omitempty" enum:"hourly,daily,weekly" doc:"Which of the policy's frequencies it ran at"`
+	Scopes    []store.Scope `json:"scopes,omitempty" doc:"What it backed up: the server and the accounts, in a fixed order"`
 }
 
 // SnapshotEvent says what a snapshot schedule took.
@@ -97,12 +101,18 @@ type ServerRestoredEvent struct {
 	Accounts int    `json:"accounts" doc:"How many accounts' data was restored"`
 }
 
+// runAbout tells backups of a policy apart: one that works says a failed
+// one would work now only when it was of the same frequency and the same
+// server and accounts.
+var runAbout = []string{"frequency", "scopes"}
+
 // Events implements modules.EventProvider.
 func (m *Module) Events() []events.Type {
 	return []events.Type{
-		{Name: EventRunFinished, Description: "A backup worked at every destination.", Severity: events.SeverityInfo, Data: RunEvent{}},
-		{Name: EventRunPartial, Description: "A backup worked only in part: some of what it took, or some destinations, failed.", Severity: events.SeverityWarning, Data: RunEvent{}},
-		{Name: EventRunFailed, Description: "A backup failed.", Severity: events.SeverityError, Data: RunEvent{}},
+		{Name: EventRunFinished, Description: "A backup worked at every destination.", Severity: events.SeverityInfo, Data: RunEvent{},
+			Ends: []string{EventRunFailed, EventRunPartial}, About: runAbout},
+		{Name: EventRunPartial, Description: "A backup worked only in part: some of what it took, or some destinations, failed.", Severity: events.SeverityWarning, Data: RunEvent{}, About: runAbout},
+		{Name: EventRunFailed, Description: "A backup failed.", Severity: events.SeverityError, Data: RunEvent{}, About: runAbout},
 		{Name: EventRunHeld, Description: "A hook held a backup back; it runs at its next time.", Severity: events.SeverityNotice, Data: RunEvent{}},
 		{Name: EventSnapshotTaken, Description: "A snapshot schedule took its snapshots.", Severity: events.SeverityInfo, Data: SnapshotEvent{}, Ends: []string{EventSnapshotFailed}},
 		{Name: EventSnapshotFailed, Description: "A snapshot schedule couldn't take its snapshots.", Severity: events.SeverityError, Data: SnapshotEvent{}},

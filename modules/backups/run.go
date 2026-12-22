@@ -1,6 +1,7 @@
 package backups
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -773,6 +774,15 @@ func (m *Module) publishRun(ctx context.Context, svc *modules.Services, pol *sto
 	case OutcomeHeld:
 		e.Type, e.Severity, e.Message = EventRunHeld, events.SeverityNotice, "The backup of "+pol.Spec.Name+" was held back: "+rec.Message
 	}
-	publish(ctx, svc, e, RunEvent{Run: rec.ID, Policy: pol.Spec.Name, Outcome: rec.Outcome, Added: rec.Added, Processed: rec.Processed, Message: rec.Message,
+	publish(ctx, svc, e, RunEvent{Run: rec.ID, Policy: pol.Spec.Name, Frequency: rec.Frequency, Scopes: inOrder(rec.Scopes),
+		Outcome: rec.Outcome, Added: rec.Added, Processed: rec.Processed, Message: rec.Message,
 		Duration: rec.Finished.Sub(rec.Started).Round(time.Second).String()})
+}
+
+// inOrder are scopes in one order, so that backups of the same things say
+// so alike.
+func inOrder(scopes []store.Scope) []store.Scope {
+	out := slices.Clone(scopes)
+	slices.SortFunc(out, func(a, b store.Scope) int { return cmp.Or(cmp.Compare(a.Level, b.Level), cmp.Compare(a.ID, b.ID)) })
+	return slices.Compact(out)
 }
