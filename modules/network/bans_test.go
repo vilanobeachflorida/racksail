@@ -262,6 +262,16 @@ func banned(t *testing.T, e *modulestest.Env, jail, addr string) bool {
 	return slices.ContainsFunc(elems, func(el system.SetElement) bool { return el.Value == addr })
 }
 
+// waitForBans waits until the timeline tells of n bans: a ban's address is
+// in its set a moment before the panel knows the ban's reason and tells it.
+func waitForBans(t *testing.T, e *modulestest.Env, n int) {
+	t.Helper()
+	waitFor(t, "the bans to be told", func() bool {
+		page, _, err := e.Events.QueryEvents(context.Background(), events.Query{Types: []string{EventBanAdded}})
+		return err == nil && len(page) >= n
+	})
+}
+
 func TestWatchersBanAddressesThatKeepFailing(t *testing.T) {
 	e, m := started(t, modulestest.Options{})
 	ctx := context.Background()
@@ -292,7 +302,6 @@ func TestWatchersBanAddressesThatKeepFailing(t *testing.T) {
 	_ = json.Unmarshal(acctObj.Spec, &slug)
 	// The watchers start from where the journal ends when they start.
 	waitFor(t, "the watchers to run", func() bool { return m.bans.running.Load() })
-	time.Sleep(3 * m.bans.pollEvery)
 
 	for range 3 {
 		e.Machine.Log("ssh.service", system.PriorityInfo, "Failed password for root from 203.0.113.66 port 4242 ssh2")
@@ -327,6 +336,7 @@ func TestWatchersBanAddressesThatKeepFailing(t *testing.T) {
 		}
 	}
 	waitFor(t, "the panel ban", func() bool { return banned(t, e, JailPanel, "203.0.113.95") })
+	waitForBans(t, e, 4)
 
 	list, err := m.bans.list(ctx)
 	if err != nil {
@@ -335,10 +345,6 @@ func TestWatchersBanAddressesThatKeepFailing(t *testing.T) {
 	i := slices.IndexFunc(list, func(b Ban) bool { return b.Address == "203.0.113.66" })
 	if i < 0 || list[i].Jail != JailSSH || list[i].Failures != 3 || !strings.Contains(list[i].Reason, "3 failed SSH sign-ins") || list[i].Remaining <= 0 {
 		t.Errorf("bans = %+v", list)
-	}
-	page, _, err := e.Events.QueryEvents(ctx, events.Query{Types: []string{EventBanAdded}})
-	if err != nil || len(page) < 4 {
-		t.Errorf("ban events = %d, %v", len(page), err)
 	}
 
 	// A ban by hand, and lifting one.
@@ -375,7 +381,6 @@ func TestWatchersBanAddressesThatKeepFailingAtShares(t *testing.T) {
 	next.Bans.Jails = []Jail{{Name: JailSMB, MaxRetry: 3}, {Name: JailWebDAV, MaxRetry: 3}}
 	e.MustApply(t, changeset.Request{Title: "Ban sooner", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Firewall.Name(), ID: fw.ID, Spec: spec(t, next)}}})
 	waitFor(t, "the watchers to run", func() bool { return m.bans.running.Load() })
-	time.Sleep(3 * m.bans.pollEvery)
 
 	for i := range 3 {
 		user := fmt.Sprintf("racksail-share-user%d", i)
@@ -396,6 +401,7 @@ func TestWatchersBanAddressesThatKeepFailingAtShares(t *testing.T) {
 	if banned(t, e, JailWordPress, "203.0.113.101") {
 		t.Error("WebDAV's failures counted as WordPress's")
 	}
+	waitForBans(t, e, 2)
 	list, err := m.bans.list(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -419,7 +425,6 @@ func TestWatchersTellGuestsFromGuessesAtShares(t *testing.T) {
 	next.Bans.Jails = []Jail{{Name: JailSMB, MaxRetry: 3}}
 	e.MustApply(t, changeset.Request{Title: "Ban sooner", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Firewall.Name(), ID: fw.ID, Spec: spec(t, next)}}})
 	waitFor(t, "the watchers to run", func() bool { return m.bans.running.Load() })
-	time.Sleep(3 * m.bans.pollEvery)
 
 	long := strings.Repeat("W", 6000)
 	for i := range 3 {

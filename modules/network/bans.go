@@ -316,7 +316,8 @@ type banManager struct {
 	active map[string]banRecord
 	// audit is how many failures of each audit record were counted.
 	audit map[store.ID]int
-	// running says the watchers run; total counts bans since then.
+	// running says the watchers run, and count what is logged from now on;
+	// total counts bans since then.
 	running atomic.Bool
 	total   atomic.Int64
 	now     func() time.Time
@@ -377,10 +378,10 @@ func (b *banManager) run(ctx context.Context) {
 	if svc == nil {
 		return
 	}
-	b.running.Store(true)
-	defer b.running.Store(false)
 	cursor := b.journalEnd(ctx)
 	auditSince := b.now().Add(-time.Minute)
+	b.running.Store(true)
+	defer b.running.Store(false)
 	journal := time.NewTicker(b.pollEvery)
 	defer journal.Stop()
 	audit := time.NewTicker(b.auditEvery)
