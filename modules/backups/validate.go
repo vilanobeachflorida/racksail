@@ -8,9 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"filippo.io/age"
-	"filippo.io/age/agessh"
-
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
@@ -313,7 +310,7 @@ func validateKey(ctx context.Context, obj, old *store.Object[KeySpec, KeyStatus]
 	if len(s.Fingerprint) != 9 || s.Fingerprint[4] != '-' {
 		fields = append(fields, bad("spec.fingerprint", "the key ceremony sets it"))
 	}
-	if _, err := age.ParseX25519Recipient(s.Recipient); err != nil {
+	if _, err := ageRecipient(s.Recipient); err != nil {
 		fields = append(fields, bad("spec.recipient", "the key ceremony sets it"))
 	}
 	if s.Confirmed.IsZero() {
@@ -431,10 +428,7 @@ func validateArchive(ctx context.Context, obj, old *store.Object[ArchiveSpec, Ar
 
 // validRecipient reports whether r is a recipient age encrypts to.
 func validRecipient(r string) bool {
-	if _, err := age.ParseX25519Recipient(r); err == nil {
-		return true
-	}
-	_, err := agessh.ParseRecipient(r)
+	_, err := recipientOf(r)
 	return err == nil
 }
 

@@ -48,7 +48,7 @@ func (c panelCopies) Write(ctx context.Context, w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	to, err := age.ParseX25519Recipient(k.Recipient)
+	to, err := ageRecipient(k.Recipient)
 	if err != nil {
 		return fmt.Errorf("the backup key's recipient: %w", err)
 	}

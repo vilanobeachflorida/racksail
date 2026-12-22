@@ -315,7 +315,7 @@ func TestOIDCCodeFlow(t *testing.T) {
 	// The ID token is signed with the key the provider publishes.
 	var keys jose.JSONWebKeySet
 	readJSON(t, oe.do(t, http.MethodGet, oe.issuer+"/keys", "", nil, nil), &keys)
-	signed, err := jose.ParseSigned(tokens.IDToken, []jose.SignatureAlgorithm{jose.RS256})
+	signed, err := jose.ParseSignedCompact(tokens.IDToken, []jose.SignatureAlgorithm{jose.RS256})
 	if err != nil || len(keys.Keys) != 1 {
 		t.Fatalf("the ID token: %v, %d keys", err, len(keys.Keys))
 	}
@@ -460,7 +460,7 @@ func (oe *oidcEnv) claimsOf(t *testing.T, code, redirect string) (map[string]any
 	readJSON(t, oe.do(t, http.MethodPost, oe.issuer+"/oauth/token", "", form, basic), &tokens)
 	var keys jose.JSONWebKeySet
 	readJSON(t, oe.do(t, http.MethodGet, oe.issuer+"/keys", "", nil, nil), &keys)
-	signed, err := jose.ParseSigned(tokens.IDToken, []jose.SignatureAlgorithm{jose.RS256})
+	signed, err := jose.ParseSignedCompact(tokens.IDToken, []jose.SignatureAlgorithm{jose.RS256})
 	if err != nil || len(keys.Keys) != 1 {
 		t.Fatalf("the ID token: %v, %d keys", err, len(keys.Keys))
 	}

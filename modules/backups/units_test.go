@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"filippo.io/age"
-
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -142,9 +140,15 @@ func TestBackupKey(t *testing.T) {
 	if err != nil || len(opened.Secrets) != 1 || opened.Secrets[0].Value != "s3cret" {
 		t.Errorf("opened %+v, %v", opened, err)
 	}
-	other, _ := age.GenerateX25519Identity()
-	if _, err := decryptSecrets(sealed, other); err == nil {
-		t.Error("another identity opened the secrets")
+	other, err := newBackupKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, err = keyIdentity(other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := decryptSecrets(sealed, id); err == nil {
+		t.Error("another key's identity opened the secrets")
 	}
 }
 

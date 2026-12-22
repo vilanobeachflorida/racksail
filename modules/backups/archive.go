@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"filippo.io/age"
-	"filippo.io/age/agessh"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
@@ -275,16 +274,12 @@ func clearPath(v any, parts []string) {
 // recipientsOf parses age recipients and SSH public keys.
 func recipientsOf(list []string) ([]age.Recipient, error) {
 	var out []age.Recipient
-	for _, r := range list {
-		if x, err := age.ParseX25519Recipient(r); err == nil {
-			out = append(out, x)
-			continue
-		}
-		s, err := agessh.ParseRecipient(r)
+	for _, s := range list {
+		r, err := recipientOf(s)
 		if err != nil {
-			return nil, fmt.Errorf("%q isn't an age recipient or an SSH public key", r)
+			return nil, err
 		}
-		out = append(out, s)
+		out = append(out, r)
 	}
 	return out, nil
 }
