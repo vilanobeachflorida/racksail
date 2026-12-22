@@ -532,6 +532,14 @@ func TestListFiltersAndPages(t *testing.T) {
 		if err != nil || len(both.Items) != 1 || both.Items[0].ID != other.ID {
 			t.Errorf("a list of scopes = %+v, %v", both, err)
 		}
+		// A reseller's list names all of their accounts.
+		theirs := []Scope{ResellerScope(NewID("res")), AccountScope(b)}
+		for range 1500 {
+			theirs = append(theirs, AccountScope(NewID("acct")))
+		}
+		if many, err := s.List(ctx, Query{Kind: "test.site", Scopes: theirs}); err != nil || len(many.Items) != 1 || many.Items[0].ID != other.ID {
+			t.Errorf("a list of 1,500 accounts = %+v, %v", many, err)
+		}
 
 		picked, err := s.List(ctx, Query{Kind: "test.site", IDs: []ID{ids[3], ids[1], NewID("tsite")}, Limit: 1})
 		if err != nil || len(picked.Items) != 1 || picked.Items[0].ID != ids[1] || picked.Next == "" {

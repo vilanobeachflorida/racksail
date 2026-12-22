@@ -438,12 +438,9 @@ func (s *sqlRecords) Points(ctx context.Context, f PointFilter) ([]Point, string
 		if len(f.Scopes) == 0 {
 			return nil, "", nil
 		}
-		var parts []string
-		for _, sc := range f.Scopes {
-			parts = append(parts, `(scope_level = ? AND scope_id = ?)`)
-			args = append(args, string(sc.Level), string(sc.ID))
-		}
-		q += ` AND (` + strings.Join(parts, " OR ") + `)`
+		clause, of := store.InScopes("scope_level", "scope_id", f.Scopes...)
+		q += ` AND ` + clause
+		args = append(args, of...)
 	}
 	for col, v := range map[string]string{"source": f.Source, "destination": string(f.Destination), "origin": string(f.Origin), "run": string(f.Run)} {
 		if v != "" {

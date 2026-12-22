@@ -235,20 +235,12 @@ func listQuery(q ListQuery) (string, []any, error) {
 	}
 	if v := q.Visible; v != nil {
 		// Their own, or every resource is in reach.
-		var reach []string
-		var reachArgs []any
-		for _, sc := range v.Scopes {
-			reach, reachArgs = append(reach, "(r.scope_level = ? AND r.scope_id = ?)"), append(reachArgs, sc.Level, sc.ID)
-		}
+		inReach, reachArgs := store.InScopes("r.scope_level", "r.scope_id", v.Scopes...)
 		if len(v.Objects) > 0 {
-			reach = append(reach, "r.resource IN ("+strings.TrimSuffix(strings.Repeat("?, ", len(v.Objects)), ", ")+")")
+			inReach += " OR r.resource IN (" + strings.TrimSuffix(strings.Repeat("?, ", len(v.Objects)), ", ") + ")"
 			for _, id := range v.Objects {
 				reachArgs = append(reachArgs, id)
 			}
-		}
-		inReach := "0"
-		if len(reach) > 0 {
-			inReach = strings.Join(reach, " OR ")
 		}
 		where = append(where, `((? <> '' AND CASE WHEN actor_user <> '' THEN actor_user ELSE actor_id END = ?)
 			OR (EXISTS (SELECT 1 FROM change_set_resources r WHERE r.change_set = change_sets.id)

@@ -284,25 +284,16 @@ func listQuery(f Filter) (string, []any, error) {
 		add("resource = ? AND resource <> ''", f.Resource)
 	}
 	if len(f.Scopes) > 0 {
-		var alts []string
-		for _, sc := range f.Scopes {
-			alts = append(alts, "(scope_level = ? AND scope_id = ?)")
-			args = append(args, sc.Level, sc.ID)
-		}
-		where = append(where, "("+strings.Join(alts, " OR ")+")")
+		clause, of := store.InScopes("scope_level", "scope_id", f.Scopes...)
+		add(clause, of...)
 	}
 	if f.Actor != "" {
 		add("(actor_id = ? OR actor_user = ?)", f.Actor, f.Actor)
 	}
 	if v := f.Visible; v != nil {
 		// A job is someone's when its actor is them or acts for them.
-		alts := []string{"(? <> '' AND CASE WHEN actor_user <> '' THEN actor_user ELSE actor_id END = ?)"}
-		args = append(args, v.Person, v.Person)
-		for _, sc := range v.Scopes {
-			alts = append(alts, "(scope_level = ? AND scope_id = ?)")
-			args = append(args, sc.Level, sc.ID)
-		}
-		where = append(where, "("+strings.Join(alts, " OR ")+")")
+		inReach, of := store.InScopes("scope_level", "scope_id", v.Scopes...)
+		add("((? <> '' AND CASE WHEN actor_user <> '' THEN actor_user ELSE actor_id END = ?) OR "+inReach+")", append([]any{v.Person, v.Person}, of...)...)
 	}
 	clause := ""
 	if len(where) > 0 {

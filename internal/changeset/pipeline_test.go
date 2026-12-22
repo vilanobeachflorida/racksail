@@ -555,6 +555,13 @@ func testListingChangeSets(t *testing.T, e *env) {
 	if got := ids(ListQuery{Visible: &Visibility{Scopes: []store.Scope{mine}}}); !slices.Equal(got, []store.ID{label.ID, other.ID, second.ID, first.ID}) {
 		t.Errorf("in an account they reach = %v", got)
 	}
+	theirs := []store.Scope{mine}
+	for range 1500 {
+		theirs = append(theirs, store.AccountScope(store.NewID("acct")))
+	}
+	if got := ids(ListQuery{Visible: &Visibility{Scopes: theirs, Objects: []store.ID{elsewhere.Changes[0].ID}}}); !slices.Equal(got, []store.ID{elsewhere.ID, label.ID, other.ID, second.ID, first.ID}) {
+		t.Errorf("in 1,501 accounts they reach, or of one resource = %v", got)
+	}
 	if got := ids(ListQuery{Visible: &Visibility{Objects: []store.ID{elsewhere.Changes[0].ID}}}); !slices.Equal(got, []store.ID{elsewhere.ID}) {
 		t.Errorf("of a resource they hold a grant on = %v", got)
 	}

@@ -143,15 +143,12 @@ func (w *where) common(q Query, column string) {
 		w.add("kind = ?", q.Kind)
 	}
 	if q.Scope != nil {
-		w.add("scope_level = ? AND scope_id = ?", q.Scope.Level, q.Scope.ID)
+		clause, args := store.InScopes("scope_level", "scope_id", *q.Scope)
+		w.add(clause, args...)
 	}
 	if len(q.Scopes) > 0 {
-		var alts []string
-		for _, sc := range q.Scopes {
-			alts = append(alts, "(scope_level = ? AND scope_id = ?)")
-			w.args = append(w.args, sc.Level, sc.ID)
-		}
-		w.clauses = append(w.clauses, "("+strings.Join(alts, " OR ")+")")
+		clause, args := store.InScopes("scope_level", "scope_id", q.Scopes...)
+		w.add(clause, args...)
 	}
 	if q.ChangeSet != "" {
 		w.is("change_set", q.ChangeSet)

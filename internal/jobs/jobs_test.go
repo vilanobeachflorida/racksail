@@ -656,6 +656,17 @@ func TestListFilters(t *testing.T) {
 		if got := ids(Filter{Scopes: []store.Scope{acct}}); !same(got, a.ID) {
 			t.Errorf("by scope = %v", got)
 		}
+		// A reseller's list names all of their accounts.
+		theirs := []store.Scope{acct}
+		for range 1500 {
+			theirs = append(theirs, store.AccountScope(store.NewID("acct")))
+		}
+		if got := ids(Filter{Scopes: theirs}); !same(got, a.ID) {
+			t.Errorf("by 1,501 scopes = %v", got)
+		}
+		if got := ids(Filter{Visible: &Visibility{Scopes: theirs, Person: store.NewID("user")}}); !same(got, a.ID) {
+			t.Errorf("the jobs of 1,501 accounts they may read = %v", got)
+		}
 		if got := ids(Filter{Actor: user}); !same(got, a.ID) {
 			t.Errorf("by the person behind the token = %v", got)
 		}

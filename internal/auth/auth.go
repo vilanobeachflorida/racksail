@@ -563,10 +563,12 @@ func (r *RoleAuthorizer) Scopes(ctx context.Context, actor *Actor, perm Permissi
 	if actor == nil {
 		return nil, false, i18n.ErrUnauthenticated.New()
 	}
+	// A reseller can have thousands of accounts.
+	seen := map[store.Scope]bool{}
 	var out []store.Scope
 	add := func(sc store.Scope) {
-		if !slices.Contains(out, sc) {
-			out = append(out, sc)
+		if !seen[sc] {
+			seen[sc], out = true, append(out, sc)
 		}
 	}
 	for _, g := range actor.Grants {

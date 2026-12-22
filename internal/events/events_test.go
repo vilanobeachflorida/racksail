@@ -223,6 +223,8 @@ func TestTimelineFilters(t *testing.T) {
 			"kind":         {Query{Kind: "dns.zone"}, []string{"dns.zone.failed"}},
 			"scope":        {Query{Scope: &acct}, []string{"web.site.password_reset", "web.site.created"}},
 			"scopes":       {Query{Scopes: []store.Scope{store.ServerScope()}}, []string{"core.panel.started", "dns.zone.failed"}},
+			"many scopes":  {Query{Scopes: append(accounts(1500), acct)}, []string{"web.site.password_reset", "web.site.created"}},
+			"none of many": {Query{Scopes: accounts(1500)}, nil},
 			"severity":     {Query{MinSeverity: SeverityNotice}, []string{"core.panel.started", "dns.zone.failed"}},
 			"change set":   {Query{ChangeSet: cs}, []string{"web.site.created"}},
 			"job":          {Query{Job: job}, []string{"web.site.created"}},
@@ -246,6 +248,15 @@ func TestTimelineFilters(t *testing.T) {
 			t.Errorf("after the last event: %v", got)
 		}
 	})
+}
+
+// accounts returns the scopes of so many accounts, as a reseller has.
+func accounts(n int) []store.Scope {
+	var out []store.Scope
+	for range n {
+		out = append(out, store.AccountScope(store.NewID("acct")))
+	}
+	return out
 }
 
 // Lists are read from the index made for them, in order, whatever else a

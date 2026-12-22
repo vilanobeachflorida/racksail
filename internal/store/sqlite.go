@@ -621,15 +621,12 @@ func listResources(ctx context.Context, q querier, reg *KindRegistry, query Quer
 		add("r.deleted_at IS NULL")
 	}
 	if query.Scope != nil {
-		add("r.scope_level = ? AND r.scope_id = ?", query.Scope.Level, query.Scope.ID)
+		clause, of := InScopes("r.scope_level", "r.scope_id", *query.Scope)
+		add(clause, of...)
 	}
 	if len(query.Scopes) > 0 {
-		var alts []string
-		for _, sc := range query.Scopes {
-			alts = append(alts, "(r.scope_level = ? AND r.scope_id = ?)")
-			args = append(args, sc.Level, sc.ID)
-		}
-		where = append(where, "("+strings.Join(alts, " OR ")+")")
+		clause, of := InScopes("r.scope_level", "r.scope_id", query.Scopes...)
+		add(clause, of...)
 	}
 	if query.Server != nil {
 		add("r.server = ?", *query.Server)
@@ -734,6 +731,26 @@ func sqlSortExpr(s sortSpec) (string, []any) {
 		return "r.id", nil
 	}
 	return "coalesce((SELECT min(v.sort_key) FROM resource_index_values v WHERE v.resource_id = r.id AND v.name = ?), '')", []any{s.field}
+}
+
+// InScopes returns the condition that keeps the rows of some owners, whose
+// level and ID are in two columns, and its arguments, for queries of the
+// panel's database. A reseller's lists name every account of theirs, and
+// SQLite refuses to compare with a thousand one after the other, so several
+// are looked up in a list. One is compared with, which leaves the rows in
+// the order of an index that starts with the two columns.
+func InScopes(level, id string, scopes ...Scope) (string, []any) {
+	var args []any
+	for _, sc := range scopes {
+		args = append(args, sc.Level, sc.ID)
+	}
+	switch len(scopes) {
+	case 0:
+		return "0", nil
+	case 1:
+		return "(" + level + " = ? AND " + id + " = ?)", args
+	}
+	return "(" + level + ", " + id + ") IN (VALUES " + strings.TrimSuffix(strings.Repeat("(?, ?), ", len(scopes)), ", ") + ")", args
 }
 
 func placeholders(n int) string {
