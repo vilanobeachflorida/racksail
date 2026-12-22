@@ -3,8 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash/crc32"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -86,13 +89,8 @@ func TestRunSnapraid(t *testing.T) {
 			if c.fix {
 				args = []string{"fix", "-d", "disk2"}
 			}
-			run, err := system.SnapraidRun("media", args)
-			if err != nil {
-				t.Fatal(err)
-			}
-			run.Path = program
 			var stdout, stderr bytes.Buffer
-			_, err = runSnapraid(run, c.fix, &stdout, &stderr)
+			_, err := runSnapraid(snapraidRunner("media", parityPlaces{snapraid: program}, &stdout, &stderr), args, &stderr)
 			var exit exitError
 			if code := 0; errors.As(err, &exit) {
 				code = exit.code
@@ -377,6 +375,177 @@ func TestRunParityNotesDamage(t *testing.T) {
 	err = runParity("media", []string{"repair"}, at, &stdout, &stderr)
 	if exit := (exitError{}); !errors.As(err, &exit) || exit.code != system.SnapraidStopped || stdout.Len() > 0 {
 		t.Errorf("a repair while a disk is rebuilt: %v, ran %q", err, stdout.String())
+	}
+}
+
+// contentFile is a content file as SnapRAID writes one: its mark, what it
+// holds and the checksum of both.
+func contentFile(body string) []byte {
+	out := append([]byte("SNAPCNT3\n\x03\x00\x00"), body...)
+	return binary.LittleEndian.AppendUint32(out, crc32.Checksum(out, crc32.MakeTable(crc32.Castagnoli)))
+}
+
+// A run whose list of the pool's files is damaged on the disk SnapRAID
+// reads it from goes on with a copy that is whole, whatever it runs. When
+// no copy is, it says what that takes, and removes none.
+func TestRunParityWithDamagedList(t *testing.T) {
+	const ok = "summary:error_file:0\nsummary:error_io:0\nsummary:error_data:0\nsummary:exit:ok\n"
+	const fixed = "summary:error:0\nsummary:error_recovered:0\nsummary:error_unrecoverable:0\nsummary:exit:ok\n"
+	whole, damaged := contentFile("disk1 disk2"), contentFile("disk1 disk2")
+	damaged[14] ^= 0x20
+	for name, c := range map[string]struct {
+		what   []string
+		copies map[string][]byte
+		link   string
+		ran    []string
+		code   int
+		left   string
+		built  bool
+	}{
+		"a sync": {
+			what: []string{"sync"}, copies: map[string][]byte{"disk1": damaged, "disk2": whole, "parity1": whole},
+			ran: []string{"sync", "sync"}, left: "disk2 parity1", built: true,
+		},
+		"a scrub with two damaged copies": {
+			what: []string{"scrub", "--plan", "8"}, copies: map[string][]byte{"disk1": damaged, "disk2": damaged[:20], "parity1": whole},
+			ran: []string{"scrub --plan 8", "scrub --plan 8"}, left: "parity1",
+		},
+		"a rebuild onto a new disk": {
+			what: []string{"fix", "-d", "disk1"}, copies: map[string][]byte{"disk2": damaged, "parity1": whole},
+			ran: []string{"fix -d disk1", "fix -d disk1"}, left: "parity1",
+		},
+		"a repair": {
+			what: []string{"repair"}, copies: map[string][]byte{"disk1": damaged, "disk2": whole, "parity1": whole},
+			ran: []string{"fix -e", "fix -e", "scrub -p bad"}, left: "disk2 parity1",
+		},
+		"nothing damaged": {
+			what: []string{"sync"}, copies: map[string][]byte{"disk1": whole, "disk2": damaged, "parity1": whole},
+			ran: []string{"sync"}, left: "disk1 disk2 parity1", built: true,
+		},
+		"a sync with no whole copy": {
+			what: []string{"sync"}, copies: map[string][]byte{"disk1": damaged, "disk2": damaged, "parity1": make([]byte, 40)},
+			ran: []string{"sync"}, code: system.SnapraidUnreadable, left: "disk1 disk2 parity1",
+		},
+		"a rebuild with no whole copy": {
+			what: []string{"fix", "-d", "disk1"}, copies: map[string][]byte{"disk2": damaged},
+			ran: []string{"fix -d disk1"}, code: system.SnapraidUnreadable, left: "disk2",
+		},
+		"a repair with no whole copy": {
+			what: []string{"repair"}, copies: map[string][]byte{"disk1": damaged},
+			ran: []string{"fix -e"}, code: system.SnapraidUnreadable, left: "disk1",
+		},
+		// A link someone put there is no copy of SnapRAID's, and what it
+		// leads to stays.
+		"a link in the place of a copy": {
+			what: []string{"sync"}, copies: map[string][]byte{"disk2": whole}, link: "disk1",
+			ran: []string{"sync", "sync"}, left: "disk2", built: true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, dir := t.TempDir(), t.TempDir()
+			at := parityPlaces{snapraid: filepath.Join(dir, "snapraid"), config: filepath.Join(dir, "conf"), rebuild: filepath.Join(dir, "none"), notes: dir, root: root}
+			content := func(disk string) string { return "/mnt/racksail/media." + disk + "/.snapraid.content" }
+			config := system.SnapraidConfig{Pool: "media", Parity: []string{"/mnt/racksail/media.parity1/snapraid.parity"}}
+			// It reads the first list there is, and only one that is whole.
+			script := "#!/bin/sh\necho \"$@\"\nfor f in"
+			for _, disk := range []string{"disk1", "disk2", "parity1"} {
+				if err := os.MkdirAll(filepath.Dir(filepath.Join(root, content(disk))), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				config.Content = append(config.Content, content(disk))
+				if disk != "parity1" {
+					config.Data = append(config.Data, system.SnapraidData{Name: disk, Dir: "/mnt/racksail/media." + disk})
+				}
+				if data, ok := c.copies[disk]; ok {
+					if err := os.WriteFile(filepath.Join(root, content(disk)), data, 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				script += " '" + filepath.Join(root, content(disk)) + "'"
+			}
+			elsewhere := filepath.Join(dir, "elsewhere")
+			if c.link != "" {
+				if err := errors.Join(os.WriteFile(elsewhere, damaged, 0o600), os.Symlink(elsewhere, filepath.Join(root, content(c.link)))); err != nil {
+					t.Fatal(err)
+				}
+			}
+			good := filepath.Join(dir, "good")
+			script += "; do\n  [ -e \"$f\" ] || continue\n  cmp -s \"$f\" '" + good + "' && break\n" +
+				"  echo \"msg:fatal: CRC mismatch in '$f'\" >&2\n  echo \"CRC mismatch in '$f'\" >&2\n  exit 1\ndone\n" +
+				"case \"$*\" in *fix*) printf '" + strings.ReplaceAll(fixed, "\n", `\n`) + "' >&2 ;; *) printf '" + strings.ReplaceAll(ok, "\n", `\n`) + "' >&2 ;; esac\n"
+			rendered, err := config.Render()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := errors.Join(os.WriteFile(at.config, rendered, 0o600), os.WriteFile(good, whole, 0o600), os.WriteFile(at.snapraid, []byte(script), 0o700),
+				os.WriteFile(filepath.Join(dir, system.SnapraidBuildNote), nil, 0o600)); err != nil {
+				t.Fatal(err)
+			}
+
+			var stdout, stderr bytes.Buffer
+			err = runParity("media", c.what, at, &stdout, &stderr)
+			var exit exitError
+			if errors.As(err, &exit); exit.code != c.code || (err != nil) != (c.code != 0) {
+				t.Errorf("ended with %v, want %d:\n%s", err, c.code, stderr.String())
+			}
+			var ran []string
+			for line := range strings.Lines(stdout.String()) {
+				ran = append(ran, strings.TrimPrefix(strings.TrimSpace(line), "--conf /etc/snapraid/racksail-media.conf --log >&2 "))
+			}
+			if !slices.Equal(ran, c.ran) {
+				t.Errorf("ran snapraid %q, want %q", ran, c.ran)
+			}
+			var left []string
+			for _, disk := range []string{"disk1", "disk2", "parity1"} {
+				if _, err := os.Lstat(filepath.Join(root, content(disk))); err == nil {
+					left = append(left, disk)
+				}
+			}
+			if got := strings.Join(left, " "); got != c.left {
+				t.Errorf("left the lists of %s, want %s", got, c.left)
+			}
+			if _, err := os.Stat(elsewhere); c.link != "" && err != nil {
+				t.Error("removed what the link led to")
+			}
+			if said := strings.Contains(stderr.String(), "Build it from scratch on the pool's page.\n"); said != (c.code == system.SnapraidUnreadable) {
+				t.Errorf("said:\n%s", stderr.String())
+			}
+			// Only a sync that came to its end built the parity.
+			if _, err := os.Stat(filepath.Join(dir, system.SnapraidBuildNote)); (err != nil) != c.built {
+				t.Errorf("the note that the parity is being built: %v", err)
+			}
+		})
+	}
+}
+
+// A sync that stops or fails leaves the parity to be built by the next one.
+func TestSyncLeavesParityBuilding(t *testing.T) {
+	const ok = "summary:error_file:0\nsummary:error_io:0\nsummary:error_data:0\nsummary:exit:ok\n"
+	for name, c := range map[string]struct {
+		log   string
+		exit  int
+		built bool
+	}{
+		"came to its end":        {ok, 0, true},
+		"left out a changed one": {"error:1:disk1:a.part: Unexpected attribute change\n" + ok, 1, true},
+		"told to stop":           {"sigint:6897: SIGINT received\n" + ok, 0, false},
+		"failed":                 {"Error opening the parity file\n", 1, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			notes := t.TempDir()
+			note := filepath.Join(notes, system.SnapraidBuildNote)
+			if err := os.WriteFile(note, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			at := parityPlaces{snapraid: fakeSnapraid(t, map[string]string{"sync": c.log}, map[string]int{"sync": c.exit}), rebuild: filepath.Join(notes, "none"), notes: notes}
+			err := runParity("media", []string{"sync"}, at, io.Discard, io.Discard)
+			if (err == nil) != c.built {
+				t.Errorf("ended with %v", err)
+			}
+			if _, err := os.Stat(note); errors.Is(err, fs.ErrNotExist) != c.built {
+				t.Errorf("the note that the parity is being built: %v", err)
+			}
+		})
 	}
 }
 

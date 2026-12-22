@@ -3,6 +3,7 @@ package system
 import (
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -101,6 +102,43 @@ func TestReadSnapraidLog(t *testing.T) {
 }
 
 // A run that goes wrong in many places says so in a few hundred lines.
+// What SnapRAID 12.4 says of a list it can't read is told from what it says
+// of one it can't write, or that isn't there, which it goes on without.
+func TestReadSnapraidLogUnreadable(t *testing.T) {
+	const file = "/mnt/racksail/media.disk1/.snapraid.content"
+	for _, line := range []string{
+		"Error decoding '" + file + "' at offset 8412\n",
+		"CRC mismatch in '" + file + "'\nThe content file is damaged! Please use an alternate copy.\n",
+		"Error reading the CRC in '" + file + "' at offset 97\nThis content file is damaged! Use an alternate copy.\n",
+		"Unexpected end of content file '" + file + "' at offset 4096\nThis content file is truncated. Please use an alternate copy.\n",
+		"Error reading the content file '" + file + "' at offset 65536\n",
+		"From SnapRAID v9.0 the text content file is not supported anymore.\n",
+	} {
+		for _, log := range []string{line, "msg:fatal: " + line} {
+			var said strings.Builder
+			got, err := ReadSnapraidLog(strings.NewReader("content:"+file+"\nmsg:progress: Loading state from "+file+"...\n"+log), &said)
+			if err != nil || !got.Unreadable || got.Finished {
+				t.Errorf("%q: %+v, %v", log, got, err)
+			}
+			if log == line && said.String() != line {
+				t.Errorf("said %q of %q", said.String(), line)
+			}
+		}
+	}
+	for _, log := range []string{
+		"No content file found. Assuming empty.\n",
+		"WARNING! Content file '" + file + "' not found, attempting with another copy...\n",
+		"WARNING! Content files '" + file + "' and '/mnt/racksail/media.disk2/.snapraid.content' have a different size!\nLikely one of the two is broken!\n",
+		"summary:error_data:0\nmsg:fatal: Error writing the content file '" + file + ".tmp' (in flush before crc). No space left on device.\n",
+		"DANGER! Wrong file CRC in '" + file + ".tmp'\n",
+		"error:3:disk1:CRC mismatch in 'a': Data error at position 0, diff bits 60/128\n",
+	} {
+		if got, err := ReadSnapraidLog(strings.NewReader(log), io.Discard); err != nil || got.Unreadable {
+			t.Errorf("%q: %+v, %v", log, got, err)
+		}
+	}
+}
+
 func TestReadSnapraidLogKeepsItShort(t *testing.T) {
 	var log strings.Builder
 	for i := range 5000 {

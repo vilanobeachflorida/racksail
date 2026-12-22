@@ -36,6 +36,9 @@ func newParityRunCommand() *cobra.Command {
 			fmt.Sprintf("being rebuilt, a sync, a scrub or a repair ends with %d at once: a sync would give up the parity of the files not rebuilt yet. ", system.SnapraidStopped) +
 			fmt.Sprintf("A rebuild or a repair that came to its end without rebuilding or repairing all ends with %d: SnapRAID renamed the files it couldn't give back. ", system.SnapraidPartial) +
 			fmt.Sprintf("A sync whose parity disks have no room for the parity of all the files ends with %d. ", system.SnapraidNoRoom) +
+			"When SnapRAID's list of the pool's files, of which every disk of the pool keeps a copy, is damaged on the disk it reads it from, " +
+			"the command removes that copy and runs SnapRAID again with one that is whole, from which SnapRAID writes the others anew. " +
+			fmt.Sprintf("When no copy can be read, it removes none and ends with %d: the parity gives nothing back until it is built from scratch. ", system.SnapraidUnreadable) +
 			"With --lock it first takes the pool's lock, which the pool's other runs and its mover take in turn, waiting for the one that holds it.",
 		Example: "  racksail parity-run --lock media -- sync",
 		Args:    cobra.MinimumNArgs(2),
@@ -53,7 +56,7 @@ func newParityRunCommand() *cobra.Command {
 				}
 				defer unlock()
 			}
-			at := parityPlaces{snapraid: run.Path, rebuild: system.SnapraidRebuildPath(pool), notes: system.SnapraidNotesDir(pool)}
+			at := parityPlaces{snapraid: run.Path, config: system.SnapraidConfigPath(pool), rebuild: system.SnapraidRebuildPath(pool), notes: system.SnapraidNotesDir(pool)}
 			return runParity(pool, what, at, cmd.OutOrStdout(), stderr)
 		},
 	}
@@ -70,10 +73,12 @@ func parityCommand(pool string, what []string) (system.Command, error) {
 	return system.SnapraidRun(pool, what)
 }
 
-// parityPlaces are where a run finds SnapRAID, the agent's note of the
-// pool's disks being rebuilt, and the directory it notes what it found in.
+// parityPlaces are where a run finds SnapRAID and the pool's configuration
+// of it, the agent's note of the pool's disks being rebuilt, and the
+// directory it notes what it found in. The paths the configuration names
+// are below root, which only tests set.
 type parityPlaces struct {
-	snapraid, rebuild, notes string
+	snapraid, config, rebuild, notes, root string
 }
 
 // runParity runs what a pool's service asked for.
@@ -89,19 +94,17 @@ func runParity(pool string, what []string, at parityPlaces, stdout, stderr io.Wr
 			return exitError{code: system.SnapraidStopped}
 		}
 	}
-	runner := snapraidRunner(pool, at.snapraid, stdout, stderr)
+	runner := snapraidRunner(pool, at, stdout, stderr)
 	notes := notesDir{dir: at.notes, log: stderr}
 	if repair {
 		return repairPool(runner, notes, stderr, time.Now)
 	}
-	run, err := system.SnapraidRun(pool, what)
-	if err != nil {
-		return err
-	}
-	run.Path = at.snapraid
-	said, err := runSnapraid(run, fix, stdout, stderr)
+	said, err := runSnapraid(runner, what, stderr)
 	if !fix && !said.Stopped && said.Bad() > 0 {
 		noteDamage(runner, notes, said.Bad(), stderr, time.Now())
+	}
+	if what[0] == "sync" && err == nil {
+		notes.remove(system.SnapraidBuildNote)
 	}
 	return err
 }
@@ -155,13 +158,17 @@ func readRebuild(file string) ([]string, error) {
 // runSnapraid runs a sync, a scrub or a fix to its end, and tells what
 // its log said. Stopping the service tells SnapRAID as well, which saves
 // what it did before it ends, so nothing here kills it or leaves before it.
-func runSnapraid(c system.Command, fix bool, stdout, stderr io.Writer) (system.SnapraidLog, error) {
-	said, code, err := execSnapraid(c, stdout, stderr)
+func runSnapraid(run system.SnapraidRunner, what []string, stderr io.Writer) (system.SnapraidLog, error) {
+	fix := what[0] == "fix"
+	said, code, err := run(what)
 	if err != nil {
 		return said, err
 	}
 	failed := code != 0
 	switch {
+	case failed && said.Unreadable:
+		fmt.Fprintln(stderr, unreadableList)
+		return said, exitError{code: system.SnapraidUnreadable}
 	case fix && said.Stopped:
 		// A fix that is told to stop ends well, as if it had rebuilt all.
 		fmt.Fprintln(stderr, "The rebuild stopped before its end. The next one goes on with what isn't rebuilt yet.")
@@ -187,6 +194,11 @@ func runSnapraid(c system.Command, fix bool, stdout, stderr io.Writer) (system.S
 	}
 	return said, nil
 }
+
+// unreadableList says what it takes when SnapRAID can't read its list of
+// the pool's files on any disk.
+const unreadableList = "SnapRAID can't read its list of the pool's files on any of the pool's disks, so the parity can't be used or brought up to date. " +
+	"Build it from scratch on the pool's page."
 
 // execSnapraid runs SnapRAID to its end, passing on its output and what is
 // worth keeping of its log, and tells what the log said and the exit
@@ -214,17 +226,46 @@ func execSnapraid(c system.Command, stdout, stderr io.Writer) (system.SnapraidLo
 	return said, 0, readErr
 }
 
-// snapraidRunner runs SnapRAID on a pool for the steps of a repair and the
-// check after a run, as execSnapraid does, from the program given.
-func snapraidRunner(pool, program string, stdout, stderr io.Writer) system.SnapraidRunner {
-	return func(args []string) (system.SnapraidLog, int, error) {
+// snapraidRunner runs SnapRAID on a pool as execSnapraid does, and goes on
+// with another copy of SnapRAID's list of the pool's files when the one it
+// reads is damaged.
+func snapraidRunner(pool string, at parityPlaces, stdout, stderr io.Writer) system.SnapraidRunner {
+	run := func(args []string) (system.SnapraidLog, int, error) {
 		c, err := system.SnapraidRun(pool, args)
 		if err != nil {
 			return system.SnapraidLog{}, 0, err
 		}
-		c.Path = program
+		c.Path = at.snapraid
 		return execSnapraid(c, stdout, stderr)
 	}
+	return system.OnWholeContent(run, func() (int, bool, error) {
+		data, err := os.ReadFile(at.config)
+		if err != nil {
+			return 0, false, err
+		}
+		config, err := system.ParseSnapraidConfig(pool, data)
+		if err != nil {
+			return 0, false, err
+		}
+		whole := func(file string) (bool, error) { return wholeContent(filepath.Join(at.root, file)) }
+		remove := func(file string) error { return os.Remove(filepath.Join(at.root, file)) }
+		return system.SkipDamagedContent(config.Content, whole, remove, stderr)
+	}, stderr)
+}
+
+// wholeContent reads one of a pool's content files, which is at the top of
+// one of its disks, and reports whether it is as SnapRAID wrote it. A link
+// or anything else that isn't a file is none.
+func wholeContent(file string) (bool, error) {
+	f, err := os.OpenFile(file, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
+		return false, err
+	}
+	return system.SnapraidContentWhole(f)
 }
 
 // noteDamage checks which files hold the blocks a sync or a scrub marked
@@ -247,8 +288,15 @@ func noteDamage(run system.SnapraidRunner, notes notesDir, bad int, stderr io.Wr
 // and which files are still damaged. It ends as a rebuild does: with
 // SnapraidStopped when told to stop, which the next repair goes on from,
 // and with SnapraidPartial when it came to its end without repairing all.
+// One that can't read SnapRAID's list of the pool's files ends with
+// SnapraidUnreadable, as any other run does.
 func repairPool(run system.SnapraidRunner, notes notesDir, stderr io.Writer, now func() time.Time) error {
-	rep, damage, err := system.RepairSnapraid(run, now)
+	unreadable := false
+	rep, damage, err := system.RepairSnapraid(func(args []string) (system.SnapraidLog, int, error) {
+		said, code, err := run(args)
+		unreadable = unreadable || said.Unreadable
+		return said, code, err
+	}, now)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 	}
@@ -257,6 +305,9 @@ func repairPool(run system.SnapraidRunner, notes notesDir, stderr io.Writer, now
 		notes.write(system.SnapraidDamageNote, *damage)
 	}
 	switch {
+	case unreadable:
+		fmt.Fprintln(stderr, unreadableList)
+		return exitError{code: system.SnapraidUnreadable}
 	case rep.Stopped:
 		fmt.Fprintln(stderr, "The repair stopped before its end. The next one goes on with what isn't repaired yet.")
 	case rep.Failed != "":
@@ -293,6 +344,13 @@ func (n notesDir) write(name string, note any) {
 	}
 	if err != nil {
 		fmt.Fprintf(n.log, "Couldn't note what the run found for the panel: %v\n", err)
+	}
+}
+
+// remove takes a note away, if it is there.
+func (n notesDir) remove(name string) {
+	if err := os.Remove(filepath.Join(n.dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		fmt.Fprintf(n.log, "Couldn't tell the panel that the parity is built: %v\n", err)
 	}
 }
 

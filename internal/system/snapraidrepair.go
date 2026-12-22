@@ -205,6 +205,8 @@ func RepairSnapraid(run SnapraidRunner, now func() time.Time) (SnapraidRepair, *
 	}
 	rep.Fixed, rep.Recovered, rep.Unrecoverable = fix.Fixed, fix.Recovered, fix.Lost
 	switch {
+	case fix.Unreadable:
+		return end("SnapRAID can't read its list of the pool's files on any of the pool's disks", nil)
 	case fix.Stopped:
 		rep.Stopped = true
 		return end("", nil)

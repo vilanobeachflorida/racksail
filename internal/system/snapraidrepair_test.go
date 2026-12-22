@@ -168,6 +168,9 @@ func TestRepairSnapraid(t *testing.T) {
 		"the fix not coming to its end": {
 			logs: map[string]string{"fix -e": "msg:fatal: Error opening the parity file\n"}, ran: []string{"fix -e"}, exit: 1, failed: true,
 		},
+		"SnapRAID not reading its list": {
+			logs: map[string]string{"fix -e": "CRC mismatch in '/mnt/racksail/media.disk1/.snapraid.content'\n"}, ran: []string{"fix -e"}, exit: 1, failed: true,
+		},
 		"SnapRAID not starting": {
 			errs: map[string]error{"fix -e": errors.New("no snapraid")}, ran: []string{"fix -e"}, exit: 1, failed: true,
 		},

@@ -67,6 +67,9 @@ type SnapraidLog struct {
 	// which it renamed with .unrecoverable added to their names, and
 	// Damaged those a check that reads no parity found damaged.
 	Recovered, Lost, Damaged SnapraidFiles
+	// Unreadable says SnapRAID couldn't read the content file it began
+	// with, so it did nothing.
+	Unreadable bool
 }
 
 // Bad reports how many blocks a sync or a scrub marked bad.
@@ -96,6 +99,11 @@ const SnapraidNoRoom = 73
 // snapraidMissing is what SnapRAID says when the parity disks have no room
 // for the parity of all the files.
 var snapraidMissing = lazyregexp.New(`Failed to allocate all the required parity space\. You miss ([0-9]+) bytes`)
+
+// snapraidUnreadable is what SnapRAID says of a content file it can't read:
+// one that is damaged, cut short, on a disk that fails reading it, or that
+// doesn't begin as SnapRAID's do, as one of zeros after a power cut.
+var snapraidUnreadable = lazyregexp.New(`^(?:msg:fatal: )?(?:Error decoding '|CRC mismatch in '|Error reading the CRC in '|(?:Unexpected end of|Error reading the) content file '|From SnapRAID v9\.0 the text content file is not supported)`)
 
 // OnlyChanges reports whether all that went wrong is that files changed or
 // went while SnapRAID ran. It ends with an error then too, but on a pool in
@@ -165,6 +173,7 @@ func ReadSnapraidLog(r io.Reader, w io.Writer) (SnapraidLog, error) {
 		if m := snapraidMissing.FindStringSubmatch(line); m != nil {
 			l.MissingParity, _ = strconv.ParseInt(m[1], 10, 64)
 		}
+		l.Unreadable = l.Unreadable || snapraidUnreadable.MatchString(line)
 		switch {
 		case line == "summary:error_io:0":
 			disks = true
