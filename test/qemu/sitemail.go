@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -97,17 +98,21 @@ func checkSiteMail(ctx context.Context, s SSH, panel, passwordFile string, timeo
 	if err := siteSends(ctx, s, p, site, token, every); err != nil {
 		return errors.Join(err, siteMailLogs(ctx, s))
 	}
+	if err := shellSends(ctx, s, token, every); err != nil {
+		return errors.Join(err, siteMailLogs(ctx, s))
+	}
 	if err := siteSendsWithPostfixDown(ctx, s, p, site, token, every); err != nil {
 		return errors.Join(err, siteMailLogs(ctx, s))
 	}
-	log.Print("the site's mail went out as its account's, and what can't go out failed at once")
+	log.Print("the site's and the shell's mail went out as their account's, and what can't go out failed at once")
 	return nil
 }
 
-// siteToSendFrom turns mail and web hosting on, opens the accounts with
-// their domains and the mailbox, and makes the site, whose ID it returns.
+// siteToSendFrom turns mail, web hosting and shells on, opens the accounts
+// with their domains and the mailbox, makes the site, whose ID it returns,
+// and gives the first account a shell.
 func (p *session) siteToSendFrom(ctx context.Context, every time.Duration) (string, error) {
-	if err := p.turnOnAll(ctx, []string{"network", "web", "mail"}, every); err != nil {
+	if err := p.turnOnAll(ctx, []string{"network", "web", "mail", "files"}, every); err != nil {
 		return "", err
 	}
 	scopes := map[string]map[string]string{}
@@ -146,6 +151,10 @@ func (p *session) siteToSendFrom(ctx context.Context, every time.Duration) (stri
 	if err := p.applied(ctx, set, every); err != nil {
 		return "", fmt.Errorf("making the site: %w", err)
 	}
+	// The shell the panel's terminal opens, which SSH sign-ins join too.
+	if err := p.change(ctx, "/files/shells", map[string]any{"scope": scopes[siteMailAccount], "spec": map[string]any{}}, every); err != nil {
+		return "", fmt.Errorf("giving %s a shell: %w", siteMailAccount, err)
+	}
 	return id, nil
 }
 
@@ -159,15 +168,74 @@ func (p *session) runPHP(ctx context.Context, site, code string, out any, every 
 	if err := p.act(ctx, "/web/sites/"+site+"/actions/run", map[string]any{"tool": "php", "args": []string{"-r", code}}, &ran, every); err != nil {
 		return "", fmt.Errorf("running PHP in the site: %w", err)
 	}
-	for line := range strings.Lines(ran.Output) {
-		if result, ok := strings.CutPrefix(strings.TrimSpace(line), "RESULT "); ok {
-			if err := json.Unmarshal([]byte(result), out); err != nil {
-				return ran.Output, fmt.Errorf("PHP printed %q: %w", result, err)
-			}
-			return ran.Output, nil
-		}
+	if found, err := readResult(ran.Output, out); found {
+		return ran.Output, err
 	}
 	return ran.Output, fmt.Errorf("PHP ended with %d, and printed%s", ran.ExitCode, quote(strings.Split(strings.TrimSpace(ran.Output), "\n")))
+}
+
+// readResult reads the line PHP printed that starts with RESULT into out,
+// and reports whether there was one.
+func readResult(output string, out any) (bool, error) {
+	for line := range strings.Lines(output) {
+		if result, ok := strings.CutPrefix(strings.TrimSpace(line), "RESULT "); ok {
+			if err := json.Unmarshal([]byte(result), out); err != nil {
+				return true, fmt.Errorf("PHP printed %q: %w", result, err)
+			}
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// shellMailScript is what PHP runs in the account's shell, with the run's
+// token for %[1]s: mail() to the account's mailbox.
+const shellMailScript = `<?php
+$ok = mail("` + siteMailbox + `", "shell-mail() %[1]s", "Sent with mail() in the account's shell.\n");
+echo "RESULT ", json_encode(["mail" => $ok]), "\n";
+`
+
+// shellSends has the account's shell send, as an SSH sign-in to its shell
+// login would: with mail() in PHP, and with the sendmail first on its
+// path, whose messages must arrive as the site's do; and with Postfix's
+// own sendmail, which must fail at once.
+func shellSends(ctx context.Context, s SSH, token string, every time.Duration) error {
+	out, _, err := inShell(ctx, s, "php", fmt.Sprintf(shellMailScript, token))
+	var r struct{ Mail bool }
+	found, readErr := readResult(string(out), &r)
+	if err == nil && readErr == nil && !found {
+		readErr = errors.New("PHP printed no result")
+	}
+	switch {
+	case err != nil || readErr != nil:
+		return fmt.Errorf("running PHP in %s's shell: %w, and it printed%s", siteMailAccount, errors.Join(err, readErr), quote(strings.Split(strings.TrimSpace(string(out)), "\n")))
+	case !r.Mail:
+		return fmt.Errorf("mail() in %s's shell didn't send, and PHP printed%s", siteMailAccount, quote(strings.Split(strings.TrimSpace(string(out)), "\n")))
+	}
+	message := "To: " + siteMailbox + "\nSubject: shell-sendmail " + token + "\n\nSent with the sendmail in the shell's path.\n"
+	if out, _, err := inShell(ctx, s, "sendmail -t -i", message); err != nil {
+		return fmt.Errorf("the sendmail in %s's shell: %w: %s", siteMailAccount, err, bytes.TrimSpace(out))
+	}
+	out, took, err := inShell(ctx, s, "timeout 30 /usr/sbin/sendmail -t -i", "")
+	if err == nil || took > siteMailWithin {
+		return fmt.Errorf("the sendmail of Postfix's own in %s's shell ended after %.1f seconds (%v): %s", siteMailAccount, took.Seconds(), err, bytes.TrimSpace(out))
+	}
+	for _, subject := range []string{"shell-mail() " + token, "shell-sendmail " + token} {
+		if err := delivered(ctx, s, subject, every); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// inShell runs a command in the account's shell, with input on its input,
+// as an SSH sign-in to the shell's login does, and returns what it printed
+// and how long it took.
+func inShell(ctx context.Context, s SSH, command, input string) ([]byte, time.Duration, error) {
+	start := time.Now()
+	out, err := s.Run(ctx, "printf %s '"+base64.StdEncoding.EncodeToString([]byte(input))+"' | base64 -d | sudo -n -u "+siteMailAccount+
+		" env SSH_ORIGINAL_COMMAND='"+command+"' racksail shell join "+siteMailAccount)
+	return out, time.Since(start), err
 }
 
 // siteSends has the site send, once Postfix and Rspamd take mail, and
@@ -267,8 +335,9 @@ func delivered(ctx context.Context, s SSH, subject string, every time.Duration) 
 var messageFile = regexp.MustCompile(`/[0-9]+\.$`)
 
 // spoolFiles are the files of messages in the mailboxes whose text has
-// what is given, which is letters, digits, spaces and parentheses, and
-// what else looking for them said, such as sudo refusing.
+// what is given, which is letters, digits, spaces, hyphens and
+// parentheses, and what else looking for them said, such as sudo
+// refusing.
 func spoolFiles(ctx context.Context, s SSH, text string) (files []string, said string, err error) {
 	// grep also ends with 1 when it finds nothing, and with 2 when a file
 	// went while it looked, as Cyrus's own files do.

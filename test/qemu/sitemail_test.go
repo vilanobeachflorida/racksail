@@ -69,6 +69,9 @@ func (p *siteMailPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		p.did = append(p.did, strings.TrimPrefix(what, "POST ")+" "+text(body))
 		fmt.Fprint(w, `{"id":"chg_mail","state":"applied"}`)
+	case what == "POST /files/shells":
+		p.did = append(p.did, "shell "+text(body))
+		fmt.Fprint(w, `{"id":"chg_shell","state":"applied"}`)
 	case what == "POST /web/sites":
 		p.did = append(p.did, "site "+text(body))
 		fmt.Fprint(w, `{"id":"chg_site","state":"applied","changes":[{"op":"create","kind":"web.site","id":"site_1"}]}`)
@@ -107,10 +110,22 @@ func (p *siteMailPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // siteMailSudo stands in for the server's sudo: Cyrus's spool has the
-// messages $DELIVERED names, with the headers in $HEADERS, and systemctl
-// notes what it was asked in $STATE.
+// messages $DELIVERED names, with the headers in $HEADERS, systemctl notes
+// what it was asked in $STATE, and in the account's shell PHP prints
+// $SHELL_PHP, the sendmail in its path ends with $SHELL_SENDMAIL and
+// Postfix's with $SHELL_POSTFIX.
 const siteMailSudo = `#!/bin/sh
 case "$*" in
+"-n -u acme env SSH_ORIGINAL_COMMAND="*" racksail shell join acme")
+	cat >/dev/null
+	case "${5#SSH_ORIGINAL_COMMAND=}" in
+	php) printf '%s\n' "$SHELL_PHP" ;;
+	"sendmail -t -i") exit "$SHELL_SENDMAIL" ;;
+	"timeout 30 /usr/sbin/sendmail -t -i")
+		echo "sendmail: fatal: chdir /var/spool/postfix: No such file or directory"
+		exit "$SHELL_POSTFIX" ;;
+	*) echo "bash: $5: command not found" >&2; exit 127 ;;
+	esac ;;
 "-n racksail console reset-password admin")
 	printf 'Open this link to choose a new password for admin:\n\n  https://10.0.2.15:8443/activate#rsi_once\n' ;;
 "-n grep -rlsF -- "*" /var/spool/cyrus/mail")
@@ -134,7 +149,16 @@ func TestCheckSiteMail(t *testing.T) {
 	good.Postfix.Exit, good.Postfix.Seconds, good.Postfix.Said = 75, 0.02, "sendmail: fatal: chdir /var/spool/postfix: No such file or directory"
 	const tagged = "Return-Path: <acme@mail.example.net>\r\nX-Racksail-Account: acme\r\nSubject: mail() token\r\n\r\n"
 	const down = "sendmail: nothing was sent: Postfix isn't taking mail; try again later\nRESULT {\"mail\":false,\"seconds\":0.05}\n"
-	check := func(p *siteMailPanel, delivered, headers string, timeout time.Duration) (string, error) {
+	shell := map[string]string{"SHELL_PHP": `RESULT {"mail":true}`, "SHELL_SENDMAIL": "0", "SHELL_POSTFIX": "75"}
+	check := func(p *siteMailPanel, delivered, headers string, timeout time.Duration, change ...map[string]string) (string, error) {
+		for k, v := range shell {
+			t.Setenv(k, v)
+		}
+		for _, c := range change {
+			for k, v := range c {
+				t.Setenv(k, v)
+			}
+		}
 		state := filepath.Join(t.TempDir(), "systemctl")
 		t.Setenv("DELIVERED", delivered)
 		t.Setenv("HEADERS", headers)
@@ -151,18 +175,20 @@ func TestCheckSiteMail(t *testing.T) {
 		return strings.TrimSpace(string(asked)), err
 	}
 
+	const all = "mail() sendmail shell-mail() shell-sendmail"
 	p := &siteMailPanel{sent: good, busy: 2}
-	asked, err := check(p, "mail() sendmail", tagged, time.Minute)
+	asked, err := check(p, all, tagged, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
-		"turn on network", "turn on web", "turn on mail",
+		"turn on network", "turn on web", "turn on mail", "turn on files",
 		`open {"name":"Acme","slug":"acme"}`, `open {"name":"Beta","slug":"beta"}`,
 		`/mail/domains {"scope":{"id":"acct_acme","level":"account"},"spec":{"name":"acme.example"}}`,
 		`/mail/domains {"scope":{"id":"acct_beta","level":"account"},"spec":{"name":"beta.example"}}`,
 		`/mail/mailboxes {"password":"given","scope":{"id":"acct_acme","level":"account"},"spec":{"address":"jo@acme.example","name":"Jo"}}`,
 		`site {"scope":{"id":"acct_acme","level":"account"},"spec":{"name":"mailer","stack":"php"}}`,
+		`shell {"scope":{"id":"acct_acme","level":"account"},"spec":{}}`,
 		"send while busy", "send while busy", "send", "send with Postfix stopped",
 	}
 	if !slices.Equal(p.did, want) {
@@ -185,27 +211,33 @@ func TestCheckSiteMail(t *testing.T) {
 		panel              *siteMailPanel
 		delivered, headers string
 		want               string
+		shell              map[string]string
 	}{
-		{"mail() that fails", &siteMailPanel{sent: siteMailResult{Postfix: good.Postfix}}, "mail() sendmail", tagged, "mail() didn't send"},
-		{"sendmail that fails", &siteMailPanel{sent: failing}, "mail() sendmail", tagged, "the sendmail in the site's path ended with 67: sendmail: nothing was sent: user 20001 has no name on this server"},
-		{"a busy server", &siteMailPanel{sent: good, busy: 5}, "mail() sendmail", tagged, "the sendmail in the site's path ended with 75"},
-		{"a forged sender", &siteMailPanel{sent: forged}, "mail() sendmail", tagged, "mail() sent a message from beta.example, another account's domain"},
-		{"a forged sender let through", &siteMailPanel{sent: good}, "mail() sendmail forged", tagged, "the message from another account's domain arrived"},
-		{"Postfix's sendmail sending", &siteMailPanel{sent: postfix}, "mail() sendmail", tagged, "the sendmail of Postfix's own ended with 0"},
-		{"Postfix's sendmail hanging", &siteMailPanel{sent: slow}, "mail() sendmail", tagged, "after 75.0 seconds"},
-		{"a message without its account", &siteMailPanel{sent: good}, "mail() sendmail", "Subject: mail() token\r\n\r\n", `the message "mail() `},
-		{"a message naming its user still", &siteMailPanel{sent: good}, "mail() sendmail", tagged + "X-Racksail-Uid: 20001\r\n", "arrived with the headers"},
-		{"a message that never arrives", &siteMailPanel{sent: good}, "mail()", tagged, `the message "sendmail `},
-		{"a spool sudo won't read", &siteMailPanel{sent: good}, "sudo", tagged, `didn't arrive, and looking for it said: sudo: a password is required: context deadline exceeded`},
-		{"mail() with Postfix stopped", &siteMailPanel{sent: good, down: "RESULT {\"mail\":true,\"seconds\":0.1}\n"}, "mail() sendmail", tagged, "with Postfix stopped, mail() returned true"},
-		{"mail() waiting with Postfix stopped", &siteMailPanel{sent: good, down: "sendmail: nothing was sent: Postfix isn't taking mail; try again later\nRESULT {\"mail\":false,\"seconds\":31}\n"}, "mail() sendmail", tagged, "after 31.0 seconds"},
-		{"PHP that prints nothing", &siteMailPanel{sent: good, down: "PHP Parse error: syntax error\n"}, "mail() sendmail", tagged, "PHP ended with 0, and printed: PHP Parse error: syntax error"},
+		{"mail() that fails", &siteMailPanel{sent: siteMailResult{Postfix: good.Postfix}}, all, tagged, "mail() didn't send", nil},
+		{"sendmail that fails", &siteMailPanel{sent: failing}, all, tagged, "the sendmail in the site's path ended with 67: sendmail: nothing was sent: user 20001 has no name on this server", nil},
+		{"a busy server", &siteMailPanel{sent: good, busy: 5}, all, tagged, "the sendmail in the site's path ended with 75", nil},
+		{"a forged sender", &siteMailPanel{sent: forged}, all, tagged, "mail() sent a message from beta.example, another account's domain", nil},
+		{"a forged sender let through", &siteMailPanel{sent: good}, all + " forged", tagged, "the message from another account's domain arrived", nil},
+		{"Postfix's sendmail sending", &siteMailPanel{sent: postfix}, all, tagged, "the sendmail of Postfix's own ended with 0", nil},
+		{"Postfix's sendmail hanging", &siteMailPanel{sent: slow}, all, tagged, "after 75.0 seconds", nil},
+		{"a message without its account", &siteMailPanel{sent: good}, all, "Subject: mail() token\r\n\r\n", `the message "mail() `, nil},
+		{"a message naming its user still", &siteMailPanel{sent: good}, "mail() sendmail", tagged + "X-Racksail-Uid: 20001\r\n", "arrived with the headers", nil},
+		{"a message that never arrives", &siteMailPanel{sent: good}, "mail()", tagged, `the message "sendmail `, nil},
+		{"a spool sudo won't read", &siteMailPanel{sent: good}, "sudo", tagged, `didn't arrive, and looking for it said: sudo: a password is required: context deadline exceeded`, nil},
+		{"mail() with Postfix stopped", &siteMailPanel{sent: good, down: "RESULT {\"mail\":true,\"seconds\":0.1}\n"}, all, tagged, "with Postfix stopped, mail() returned true", nil},
+		{"mail() waiting with Postfix stopped", &siteMailPanel{sent: good, down: "sendmail: nothing was sent: Postfix isn't taking mail; try again later\nRESULT {\"mail\":false,\"seconds\":31}\n"}, all, tagged, "after 31.0 seconds", nil},
+		{"PHP that prints nothing", &siteMailPanel{sent: good, down: "PHP Parse error: syntax error\n"}, all, tagged, "PHP ended with 0, and printed: PHP Parse error: syntax error", nil},
+		{"mail() in the shell that fails", &siteMailPanel{sent: good}, all, tagged, "mail() in acme's shell didn't send", map[string]string{"SHELL_PHP": `RESULT {"mail":false}`}},
+		{"a shell without PHP", &siteMailPanel{sent: good}, all, tagged, "running PHP in acme's shell: PHP printed no result, and it printed: bash: php: command not found", map[string]string{"SHELL_PHP": "bash: php: command not found"}},
+		{"sendmail in the shell that fails", &siteMailPanel{sent: good}, all, tagged, "the sendmail in acme's shell: exit status 69", map[string]string{"SHELL_SENDMAIL": "69"}},
+		{"Postfix's sendmail in the shell sending", &siteMailPanel{sent: good}, all, tagged, "the sendmail of Postfix's own in acme's shell ended after", map[string]string{"SHELL_POSTFIX": "0"}},
+		{"a shell's messages that never arrive", &siteMailPanel{sent: good}, "mail() sendmail", tagged, `the message "shell-mail() `, nil},
 	} {
 		timeout := time.Minute
-		if tc.name == "a message that never arrives" || tc.name == "a spool sudo won't read" {
+		if tc.name == "a message that never arrives" || tc.name == "a spool sudo won't read" || tc.name == "a shell's messages that never arrive" {
 			timeout = 2 * time.Second
 		}
-		_, err := check(tc.panel, tc.delivered, tc.headers, timeout)
+		_, err := check(tc.panel, tc.delivered, tc.headers, timeout, tc.shell)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s must fail with %q: %v", tc.name, tc.want, err)
 		} else if !strings.Contains(err.Error(), "the mail server logged: postfix/sites/smtpd[123]") {
