@@ -46,6 +46,12 @@
       "groupName": "Go modules"
     },
     {
+      "description": "huma 2.41 asks for quic-go 0.65, which took away the HTTP/3 qlog function Caddy 2.11.9 builds with, and Go takes the newest quic-go any module asks for, so the edge wouldn't build. Caddy's own main branch builds with quic-go 0.66; once a Caddy release that does is in, this rule goes.",
+      "matchManagers": ["gomod"],
+      "matchDepNames": ["github.com/danielgtaylor/huma/v2"],
+      "allowedVersions": "<2.41.0"
+    },
+    {
       "description": "Go itself comes apart from the modules, and its patch releases apart from a new minor version, which may take longer to get in.",
       "matchManagers": ["gomod"],
       "matchDepNames": ["go"],
