@@ -163,8 +163,7 @@ func parsePasswd(data []byte) []system.User {
 		if err1 != nil || err2 != nil {
 			return
 		}
-		comment, _, _ := strings.Cut(f[4], ",")
-		out = append(out, system.User{Name: f[0], UID: uid, GID: gid, Comment: comment, Home: f[5], Shell: f[6], System: uid < 1000})
+		out = append(out, system.User{Name: f[0], UID: uid, GID: gid, Comment: f[4], Home: f[5], Shell: f[6], System: uid < 1000})
 	})
 	return out
 }

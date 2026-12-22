@@ -3,6 +3,7 @@ package system
 import (
 	"context"
 	"fmt"
+	"strings"
 )
 
 // Users manages Linux users and groups.
@@ -32,18 +33,25 @@ type Users interface {
 
 // User is a Linux user.
 type User struct {
-	Name    string   `json:"name"`
-	UID     int      `json:"uid"`
-	GID     int      `json:"gid"`
-	Groups  []string `json:"groups,omitempty" doc:"Supplementary groups"`
-	Home    string   `json:"home"`
-	Shell   string   `json:"shell"`
-	Comment string   `json:"comment,omitempty"`
-	System  bool     `json:"system,omitempty" doc:"A system account without password aging"`
-	Locked  bool     `json:"locked,omitempty" doc:"Password sign-in is disabled"`
+	Name   string   `json:"name"`
+	UID    int      `json:"uid"`
+	GID    int      `json:"gid"`
+	Groups []string `json:"groups,omitempty" doc:"Supplementary groups"`
+	Home   string   `json:"home"`
+	Shell  string   `json:"shell"`
+	// Comment is the user's description as /etc/passwd has it, whole; one
+	// it can hold is ValidComment.
+	Comment string `json:"comment,omitempty"`
+	System  bool   `json:"system,omitempty" doc:"A system account without password aging"`
+	Locked  bool   `json:"locked,omitempty" doc:"Password sign-in is disabled"`
 	// SubIDs is the subordinate UID and GID range for rootless containers.
 	SubIDs *IDRange `json:"subIds,omitempty"`
 }
+
+// ValidComment reports whether /etc/passwd can hold comment as a user's
+// description: a colon ends its field and a line break its user, so
+// useradd and usermod refuse one with either.
+func ValidComment(comment string) bool { return !strings.ContainsAny(comment, ":\r\n\x00") }
 
 // IDRange is a range of subordinate user or group IDs.
 type IDRange struct {

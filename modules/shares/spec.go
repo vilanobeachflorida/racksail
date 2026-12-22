@@ -390,7 +390,7 @@ func checkUser(u UserSpec) []i18n.FieldError {
 	case slices.Contains(reservedUserNames, u.Name):
 		bad("name", "%s is a name shares keep for themselves", u.Name)
 	}
-	if strings.ContainsAny(u.FullName, "\r\n:") {
+	if !system.ValidComment(u.FullName) {
 		bad("fullName", "keep it to one line without colons")
 	}
 	seen := map[store.ID]bool{}

@@ -181,6 +181,15 @@ func TestUsers(t *testing.T) {
 	if err := u.CreateUser(ctx, system.User{Name: "other", UID: 20001}); !errors.Is(err, system.ErrExists) {
 		t.Errorf("duplicate uid: %v", err)
 	}
+	// useradd and usermod refuse what would break /etc/passwd's lines.
+	if err := u.CreateUser(ctx, system.User{Name: "racksail-notes", System: true, Comment: "Racksail notes: storage"}); !errors.Is(err, system.ErrInvalid) {
+		t.Errorf("a comment with a colon: %v", err)
+	}
+	split := got
+	split.Comment = "Blog\nroot2"
+	if err := u.UpdateUser(ctx, split); !errors.Is(err, system.ErrInvalid) {
+		t.Errorf("a comment of two lines: %v", err)
+	}
 	got.Groups = []string{"users"}
 	got.Locked = true
 	if err := u.UpdateUser(ctx, got); err != nil {

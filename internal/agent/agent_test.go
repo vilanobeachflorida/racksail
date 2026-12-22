@@ -175,6 +175,8 @@ func TestUsersAndGroups(t *testing.T) {
 		{Name: "blog2", UID: 5000, Home: "/srv/racksail/accounts/blog2"},
 		{Name: "blog3", UID: 20003, Home: "/srv/x", Groups: []string{"sudo"}},
 		{Name: "blog4", UID: 20004, Home: "/srv/x", Shell: "/usr/bin/python3"},
+		{Name: "blog5", UID: 20005, Home: "/srv/racksail/accounts/blog5", Comment: "Blog: the new one"},
+		{Name: "blog6", UID: 20006, Home: "/srv/racksail/accounts/blog6", Comment: "Blog\nroot2"},
 	} {
 		if _, err := EnsureUser.Call(ctx, c, bad, CallOptions{}); !errors.Is(err, ErrInvalidInput) {
 			t.Errorf("EnsureUser(%+v) = %v", bad, err)

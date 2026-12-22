@@ -188,6 +188,9 @@ func (in EnsureUserInput) Validate() error {
 	if len(in.Comment) > 128 {
 		return fmt.Errorf("comment is longer than 128 characters")
 	}
+	if !system.ValidComment(in.Comment) {
+		return fmt.Errorf("comment %q isn't one line without colons, which is all /etc/passwd holds", in.Comment)
+	}
 	// Subordinate IDs are an account's own range (decision D3), worked out
 	// from its UID; an update that leaves the UID out is checked against the
 	// user's.

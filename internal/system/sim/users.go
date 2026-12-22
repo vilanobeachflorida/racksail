@@ -81,6 +81,9 @@ func (u simUsers) CreateUser(ctx context.Context, usr system.User) error {
 	if !accountNamePattern.MatchString(usr.Name) {
 		return invalid("user name %q", usr.Name)
 	}
+	if !system.ValidComment(usr.Comment) {
+		return invalid("comment %q", usr.Comment)
+	}
 	if _, ok := m.users[usr.Name]; ok {
 		return fmt.Errorf("user %s: %w", usr.Name, system.ErrExists)
 	}
@@ -138,6 +141,9 @@ func (u simUsers) UpdateUser(ctx context.Context, usr system.User) error {
 	cur, ok := m.users[usr.Name]
 	if !ok {
 		return notFound("user " + usr.Name)
+	}
+	if !system.ValidComment(usr.Comment) {
+		return invalid("comment %q", usr.Comment)
 	}
 	for _, g := range usr.Groups {
 		if _, ok := m.groups[g]; !ok {

@@ -691,7 +691,7 @@ func (p *planEnv) valkeySteps() ([]agent.Step, string, error) {
 	owner := system.Owner{User: render.ValkeyUser, Group: render.ValkeyUser}
 	return []agent.Step{
 		agent.EnsureUser.Titled("Add the user Rspamd's Valkey runs as", agent.EnsureUserInput{
-			Name: render.ValkeyUser, System: true, Home: "/nonexistent", Locked: true, Comment: "Racksail mail: Rspamd's Valkey",
+			Name: render.ValkeyUser, System: true, Home: "/nonexistent", Locked: true, Comment: "Racksail Valkey for Rspamd",
 		}),
 		dir(render.ValkeyState, 0o750, owner),
 		writeConfig("Configure Rspamd's Valkey", []ConfigFile{file(render.ValkeyConfig, conf, 0o640, system.Owner{Group: render.ValkeyUser})},

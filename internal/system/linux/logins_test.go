@@ -167,11 +167,11 @@ func TestLoginsShareTheAccountsIDs(t *testing.T) {
 	if err := b.Logins.Update(ctx, moved); !errors.Is(err, system.ErrInvalid) {
 		t.Errorf("moving a login to other IDs = %v", err)
 	}
-	// passwd's comment field holds no commas, which would split it.
+	// A colon would end passwd's comment field.
 	split := got
-	split.Comment = "Designer, shell"
+	split.Comment = "Designer: shell"
 	if err := b.Logins.Update(ctx, split); !errors.Is(err, system.ErrInvalid) {
-		t.Errorf("a comment with a comma = %v", err)
+		t.Errorf("a comment with a colon = %v", err)
 	}
 
 	// The last login going lifts the mask.

@@ -186,7 +186,7 @@ func TestAccounts(t *testing.T) {
 		t.Errorf("blog = %+v", blog)
 	}
 	tester, _ := b.Users.LookupUser(ctx, "tester")
-	if tester.Comment != "Tester" || tester.Locked {
+	if tester.Comment != "Tester,,," || tester.Locked {
 		t.Errorf("tester = %+v", tester)
 	}
 	if _, err := b.Users.LookupUser(ctx, "nobody-here"); !errors.Is(err, system.ErrNotFound) {
@@ -219,6 +219,18 @@ func TestAccounts(t *testing.T) {
 	}
 	if got := runner.argv(); !slices.Equal(got, want) {
 		t.Errorf("commands:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// A user's description reads back as it was written. Cut at its first
+// comma, "Acme, Inc." would never match what Racksail wants, and every
+// reconcile would find the user changed and write it again.
+func TestDescriptionsReadBackWhole(t *testing.T) {
+	b, _, _, root := newTestBackend(t, nil)
+	const comment = "Racksail account Acme, Inc."
+	write(t, root, "/etc/passwd", "acme:x:20002:20002:"+comment+":/srv/racksail/accounts/acme:/usr/sbin/nologin\n")
+	if u, err := b.Users.LookupUser(context.Background(), "acme"); err != nil || u.Comment != comment {
+		t.Errorf("acme = %+v, %v", u, err)
 	}
 }
 
