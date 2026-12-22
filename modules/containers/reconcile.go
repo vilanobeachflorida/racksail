@@ -53,7 +53,7 @@ func degradeUnhealthy(status *store.Status, running bool, containers ...*Contain
 	for _, c := range containers {
 		if c != nil && c.Health == "unhealthy" {
 			e := i18n.From(ErrUnhealthy.New("container", c.Name))
-			status.Phase, status.Message, status.Code = store.PhaseDegraded, e.Message, e.Code
+			status.Phase, status.Message, status.Code, status.Params = store.PhaseDegraded, e.Message, e.Code, e.Params
 			return
 		}
 	}

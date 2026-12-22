@@ -93,11 +93,18 @@ func (m *Module) Reconcilers() []reconcile.Reconciler {
 var (
 	EventAppUpdateAvailable   = events.Type{Name: "containers.app.update_available", Description: "A newer image of an app's image is out.", Severity: events.SeverityNotice, Data: UpdateNotice{}}
 	EventStackUpdateAvailable = events.Type{Name: "containers.stack.update_available", Description: "A newer image of a stack's service is out.", Severity: events.SeverityNotice, Data: UpdateNotice{}}
-	EventAppCrashed           = events.Type{Name: "containers.app.crashed", Description: "An app's container stopped on its own.", Severity: events.SeverityWarning, Data: ContainerNotice{}}
-	EventStackCrashed         = events.Type{Name: "containers.stack.crashed", Description: "A container of a stack stopped on its own.", Severity: events.SeverityWarning, Data: ContainerNotice{}}
-	EventAppUnhealthy         = events.Type{Name: "containers.app.unhealthy", Description: "An app's health check fails.", Severity: events.SeverityWarning, Data: ContainerNotice{}}
-	EventStackUnhealthy       = events.Type{Name: "containers.stack.unhealthy", Description: "The health check of a stack's container fails.", Severity: events.SeverityWarning, Data: ContainerNotice{}}
+	EventAppCrashed           = events.Type{Name: "containers.app.crashed", Description: "An app's container stopped on its own, or keeps stopping.", Severity: events.SeverityWarning, Data: ContainerNotice{}, About: containerAbout}
+	EventStackCrashed         = events.Type{Name: "containers.stack.crashed", Description: "A container of a stack stopped on its own, or keeps stopping.", Severity: events.SeverityWarning, Data: ContainerNotice{}, About: containerAbout}
+	EventAppUnhealthy         = events.Type{Name: "containers.app.unhealthy", Description: "An app's health check fails.", Severity: events.SeverityWarning, Data: ContainerNotice{}, About: containerAbout}
+	EventStackUnhealthy       = events.Type{Name: "containers.stack.unhealthy", Description: "The health check of a stack's container fails.", Severity: events.SeverityWarning, Data: ContainerNotice{}, About: containerAbout}
+	EventAppRecovered         = events.Type{Name: "containers.app.recovered", Description: "An app's container that stopped, kept stopping or failed its health check works again.", Severity: events.SeverityInfo, Data: ContainerNotice{}, About: containerAbout, Ends: []string{EventAppCrashed.Name, EventAppUnhealthy.Name}}
+	EventStackRecovered       = events.Type{Name: "containers.stack.recovered", Description: "A stack's container that stopped, kept stopping or failed its health check works again.", Severity: events.SeverityInfo, Data: ContainerNotice{}, About: containerAbout, Ends: []string{EventStackCrashed.Name, EventStackUnhealthy.Name}}
 )
+
+// Besides their app or stack, the events of containers say which container
+// they are about, as a stack runs several: one working again ends only its
+// own alerts.
+var containerAbout = []string{"container"}
 
 // UpdateNotice is what an update_available event carries.
 type UpdateNotice struct {
@@ -107,7 +114,7 @@ type UpdateNotice struct {
 	Latest  string `json:"latest" doc:"The digest of the newer image"`
 }
 
-// ContainerNotice is what crashed and unhealthy events carry.
+// ContainerNotice is what crashed, unhealthy and recovered events carry.
 type ContainerNotice struct {
 	Container string `json:"container" doc:"The container"`
 	Service   string `json:"service,omitempty" doc:"For a stack, the service it runs"`
@@ -116,7 +123,7 @@ type ContainerNotice struct {
 
 // Events implements modules.EventProvider.
 func (m *Module) Events() []events.Type {
-	return []events.Type{EventAppUpdateAvailable, EventStackUpdateAvailable, EventAppCrashed, EventStackCrashed, EventAppUnhealthy, EventStackUnhealthy}
+	return []events.Type{EventAppUpdateAvailable, EventStackUpdateAvailable, EventAppCrashed, EventStackCrashed, EventAppUnhealthy, EventStackUnhealthy, EventAppRecovered, EventStackRecovered}
 }
 
 // Hints implements modules.HintProvider.

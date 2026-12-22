@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/inbox"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -80,6 +81,36 @@ func (l *loopEnv) watch(t *testing.T) {
 	if err := l.m.watch(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// restartPanel forgets what the watch saw, as a panel that starts again
+// has yet to look.
+func (l *loopEnv) restartPanel() {
+	l.m.health.mu.Lock()
+	l.m.health.seen = map[string]watched{}
+	l.m.health.mu.Unlock()
+	l.m.health.loopMu.Lock()
+	l.m.health.loops, l.m.health.remadeKeys = map[string]*restartLoop{}, map[string]bool{}
+	l.m.health.loopMu.Unlock()
+}
+
+// alerts lists what the attention inbox's alerts about a resource say, as
+// the inbox reads them from the events.
+func (l *loopEnv) alerts(t *testing.T, id store.ID) []string {
+	t.Helper()
+	ctx := context.Background()
+	source := inbox.Registration{Name: "alerts", Source: inbox.Alerts{Events: l.Events, Types: l.m.Events, Store: l.Store}}
+	res, err := inbox.New(ctx, inbox.Options{Sources: []inbox.Registration{source}}).List(ctx, inbox.Query{All: true}, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, it := range res.Items {
+		if it.Subject == id {
+			out = append(out, it.Title)
+		}
+	}
+	return out
 }
 
 // keepsStopping reports whether the watch finds a container keeps stopping.
@@ -208,12 +239,7 @@ func TestAnAppThatKeepsStoppingIsDegraded(t *testing.T) {
 	}
 	// After the panel restarts, its watch has yet to count anything: the
 	// app stays degraded, and isn't told again.
-	l.m.health.mu.Lock()
-	l.m.health.seen = map[string]watched{}
-	l.m.health.mu.Unlock()
-	l.m.health.loopMu.Lock()
-	l.m.health.loops, l.m.health.remadeKeys = map[string]*restartLoop{}, map[string]bool{}
-	l.m.health.loopMu.Unlock()
+	l.restartPanel()
 	if err := l.Runner.Reconcile(ctx, id, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -334,5 +360,148 @@ func TestAStackWhoseServiceKeepsStoppingIsDegraded(t *testing.T) {
 	}, func() string { st := status(); return string(st.Phase) + " (" + st.Message + ")" })
 	if n := crashLoops(t, l.Env, EventStackCrashed.Name); n != 1 {
 		t.Errorf("%d events say the stack's service keeps stopping", n)
+	}
+}
+
+// Once an app that kept stopping stays up again, the watch says so, which
+// takes the alert that it kept stopping out of the attention inbox. It is
+// said once, as the alert was.
+func TestAnAppThatStaysUpAgainLeavesTheInbox(t *testing.T) {
+	l := newLoopEnv(t)
+	id := create(t, l.Env, AppKind.Name(), store.ServerScope(), AppSpec{Name: "notes", Image: "ghcr.io/example/notes:1"}, nil)
+	l.run(t)
+	l.watch(t)
+	l.Machine.CrashLoop(docker, "notes", 1, "Error: DATABASE_URL isn't set")
+	l.watchUntil(t, "notes", true, 15)
+	if got := l.alerts(t, id); len(got) != 1 || !strings.Contains(got[0], "The container notes of notes keeps stopping") {
+		t.Fatalf("the inbox while the app keeps stopping: %q", got)
+	}
+	l.Machine.FixCrash(docker, "notes")
+	l.watchUntil(t, "notes", false, 20)
+	recovered := eventsOf(t, l.Env, EventAppRecovered.Name)
+	if len(recovered) != 1 || recovered[0].Subject != id || recovered[0].Message != "The container notes of notes stays up again." {
+		t.Fatalf("the events that say the app works again: %+v", recovered)
+	}
+	if got := l.alerts(t, id); len(got) != 0 {
+		t.Errorf("the inbox once the app stays up again: %q", got)
+	}
+	for range 3 {
+		l.watch(t)
+	}
+	if n := len(eventsOf(t, l.Env, EventAppRecovered.Name)); n != 1 {
+		t.Errorf("%d events say the app works again", n)
+	}
+}
+
+// An app whose container stopped on its own, and stays stopped as its
+// restart policy says, works again once it runs, which takes the alert
+// that it stopped out of the attention inbox.
+func TestAnAppThatRunsAgainLeavesTheInbox(t *testing.T) {
+	l := newLoopEnv(t)
+	id := create(t, l.Env, AppKind.Name(), store.ServerScope(), AppSpec{Name: "notes", Image: "ghcr.io/example/notes:1", Restart: "no"}, nil)
+	l.run(t)
+	l.watch(t)
+	l.Machine.CrashLoop(docker, "notes", 2, "panic: out of memory")
+	l.watch(t)
+	if got := l.alerts(t, id); len(got) != 1 || got[0] != "The container notes of notes stopped on its own with exit code 2." {
+		t.Fatalf("the inbox once the app stopped: %q", got)
+	}
+	// Stopped, it doesn't work, so nothing ends the alert.
+	l.watch(t)
+	if n := len(eventsOf(t, l.Env, EventAppRecovered.Name)); n != 0 {
+		t.Fatalf("%d events say the stopped app works again", n)
+	}
+	l.Machine.FixCrash(docker, "notes")
+	if err := l.Machine.Backend().Containers.StartContainer(context.Background(), docker, "notes"); err != nil {
+		t.Fatal(err)
+	}
+	l.watch(t)
+	recovered := eventsOf(t, l.Env, EventAppRecovered.Name)
+	if len(recovered) != 1 || recovered[0].Message != "The container notes of notes runs again." {
+		t.Fatalf("the events that say the app works again: %+v", recovered)
+	}
+	if got := l.alerts(t, id); len(got) != 0 {
+		t.Errorf("the inbox once the app runs again: %q", got)
+	}
+}
+
+// Once an app's health check passes again, the watch says so, which takes
+// the alert that it failed out of the attention inbox, after the panel
+// started again too: the app's status says which check failed.
+func TestAnAppWhoseCheckPassesAgainLeavesTheInbox(t *testing.T) {
+	l := newLoopEnv(t)
+	ctx := context.Background()
+	id := create(t, l.Env, AppKind.Name(), store.ServerScope(), AppSpec{
+		Name: "media", Image: "jellyfin/jellyfin:10.10", HealthCheck: &AppHealthCheck{Shell: "curl -f http://localhost:8096/health"},
+	}, nil)
+	l.run(t)
+	l.watch(t)
+	if !l.Machine.FailHealthCheck(docker, "media") {
+		t.Fatal("the app runs without a health check")
+	}
+	l.watch(t)
+	until(t, "once its check fails", func() bool {
+		st := appStatus(t, l.Env, id)
+		return st.Code == ErrUnhealthy.Code && st.Params["container"] == "media"
+	}, func() string { return appStatus(t, l.Env, id).Message })
+	if got := l.alerts(t, id); len(got) != 1 || got[0] != "The health check of media fails." {
+		t.Fatalf("the inbox while its check fails: %q", got)
+	}
+	l.restartPanel()
+	// The container starts again, and its check passes.
+	containers := l.Machine.Backend().Containers
+	if err := containers.StopContainer(ctx, docker, "media", time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := containers.StartContainer(ctx, docker, "media"); err != nil {
+		t.Fatal(err)
+	}
+	l.watch(t)
+	l.watch(t)
+	recovered := eventsOf(t, l.Env, EventAppRecovered.Name)
+	if len(recovered) != 1 || recovered[0].Message != "The health check of media passes again." {
+		t.Fatalf("the events that say the app works again: %+v", recovered)
+	}
+	if got := l.alerts(t, id); len(got) != 0 {
+		t.Errorf("the inbox once its check passes again: %q", got)
+	}
+	until(t, "once its check passes again", func() bool { return appStatus(t, l.Env, id).Phase == store.PhaseReady }, func() string {
+		return appStatus(t, l.Env, id).Message
+	})
+}
+
+// A stack's container that works again ends its own alerts, not those of
+// the stack's other containers.
+func TestAStackContainerThatWorksAgainEndsOnlyItsAlerts(t *testing.T) {
+	l := newLoopEnv(t)
+	ctx := context.Background()
+	id := create(t, l.Env, StackKind.Name(), store.ServerScope(), StackSpec{
+		Name:    "pair",
+		Compose: "services:\n  db:\n    image: redis:7\n    healthcheck:\n      test: [CMD, redis-cli, ping]\n      interval: 10s\n  web:\n    image: nginx:1.27\n",
+	}, nil)
+	l.run(t)
+	l.watch(t)
+	if !l.Machine.FailHealthCheck(docker, "pair-db") {
+		t.Fatal("the db service runs without a health check")
+	}
+	l.Machine.CrashLoop(docker, "pair-web", 1, "nginx: [emerg] host not found in upstream")
+	l.watchUntil(t, "pair-web", true, 15)
+	if got := l.alerts(t, id); len(got) != 2 {
+		t.Fatalf("the inbox while both services fail: %q", got)
+	}
+	containers := l.Machine.Backend().Containers
+	if err := containers.StopContainer(ctx, docker, "pair-db", time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := containers.StartContainer(ctx, docker, "pair-db"); err != nil {
+		t.Fatal(err)
+	}
+	l.watch(t)
+	recovered := eventsOf(t, l.Env, EventStackRecovered.Name)
+	if len(recovered) != 1 || recovered[0].Message != "The health check of pair-db passes again." {
+		t.Fatalf("the events that say a service works again: %+v", recovered)
+	}
+	if got := l.alerts(t, id); len(got) != 1 || !strings.Contains(got[0], "The container pair-web of pair keeps stopping") {
+		t.Errorf("the inbox once the db service works again: %q", got)
 	}
 }
