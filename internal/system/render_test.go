@@ -508,6 +508,19 @@ func TestFirewallGolden(t *testing.T) {
 	}
 }
 
+// The kernel picks ports for connections from the ones below those Racksail
+// gives out, and leaves its own services theirs.
+func TestKernelPicks(t *testing.T) {
+	for port, want := range map[int]bool{
+		9999: false, 10000: true, 10142: true, 10143: false, 10144: true, 10586: true, 10587: false, 10588: false, 10589: false, 10590: true,
+		11211: false, 14190: false, 19999: true, FirstGivenPort: false, 40000: false, LastGivenPort: false, LastGivenPort + 1: false, 65535: false,
+	} {
+		if KernelPicks(port) != want {
+			t.Errorf("the kernel picks %d: %t", port, !want)
+		}
+	}
+}
+
 func TestTuningGolden(t *testing.T) {
 	sysctl, err := RenderSysctl(KernelDefaults(4<<30, true))
 	if err != nil {
@@ -539,8 +552,17 @@ func TestTuningGolden(t *testing.T) {
 	if small["net.netfilter.nf_conntrack_max"] != "65536" || small["vm.swappiness"] != "10" || small["net.ipv4.tcp_congestion_control"] != "bbr" {
 		t.Errorf("defaults for 1 GiB = %v", small)
 	}
-	if ports, err := RenderSysctl(KeepGivenPorts()); err != nil || !strings.HasSuffix(string(ports), "\nnet.ipv4.ip_local_reserved_ports = 20000-61999\n") {
-		t.Errorf("the ports Racksail gives out: %q, %v", ports, err)
+	const ports = `net.ipv4.ip_local_port_range = 10000 19999
+net.ipv4.ip_local_reserved_ports = 10143,10587-10589,11211,14190,20000-61999
+net.ipv4.tcp_rfc1337 = 0
+`
+	if got, err := RenderSysctl(KeepGivenPorts()); err != nil || string(got) != GeneratedHeader+"\n"+ports {
+		t.Errorf("the ports Racksail gives out: %q, %v", got, err)
+	}
+	for k, want := range KeepGivenPorts() {
+		if small[k] != want {
+			t.Errorf("%s = %q by default, and %q for sites", k, small[k], want)
+		}
 	}
 	// Every default is a parameter Racksail may set.
 	for k := range KernelDefaults(4<<30, true) {

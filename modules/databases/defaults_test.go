@@ -14,6 +14,11 @@ func TestPortsServersAreGivenAreKept(t *testing.T) {
 	if accountPortFirst < system.FirstGivenPort || accountPortLast > system.LastGivenPort {
 		t.Error("system.KeepGivenPorts leaves out ports accounts' servers are given")
 	}
+	for _, e := range engines {
+		if system.KernelPicks(e.Port) {
+			t.Errorf("the kernel may pick %s's port, %d", e.Title, e.Port)
+		}
+	}
 }
 
 // New settings that leave a server's version and port out keep the ones

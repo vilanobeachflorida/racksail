@@ -33,6 +33,8 @@ func sysctlPath(key string) (string, error) {
 	return "/proc/sys/" + strings.ReplaceAll(key, ".", "/"), nil
 }
 
+// Get reads a parameter. The kernel puts tabs between the numbers of one
+// that has several, and what sets them has spaces.
 func (s *sysctl) Get(ctx context.Context, key string) (string, error) {
 	p, err := sysctlPath(key)
 	if err != nil {
@@ -42,7 +44,7 @@ func (s *sysctl) Get(ctx context.Context, key string) (string, error) {
 	if err != nil {
 		return "", mapErr("reading sysctl", key, err)
 	}
-	return strings.TrimSpace(string(data)), nil
+	return strings.Join(strings.Fields(string(data)), " "), nil
 }
 
 func (s *sysctl) Set(ctx context.Context, key, value string) error {

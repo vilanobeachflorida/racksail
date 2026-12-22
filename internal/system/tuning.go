@@ -28,8 +28,8 @@ const (
 // BBR congestion control with the fq scheduler, bigger accept queues and
 // buffers (HTTP/3 needs large UDP buffers), a connection tracking table
 // sized to the memory with a shorter idle timeout, hardened ICMP and
-// routing defaults, more inotify watches, and swap behavior tuned for zram
-// when it is used.
+// routing defaults, more inotify watches, swap behavior tuned for zram when
+// it is used, and KeepGivenPorts.
 func KernelDefaults(memoryBytes int64, zram bool) map[string]string {
 	conntrack := memoryBytes / (1 << 20) * 64
 	conntrack = min(max(conntrack, 65536), 2097152)
@@ -45,9 +45,7 @@ func KernelDefaults(memoryBytes int64, zram bool) map[string]string {
 		"net.ipv4.tcp_notsent_lowat":                         "131072",
 		"net.ipv4.tcp_fin_timeout":                           "30",
 		"net.ipv4.tcp_keepalive_time":                        "600",
-		"net.ipv4.tcp_rfc1337":                               "1",
 		"net.ipv4.tcp_syncookies":                            "1",
-		"net.ipv4.ip_local_port_range":                       "10000 65535",
 		"net.core.rmem_max":                                  "16777216",
 		"net.core.wmem_max":                                  "16777216",
 		"net.ipv4.tcp_rmem":                                  "4096 131072 16777216",
@@ -68,6 +66,7 @@ func KernelDefaults(memoryBytes int64, zram bool) map[string]string {
 		"vm.max_map_count":                                   "262144",
 		"vm.swappiness":                                      "10",
 	}
+	maps.Copy(v, KeepGivenPorts())
 	if zram {
 		// Compressed memory is cheap to swap to, so swap early and in
 		// single pages.
@@ -87,12 +86,58 @@ const (
 	LastGivenPort  = 61999
 )
 
-// KeepGivenPorts are the kernel parameters that keep those ports for what
-// was given one. The kernel picks a port for every connection the server
-// makes and for every program that asks for any, and what it picked isn't
-// there for a site that starts. It has some 13,500 others to pick from.
+// The ports the kernel picks from, for every connection the server makes
+// and for every program that asks for any port: the ones below those
+// Racksail gives out. The kernel goes up from a random one until it finds
+// one it may use, so they are all in one piece. With the ports given out in
+// the middle of them, three picks in four would be the first port after
+// those.
+const (
+	firstPickedPort = 10000
+	lastPickedPort  = FirstGivenPort - 1
+)
+
+// keptPorts are the ports the kernel never picks, from the lowest: what it
+// picked isn't there for a site that starts, or for a service that
+// restarts. Besides the ones Racksail gives out, those are the ones its own
+// services always have: Cyrus IMAP's 10143 and 14190 and Postfix's 10587 to
+// 10589, for the server itself, and Memcached's 11211.
+var keptPorts = [][2]int{{10143, 10143}, {10587, 10589}, {11211, 11211}, {14190, 14190}, {FirstGivenPort, LastGivenPort}}
+
+// KernelPicks reports whether the kernel may pick a port for a connection
+// or for a program that asks for any, on a server with KeepGivenPorts.
+func KernelPicks(port int) bool {
+	return port >= firstPickedPort && port <= lastPickedPort &&
+		!slices.ContainsFunc(keptPorts, func(r [2]int) bool { return r[0] <= port && port <= r[1] })
+}
+
+// KeepGivenPorts are the kernel parameters that leave the ports programs
+// listen on to them, and have a connection to a program that stopped
+// refused at once. What passes a site's requests on, edge.WakeProxy, counts
+// on that: it tries a program that restarts again until it has started.
+//
+// The end that closes a connection first remembers it for a minute. When
+// the kernel picks the same port for a new connection, and the program has
+// stopped since, what is remembered answers in its place. The new
+// connection's reset clears that, and its next try is refused; but with
+// tcp_rfc1337 the kernel ignores the reset, and the new connection hangs
+// for up to a minute.
+//
+// They are part of KernelDefaults, which a server gets when it is set up,
+// and every site sets them again, for servers set up before.
 func KeepGivenPorts() map[string]string {
-	return map[string]string{"net.ipv4.ip_local_reserved_ports": fmt.Sprintf("%d-%d", FirstGivenPort, LastGivenPort)}
+	kept := make([]string, len(keptPorts))
+	for i, r := range keptPorts {
+		kept[i] = strconv.Itoa(r[0])
+		if r[1] > r[0] {
+			kept[i] += "-" + strconv.Itoa(r[1])
+		}
+	}
+	return map[string]string{
+		"net.ipv4.ip_local_port_range":     fmt.Sprintf("%d %d", firstPickedPort, lastPickedPort),
+		"net.ipv4.ip_local_reserved_ports": strings.Join(kept, ","),
+		"net.ipv4.tcp_rfc1337":             "0",
+	}
 }
 
 // tunableSysctls are the kernel parameters Racksail sets: its defaults, and

@@ -1138,6 +1138,11 @@ func TestProcAndFacts(t *testing.T) {
 	if data, _ := os.ReadFile(filepath.Join(root, "proc/sys/net/core/somaxconn")); string(data) != "8192\n" {
 		t.Errorf("sysctl file = %q", data)
 	}
+	// What was set reads the same, so setting it again changes nothing.
+	write(t, root, "/proc/sys/net/ipv4/ip_local_port_range", "10000\t19999\n")
+	if v, err := b.Sysctl.Get(ctx, "net.ipv4.ip_local_port_range"); err != nil || v != "10000 19999" {
+		t.Errorf("sysctl get of two numbers = %q, %v", v, err)
+	}
 
 	write(t, root, "/etc/os-release", "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nID=debian\nVERSION_ID=\"13\"\nVERSION_CODENAME=trixie\n")
 	write(t, root, "/etc/hostname", "web1\n")

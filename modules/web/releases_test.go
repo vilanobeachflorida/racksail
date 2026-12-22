@@ -120,11 +120,14 @@ func TestBuildsAskForAnyFreePort(t *testing.T) {
 	s := e.create(t, SiteSpec{Name: "next", Stack: StackNode, Runtime: RuntimeRef{Version: "24"}, Processes: []Process{{Name: "web", Command: "node server.js"}},
 		Source: SiteSource{Type: SourceGit, Git: GitSource{URL: url}}, Build: BuildSettings{Commands: []string{"npm run build"}}}, nil)
 	ctx := context.Background()
-	if got, err := e.Machine.Backend().Sysctl.Get(ctx, "net.ipv4.ip_local_reserved_ports"); err != nil || got != "20000-61999" {
-		t.Errorf("the ports the kernel doesn't pick are %q, %v", got, err)
-	}
-	if got := e.file(t, "/etc/sysctl.d/90-racksail-ports.conf"); !strings.Contains(got, "net.ipv4.ip_local_reserved_ports = 20000-61999") {
-		t.Errorf("after the next boot: %q", got)
+	afterBoot := e.file(t, "/etc/sysctl.d/90-racksail-ports.conf")
+	for k, want := range system.KeepGivenPorts() {
+		if got, err := e.Machine.Backend().Sysctl.Get(ctx, k); err != nil || got != want {
+			t.Errorf("%s = %q, %v; want %q", k, got, err, want)
+		}
+		if !strings.Contains(afterBoot, k+" = "+want+"\n") {
+			t.Errorf("after the next boot, %s isn't %q: %q", k, want, afterBoot)
+		}
 	}
 	if s.Spec.Port < system.FirstGivenPort || portFirst < system.FirstGivenPort || portLast > system.LastGivenPort ||
 		previewPortFirst < system.FirstGivenPort || previewPortLast > system.LastGivenPort {

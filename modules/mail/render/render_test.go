@@ -5,9 +5,11 @@ import (
 	"flag"
 	"fmt"
 	"maps"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -36,6 +38,20 @@ func golden(t *testing.T, name string, got []byte) {
 	}
 	if !bytes.Equal(got, want) {
 		t.Errorf("%s differs from the golden file:\n--- got\n%s\n--- want\n%s", name, got, want)
+	}
+}
+
+// The kernel picks none of the ports the mail server's own programs reach
+// it at, or a restart could find one taken.
+func TestPortsOfTheMailServersOwnAreKept(t *testing.T) {
+	for _, address := range []string{LocalSubmission, CyrusSubmission, JMAPListen, mailauth.SitesSubmission, mailauth.LocalIMAP, mailauth.LocalSieve} {
+		_, port, err := net.SplitHostPort(address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n, err := strconv.Atoi(port); err != nil || system.KernelPicks(n) {
+			t.Errorf("the kernel may pick the port of %s, %v", address, err)
+		}
 	}
 }
 
