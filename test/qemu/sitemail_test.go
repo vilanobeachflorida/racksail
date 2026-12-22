@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -174,6 +175,13 @@ case "$*" in
 esac
 `
 
+// siteMailPython stands in for Python, which connects to a program that
+// stopped: $HANGS is what it says when that isn't refused.
+const siteMailPython = `#!/bin/sh
+cat >/dev/null
+[ -z "$HANGS" ] || { echo "$HANGS" >&2; exit 1; }
+`
+
 // siteMailSent is what the site's first script prints when all is well, and
 // siteMailAll are the messages that arrive then, with the headers in
 // siteMailTagged.
@@ -220,7 +228,7 @@ func checkSite(t *testing.T, r siteMailRun) (string, error) {
 	for k, v := range r.shell {
 		t.Setenv(k, v)
 	}
-	installStubs(t, map[string]string{"ssh": sshStub, "sudo": siteMailSudo})
+	installStubs(t, map[string]string{"ssh": sshStub, "sudo": siteMailSudo, "python3": siteMailPython})
 	srv := httptest.NewTLSServer(p)
 	defer srv.Close()
 	ctx := r.ctx
@@ -293,6 +301,7 @@ func TestCheckSiteMail(t *testing.T) {
 		{"sendmail in the shell that fails", &siteMailPanel{sent: good}, all, tagged, "the sendmail in acme's shell: exit status 69", map[string]string{"SHELL_SENDMAIL": "69"}},
 		{"Postfix's sendmail in the shell sending", &siteMailPanel{sent: good}, all, tagged, "the sendmail of Postfix's own in acme's shell ended after", map[string]string{"SHELL_POSTFIX": "0"}},
 		{"a shell's messages that never arrive", &siteMailPanel{sent: good}, "mail() sendmail", tagged, `the message "shell-mail() `, nil},
+		{"a stopped program that keeps connections waiting", &siteMailPanel{sent: good}, all, tagged, "a connection to a program that stopped: exit status 1: it isn't refused: timed out", map[string]string{"HANGS": "it isn't refused: timed out"}},
 	} {
 		timeout := time.Minute
 		if tc.name == "a message that never arrives" || tc.name == "a spool sudo won't read" || tc.name == "a shell's messages that never arrive" {
@@ -304,6 +313,21 @@ func TestCheckSiteMail(t *testing.T) {
 		} else if !strings.Contains(err.Error(), "the mail server logged: postfix/sites/smtpd[123]") {
 			t.Errorf("%s doesn't say what the mail server logged: %v", tc.name, err)
 		}
+	}
+}
+
+// The script finds a connection to a program that stopped refused, on a
+// kernel that refuses it: with tcp_rfc1337 Linux leaves it waiting.
+func TestStoppedProgramRefuses(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("needs python3")
+	}
+	if v, err := os.ReadFile("/proc/sys/net/ipv4/tcp_rfc1337"); err == nil && strings.TrimSpace(string(v)) != "0" {
+		t.Skip("this kernel ignores the resets of new connections")
+	}
+	installStubs(t, map[string]string{"ssh": sshStub})
+	if err := stoppedProgramRefuses(t.Context(), SSH{Key: "unused", Port: 22, User: "admin"}); err != nil {
+		t.Error(err)
 	}
 }
 

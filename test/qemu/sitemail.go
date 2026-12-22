@@ -22,8 +22,9 @@ import (
 // runs PHP there. The message the site sends to its account's mailbox
 // arrives tagged with the account; the one that claims the other account's
 // domain is refused; Postfix's own sendmail says at once that it can't
-// send from there; and with Postfix stopped, sending fails at once. In
-// between, other machines use the mail server (mailclients.go).
+// send from there; and with Postfix stopped, sending fails at once, as
+// does any connection to a program that stopped. In between, other machines
+// use the mail server (mailclients.go).
 const (
 	siteMailAccount     = "acme"
 	siteMailOther       = "beta"
@@ -109,6 +110,7 @@ func checkSiteMail(ctx context.Context, s SSH, panel string, dial dialer, passwo
 		func() error { return shellSends(ctx, s, token, every) },
 		func() error { return clientsUseMail(ctx, s, p, dial, mailbox, token, every) },
 		func() error { return siteSendsWithPostfixDown(ctx, s, p, site, token, every) },
+		func() error { return stoppedProgramRefuses(ctx, s) },
 	} {
 		if err := check(); err != nil {
 			errs = append(errs, err)
@@ -404,6 +406,47 @@ func siteSendsWithPostfixDown(ctx context.Context, s SSH, p *session, site, toke
 		return err
 	case r.Mail || r.Seconds > siteMailWithin.Seconds() || !strings.Contains(said, "Postfix isn't taking mail"):
 		return fmt.Errorf("with Postfix stopped, mail() returned %t after %.1f seconds, and PHP printed%s", r.Mail, r.Seconds, quote(strings.Split(strings.TrimSpace(said), "\n")))
+	}
+	return nil
+}
+
+// refusedScript connects to a program that just stopped from the port an
+// earlier connection to it had. The program ended that connection itself, so
+// the server still remembers it at the program's end, and what it remembers
+// mustn't leave the new connection waiting. The kernel picks a port again
+// only now and then, so sending with Postfix stopped alone seldom shows it.
+const refusedScript = `exec python3 -I - <<'END'
+import socket, sys, time
+
+program = socket.create_server(("127.0.0.1", 0))
+address = program.getsockname()
+first = socket.create_connection(address)
+port = first.getsockname()
+served, _ = program.accept()
+served.close()
+first.recv(1)
+first.close()
+program.close()
+time.sleep(0.5)
+
+again = socket.socket()
+again.settimeout(10)
+again.bind(port)
+try:
+    again.connect(address)
+except ConnectionRefusedError:
+    sys.exit()
+except OSError as error:
+    sys.exit(f"it isn't refused: {error}")
+sys.exit("something took it")
+END`
+
+// stoppedProgramRefuses checks that the server refuses a connection to a
+// program that stopped at once. What sends a site's mail counts on that for
+// Postfix, and edge.WakeProxy for the program of a site that restarts.
+func stoppedProgramRefuses(ctx context.Context, s SSH) error {
+	if out, err := s.Run(ctx, refusedScript); err != nil {
+		return fmt.Errorf("a connection to a program that stopped: %w: %s", err, bytes.TrimSpace(out))
 	}
 	return nil
 }
