@@ -2,6 +2,7 @@ package mail
 
 import (
 	"context"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -269,13 +270,18 @@ func (m *Module) setServerRoutes(ctx context.Context, srv *store.Object[ServerSp
 		respond("autodiscover-upper", srv.ID, []string{hostname}, "/Autodiscover/Autodiscover.xml", "application/xml; charset=utf-8", render.Autodiscover(setup)),
 	}
 	if srv.Spec.Protocols.JMAP {
-		for _, p := range []string{"/jmap", "/.well-known/jmap"} {
-			routes = append(routes, edge.Route{
-				ID: "jmap" + strings.ReplaceAll(strings.ReplaceAll(p, "/", "-"), ".", ""), Owner: srv.ID, Hosts: []string{hostname}, Path: p,
-				Handler: edge.Handler{Type: edge.HandleProxy, Upstreams: []edge.Upstream{{Network: "tcp", Address: render.JMAPListen}}},
-				TLS:     edge.TLS{Mode: edge.TLSAuto},
-			})
-		}
+		routes = append(routes, edge.Route{
+			ID: "jmap", Owner: srv.ID, Hosts: []string{hostname}, Path: "/jmap",
+			Handler: edge.Handler{Type: edge.HandleProxy, Upstreams: []edge.Upstream{{Network: "tcp", Address: render.JMAPListen}}},
+			TLS:     edge.TLS{Mode: edge.TLSAuto},
+		}, edge.Route{
+			// Where mail apps look first. Cyrus sends them on too, but to
+			// http://, as the edge asks it, and an app that follows sends
+			// its password there in the clear.
+			ID: "jmap-well-known", Owner: srv.ID, Hosts: []string{hostname}, Path: "/.well-known/jmap",
+			Handler: edge.Handler{Type: edge.HandleRedirect, To: "https://" + hostname + "/jmap/", Code: http.StatusTemporaryRedirect},
+			TLS:     edge.TLS{Mode: edge.TLSAuto},
+		})
 	}
 	routesMu.Lock()
 	defer routesMu.Unlock()

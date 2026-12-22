@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"maps"
+	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
@@ -308,6 +311,30 @@ func TestCyrusServersComeWithTheirPackages(t *testing.T) {
 		restarted := slices.IndexFunc(calls, func(c sim.Call) bool { return c.Area == "units" && c.Op == "restart" && c.Target == cyrusUnit })
 		if installed < 0 || restarted < installed {
 			t.Errorf("%s was installed at call %d and Cyrus restarted at call %d", tc.pkg, installed, restarted)
+		}
+	}
+}
+
+// A mail app finds JMAP from the mail hostname alone. The edge sends it on
+// over HTTPS: it signs in where it's sent.
+func TestMailAppsFindJMAP(t *testing.T) {
+	e := newMailEnv(t)
+	table := edge.NewTable()
+	e.Services.Edge = table
+	srv := e.server(t)
+	spec := srv.Spec
+	spec.Protocols.JMAP = true
+	e.MustApply(t, changeset.Request{Title: "Offer JMAP", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: kindServer, ID: srv.ID, Spec: modulestest.JSON(t, spec)}}})
+	host := e.server(t).Status.Hostname
+	cyrus := edge.Handler{Type: edge.HandleProxy, Upstreams: []edge.Upstream{{Network: "tcp", Address: render.JMAPListen}}}
+	for p, want := range map[string]edge.Handler{
+		"/.well-known/jmap": {Type: edge.HandleRedirect, To: "https://" + host + "/jmap/", Code: http.StatusTemporaryRedirect},
+		"/jmap":             cyrus,
+		"/jmap/":            cyrus,
+		"/jmap/upload/a/":   cyrus,
+	} {
+		if r, ok := table.Match(host, p); !ok || !reflect.DeepEqual(r.Handler, want) {
+			t.Errorf("%s%s is answered by %+v, want %+v", host, p, r.Handler, want)
 		}
 	}
 }
