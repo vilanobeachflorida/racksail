@@ -2,10 +2,12 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -625,6 +627,56 @@ func TestListLabelsPhasesAndSearch(t *testing.T) {
 			t.Errorf("unreconciled after a delete = %v", got)
 		}
 	})
+}
+
+// explaining asks SQLite how it goes about each query before running it.
+type explaining struct {
+	*sql.DB
+	plan []string
+}
+
+func (e *explaining) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	rows, err := e.DB.QueryContext(ctx, "EXPLAIN QUERY PLAN "+query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, parent, unused int
+		var step string
+		if err := rows.Scan(&id, &parent, &unused, &step); err != nil {
+			return nil, err
+		}
+		e.plan = append(e.plan, step)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return e.DB.QueryContext(ctx, query, args...)
+}
+
+// What doesn't work is looked up by its phase in any order. Reading every
+// resource of the kind to find it, as the inbox did for each kind there is,
+// takes longer the more a server has.
+func TestListsOfWhatFailedReadNothingElse(t *testing.T) {
+	ctx := context.Background()
+	reg := NewKindRegistry()
+	if err := reg.Register(testSiteKind()); err != nil {
+		t.Fatal(err)
+	}
+	db := openTestDB(t)
+	if _, err := NewSQLite(ctx, db, reg); err != nil {
+		t.Fatal(err)
+	}
+	for _, sort := range []string{"", "-" + SortUpdatedAt, SortCreatedAt, SortPhase, "domain"} {
+		reads := &explaining{DB: db.Reader()}
+		if _, err := listResources(ctx, reads, reg, Query{Kind: "test.site", Phases: []Phase{PhaseFailed, PhaseDegraded}, Sort: sort}); err != nil {
+			t.Fatal(err)
+		}
+		if len(reads.plan) == 0 || !strings.Contains(reads.plan[0], "resources_by_phase (kind=? AND phase=?)") {
+			t.Errorf("sorted by %q, the list reads:\n%s", sort, strings.Join(reads.plan, "\n"))
+		}
+	}
 }
 
 func TestListSorting(t *testing.T) {

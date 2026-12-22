@@ -645,7 +645,15 @@ func listResources(ctx context.Context, q querier, reg *KindRegistry, query Quer
 		add("EXISTS (SELECT 1 FROM resource_index_values v WHERE v.resource_id = r.id AND v.name = ? AND v.value = ?)", name, value)
 	}
 	if len(query.Phases) > 0 {
-		add("r.phase IN ("+placeholders(len(query.Phases))+")", anySlice(query.Phases)...)
+		in := "r.phase IN (" + placeholders(len(query.Phases)) + ")"
+		// Nearly every resource is ready, so few are in the other phases,
+		// which SQLite doesn't know. Told, it looks them up by their phase;
+		// otherwise it reads every resource of the kind, in the order of
+		// the list, to find the few.
+		if !slices.Contains(query.Phases, PhaseReady) {
+			in = "unlikely(" + in + ")"
+		}
+		add(in, anySlice(query.Phases)...)
 	}
 	if query.Unreconciled {
 		add("(r.deleted_at IS NOT NULL OR r.observed_generation < r.generation)")
