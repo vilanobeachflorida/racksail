@@ -584,7 +584,9 @@ describe("the setup wizard", () => {
     expect(
       await screen.findByRole("progressbar", { name: "Turning on the profile's modules" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Installing Caddy")).toBeInTheDocument();
+    // The bar shows as soon as the panel took the change; what the job is
+    // doing comes once the job has been read.
+    expect(await screen.findByText("Installing Caddy")).toBeInTheDocument();
     const stream = await waitFor(() => {
       const found = sources.find((s) => s.url === "/api/v1/jobs/job_profile/stream");
       expect(found).toBeDefined();
