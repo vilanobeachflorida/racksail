@@ -125,6 +125,8 @@ var (
 		"unbound":                {version: "1.22.0-2", download: 1 << 20, installed: 3 << 20, units: []string{"unbound.service"}},
 		"postfix":                {version: "3.10.3-1", download: 2 << 20, installed: 5 << 20, units: []string{"postfix.service"}},
 		"cyrus-imapd":            {version: "3.10.1-1", download: 4 << 20, installed: 14 << 20, units: []string{"cyrus-imapd.service"}},
+		"cyrus-pop3d":            {version: "3.10.1-1", download: 100 << 10, installed: 300 << 10},
+		"cyrus-caldav":           {version: "3.10.1-1", download: 700 << 10, installed: 2 << 20},
 		"rspamd":                 {version: "3.12.1-1", download: 4 << 20, installed: 16 << 20, units: []string{"rspamd.service"}},
 		"docker.io":              {version: "26.1.5+dfsg1-9", download: 30 << 20, installed: 110 << 20, units: []string{"docker.service", "docker.socket"}},
 		"podman":                 {version: "5.4.2+ds1-2", download: 14 << 20, installed: 50 << 20},

@@ -51,9 +51,9 @@ upstream:
     homepage: https://www.cyrusimap.org/
     source:
       type: debian
-      packages: [cyrus-imapd]
+      packages: [cyrus-imapd, cyrus-pop3d, cyrus-caldav]
       verification: Debian's archive signatures, checked by apt.
-    install: When the first mailbox is created.
+    install: "When the first mailbox is created; the POP3 server once POP3 is on, and the HTTP server that answers JMAP once JMAP is."
   - id: rspamd
     name: Rspamd
     license: Apache-2.0

@@ -804,15 +804,25 @@ var DeleteMailbox = agent.Register(agent.Def[MailboxInput, agent.Result]{
 })
 
 // cyrusPaths are where Cyrus keeps a mailbox's mail and its Sieve
-// scripts on disk, with domains split out and no hashing, as imapd.conf
-// has it: dots of the address's local part are carets there.
+// scripts on disk. Mail has domains split out and no hashing, as imapd.conf
+// has it, and dots of the address's local part are carets there. Sieve
+// scripts have the local part as it is, and are hashed all the same: the
+// domain's and the local part's first letters are directories too.
 func cyrusPaths(address string) []string {
 	local, domain, _ := mailauth.SplitAddress(address)
-	local = strings.ReplaceAll(local, ".", "^")
 	return []string{
-		render.CyrusSpool + "/domain/" + domain + "/user/" + local,
-		render.SieveDir + "/domain/" + domain + "/" + local,
+		render.CyrusSpool + "/domain/" + domain + "/user/" + strings.ReplaceAll(local, ".", "^"),
+		path.Join(render.SieveDir, "domain", cyrusHash(domain), domain, cyrusHash(local), local),
 	}
+}
+
+// cyrusHash is the directory Cyrus files a name in when it hashes names:
+// its first letter, or q for a name that starts with anything else.
+func cyrusHash(name string) string {
+	if first := strings.ToLower(name[:min(1, len(name))]); first >= "a" && first <= "z" {
+		return first
+	}
+	return "q"
 }
 
 // UsageInput names mailboxes whose usage to read.

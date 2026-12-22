@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 	"github.com/vilanobeachflorida/racksail/modules/mail/render"
@@ -265,6 +268,62 @@ func TestConfigureCyrus(t *testing.T) {
 	}
 	if got := drift(t, c); len(got) != 0 {
 		t.Errorf("drift after putting cyrus.conf back = %+v", got)
+	}
+}
+
+// Debian ships Cyrus's POP3 server and the HTTP server that answers JMAP
+// in packages of their own, and Cyrus's master ends over a service whose
+// program isn't there: they are installed when they are turned on, before
+// cyrus.conf names them.
+func TestCyrusServersComeWithTheirPackages(t *testing.T) {
+	e := newMailEnv(t)
+	has := func(name string) bool {
+		t.Helper()
+		found, err := e.Machine.Backend().Packages.Installed(context.Background(), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(found) == 1
+	}
+	if !has("cyrus-imapd") || has("cyrus-pop3d") || has("cyrus-caldav") {
+		t.Fatalf("with IMAP alone, installed: cyrus-imapd %v, cyrus-pop3d %v, cyrus-caldav %v", has("cyrus-imapd"), has("cyrus-pop3d"), has("cyrus-caldav"))
+	}
+	for _, tc := range []struct {
+		pkg, program string
+		turnOn       func(p *Protocols)
+	}{
+		{"cyrus-pop3d", "pop3d", func(p *Protocols) { p.POP3 = true }},
+		{"cyrus-caldav", "httpd", func(p *Protocols) { p.JMAP = true }},
+	} {
+		srv := e.server(t)
+		spec := srv.Spec
+		tc.turnOn(&spec.Protocols)
+		e.Machine.ResetCalls()
+		e.MustApply(t, changeset.Request{Title: "Offer more", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: kindServer, ID: srv.ID, Spec: modulestest.JSON(t, spec)}}})
+		if !strings.Contains(string(readFile(t, e.Env, render.CyrusConf)), `cmd="`+tc.program+`"`) || !has(tc.pkg) {
+			t.Fatalf("cyrus.conf doesn't run %s, or %s isn't installed", tc.program, tc.pkg)
+		}
+		calls := e.Machine.Calls()
+		installed := slices.IndexFunc(calls, func(c sim.Call) bool { return c.Area == "packages" && c.Op == "install" && c.Target == tc.pkg })
+		restarted := slices.IndexFunc(calls, func(c sim.Call) bool { return c.Area == "units" && c.Op == "restart" && c.Target == cyrusUnit })
+		if installed < 0 || restarted < installed {
+			t.Errorf("%s was installed at call %d and Cyrus restarted at call %d", tc.pkg, installed, restarted)
+		}
+	}
+}
+
+// Where Cyrus keeps a mailbox, as its own mboxname_datapath and
+// user_sieve_path have it for the settings imapd.conf has.
+func TestCyrusPaths(t *testing.T) {
+	for address, want := range map[string][]string{
+		"jo@example.com":            {"/var/spool/cyrus/mail/domain/example.com/user/jo", "/var/spool/sieve/domain/e/example.com/j/jo"},
+		"jo.ann.smith@shop.example": {"/var/spool/cyrus/mail/domain/shop.example/user/jo^ann^smith", "/var/spool/sieve/domain/s/shop.example/j/jo.ann.smith"},
+		"24h@7eleven.example":       {"/var/spool/cyrus/mail/domain/7eleven.example/user/24h", "/var/spool/sieve/domain/q/7eleven.example/q/24h"},
+		"_ops@example.com":          {"/var/spool/cyrus/mail/domain/example.com/user/_ops", "/var/spool/sieve/domain/e/example.com/q/_ops"},
+	} {
+		if got := cyrusPaths(address); !slices.Equal(got, want) {
+			t.Errorf("%s is kept in %q, want %q", address, got, want)
+		}
 	}
 }
 

@@ -5,7 +5,7 @@ description: "Mail domains, mailboxes, aliases, forwarders, catch-alls, autoresp
 
 The mail module runs a complete mail server: it receives mail for your domains, keeps it in mailboxes people read from any mail app or in webmail, sends their mail out signed, and shows you where each message went. Find it under **Mail** in the navigation.
 
-Nothing is installed until it's needed. Adding the first mail domain sets the mail server up; the first mailbox adds the mailbox store; webmail comes when you set it up.
+Nothing is installed until it's needed. Adding the first mail domain sets the mail server up; the first mailbox adds the mailbox store; POP3 and JMAP each add a package when you turn them on in the mail server's settings; webmail comes when you set it up.
 
 | Service | What it does |
 |---|---|

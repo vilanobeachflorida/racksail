@@ -46,10 +46,13 @@ func IMAPDDoc(s Server) Patched {
 		"altnamespace":      true,
 		"hashimapspool":     false,
 		"fulldirhash":       false,
-		"admins":            mailauth.AdminUser,
-		"proxyservers":      mailauth.AdminUser,
-		"allowusermoves":    true,
-		"allowplaintext":    false,
+		// Mail is kept by address, where MailboxDirs looks for it, rather
+		// than by the mailbox's ID.
+		"mailbox_legacy_dirs": true,
+		"admins":              mailauth.AdminUser,
+		"proxyservers":        mailauth.AdminUser,
+		"allowusermoves":      true,
+		"allowplaintext":      false,
 		// Loopback only: the tool and webmail sign in without TLS there.
 		"imaplocal_allowplaintext":  true,
 		"sievelocal_allowplaintext": true,

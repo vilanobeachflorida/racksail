@@ -397,9 +397,25 @@ type parts struct {
 	cyrus   bool
 }
 
-// install returns the steps that install a piece of upstream software.
-func (p *planEnv) install(upstream string) ([]agent.Step, error) {
-	return modules.InstallSteps(p.ctx, p.rd, p.m.Manifest(), upstream, modules.Install{})
+// install returns the steps that install a piece of upstream software:
+// the packages named, or all of it.
+func (p *planEnv) install(upstream string, packages ...string) ([]agent.Step, error) {
+	return modules.InstallSteps(p.ctx, p.rd, p.m.Manifest(), upstream, modules.Install{Packages: packages})
+}
+
+// cyrusPackages are the packages of Cyrus the server's settings need.
+// Debian ships its POP3 server and the HTTP server that answers JMAP apart
+// from the rest, and Cyrus stops altogether over a service whose program
+// isn't there.
+func (p *planEnv) cyrusPackages() []string {
+	packages := []string{"cyrus-imapd"}
+	if p.spec.Protocols.POP3 {
+		packages = append(packages, "cyrus-pop3d")
+	}
+	if p.spec.Protocols.JMAP {
+		packages = append(packages, "cyrus-caldav")
+	}
+	return packages
 }
 
 // serverJSON is what the mail service needs of the whole server.
@@ -510,9 +526,11 @@ func (p *planEnv) baseSteps(need parts) ([]agent.Step, error) {
 		steps = append(steps, quietly(valkey, "valkey-server.service")...)
 	}
 	if need.cyrus {
-		if err := add("cyrus-imapd"); err != nil {
+		cyrus, err := p.install("cyrus-imapd", p.cyrusPackages()...)
+		if err != nil {
 			return nil, err
 		}
+		steps = append(steps, cyrus...)
 	}
 	steps = append(steps,
 		agent.EnsureUser.Titled("Add the mail service's user", agent.EnsureUserInput{

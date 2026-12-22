@@ -18,7 +18,9 @@ console-setup
 cron
 cryptsetup-bin
 curl
+cyrus-caldav
 cyrus-imapd
+cyrus-pop3d
 dbus-user-session
 distrobuilder
 dns-root-data
