@@ -142,12 +142,19 @@ func (w *where) common(q Query, column string) {
 	if q.Kind != "" {
 		w.add("kind = ?", q.Kind)
 	}
+	// An owner has far more rows than a resource, a change set, a job or a
+	// person of theirs, which SQLite doesn't know. A plus before a column
+	// keeps it from using the index of the owners for these.
+	level, id := "scope_level", "scope_id"
+	if q.Subject != "" || q.ChangeSet != "" || q.Job != "" || q.Actor != "" {
+		level, id = "+scope_level", "+scope_id"
+	}
 	if q.Scope != nil {
-		clause, args := store.InScopes("scope_level", "scope_id", *q.Scope)
+		clause, args := store.InScopes(level, id, *q.Scope)
 		w.add(clause, args...)
 	}
 	if len(q.Scopes) > 0 {
-		clause, args := store.InScopes("scope_level", "scope_id", q.Scopes...)
+		clause, args := store.InScopes(level, id, q.Scopes...)
 		w.add(clause, args...)
 	}
 	if q.ChangeSet != "" {

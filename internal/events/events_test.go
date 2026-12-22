@@ -273,21 +273,29 @@ func TestListsAreReadFromTheirIndexes(t *testing.T) {
 		t.Fatal(err)
 	}
 	since := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
-	site, cs := store.NewID("site"), store.NewID("chg")
+	site, cs, user := store.NewID("site"), store.NewID("chg"), store.NewID("user")
+	theirs := accounts(1)
 	for name, tc := range map[string]struct {
 		query   func(Query) (string, []any)
 		q       Query
 		indexes []string
 	}{
-		"warnings":                {eventsQuery, Query{MinSeverity: SeverityWarning}, []string{"events_warnings"}},
-		"recent warnings":         {eventsQuery, Query{MinSeverity: SeverityWarning, Since: since, Limit: store.MaxLimit}, []string{"events_warnings"}},
-		"recent errors":           {eventsQuery, Query{MinSeverity: SeverityError, Since: since}, []string{"events_warnings"}},
-		"events of a resource":    {eventsQuery, Query{Subject: site, Since: since, Summary: true}, []string{"events_by_subject"}},
-		"events of a change set":  {eventsQuery, Query{ChangeSet: cs}, []string{"events_by_change_set"}},
-		"events of a job":         {eventsQuery, Query{Job: store.NewID("job")}, []string{"events_by_job"}},
-		"records of a resource":   {auditQuery, Query{Subject: site}, []string{"audit_by_subject"}},
-		"records of a change set": {auditQuery, Query{ChangeSet: cs}, []string{"audit_by_change_set"}},
-		"records of someone":      {auditQuery, Query{Actor: store.NewID("user"), Since: since, Outcome: OutcomeDenied}, []string{"audit_by_actor", "audit_by_user"}},
+		"warnings":               {eventsQuery, Query{MinSeverity: SeverityWarning}, []string{"events_warnings"}},
+		"recent warnings":        {eventsQuery, Query{MinSeverity: SeverityWarning, Since: since, Limit: store.MaxLimit}, []string{"events_warnings"}},
+		"recent errors":          {eventsQuery, Query{MinSeverity: SeverityError, Since: since}, []string{"events_warnings"}},
+		"events of a resource":   {eventsQuery, Query{Subject: site, Since: since, Summary: true}, []string{"events_by_subject"}},
+		"events of a change set": {eventsQuery, Query{ChangeSet: cs}, []string{"events_by_change_set"}},
+		"events of a job":        {eventsQuery, Query{Job: store.NewID("job"), Scopes: theirs}, []string{"events_by_job"}},
+		"events of an account":   {eventsQuery, Query{Scopes: theirs, Summary: true}, []string{"events_by_scope"}},
+		"warnings of an account": {eventsQuery, Query{MinSeverity: SeverityWarning, Since: since, Scopes: theirs}, []string{"events_warnings_by_scope"}},
+		// SQLite reads these two for an account, which has far more events
+		// than a resource of theirs, unless it's told not to.
+		"events of a resource of theirs":  {eventsQuery, Query{Subject: site, Scopes: theirs}, []string{"events_by_subject"}},
+		"records of a resource of theirs": {auditQuery, Query{Subject: site, Scope: &theirs[0]}, []string{"audit_by_subject"}},
+		"records of a resource":           {auditQuery, Query{Subject: site}, []string{"audit_by_subject"}},
+		"records of a change set":         {auditQuery, Query{ChangeSet: cs}, []string{"audit_by_change_set"}},
+		"records of someone":              {auditQuery, Query{Actor: user, Since: since, Outcome: OutcomeDenied}, []string{"audit_by_actor", "audit_by_user"}},
+		"records of an owner":             {auditQuery, Query{Actor: user, Scopes: theirs}, []string{"audit_by_actor", "audit_by_user"}},
 	} {
 		stmt, args := tc.query(tc.q)
 		plan := storetest.Plan(t, db.Reader(), stmt, args...)
@@ -296,6 +304,12 @@ func TestListsAreReadFromTheirIndexes(t *testing.T) {
 				t.Errorf("%s aren't read from %s in order:\n%s", name, index, plan)
 			}
 		}
+	}
+	// Those of several accounts have to be sorted, so only the warnings are
+	// read for that, not all that happened to the accounts.
+	stmt, args := eventsQuery(Query{MinSeverity: SeverityWarning, Since: since, Scopes: accounts(3)})
+	if plan := storetest.Plan(t, db.Reader(), stmt, args...); !strings.Contains(plan, "events_warnings_by_scope (scope_level=? AND scope_id=?)") {
+		t.Errorf("warnings of several accounts are read:\n%s", plan)
 	}
 }
 
