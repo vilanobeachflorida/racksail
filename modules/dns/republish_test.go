@@ -156,7 +156,10 @@ func TestZonesElsewhereArePublishedTogether(t *testing.T) {
 		changes = append(changes, zoneChange(t, scope, ZoneSpec{Name: fmt.Sprintf("z%d.example", i)}))
 	}
 	e.MustApply(t, changeset.Request{Title: "Create the zones", Changes: changes})
-	waitFor(t, func() bool { return e.Runner.Stats().Running == 0 && e.Runner.Stats().Queued == 0 })
+	// The runner counts a reconcile once it has stored the status of what it
+	// reconciled, so the count is read when the queue is done.
+	idle := func() bool { st := e.Runner.Stats(); return st.Running == 0 && st.Queued == 0 }
+	waitFor(t, idle)
 
 	// The secondary as its reconcile on its own server leaves it, which has
 	// the zones here published again.
@@ -168,6 +171,7 @@ func TestZonesElsewhereArePublishedTogether(t *testing.T) {
 	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error { return tx.Create(ctx, sec) }); err != nil {
 		t.Fatal(err)
 	}
+	waitFor(t, idle)
 	before := e.Runner.Stats().Reconciles
 	if err := m.republishElsewhere(ctx, e.Store, other, true, "Its secondaries changed."); err != nil {
 		t.Fatal(err)
@@ -181,6 +185,7 @@ func TestZonesElsewhereArePublishedTogether(t *testing.T) {
 		}
 		return true
 	})
+	waitFor(t, idle)
 	if got := e.Runner.Stats().Reconciles - before; got != 1 {
 		t.Errorf("publishing %d zones again took %d reconciles", count, got)
 	}
