@@ -518,6 +518,20 @@ func testListingChangeSets(t *testing.T, e *env) {
 	if got := ids(ListQuery{Limit: 2, Cursor: next}); !slices.Equal(got, []store.ID{first.ID}) {
 		t.Errorf("second page = %v", got)
 	}
+	if got := ids(ListQuery{Mentions: string(id)}); !slices.Equal(got, []store.ID{second.ID, first.ID}) {
+		t.Errorf("that mention a page = %v", got)
+	}
+	if got := ids(ListQuery{Mentions: "c.html"}); !slices.Equal(got, []store.ID{other.ID}) {
+		t.Errorf("that mention a path = %v", got)
+	}
+	// Each page looks through as many as it's asked for, not all of them.
+	list, next, err := e.engine.List(ctx, ListQuery{Mentions: string(id), Limit: 1})
+	if err != nil || len(list) != 0 || next == "" {
+		t.Errorf("a page without any = %v, the next at %q, %v", list, next, err)
+	}
+	if got := ids(ListQuery{Mentions: string(id), Limit: 1, Cursor: next}); !slices.Equal(got, []store.ID{second.ID}) {
+		t.Errorf("the page after it = %v", got)
+	}
 
 	// What someone may see: their own change sets, and those whose every
 	// resource they reach.

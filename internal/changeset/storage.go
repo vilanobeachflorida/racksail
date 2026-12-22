@@ -1,7 +1,9 @@
 package changeset
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"slices"
 	"sort"
 	"strings"
@@ -77,6 +79,11 @@ type ListQuery struct {
 	DryRuns bool
 	// UndoOf keeps the change sets that undo another.
 	UndoOf store.ID
+	// Mentions keeps the change sets with a text in them, such as the ID of
+	// a zone, which the settings of its records have too. Each one is looked
+	// through for it, so Limit bounds how many are: a page can be short, or
+	// empty, and still have one after it.
+	Mentions string
 	// Visible, when set, keeps only change sets someone may see.
 	Visible *Visibility
 	Cursor  string
@@ -237,11 +244,18 @@ func (m *MemoryStorage) List(ctx context.Context, q ListQuery) ([]*ChangeSet, st
 	}
 	m.mu.Unlock()
 	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
+	next := ""
 	if limit := q.limit(); len(out) > limit {
 		out = out[:limit]
-		return out, store.EncodeCursor(out[limit-1].ID), nil
+		next = store.EncodeCursor(out[limit-1].ID)
 	}
-	return out, "", nil
+	if q.Mentions != "" {
+		out = slices.DeleteFunc(out, func(cs *ChangeSet) bool {
+			raw, err := json.Marshal(cs)
+			return err != nil || !bytes.Contains(raw, []byte(q.Mentions))
+		})
+	}
+	return out, next, nil
 }
 
 // Prune implements Storage.

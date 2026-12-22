@@ -192,6 +192,11 @@ func (s *SQLStorage) List(ctx context.Context, q ListQuery) ([]*ChangeSet, strin
 		if err := rows.Scan(&last, &body); err != nil {
 			return nil, "", err
 		}
+		// Reading a change set's JSON takes far longer than looking through
+		// its text.
+		if !strings.Contains(body, q.Mentions) {
+			continue
+		}
 		cs, err := decodeSet(body)
 		if err != nil {
 			return nil, "", err

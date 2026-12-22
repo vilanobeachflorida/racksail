@@ -867,44 +867,36 @@ func (m *Module) zoneChanges(ctx context.Context, svc *modules.Services, z *stor
 	if m.historyScan > 0 {
 		scan = m.historyScan
 	}
-	out := []ZoneChange{}
-	q := changeset.ListQuery{Cursor: cursor, Limit: 100}
-	scanned := 0
-	for {
-		list, next, err := svc.Pipeline.List(ctx, q)
-		if err != nil {
-			return nil, "", err
-		}
-		for i, cs := range list {
-			scanned++
-			// A change set that ran one of the zone's actions is the
-			// zone's, though it changed none of its settings.
-			ours, n := false, 0
-			for _, c := range cs.Changes {
-				if about(c) {
-					ours = true
-					if changesSettings(c) {
-						n++
-					}
-				}
-			}
-			if ours && visible(cs) {
-				zc := ZoneChange{ID: cs.ID, Title: cs.Title, State: cs.State, Changes: n, UndoOf: cs.UndoOf, Undo: undoPermissions(cs), CreatedAt: cs.CreatedAt}
-				if cs.Actor != nil {
-					zc.Actor = cs.Actor.Name
-				}
-				out = append(out, zc)
-			}
-			if len(out) == limit || scanned == scan {
-				if i == len(list)-1 && next == "" {
-					return out, "", nil
-				}
-				return out, store.EncodeCursor(cs.ID), nil
-			}
-		}
-		if next == "" {
-			return out, "", nil
-		}
-		q.Cursor = next
+	// Every change of the zone or of one of its records has the zone's ID in
+	// it.
+	list, next, err := svc.Pipeline.List(ctx, changeset.ListQuery{Mentions: string(z.ID), Cursor: cursor, Limit: scan})
+	if err != nil {
+		return nil, "", err
 	}
+	out := []ZoneChange{}
+	for i, cs := range list {
+		// A change set that ran one of the zone's actions is the zone's,
+		// though it changed none of its settings.
+		ours, n := false, 0
+		for _, c := range cs.Changes {
+			if about(c) {
+				ours = true
+				if changesSettings(c) {
+					n++
+				}
+			}
+		}
+		if !ours || !visible(cs) {
+			continue
+		}
+		zc := ZoneChange{ID: cs.ID, Title: cs.Title, State: cs.State, Changes: n, UndoOf: cs.UndoOf, Undo: undoPermissions(cs), CreatedAt: cs.CreatedAt}
+		if cs.Actor != nil {
+			zc.Actor = cs.Actor.Name
+		}
+		out = append(out, zc)
+		if len(out) == limit && (i < len(list)-1 || next != "") {
+			return out, store.EncodeCursor(cs.ID), nil
+		}
+	}
+	return out, next, nil
 }
