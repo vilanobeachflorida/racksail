@@ -4,6 +4,7 @@ id: karakeep
 name: Karakeep
 # renovate: datasource=docker depName=ghcr.io/karakeep-app/karakeep
 version: "0.36.0"
+revision: 1
 summary: Save links, notes and pictures from any device, and find them again with full-text search.
 description: >-
   Karakeep, once called Hoarder, keeps what you come across: links with a copy of the page, notes, pictures
@@ -66,8 +67,8 @@ resources:
       name: karakeep-meilisearch
       description: Karakeep's Meilisearch
       # renovate: datasource=docker depName=getmeili/meilisearch
-      image: getmeili/meilisearch:v1.55.1
-      digest: sha256:88f2a08eb9532cc54a60d8fd014a23bf5cfda33d0c01ecbbaca9b4b463e17466
+      image: getmeili/meilisearch:v1.60.2
+      digest: sha256:b157ba34b1b66bd0a9bfe88a67b50bcd75048a33eea23d5b3a421b42de9fcc64
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       env:
