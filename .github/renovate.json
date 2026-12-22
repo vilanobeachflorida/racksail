@@ -1,6 +1,9 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Dependency updates for Racksail, which nobody has to see to. A new release waits some days, as one that is withdrawn or fixed in a hurry mostly is by then, and is merged once every check passes with it; security fixes don't wait. One that fails its checks stays open as a pull request. What the catalog installs on servers comes as branches, which the updates workflow tries, merges and publishes.",
+  "description": [
+    "Dependency updates for Racksail, which nobody has to see to. A new release waits some days, as one that is withdrawn or fixed in a hurry mostly is by then, and is merged once every check passes with it; security fixes don't wait. One that fails its checks stays open as a pull request. What the catalog installs on servers comes as branches, which the updates workflow tries, merges and publishes.",
+    "npmrc: Renovate writes lock files with npm 12, which opens the registry tarball of a package that bundles its own dependencies to list them, and up to 12.2.3 takes that tarball for one from anywhere, which npm 12 refuses unless allow-remote says otherwise. The UI's Tailwind has such a package, for WebAssembly, so without it no update of the UI's packages could write its lock file. npm has fixed this for its next release, after which the setting can go."
+  ],
   "extends": ["config:recommended", ":dependencyDashboard", "helpers:pinGitHubActionDigests"],
   "dependencyDashboard": {
     "header": "**Nothing here has to be ticked.** Every update on this list goes in by itself once it has been out for some days and works: what Racksail is built from through a pull request that merges when its checks pass, and what the catalog installs after [a trial on a server of its own](https://github.com/vilanobeachflorida/racksail/blob/main/catalog/README.md#updates). A tick only makes one go sooner. An update that doesn't work stays open as a pull request, or gets an issue that says what went wrong."
@@ -20,6 +23,7 @@
   "branchConcurrentLimit": 0,
   "prHourlyLimit": 4,
   "postUpdateOptions": ["gomodTidy", "gomodUpdateImportPaths"],
+  "npmrc": "allow-remote=all",
   "ignorePaths": ["**/node_modules/**", "**/testdata/**"],
   "ignoreDeps": ["github.com/go-jose/go-jose/v3"],
   "osvVulnerabilityAlerts": true,
