@@ -94,8 +94,8 @@ func runParity(pool string, what []string, at parityPlaces, stdout, stderr io.Wr
 			return exitError{code: system.SnapraidStopped}
 		}
 	}
-	runner := snapraidRunner(pool, at, stdout, stderr)
 	notes := notesDir{dir: at.notes, log: stderr}
+	runner := snapraidRunner(pool, at, notes, stdout, stderr)
 	if repair {
 		return repairPool(runner, notes, stderr, time.Now)
 	}
@@ -228,17 +228,17 @@ func execSnapraid(c system.Command, stdout, stderr io.Writer) (system.SnapraidLo
 
 // snapraidRunner runs SnapRAID on a pool as execSnapraid does, and goes on
 // with another copy of SnapRAID's list of the pool's files when the one it
-// reads is damaged.
-func snapraidRunner(pool string, at parityPlaces, stdout, stderr io.Writer) system.SnapraidRunner {
-	run := func(args []string) (system.SnapraidLog, int, error) {
+// reads is damaged. It notes when there is none SnapRAID can read, until a
+// run can.
+func snapraidRunner(pool string, at parityPlaces, notes notesDir, stdout, stderr io.Writer) system.SnapraidRunner {
+	run := system.OnWholeContent(func(args []string) (system.SnapraidLog, int, error) {
 		c, err := system.SnapraidRun(pool, args)
 		if err != nil {
 			return system.SnapraidLog{}, 0, err
 		}
 		c.Path = at.snapraid
 		return execSnapraid(c, stdout, stderr)
-	}
-	return system.OnWholeContent(run, func() (int, bool, error) {
+	}, func() (int, bool, error) {
 		data, err := os.ReadFile(at.config)
 		if err != nil {
 			return 0, false, err
@@ -251,6 +251,17 @@ func snapraidRunner(pool string, at parityPlaces, stdout, stderr io.Writer) syst
 		remove := func(file string) error { return os.Remove(filepath.Join(at.root, file)) }
 		return system.SkipDamagedContent(config.Content, whole, remove, stderr)
 	}, stderr)
+	return func(args []string) (system.SnapraidLog, int, error) {
+		said, code, err := run(args)
+		switch {
+		case err != nil:
+		case said.Unreadable:
+			notes.mark(system.SnapraidUnreadableNote)
+		case code == 0 || said.Finished || said.Exit != "":
+			notes.remove(system.SnapraidUnreadableNote)
+		}
+		return said, code, err
+	}
 }
 
 // wholeContent reads one of a pool's content files, which is at the top of
@@ -342,15 +353,24 @@ func (n notesDir) write(name string, note any) {
 			}
 		}
 	}
-	if err != nil {
-		fmt.Fprintf(n.log, "Couldn't note what the run found for the panel: %v\n", err)
-	}
+	n.failed(err)
+}
+
+// mark leaves a note that says something by being there.
+func (n notesDir) mark(name string) {
+	n.failed(os.WriteFile(filepath.Join(n.dir, name), nil, 0o600))
 }
 
 // remove takes a note away, if it is there.
 func (n notesDir) remove(name string) {
-	if err := os.Remove(filepath.Join(n.dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		fmt.Fprintf(n.log, "Couldn't tell the panel that the parity is built: %v\n", err)
+	if err := os.Remove(filepath.Join(n.dir, name)); !errors.Is(err, fs.ErrNotExist) {
+		n.failed(err)
+	}
+}
+
+func (n notesDir) failed(err error) {
+	if err != nil {
+		fmt.Fprintf(n.log, "Couldn't note what the run found for the panel: %v\n", err)
 	}
 }
 

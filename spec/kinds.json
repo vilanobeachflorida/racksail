@@ -46129,6 +46129,16 @@
           "long": true
         },
         {
+          "name": "build_parity",
+          "title": "Build parity from scratch",
+          "summary": "Give up a parity pool's parity and work it out anew from its files",
+          "description": "Gives up what a parity pool's parity holds and works it out anew from every file on its disks, in the background, which takes hours, or a day for large disks. It is for parity that can't be used, as when SnapRAID can't read its list of the pool's files on any disk, or that can't be trusted, as after the server's memory failed. The files stay as they are, and a file that is damaged is taken as it is, so repair damaged files first if you can. Until the parity is built, it can't give back the files of a disk that fails. Every disk of the pool must be in the server.",
+          "risk": "high",
+          "event": "storage.pool.parity_build_started",
+          "destructive": true,
+          "hasInput": true
+        },
+        {
           "name": "run_mover",
           "title": "Run the mover now",
           "summary": "Move the cache's files onto the pool's disks now",
@@ -46212,6 +46222,7 @@
         "storage.pool.scrubbed",
         "storage.pool.synced",
         "storage.pool.repair_started",
+        "storage.pool.parity_build_started",
         "storage.pool.mover_ran",
         "storage.pool.balanced",
         "storage.pool.disk_added",
@@ -46642,6 +46653,10 @@
           "ParityReport": {
             "additionalProperties": false,
             "properties": {
+              "building": {
+                "description": "Whether the parity is being built from scratch, so it gives nothing back until a sync has come to its end",
+                "type": "boolean"
+              },
               "built": {
                 "description": "Whether the parity was worked out in full, but for files that changed while it was",
                 "type": "boolean"
@@ -46715,6 +46730,10 @@
               },
               "synced": {
                 "description": "Whether the parity covers every file",
+                "type": "boolean"
+              },
+              "unreadable": {
+                "description": "Whether SnapRAID can't read its list of the pool's files on any of the pool's disks, as the latest run found, so the parity gives nothing back until it is built from scratch",
                 "type": "boolean"
               }
             },
@@ -47106,7 +47125,7 @@
             "description": "A parity pool's parity"
           },
           "parityBuilt": {
-            "description": "Whether a parity pool's parity was built in full at least once",
+            "description": "Whether a parity pool's parity was built in full at least once, since it was last built from scratch",
             "type": "boolean"
           },
           "phase": {
@@ -47234,6 +47253,21 @@
           },
           "required": [
             "layout"
+          ],
+          "type": "object"
+        },
+        "build_parity": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "confirm": {
+              "description": "The name asked for, typed to confirm",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "confirm"
           ],
           "type": "object"
         },

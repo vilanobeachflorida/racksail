@@ -17212,6 +17212,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/storage/pools/{id}/actions/build_parity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give up a parity pool's parity and work it out anew from its files
+         * @description Gives up what a parity pool's parity holds and works it out anew from every file on its disks, in the background, which takes hours, or a day for large disks. It is for parity that can't be used, as when SnapRAID can't read its list of the pool's files on any disk, or that can't be trusted, as after the server's memory failed. The files stay as they are, and a file that is damaged is taken as it is, so repair damaged files first if you can. Until the parity is built, it can't give back the files of a disk that fails. Every disk of the pool must be in the server. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["buildParityStoragePool"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/storage/pools/{id}/actions/make_writable": {
         parameters: {
             query?: never;
@@ -44812,6 +44832,8 @@ export interface components {
             time: string;
         };
         ParityReport: {
+            /** @description Whether the parity is being built from scratch, so it gives nothing back until a sync has come to its end */
+            building?: boolean;
             /** @description Whether the parity was worked out in full, but for files that changed while it was */
             built: boolean;
             /** @description Which files hold the blocks a sync or a scrub found damaged, as the latest check of those blocks found */
@@ -44854,6 +44876,8 @@ export interface components {
             sync: "idle" | "running" | "failed" | "missing";
             /** @description Whether the parity covers every file */
             synced: boolean;
+            /** @description Whether SnapRAID can't read its list of the pool's files on any of the pool's disks, as the latest run found, so the parity gives nothing back until it is built from scratch */
+            unreadable?: boolean;
         };
         PasskeyFinishInputBody: {
             /** @description The ceremony the step's first half answered with */
@@ -50868,7 +50892,7 @@ export interface components {
             };
             /** @description A parity pool's parity */
             parity?: components["schemas"]["ParityReport"];
-            /** @description Whether a parity pool's parity was built in full at least once */
+            /** @description Whether a parity pool's parity was built in full at least once, since it was last built from scratch */
             parityBuilt?: boolean;
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
@@ -104358,6 +104382,57 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["StorageBalanceInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    buildParityStoragePool: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The pool's ID, which starts with pool_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StorageConfirmInput"];
             };
         };
         responses: {

@@ -954,10 +954,16 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 			r.Errors = prev.Errors
 		}
 		st.Parity = &r
-		if (r.Synced || r.Built) && r.Sync != "running" {
+		switch {
+		case r.Building:
+			// What was built before was given up.
+			st.ParityBuilt = false
+		case (r.Synced || r.Built) && r.Sync != "running":
 			st.ParityBuilt = true
 		}
 		switch {
+		case r.Unreadable:
+			problems = append(problems, "parity_unreadable")
 		case r.Sync == "failed" && r.Full:
 			problems = append(problems, "parity_full")
 		case r.Sync == "failed":
@@ -994,7 +1000,9 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 		// parity, and the pool's syncs and scrubs wait for it.
 		if st.Rebuild == nil {
 			st.Rebuild = &RebuildState{Action: "fix"}
-			problems = append(problems, "rebuild_waiting")
+			if !state.Parity.Unreadable {
+				problems = append(problems, "rebuild_waiting")
+			}
 		}
 	}
 	if b := state.Btrfs; b != nil && b.MultipleProfiles && st.Rebuild == nil {
@@ -1036,7 +1044,7 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 		// keep fewer copies until they are converted. A failed removal
 		// leaves the disk in the pool with its data, which only needs
 		// saying.
-		return slices.Contains([]string{"degraded", "data_errors", "sync_failed", "parity_full", "parity_errors", "scrub_errors", "mover_failed", "cache_unreadable", "mixed_profiles", "rebuild_waiting"}, p)
+		return slices.Contains([]string{"degraded", "data_errors", "sync_failed", "parity_full", "parity_unreadable", "parity_errors", "scrub_errors", "mover_failed", "cache_unreadable", "mixed_profiles", "rebuild_waiting"}, p)
 	}):
 		st.Health = HealthDegraded
 	default:
@@ -1182,25 +1190,26 @@ func unitRun(u system.UnitState) string {
 
 // poolProblems say what a pool's problems are, in English.
 var poolProblems = map[string]string{
-	"not_mounted":      "The pool isn't mounted.",
-	"faulted":          "The pool has lost its data's redundancy and can't keep it.",
-	"degraded":         "The pool runs without all its redundancy.",
-	"disks_missing":    "Disks of the pool are missing or failed.",
-	"data_errors":      "The pool found errors in its data.",
-	"sync_failed":      "The last parity sync failed.",
-	"parity_full":      "The parity disks have no room for the parity of all the files, so the last sync failed. Sparse files, such as virtual machines' disk images, count at their full size, and many small files take more parity than they hold. Use larger parity disks, move files off the fullest data disk, or name the folders of files that change all the time, such as disk images, in Left out of parity under Advanced in the pool's settings.",
-	"rebuild_waiting":  "A disk's rebuild from parity hasn't finished and isn't running. Until it has finished, the pool's parity isn't brought up to date. If its job failed, retry it from the job's page.",
-	"parity_errors":    "SnapRAID found damaged blocks. The pool's page lists the files they belong to, and Repair damaged files there rewrites them from parity.",
-	"scrub_errors":     "The last scrub found errors.",
-	"scrub_failed":     "The last scrub failed.",
-	"balance_failed":   "The last change of the pool's layout failed, so part of its data keeps the old one.",
-	"remove_failed":    "Taking a disk out failed, so it stays in the pool with what it holds.",
-	"mixed_profiles":   "Part of the pool's data keeps fewer copies than its layout, as what it wrote while it ran without a disk does, until its layout is converted again.",
-	"mover_failed":     "The cache's mover failed, so new files stay on the cache until it runs again.",
-	"cache_draining":   "A cache the pool no longer uses still holds some of its files, which the pool keeps showing until the mover has moved them onto its disks.",
-	"cache_unreadable": "A cache the pool no longer uses couldn't be read in full, so the pool keeps it until it can be. Check the disks of the pool it is on.",
-	"nearly_full":      "The pool is nearly full.",
-	"read_only":        "The pool is read-only until you make it writable.",
+	"not_mounted":       "The pool isn't mounted.",
+	"faulted":           "The pool has lost its data's redundancy and can't keep it.",
+	"degraded":          "The pool runs without all its redundancy.",
+	"disks_missing":     "Disks of the pool are missing or failed.",
+	"data_errors":       "The pool found errors in its data.",
+	"sync_failed":       "The last parity sync failed.",
+	"parity_full":       "The parity disks have no room for the parity of all the files, so the last sync failed. Sparse files, such as virtual machines' disk images, count at their full size, and many small files take more parity than they hold. Use larger parity disks, move files off the fullest data disk, or name the folders of files that change all the time, such as disk images, in Left out of parity under Advanced in the pool's settings.",
+	"parity_unreadable": "SnapRAID can't read its list of the pool's files on any of the pool's disks, so the parity can't be brought up to date, and can't give back the files of a disk that fails. Build parity from scratch on the pool's page. A list damaged on every disk points to the server's memory, so test that first.",
+	"rebuild_waiting":   "A disk's rebuild from parity hasn't finished and isn't running. Until it has finished, the pool's parity isn't brought up to date. If its job failed, retry it from the job's page.",
+	"parity_errors":     "SnapRAID found damaged blocks. The pool's page lists the files they belong to, and Repair damaged files there rewrites them from parity.",
+	"scrub_errors":      "The last scrub found errors.",
+	"scrub_failed":      "The last scrub failed.",
+	"balance_failed":    "The last change of the pool's layout failed, so part of its data keeps the old one.",
+	"remove_failed":     "Taking a disk out failed, so it stays in the pool with what it holds.",
+	"mixed_profiles":    "Part of the pool's data keeps fewer copies than its layout, as what it wrote while it ran without a disk does, until its layout is converted again.",
+	"mover_failed":      "The cache's mover failed, so new files stay on the cache until it runs again.",
+	"cache_draining":    "A cache the pool no longer uses still holds some of its files, which the pool keeps showing until the mover has moved them onto its disks.",
+	"cache_unreadable":  "A cache the pool no longer uses couldn't be read in full, so the pool keeps it until it can be. Check the disks of the pool it is on.",
+	"nearly_full":       "The pool is nearly full.",
+	"read_only":         "The pool is read-only until you make it writable.",
 }
 
 func poolProblemMessage(st PoolStatus) string {
@@ -1277,6 +1286,8 @@ func (r *poolReconciler) PlanAction(ctx context.Context, req reconcile.ActionReq
 		return steps(agent.StartPoolRun.Titled("Sync the parity of "+s.Name, agent.PoolRunInput{Pool: s.Name, Run: "sync", Parity: true}))
 	case "repair":
 		return planRepair(obj, ms, rebuilding)
+	case "build_parity":
+		return planBuildParity(req, obj, ms)
 	case "run_mover":
 		if s.Cache == nil && len(obj.Status.Draining) == 0 {
 			return reconcile.ActionPlan{}, notFor("the pool has no cache")
@@ -1343,6 +1354,9 @@ func planRepair(obj *store.Object[PoolSpec, PoolStatus], ms []member, rebuilding
 	if i := slices.IndexFunc(ms, func(m member) bool { return m.Device == "" }); i >= 0 {
 		return reconcile.ActionPlan{}, ErrBusy.New("pool", s.Name, "reason", "the disk "+ms[i].Serial+" isn't in the server, and a repair needs every disk. Replace it first, which rebuilds its files from parity")
 	}
+	if p != nil && p.Unreadable {
+		return reconcile.ActionPlan{}, ErrUnreadable.New("pool", s.Name)
+	}
 	if p == nil || p.Errors == 0 {
 		return reconcile.ActionPlan{}, ErrNoDamage.New("pool", s.Name)
 	}
@@ -1350,6 +1364,52 @@ func planRepair(obj *store.Object[PoolSpec, PoolStatus], ms []member, rebuilding
 		return reconcile.ActionPlan{}, ErrSyncFirst.New("pool", s.Name)
 	}
 	return steps(agent.StartPoolTask.Titled("Repair the damaged files of "+s.Name+" from its parity", agent.PoolTaskInput{Pool: s.Name, Task: "repair"}))
+}
+
+// planBuildParity plans giving up what a parity pool's parity holds and
+// building it anew from every file as it is. It takes every disk of the
+// pool: one that isn't there has its files in the parity alone, as does one
+// being rebuilt, unless SnapRAID can't read its list of the pool's files
+// any more, when the parity gives back nothing.
+func planBuildParity(req reconcile.ActionRequest, obj *store.Object[PoolSpec, PoolStatus], ms []member) (reconcile.ActionPlan, error) {
+	var in ConfirmInput
+	if err := decodeInput(req.Input, &in); err != nil {
+		return reconcile.ActionPlan{}, err
+	}
+	s, p := obj.Spec, obj.Status.Parity
+	if p == nil {
+		p = &agent.ParityReport{}
+	}
+	busy := func(reason string) (reconcile.ActionPlan, error) {
+		return reconcile.ActionPlan{}, ErrBusy.New("pool", s.Name, "reason", reason)
+	}
+	switch {
+	case s.Type != TypeParity || !slices.ContainsFunc(ms, func(m member) bool { return m.Role == RoleParity }):
+		return reconcile.ActionPlan{}, ErrNotForType.New("type", s.Type, "reason", "only a parity pool with parity disks has parity to build")
+	case in.Confirm != s.Name:
+		return reconcile.ActionPlan{}, ErrConfirm.New("expected", s.Name)
+	case s.ReadOnly:
+		return reconcile.ActionPlan{}, ErrPoolReadOnly.New("pool", s.Name)
+	}
+	if i := slices.IndexFunc(ms, func(m member) bool { return m.Device == "" }); i >= 0 {
+		if p.Unreadable {
+			return busy("the disk " + ms[i].Serial + " isn't in the server, and parity is built from every disk of the pool. Replace it first")
+		}
+		return busy("the disk " + ms[i].Serial + " isn't in the server, and only the parity there is can give back what it held. Replace it first, which does that")
+	}
+	switch {
+	case len(p.Rebuilding) > 0 && !p.Unreadable:
+		return busy("a disk is being rebuilt from the parity there is")
+	case p.Sync == "running":
+		return busy("its parity is being brought up to date")
+	case p.Scrub == "running":
+		return busy("its data is being checked against its parity")
+	case p.Repair == "running":
+		return busy("its damaged files are being repaired from its parity")
+	}
+	return steps(
+		agent.ResetParity.Titled("Give up the parity of "+s.Name, agent.PoolNameInput{Pool: s.Name}),
+		agent.StartPoolRun.Titled("Build the parity of "+s.Name+" from every file on its disks", agent.PoolRunInput{Pool: s.Name, Run: "sync", Parity: true}))
 }
 
 // renamedSinceSync reports whether the last repair renamed files it
@@ -1767,6 +1827,9 @@ func (r *poolReconciler) planReplaceDisk(ctx context.Context, req reconcile.Acti
 			return reconcile.ActionPlan{}, err
 		}
 	case TypeParity:
+		if reason := cantRebuild(obj, old); reason != "" {
+			return reconcile.ActionPlan{}, ErrBusy.New("pool", s.Name, "reason", reason)
+		}
 		// The pool's reconcile formats and mounts the new disk in the old
 		// one's place, which the old disk lets go of first; the job then
 		// rebuilds it from parity. Until it has, the pool's syncs don't
@@ -1785,6 +1848,28 @@ func (r *poolReconciler) planReplaceDisk(ctx context.Context, req reconcile.Acti
 		return withLater(s, st)
 	}
 	return withSpec(s, st...)
+}
+
+// cantRebuild says why a data disk of a parity pool that is still in the
+// server isn't replaced now, or "": the parity can't give back what it
+// holds, so the pool would lose files the disk still has. A disk that is
+// gone is replaced all the same, since waiting brings none of its files
+// back.
+func cantRebuild(obj *store.Object[PoolSpec, PoolStatus], old member) string {
+	if old.Role != RoleData || old.Device == "" {
+		return ""
+	}
+	const now = "Replacing the disk now would take the files it holds out of the pool, so "
+	const gone = ", or, if the disk can't be read any more, take it out of the server first"
+	switch p := obj.Status.Parity; {
+	case !slices.ContainsFunc(obj.Spec.Disks, func(d PoolDisk) bool { return d.Role == RoleParity }):
+		return "it has no parity disk, which is what a disk's files are rebuilt from. " + now + "add a parity disk first" + gone
+	case p != nil && p.Unreadable:
+		return "SnapRAID can't read its list of the pool's files, so the parity can't rebuild the disk. " + now + "build parity from scratch first" + gone
+	case !obj.Status.ParityBuilt:
+		return "its parity, which rebuilds the disk, isn't built yet. " + now + "replace it once the parity is built" + gone
+	}
+	return ""
 }
 
 // btrfsReplaceSteps add a new disk to a Btrfs pool, by the device that

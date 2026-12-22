@@ -23,10 +23,19 @@ import (
 // pool's parity from scratch.
 const SnapraidUnreadable = 74
 
-// SnapraidBuildNote is there while a pool's parity is built from scratch:
-// the agent writes it as it removes the content files, and the sync that
-// comes to its end takes it away, however often one was stopped before.
-const SnapraidBuildNote = "building"
+// Notes in SnapraidNotesDir that hold nothing, and say something by being
+// there.
+const (
+	// SnapraidUnreadableNote is there while SnapRAID can't read its list
+	// of the pool's files on any disk: the run that finds that writes it,
+	// and the next one that can read the list takes it away.
+	SnapraidUnreadableNote = "unreadable"
+	// SnapraidBuildNote is there while the pool's parity is built from
+	// scratch: the agent writes it as it removes the content files, and
+	// the sync that comes to its end takes it away, however often one was
+	// stopped before.
+	SnapraidBuildNote = "building"
+)
 
 // SnapraidContentWhole reads a content file to its end and reports whether
 // it is as SnapRAID wrote it: it begins with SnapRAID's mark, and ends

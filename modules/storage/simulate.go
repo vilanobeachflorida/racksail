@@ -21,10 +21,11 @@ import (
 // refuses to start while the content files list a data disk the
 // configuration no longer has. A file on a data disk whose name ends in
 // .part is one that is being downloaded: a sync leaves it out, as it does
-// one that changes while it runs. SnapRAID's runs take their pool's lock
-// first, which the simulator, running one program at a time, always finds
-// free, and syncs, scrubs, fixes and repairs go through racksail
-// parity-run.
+// one that changes while it runs. It reads the first content file there
+// is, and stops when a test damaged that one, as damageLists does.
+// SnapRAID's runs take their pool's lock first, which the simulator,
+// running one program at a time, always finds free, and syncs, scrubs,
+// fixes and repairs go through racksail parity-run.
 func init() {
 	sim.RegisterProgram("/usr/bin/snapraid", simulateSnapraid)
 	sim.RegisterCommand("parity-run", simulateParityRun)
@@ -96,7 +97,10 @@ func simulateFlock(ctx context.Context, m *sim.Machine, cmd system.Command) (sys
 // real one, it ends a sync, a scrub or a repair at once, as told to stop,
 // while the agent notes one of the pool's disks held for a rebuild, checks
 // which files hold the blocks a sync or a scrub marked bad, and notes
-// that and how a repair went where the agent reads it.
+// that and how a repair went where the agent reads it. It goes on with a
+// content file that is whole when SnapRAID can't read the first, and a
+// sync that comes to its end takes away the note that the parity is being
+// built from scratch.
 func simulateParityRun(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
 	args := slices.DeleteFunc(slices.Clone(cmd.Args[1:]), func(a string) bool { return a == "--lock" })
 	if len(args) < 3 || args[1] != "--" {
@@ -108,29 +112,59 @@ func simulateParityRun(ctx context.Context, m *sim.Machine, cmd system.Command) 
 	if repair {
 		first = []string{"fix", "-e"}
 	}
-	run, err := system.SnapraidRun(pool, first)
-	if err != nil {
+	if _, err := system.SnapraidRun(pool, first); err != nil {
 		return system.Output{}, &system.ExitError{Program: "racksail", ExitCode: 1, Stderr: "racksail: " + err.Error()}
 	}
+	files := m.Backend().Files
 	if what[0] != "fix" {
-		if raw, err := m.Backend().Files.ReadFile(ctx, system.SnapraidRebuildPath(pool), 4096); err == nil && len(system.ParseSnapraidRebuild(raw)) > 0 {
+		if raw, err := files.ReadFile(ctx, system.SnapraidRebuildPath(pool), 4096); err == nil && len(system.ParseSnapraidRebuild(raw)) > 0 {
 			return system.Output{ExitCode: system.SnapraidStopped, Stderr: []byte("Not running: one of the pool's disks is being rebuilt from parity.\n")},
 				&system.ExitError{Program: "racksail", ExitCode: system.SnapraidStopped}
 		}
 	}
 	var said bytes.Buffer
-	runner := func(args []string) (system.SnapraidLog, int, error) {
+	var out system.Output // What SnapRAID's last run put out.
+	unreadable := false
+	whole := system.OnWholeContent(func(args []string) (system.SnapraidLog, int, error) {
 		c, err := system.SnapraidRun(pool, args)
 		if err != nil {
 			return system.SnapraidLog{}, 0, err
 		}
-		out, err := m.Backend().Exec.Run(ctx, c)
+		out, err = m.Backend().Exec.Run(ctx, c)
 		var exit *system.ExitError
 		if err != nil && !errors.As(err, &exit) {
 			return system.SnapraidLog{}, 0, err
 		}
 		log, err := system.ReadSnapraidLog(bytes.NewReader(out.Stderr), &said)
 		return log, out.ExitCode, err
+	}, func() (int, bool, error) {
+		cfg, err := readSnapraidConfig(ctx, files, system.SnapraidConfigPath(pool))
+		if err != nil {
+			return 0, false, err
+		}
+		return system.SkipDamagedContent(cfg.content, func(file string) (bool, error) {
+			raw, err := files.ReadFile(ctx, file, 1<<20)
+			return err == nil && !simDamaged(raw), err
+		}, func(file string) error { return files.Remove(ctx, file) }, &said)
+	}, &said)
+	runner := func(args []string) (system.SnapraidLog, int, error) {
+		log, code, err := whole(args)
+		note := system.SnapraidNotesDir(pool) + "/" + system.SnapraidUnreadableNote
+		if unreadable = err == nil && log.Unreadable; unreadable {
+			_ = files.WriteFile(ctx, note, nil, 0o600, system.Owner{})
+		} else if err == nil && code == 0 {
+			_ = files.Remove(ctx, note)
+		}
+		return log, code, err
+	}
+	ended := func(code int) (system.Output, error) {
+		if unreadable {
+			code = system.SnapraidUnreadable
+		}
+		if code == 0 {
+			return system.Output{Stdout: out.Stdout, Stderr: said.Bytes()}, nil
+		}
+		return system.Output{ExitCode: code, Stdout: out.Stdout, Stderr: said.Bytes()}, &system.ExitError{Program: "racksail", ExitCode: code}
 	}
 	if repair {
 		rep, damage, err := system.RepairSnapraid(runner, time.Now)
@@ -141,26 +175,28 @@ func simulateParityRun(ctx context.Context, m *sim.Machine, cmd system.Command) 
 		if damage != nil {
 			noteSim(ctx, m, pool, system.SnapraidDamageNote, *damage)
 		}
-		out := system.Output{ExitCode: rep.Exit(), Stderr: said.Bytes()}
-		if out.ExitCode != 0 {
-			return out, &system.ExitError{Program: "racksail", ExitCode: out.ExitCode}
-		}
-		return out, nil
+		return ended(rep.Exit())
 	}
-	out, err := m.Backend().Exec.Run(ctx, run)
-	if log, readErr := system.ReadSnapraidLog(bytes.NewReader(out.Stderr), &said); readErr != nil {
-		return out, readErr
-	} else if what[0] == "fix" && log.Stopped {
-		out.ExitCode, err = system.SnapraidStopped, &system.ExitError{Program: "racksail", ExitCode: system.SnapraidStopped}
-	} else if log.OnlyChanges() && what[0] != "fix" {
-		out.ExitCode, err = 0, nil
-	} else if what[0] != "fix" && !log.Stopped && log.Bad() > 0 {
-		if damage, checkErr := system.CheckSnapraidDamage(runner, time.Now()); checkErr == nil && damage != nil {
+	log, code, err := runner(what)
+	if err != nil {
+		return out, err
+	}
+	switch {
+	case what[0] == "fix" && log.Stopped:
+		code = system.SnapraidStopped
+	case what[0] != "fix" && log.OnlyChanges():
+		code = 0
+	case what[0] != "fix" && !log.Stopped && log.Bad() > 0:
+		ran := out
+		if damage, err := system.CheckSnapraidDamage(runner, time.Now()); err == nil && damage != nil {
 			noteSim(ctx, m, pool, system.SnapraidDamageNote, *damage)
 		}
+		out = ran
 	}
-	out.Stderr = said.Bytes()
-	return out, err
+	if what[0] == "sync" && code == 0 {
+		_ = files.Remove(ctx, system.SnapraidNotesDir(pool)+"/"+system.SnapraidBuildNote)
+	}
+	return ended(code)
 }
 
 // noteSim writes one of a pool's notes where the agent reads it, as
@@ -240,6 +276,9 @@ func simulateSnapraid(ctx context.Context, m *sim.Machine, cmd system.Command) (
 			continue
 		}
 		if !read {
+			if simDamaged(raw) {
+				return system.Output{ExitCode: 1, Stderr: []byte(fmt.Sprintf("CRC mismatch in '%s'\nThe content file is damaged! Please use an alternate copy.\n", c))}, nil
+			}
 			marks, read = parseSimMarks(raw), true
 		}
 		for _, line := range strings.Split(string(raw), "\n") {
@@ -334,6 +373,12 @@ func simulateSnapraid(ctx context.Context, m *sim.Machine, cmd system.Command) (
 	}
 	return system.Output{}, errors.New("snapraid: the simulator doesn't know " + command)
 }
+
+// simDamage is what a test writes at the end of a content file to damage
+// it.
+const simDamage = "a flipped bit\n"
+
+func simDamaged(content []byte) bool { return bytes.HasSuffix(content, []byte(simDamage)) }
 
 // simLeftOut marks the content files of a sync that left out files that
 // changed while it ran.

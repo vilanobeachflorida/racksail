@@ -166,8 +166,9 @@ const zfs = {
 };
 
 /** A parity pool of two data disks and a parity disk, with its parity as given. */
-function parityPool(parity: Record<string, unknown>): Resource {
+function parityPool(parity: Record<string, unknown>, more: Record<string, unknown> = {}): Resource {
   const errors = (parity.errors as number | undefined) ?? 0;
+  const problem = parity.unreadable ? "parity_unreadable" : errors > 0 ? "parity_errors" : null;
   return resource(
     "pool_3",
     "storage.pool",
@@ -180,11 +181,12 @@ function parityPool(parity: Record<string, unknown>): Resource {
         { serial: "H0004", role: "data", slot: "disk2" },
         { serial: "P0001", role: "parity", slot: "parity1" },
       ],
+      ...more,
     },
     {
-      phase: errors > 0 ? "degraded" : "ready",
-      health: errors > 0 ? "degraded" : "healthy",
-      problems: errors > 0 ? ["parity_errors"] : [],
+      phase: problem ? "degraded" : "ready",
+      health: problem ? "degraded" : "healthy",
+      problems: problem ? [problem] : [],
       mounted: true,
       mount: "/mnt/racksail/array",
       redundancy: 1,
@@ -1230,6 +1232,118 @@ describe("the storage screens", () => {
     );
     expect(dialog).not.toHaveTextContent("repairing what it can");
     expect(screen.queryByText("Damaged files")).toBeNull();
+  });
+
+  it("build parity SnapRAID can't read from scratch, only once the pool's name is typed", async () => {
+    const sent: unknown[] = [];
+    const user = userEvent.setup();
+    const broken = parityPool({ sync: "failed", unreadable: true, synced: false, built: false });
+    renderShell({
+      modules: [storage],
+      messages,
+      path: "/storage/pools/pool_3",
+      api: api({
+        "GET /api/v1/storage/pools": () => json({ items: [broken] }),
+        "GET /api/v1/storage/pools/pool_3": () => json(broken),
+        "POST /api/v1/storage/pools/pool_3/actions/build_parity": async (request) => {
+          sent.push(await request.json());
+          return json(
+            changeSet({
+              id: "chg_build",
+              title: "Build the parity of array from scratch",
+              risk: "high",
+              effects: [
+                {
+                  type: "storage",
+                  action: "reset-parity",
+                  target: "array",
+                  destructive: true,
+                },
+              ],
+              changes: [
+                {
+                  op: "action",
+                  action: "build_parity",
+                  kind: "storage.pool",
+                  id: "pool_3",
+                  scope: { level: "server" },
+                  source: { type: "request" },
+                },
+              ],
+            }),
+          );
+        },
+      }),
+    });
+    const alert = (await screen.findByText("This pool is degraded")).closest(
+      "[role=alert]",
+    ) as HTMLElement;
+    expect(alert).toHaveTextContent(
+      "SnapRAID can't read its list of the pool's files on any of the pool's disks",
+    );
+    // It was built once, which gives nothing back now.
+    expect(
+      screen.getByText(
+        "Parity can't be read. Until it's built from scratch, a disk that fails loses its own files.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/files of one failed disk can be rebuilt/)).toBeNull();
+    await user.click(within(alert).getByRole("button", { name: "Build parity from scratch" }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "until it's done the parity can't give back the files of a disk that fails",
+    );
+    await waitFor(() => expect(sent).toEqual([{ confirm: "array" }]));
+    await user.click(
+      await within(await screen.findByRole("dialog")).findByRole("button", { name: "Apply" }),
+    );
+    const confirm = await screen.findByRole("alertdialog", {
+      name: "Build the parity of array from scratch?",
+    });
+    const apply = within(confirm).getByRole("button", {
+      name: "Build the parity of array from scratch",
+    });
+    expect(apply).toBeDisabled();
+    await user.type(within(confirm).getByRole("textbox"), "array");
+    expect(apply).toBeEnabled();
+  });
+
+  it("offer to build parity from scratch for a pool whose parity isn't to be trusted, but not without parity disks or read-only", async () => {
+    const user = userEvent.setup();
+    let body: unknown;
+    const show = (pool: Resource) =>
+      renderShell({
+        modules: [storage],
+        messages,
+        path: "/storage/pools/pool_3",
+        api: api({
+          "GET /api/v1/storage/pools": () => json({ items: [pool] }),
+          "GET /api/v1/storage/pools/pool_3": () => json(pool),
+          "POST /api/v1/storage/pools/pool_3/actions/build_parity": async (request) => {
+            body = await request.json();
+            return json(changeSet({ id: "chg_build", title: "Build the parity of array" }));
+          },
+        }),
+      });
+    const name = "Build parity from scratch";
+    let page = show(parityPool({}, { readOnly: true }));
+    expect(await screen.findByRole("heading", { name: "Danger zone" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name })).toBeNull();
+    page.unmount();
+
+    page = show(parityPool({}, { disks: [{ serial: "H0003", role: "data", slot: "disk1" }] }));
+    expect(await screen.findByRole("heading", { name: "Danger zone" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name })).toBeNull();
+    page.unmount();
+
+    show(parityPool({}));
+    const zone = (await screen.findByRole("heading", { name: "Danger zone" })).closest(
+      "section",
+    ) as HTMLElement;
+    expect(within(zone).getByText(/^For parity that can't be read/)).toBeInTheDocument();
+    await user.click(within(zone).getByRole("button", { name }));
+    await waitFor(() => expect(body).toEqual({ confirm: "array" }));
+    // One button, as nothing about the pool needs it.
+    expect(screen.queryByText("This pool is degraded")).toBeNull();
   });
 
   it("list the folders at the top of a pool, with what each is shared as, and share one where it is", async () => {

@@ -43,6 +43,7 @@ var (
 	ErrVolumeOwned    = i18n.Define("storage.volume_owned", http.StatusConflict, "The volume {volume} keeps the data of the {kind} {owner}, which still uses it. Delete the {kind} instead: the volume goes with it, or stays as a kept volume if the {kind} keeps its data.")
 	ErrNoCopy         = i18n.Define("storage.no_copy", http.StatusConflict, "Nothing else in the pool {pool} kept a copy of what was on {serial}, so it can't be rebuilt. Copy what is left elsewhere and restore the rest from a backup.")
 	ErrNoDamage       = i18n.Define("storage.no_damage", http.StatusConflict, "SnapRAID knows of no damaged blocks in the pool {pool}, so there is nothing to repair.")
+	ErrUnreadable     = i18n.Define("storage.parity_unreadable", http.StatusConflict, "SnapRAID can't read its list of the files of the pool {pool} on any of its disks, so its parity gives nothing back. Build parity from scratch on the pool's page.")
 	ErrSyncFirst      = i18n.Define("storage.sync_first", http.StatusConflict, "The last repair of the pool {pool} renamed the files it couldn't repair, whose blocks SnapRAID counts as damaged until a sync takes those files for deleted. Restore them from a backup if you have one, sync the parity, then repair what is still damaged.")
 
 	// These are for a server that runs from a USB stick, which keeps its
@@ -329,9 +330,10 @@ type PoolStatus struct {
 	Rebuild    *RebuildState `json:"rebuild,omitempty" doc:"Work that restores or reshapes the pool's redundancy"`
 	// Parity is a parity pool's.
 	Parity *agent.ParityReport `json:"parity,omitempty" doc:"A parity pool's parity"`
-	// ParityBuilt says a parity pool's parity was built in full once, so
-	// its schedule keeps it up to date from then on.
-	ParityBuilt bool `json:"parityBuilt,omitempty" doc:"Whether a parity pool's parity was built in full at least once"`
+	// ParityBuilt says a parity pool's parity was built in full once since
+	// the pool was made, or since it was last built from scratch, so its
+	// schedule keeps it up to date from then on.
+	ParityBuilt bool `json:"parityBuilt,omitempty" doc:"Whether a parity pool's parity was built in full at least once, since it was last built from scratch"`
 	// Mover is a cache's mover: idle, running or failed.
 	Mover string `json:"mover,omitempty" doc:"Whether a cache's mover runs, or the last run failed"`
 	// Cache is where the cache in front of a parity pool keeps its files,
@@ -435,6 +437,14 @@ var Pool = store.Define[PoolSpec, PoolStatus](store.KindInfo{
 				"change since the last sync are repaired. A file whose blocks the parity can't give back is renamed with .unrecoverable added to its name, so restore it " +
 				"from a backup. A job follows the repair and reports what it repaired and what it couldn't. Every disk of the pool must be in the server.",
 			Risk: store.RiskMedium, Output: RepairOutput{}, Long: true, Past: "repair_started",
+		},
+		{
+			Name: "build_parity", Title: "Build parity from scratch", ChangeTitle: "Build a pool's parity from scratch", Summary: "Give up a parity pool's parity and work it out anew from its files",
+			Description: "Gives up what a parity pool's parity holds and works it out anew from every file on its disks, in the background, which takes hours, or a day for large disks. " +
+				"It is for parity that can't be used, as when SnapRAID can't read its list of the pool's files on any disk, or that can't be trusted, as after the server's memory failed. " +
+				"The files stay as they are, and a file that is damaged is taken as it is, so repair damaged files first if you can. Until the parity is built, it can't give back the files of a disk that fails. " +
+				"Every disk of the pool must be in the server.",
+			Risk: store.RiskHigh, Input: ConfirmInput{}, Destructive: true, Past: "parity_build_started",
 		},
 		{
 			Name: "run_mover", Title: "Run the mover now", ChangeTitle: "Run a pool's mover", Summary: "Move the cache's files onto the pool's disks now",

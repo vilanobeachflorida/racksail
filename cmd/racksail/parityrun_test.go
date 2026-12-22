@@ -90,7 +90,8 @@ func TestRunSnapraid(t *testing.T) {
 				args = []string{"fix", "-d", "disk2"}
 			}
 			var stdout, stderr bytes.Buffer
-			_, err := runSnapraid(snapraidRunner("media", parityPlaces{snapraid: program}, &stdout, &stderr), args, &stderr)
+			run := snapraidRunner("media", parityPlaces{snapraid: program}, notesDir{dir: t.TempDir(), log: &stderr}, &stdout, &stderr)
+			_, err := runSnapraid(run, args, &stderr)
 			var exit exitError
 			if code := 0; errors.As(err, &exit) {
 				code = exit.code
@@ -477,9 +478,20 @@ func TestRunParityWithDamagedList(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// The last run is noted to have read none, so what this one
+			// found is told from what it left.
+			noted := func(name string) bool {
+				_, err := os.Stat(filepath.Join(dir, name))
+				return err == nil
+			}
 			if err := errors.Join(os.WriteFile(at.config, rendered, 0o600), os.WriteFile(good, whole, 0o600), os.WriteFile(at.snapraid, []byte(script), 0o700),
 				os.WriteFile(filepath.Join(dir, system.SnapraidBuildNote), nil, 0o600)); err != nil {
 				t.Fatal(err)
+			}
+			if c.code != system.SnapraidUnreadable {
+				if err := os.WriteFile(filepath.Join(dir, system.SnapraidUnreadableNote), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
 
 			var stdout, stderr bytes.Buffer
@@ -510,40 +522,48 @@ func TestRunParityWithDamagedList(t *testing.T) {
 			if said := strings.Contains(stderr.String(), "Build it from scratch on the pool's page.\n"); said != (c.code == system.SnapraidUnreadable) {
 				t.Errorf("said:\n%s", stderr.String())
 			}
+			if noted(system.SnapraidUnreadableNote) != (c.code == system.SnapraidUnreadable) {
+				t.Errorf("noted that the list can't be read: %v", noted(system.SnapraidUnreadableNote))
+			}
 			// Only a sync that came to its end built the parity.
-			if _, err := os.Stat(filepath.Join(dir, system.SnapraidBuildNote)); (err != nil) != c.built {
-				t.Errorf("the note that the parity is being built: %v", err)
+			if noted(system.SnapraidBuildNote) == c.built {
+				t.Errorf("noted that the parity is being built: %v", noted(system.SnapraidBuildNote))
 			}
 		})
 	}
 }
 
 // A sync that stops or fails leaves the parity to be built by the next one.
+// One that failed before SnapRAID read its list doesn't say it can be read.
 func TestSyncLeavesParityBuilding(t *testing.T) {
 	const ok = "summary:error_file:0\nsummary:error_io:0\nsummary:error_data:0\nsummary:exit:ok\n"
 	for name, c := range map[string]struct {
-		log   string
-		exit  int
-		built bool
+		log         string
+		exit        int
+		built, read bool
 	}{
-		"came to its end":        {ok, 0, true},
-		"left out a changed one": {"error:1:disk1:a.part: Unexpected attribute change\n" + ok, 1, true},
-		"told to stop":           {"sigint:6897: SIGINT received\n" + ok, 0, false},
-		"failed":                 {"Error opening the parity file\n", 1, false},
+		"came to its end":        {ok, 0, true, true},
+		"left out a changed one": {"error:1:disk1:a.part: Unexpected attribute change\n" + ok, 1, true, true},
+		"told to stop":           {"sigint:6897: SIGINT received\n" + ok, 0, false, true},
+		"failed on the way":      {"summary:error_file:0\nsummary:error_io:1\nsummary:error_data:0\nsummary:exit:error\n", 1, false, true},
+		"failed":                 {"Error opening the parity file\n", 1, false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			notes := t.TempDir()
-			note := filepath.Join(notes, system.SnapraidBuildNote)
-			if err := os.WriteFile(note, nil, 0o600); err != nil {
-				t.Fatal(err)
+			for _, note := range []string{system.SnapraidBuildNote, system.SnapraidUnreadableNote} {
+				if err := os.WriteFile(filepath.Join(notes, note), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
 			at := parityPlaces{snapraid: fakeSnapraid(t, map[string]string{"sync": c.log}, map[string]int{"sync": c.exit}), rebuild: filepath.Join(notes, "none"), notes: notes}
 			err := runParity("media", []string{"sync"}, at, io.Discard, io.Discard)
 			if (err == nil) != c.built {
 				t.Errorf("ended with %v", err)
 			}
-			if _, err := os.Stat(note); errors.Is(err, fs.ErrNotExist) != c.built {
-				t.Errorf("the note that the parity is being built: %v", err)
+			for note, gone := range map[string]bool{system.SnapraidBuildNote: c.built, system.SnapraidUnreadableNote: c.read} {
+				if _, err := os.Stat(filepath.Join(notes, note)); errors.Is(err, fs.ErrNotExist) != gone {
+					t.Errorf("the note %s: %v", note, err)
+				}
 			}
 		})
 	}

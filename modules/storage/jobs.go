@@ -798,6 +798,8 @@ func (m *Module) rebuildStep(ctx context.Context, svc *modules.Services, obj *st
 		switch {
 		case running:
 			return false, 40, what, nil
+		case failed && state.Parity.Unreadable:
+			return false, 0, "", ErrUnreadable.New("pool", s.Name)
 		case failed:
 			return false, 0, "", ErrRunFailed.New("run", what)
 		case ended:

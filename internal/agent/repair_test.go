@@ -116,3 +116,164 @@ func TestParityRepair(t *testing.T) {
 		t.Errorf("the repair's service is left: %+v, %v", st, err)
 	}
 }
+
+// A pool's parity is given up by removing SnapRAID's list of its files from
+// every disk, with a note that lasts until a sync came to its end. The
+// parity files stay, and so does the parity while a run of the pool's works
+// on it, a disk isn't there or is being rebuilt from it.
+func TestResetParity(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	files, units := m.Backend().Files, m.Backend().Units
+	mountParityDisks(t, c)
+	install(t, c, "snapraid")
+	reset := func(check bool) (Result, error) {
+		return ResetParity.Call(ctx, c, PoolNameInput{Pool: "media"}, CallOptions{Check: check})
+	}
+	if _, err := reset(false); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a pool with no parity: %v", err)
+	}
+	parityFile := "/mnt/racksail/media.parity1/snapraid.parity"
+	lists := []string{"/mnt/racksail/media.disk1/.snapraid.content", "/mnt/racksail/media.parity1/.snapraid.content"}
+	parity := ParityInput{
+		Pool: "media", Parity: []string{parityFile}, Content: lists,
+		Data: []system.SnapraidData{{Name: "disk1", Dir: "/mnt/racksail/media.disk1"}, {Name: "disk2", Dir: "/mnt/racksail/media.disk2"}},
+		Sync: system.Schedule{Every: "daily"}, Scrub: system.Schedule{Every: "weekly"}, ScrubPct: 8, ScrubAge: 10,
+	}
+	if _, err := EnsureParity.Call(ctx, c, parity, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reset(false); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "/mnt/racksail/media.disk2 isn't mounted") {
+		t.Errorf("without one of the disks: %v", err)
+	}
+	parity.Data = parity.Data[:1]
+	if _, err := EnsureParity.Call(ctx, c, parity, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	note := func(name string) string { return system.SnapraidNotesDir("media") + "/" + name }
+	there := func(file string) bool {
+		_, err := files.Stat(ctx, file)
+		return err == nil
+	}
+	write := func(names ...string) {
+		t.Helper()
+		for _, name := range names {
+			if err := files.WriteFile(ctx, name, []byte("{}"), 0o600, system.Owner{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	status := func() ParityReport {
+		t.Helper()
+		r, err := ParityStatus.Call(ctx, c, PoolNameInput{Pool: "media"}, CallOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	says := func(report string) {
+		m.SetProgram("/usr/bin/snapraid", func(context.Context, *sim.Machine, system.Command) (system.Output, error) {
+			if report == "" {
+				t.Error("asked SnapRAID, which can't read its list")
+			}
+			return system.Output{Stdout: []byte(report)}, nil
+		})
+	}
+	const synced = "Loading state from content files...\nNo sync is in progress.\n0% of the array is not scrubbed.\nNo error detected.\n"
+	says(synced)
+	old := []string{note(system.SnapraidUnreadableNote), note(system.SnapraidDamageNote), note(system.SnapraidRepairNote)}
+	write(append(append([]string{parityFile}, lists...), old[1:]...)...)
+	if r := status(); !r.Built || !r.Synced || r.Unreadable || r.Building {
+		t.Fatalf("before: %+v", r)
+	}
+
+	// The note the runs leave when SnapRAID can't read its list says so
+	// without asking SnapRAID again.
+	write(old[0])
+	says("")
+	if r := status(); !r.Unreadable || r.Built || r.Synced {
+		t.Errorf("with a list that can't be read: %+v", r)
+	}
+	if err := files.Remove(ctx, old[0]); err != nil {
+		t.Fatal(err)
+	}
+	says(statusBeforeFirstSync)
+
+	// A disk that is being rebuilt has its files in the parity alone, which
+	// a list that can't be read doesn't give back either.
+	if _, err := HoldForRebuild.Call(ctx, c, RebuildInput{Pool: "media", Disk: "disk1"}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reset(false); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "disk1 of the pool media is being rebuilt") {
+		t.Errorf("while a disk is rebuilt: %v", err)
+	}
+	write(old[0])
+
+	res, err := reset(true)
+	if err != nil || !res.Changed {
+		t.Fatalf("the preview: %+v, %v", res, err)
+	}
+	for _, file := range lists {
+		if !slices.Contains(res.Effects, system.Effect{Type: system.EffectFile, Action: "delete", Target: file}) || !there(file) {
+			t.Errorf("the preview of %s: %+v", file, res.Effects)
+		}
+	}
+	if there(note(system.SnapraidBuildNote)) || !there(old[0]) {
+		t.Error("the preview changed the notes")
+	}
+
+	// A list that is a link isn't SnapRAID's.
+	if err := errors.Join(files.Remove(ctx, lists[1]), files.Symlink(ctx, parityFile, lists[1])); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reset(false); !errors.Is(err, ErrInvalidInput) || !there(lists[0]) {
+		t.Errorf("with a link for a list: %v", err)
+	}
+	if err := files.Remove(ctx, lists[1]); err != nil {
+		t.Fatal(err)
+	}
+
+	// None of the pool's runs may work with the parity meanwhile.
+	for _, run := range []string{system.SnapraidUnitName("media", "sync", "service"), system.SnapraidUnitName("media", "scrub", "service"),
+		system.PoolTaskUnit("media", "repair", ""), system.PoolTaskUnit("media", "fix", "disk1")} {
+		if err := units.WriteUnit(ctx, run, []byte("[Service]\nType=exec\nExecStart=/usr/bin/sleep infinity\n")); err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(units.DaemonReload(ctx), units.Start(ctx, run)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := reset(false); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), run) || !there(lists[0]) {
+			t.Errorf("while %s runs: %v", run, err)
+		}
+		if err := units.Stop(ctx, run); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if res, err := reset(false); err != nil || !res.Changed {
+		t.Fatalf("giving the parity up: %+v, %v", res, err)
+	}
+	for _, file := range append(old, append(lists, system.SnapraidRebuildPath("media"))...) {
+		if there(file) {
+			t.Errorf("%s is still there", file)
+		}
+	}
+	if !there(parityFile) {
+		t.Error("removed the parity file, which the sync writes over")
+	}
+	if r := status(); !r.Building || r.Built || r.Unreadable || len(r.Rebuilding) > 0 {
+		t.Errorf("once given up: %+v", r)
+	}
+	// Asked for again before the sync came to its end, it starts over.
+	if _, err := reset(false); err != nil {
+		t.Errorf("giving it up again: %v", err)
+	}
+	// The sync that comes to its end takes the note away; should it not
+	// get to that, SnapRAID says the parity covers every file.
+	says(synced)
+	write(lists...)
+	if r := status(); r.Building || !r.Built {
+		t.Errorf("once a sync covered every file: %+v", r)
+	}
+}

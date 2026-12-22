@@ -114,8 +114,9 @@ func (r SnapraidRepair) Exit() int {
 }
 
 // SnapraidNotesDir is where a parity pool's runs note what they found, for
-// the agent to read: which files hold damaged blocks, and how the last
-// repair went. It is the only place of the agent's own that they write.
+// the agent to read: which files hold damaged blocks, how the last repair
+// went, and whether SnapRAID's list of the pool's files can be read at all.
+// It is the only place of the agent's own that they write.
 func SnapraidNotesDir(pool string) string { return ParityStateDir + "/" + pool }
 
 // The notes in SnapraidNotesDir.

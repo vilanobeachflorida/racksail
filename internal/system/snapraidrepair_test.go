@@ -228,6 +228,13 @@ func TestSnapraidRepairUnit(t *testing.T) {
 			t.Errorf("the unit has no %q:\n%s", want, unit)
 		}
 	}
+	// A rebuild notes only whether SnapRAID could read its list, and reads
+	// no note of the disks being rebuilt, as it is one of those.
+	fix := task
+	fix.Kind, fix.Disk = "fix", "disk1"
+	if _, unit, err := fix.Unit(); err != nil || !strings.Contains(string(unit), "BindPaths=-/var/lib/racksail-agent/parity/media\n") || strings.Contains(string(unit), " /var/lib/racksail-agent/parity\n") {
+		t.Errorf("a rebuild's unit, %v:\n%s", err, unit)
+	}
 	task.Program = "/tmp/racksail"
 	if _, _, err := task.Unit(); !errors.Is(err, ErrInvalid) {
 		t.Errorf("a program elsewhere: %v", err)

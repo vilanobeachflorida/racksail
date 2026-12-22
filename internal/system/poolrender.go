@@ -1148,18 +1148,14 @@ func (t PoolTask) Unit() (string, []byte, error) {
 		if len(cmd.post) > 0 {
 			exec = append(exec, strings.Join(cmd.post, " "))
 		}
-		repair := t.Kind == "repair" && t.Program != ""
-		if repair {
+		if t.Kind == "repair" && t.Program != "" {
 			// parity-run doesn't repair while one of the pool's disks is
 			// rebuilt, as ParityStateDir notes.
 			read = append(read, ParityStateDir)
 		}
 		unit := confinedService(cmd.title, t.Mounts, t.Missing, read, exec...)
 		if t.Program != "" {
-			unit = append(unit, parityRunEnv...)
-		}
-		if repair {
-			unit = append(unit, snapraidNotesBinding(t.Pool)...)
+			unit = append(append(unit, parityRunEnv...), snapraidNotesBinding(t.Pool)...)
 		}
 		return name, unit, nil
 	}

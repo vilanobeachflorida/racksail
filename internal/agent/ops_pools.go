@@ -2059,6 +2059,122 @@ var RemoveParity = Register(Def[PoolNameInput, Result]{
 	},
 })
 
+// ResetParity gives up a parity pool's parity, which the next sync then
+// builds from scratch.
+var ResetParity = Register(Def[PoolNameInput, Result]{
+	Name:    "ResetParity",
+	Summary: "Give up a pool's parity, to be built from scratch",
+	Description: "Removes SnapRAID's list of a parity pool's files, of which every disk of the pool keeps a copy, and what the pool's runs noted of damaged files and of its last repair, " +
+		"so the pool's next sync works the parity out anew from every file as it is. The parity gives nothing back until a sync has come to its end, " +
+		"which the agent notes where it lasts across restarts. It needs every disk of the pool mounted and none of the pool's runs under way, and doesn't give up the parity a disk is being rebuilt from, " +
+		"unless SnapRAID can't read its list on any disk, when no disk can be. The files on the disks stay as they are, and the parity files are written over by the sync.",
+	Effects: func(in PoolNameInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectStorage, Action: "reset-parity", Target: in.Pool, Destructive: true}}
+	},
+	Run: func(ctx context.Context, env *Env, in PoolNameInput) (Result, error) {
+		refuse := func(reason string) error { return ErrConflict.New("op", "ResetParity", "reason", reason) }
+		cfg, _, missing, err := parityMounts(ctx, env, in.Pool)
+		if errors.Is(err, system.ErrNotFound) {
+			return Result{}, ErrNotFound.New("op", "ResetParity", "reason", "the pool "+in.Pool+" has no parity")
+		}
+		if err != nil {
+			return Result{}, err
+		}
+		if len(missing) > 0 {
+			return Result{}, refuse("building the parity from scratch takes every disk of the pool " + in.Pool + ", and " + strings.Join(missing, ", ") + " isn't mounted")
+		}
+		if err := parityIdle(ctx, env, in.Pool); err != nil {
+			return Result{}, err
+		}
+		if held, err := readRebuild(ctx, env, in.Pool); err != nil {
+			return Result{}, err
+		} else if len(held) > 0 {
+			r, err := parityReport(ctx, env, in.Pool)
+			if err != nil {
+				return Result{}, err
+			}
+			if !r.Unreadable {
+				return Result{}, refuse("the disk " + strings.Join(r.Rebuilding, ", ") + " of the pool " + in.Pool + " is being rebuilt from the parity there is")
+			}
+		}
+		effects := []system.Effect{{Type: system.EffectStorage, Action: "reset-parity", Target: in.Pool, Destructive: true}}
+		var lists []string
+		for _, p := range cfg.Content {
+			if err := checkNoSymlinks(ctx, env, p); err != nil {
+				return Result{}, err
+			}
+			if _, err := env.System.Files.Stat(ctx, p); errors.Is(err, system.ErrNotFound) {
+				continue
+			} else if err != nil {
+				return Result{}, err
+			}
+			lists = append(lists, p)
+			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "delete", Target: p})
+		}
+		if env.Check {
+			return Changed(effects...), nil
+		}
+		if err := makeParityNotes(ctx, env, in.Pool); err != nil {
+			return Result{}, err
+		}
+		dir, notes := system.SnapraidNotesDir(in.Pool)+"/", env.System.Files.Beneath(system.ParityStateDir)
+		// The note comes first: from the moment the first copy of the list
+		// goes, the parity counts as given up. Only Racksail's own program
+		// takes it away again, not a SnapRAID that runs by itself.
+		if system.FindRacksail(ctx, env.System.Files) != "" {
+			if err := notes.WriteFile(ctx, dir+system.SnapraidBuildNote, nil, 0o600, system.Owner{}); err != nil {
+				return Result{}, err
+			}
+		}
+		for _, p := range lists {
+			if err := env.System.Files.Beneath(path.Dir(p)).Remove(ctx, p); err != nil && !errors.Is(err, system.ErrNotFound) {
+				return Result{}, err
+			}
+		}
+		for _, note := range []string{system.SnapraidUnreadableNote, system.SnapraidDamageNote, system.SnapraidRepairNote} {
+			if err := notes.Remove(ctx, dir+note); err != nil && !errors.Is(err, system.ErrNotFound) {
+				return Result{}, err
+			}
+		}
+		if _, err := forgetRebuilds(ctx, env, in.Pool); err != nil {
+			return Result{}, err
+		}
+		// A run the schedule started meanwhile read the list before it
+		// went, and writes it again as it saves.
+		return Changed(effects...), parityIdle(ctx, env, in.Pool)
+	},
+})
+
+// parityIdle refuses while one of a parity pool's syncs, scrubs, repairs or
+// rebuilds runs.
+func parityIdle(ctx context.Context, env *Env, pool string) error {
+	names := []string{system.SnapraidUnitName(pool, "sync", "service"), system.SnapraidUnitName(pool, "scrub", "service"), system.PoolTaskUnit(pool, "repair", "")}
+	fixes, err := env.System.Units.List(ctx, "racksail-snapraid-"+pool+"-fix-*.service")
+	if err != nil {
+		return err
+	}
+	for _, f := range fixes {
+		names = append(names, f.Name)
+	}
+	for _, name := range names {
+		st, err := env.System.Units.Status(ctx, name)
+		if err != nil {
+			return err
+		}
+		if st.Active() || st.ActiveState == "activating" {
+			return ErrConflict.New("op", "ResetParity", "reason", name+" of the pool "+pool+" runs, and its parity is given up only once it has ended")
+		}
+	}
+	return nil
+}
+
+// parityMarked reports whether one of the notes that say something by being
+// there is in a pool's notes.
+func parityMarked(ctx context.Context, env *Env, pool, note string) bool {
+	_, err := env.System.Files.Beneath(system.ParityStateDir).Stat(ctx, system.SnapraidNotesDir(pool)+"/"+note)
+	return err == nil
+}
+
 // PoolRunInput starts one of a pool's runs now.
 type PoolRunInput struct {
 	Pool string `json:"pool" doc:"The pool's name"`
@@ -2433,6 +2549,13 @@ type ParityReport struct {
 	// Full says the last sync failed because the parity disks have no room
 	// for the parity of all the files.
 	Full bool `json:"full,omitempty" doc:"Whether the last sync failed because the parity disks have no room for the parity of all the files"`
+	// Unreadable says the pool's latest run failed because SnapRAID can't
+	// read its list of the pool's files on any of the pool's disks, which
+	// only building the parity from scratch sets right.
+	Unreadable bool `json:"unreadable,omitempty" doc:"Whether SnapRAID can't read its list of the pool's files on any of the pool's disks, as the latest run found, so the parity gives nothing back until it is built from scratch"`
+	// Building says the parity was given up to be built from scratch, and
+	// no sync has come to its end since.
+	Building bool `json:"building,omitempty" doc:"Whether the parity is being built from scratch, so it gives nothing back until a sync has come to its end"`
 	// Rebuilding are the disks held for a rebuild from parity, by their
 	// SnapRAID names: until the sync after it, the pool's syncs and scrubs
 	// don't run.
@@ -2500,7 +2623,8 @@ var ParityStatus = Register(Def[PoolNameInput, ParityReport]{
 	Name:    "ParityStatus",
 	Summary: "Report a parity pool's parity",
 	Description: "Says whether a parity pool's sync, scrub or repair runs or last failed, whether its parity covers every file, how much of it was checked and when, " +
-		"which of its disks are held for a rebuild from parity, which files hold the blocks a sync or a scrub found damaged, and how the last repair of those went.",
+		"which of its disks are held for a rebuild from parity, which files hold the blocks a sync or a scrub found damaged, and how the last repair of those went, " +
+		"whether SnapRAID can't read its list of the pool's files on any disk, and whether the parity is being built from scratch.",
 	ReadOnly: true,
 	Run: func(ctx context.Context, env *Env, in PoolNameInput) (ParityReport, error) {
 		r, err := parityStatus(ctx, env, in)
@@ -2508,6 +2632,11 @@ var ParityStatus = Register(Def[PoolNameInput, ParityReport]{
 			return r, err
 		}
 		r.Damaged, r.Repaired = readParityNotes(ctx, env, in.Pool)
+		if r.Building = parityMarked(ctx, env, in.Pool, system.SnapraidBuildNote) && !r.Synced; r.Building {
+			// A sync that came to its end before was of the parity given
+			// up.
+			r.Built = false
+		}
 		holds, err := readRebuild(ctx, env, in.Pool)
 		r.Rebuilding = system.SnapraidHeld(holds)
 		return r, err
@@ -2515,7 +2644,8 @@ var ParityStatus = Register(Def[PoolNameInput, ParityReport]{
 })
 
 // parityStatus is what ParityStatus reports but for the disks held for a
-// rebuild.
+// rebuild, what the last runs found damaged and repaired, and whether the
+// parity is being built from scratch.
 func parityStatus(ctx context.Context, env *Env, in PoolNameInput) (ParityReport, error) {
 	var r ParityReport
 	units := env.System.Units
@@ -2532,9 +2662,14 @@ func parityStatus(ctx context.Context, env *Env, in PoolNameInput) (ParityReport
 		return r, err
 	}
 	syncState, scrubState, repairState := runState(sync), runState(scrub), runState(repair)
-	runs := ParityReport{Sync: syncState, Scrub: scrubState, Repair: repairState, Full: syncState == "failed" && sync.ExitStatus == system.SnapraidNoRoom}
+	runs := ParityReport{Sync: syncState, Scrub: scrubState, Repair: repairState, Full: syncState == "failed" && sync.ExitStatus == system.SnapraidNoRoom,
+		Unreadable: parityMarked(ctx, env, in.Pool, system.SnapraidUnreadableNote)}
 	if syncState == "missing" || syncState == "running" || scrubState == "running" || repairState == "running" {
 		// SnapRAID keeps its lock while it runs, and status would wait.
+		return runs, nil
+	}
+	if runs.Unreadable {
+		// Asking SnapRAID would only have it read what it can't again.
 		return runs, nil
 	}
 	ok, err := packageInstalled(ctx, env, snapraidPackage)

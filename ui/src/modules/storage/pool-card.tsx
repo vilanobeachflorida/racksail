@@ -12,6 +12,15 @@ export function RedundancyLine({ pool }: { pool: Pool }) {
   const intl = useIntl();
   const count = pool.status?.redundancy ?? 0;
   const parity = pool.spec.type === "parity";
+  // Parity that was built once gives nothing back while SnapRAID can't read
+  // its list of the pool's files.
+  if (parity && count > 0 && pool.status?.parity?.unreadable) {
+    return (
+      <p className="text-sm text-warning">
+        {intl.formatMessage(m("storage.pool.parityUnreadable"))}
+      </p>
+    );
+  }
   // The first parity of large disks takes a day to build.
   if (parity && count > 0 && !pool.status?.parityBuilt) {
     return (

@@ -54014,6 +54014,10 @@
       "ParityReport": {
         "additionalProperties": false,
         "properties": {
+          "building": {
+            "description": "Whether the parity is being built from scratch, so it gives nothing back until a sync has come to its end",
+            "type": "boolean"
+          },
           "built": {
             "description": "Whether the parity was worked out in full, but for files that changed while it was",
             "type": "boolean"
@@ -54087,6 +54091,10 @@
           },
           "synced": {
             "description": "Whether the parity covers every file",
+            "type": "boolean"
+          },
+          "unreadable": {
+            "description": "Whether SnapRAID can't read its list of the pool's files on any of the pool's disks, as the latest run found, so the parity gives nothing back until it is built from scratch",
             "type": "boolean"
           }
         },
@@ -66921,7 +66929,7 @@
             "description": "A parity pool's parity"
           },
           "parityBuilt": {
-            "description": "Whether a parity pool's parity was built in full at least once",
+            "description": "Whether a parity pool's parity was built in full at least once, since it was last built from scratch",
             "type": "boolean"
           },
           "phase": {
@@ -171694,6 +171702,100 @@
         "x-racksail-operation": "balance",
         "x-racksail-permission": "storage.pool.balance",
         "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/storage/pools/{id}/actions/build_parity": {
+      "post": {
+        "description": "Gives up what a parity pool's parity holds and works it out anew from every file on its disks, in the background, which takes hours, or a day for large disks. It is for parity that can't be used, as when SnapRAID can't read its list of the pool's files on any disk, or that can't be trusted, as after the server's memory failed. The files stay as they are, and a file that is damaged is taken as it is, so repair damaged files first if you can. Until the parity is built, it can't give back the files of a disk that fails. Every disk of the pool must be in the server. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
+        "operationId": "buildParityStoragePool",
+        "parameters": [
+          {
+            "description": "The pool's ID, which starts with pool_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StorageConfirmInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set: of a dry run, or once the action is done, with its output"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job carries out the action"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Give up a parity pool's parity and work it out anew from its files",
+        "tags": [
+          "Storage"
+        ],
+        "x-racksail-destructive": true,
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "storage.pool",
+        "x-racksail-operation": "build_parity",
+        "x-racksail-permission": "storage.pool.build_parity",
+        "x-racksail-risk": "high"
       }
     },
     "/api/v1/storage/pools/{id}/actions/make_writable": {

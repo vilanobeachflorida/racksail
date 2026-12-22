@@ -22,6 +22,7 @@
   "error.storage.not_for_type": "A {type} pool can't do that: {reason}.",
   "error.storage.not_mounted": "The pool {pool} isn't mounted, so its disks can't change. Its problems say why.",
   "error.storage.not_started": "The storage module is off. Turn it on to see and manage disks.",
+  "error.storage.parity_unreadable": "SnapRAID can't read its list of the files of the pool {pool} on any of its disks, so its parity gives nothing back. Build parity from scratch on the pool's page.",
   "error.storage.pool_full": "The pool {pool} has {free} free, less than the {quota} asked for.",
   "error.storage.pool_has_volumes": "The pool {pool} still has {count} volumes. Delete them or move their owners first.",
   "error.storage.pool_missing": "The pool {pool} doesn't exist or is being removed.",

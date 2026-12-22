@@ -249,6 +249,7 @@ const poolProblems: Record<string, MessageDescriptor> = {
   parity_errors: m("storage.problem.parity_errors"),
   sync_failed: m("storage.problem.sync_failed"),
   parity_full: m("storage.problem.parity_full"),
+  parity_unreadable: m("storage.problem.parity_unreadable"),
   rebuild_waiting: m("storage.problem.rebuild_waiting"),
   not_mounted: m("storage.problem.not_mounted"),
   nearly_full: m("storage.problem.nearly_full"),

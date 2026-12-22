@@ -2,6 +2,7 @@ import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import {
   ArrowLeftRight,
   FolderOpen,
+  Hammer,
   KeyRound,
   Layers,
   LockOpen,
@@ -13,7 +14,7 @@ import {
   Truck,
   Wrench,
 } from "lucide-react";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
 import { deleteResource, runAction, updateResource } from "@/app/screens/resources/api";
@@ -578,6 +579,27 @@ function KeyForm({ preview, busy }: { preview: (key: string) => void; busy: bool
   );
 }
 
+/** One of the danger zone's actions: what it does, and its button. */
+function DangerRow({
+  title,
+  help,
+  children,
+}: {
+  title: string;
+  help: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex max-w-xl flex-col gap-0.5">
+        <p className="font-medium">{title}</p>
+        <p className="text-muted-foreground text-sm">{help}</p>
+      </div>
+      {children}
+    </div>
+  );
+}
+
 function PoolDetail() {
   const intl = useIntl();
   const f = useFormat();
@@ -723,6 +745,16 @@ function PoolDetail() {
       description: intl.formatMessage(m("storage.pool.repairHelp")),
       send: act("repair"),
       keep: true,
+    });
+  // Parity SnapRAID can't read, or that was written with failing memory, is
+  // given up and worked out anew.
+  const canBuildParity = canAct && !spec.readOnly && spec.type === "parity" && hasParity;
+  const buildParity = () =>
+    change.launch({
+      title: intl.formatMessage(m("storage.pool.buildParityTitle"), { pool: name }),
+      description: intl.formatMessage(m("storage.pool.buildParityHelp")),
+      send: act("build_parity", { confirm: name }),
+      confirmText: name,
     });
   const makeWritable = () =>
     change.launch({
@@ -888,6 +920,14 @@ function PoolDetail() {
               ? m("storage.pool.failingTitle")
               : m("storage.pool.degradedTitle"),
           )}
+          actions={
+            canBuildParity && s.problems?.includes("parity_unreadable") ? (
+              <Button size="sm" variant="outline" onClick={buildParity}>
+                <Hammer aria-hidden="true" />
+                {intl.formatMessage(m("storage.pool.buildParity"))}
+              </Button>
+            ) : null
+          }
         >
           <ProblemList problems={s.problems} of="pool" />
           {s.problems?.some((p) => lostDisks.has(p)) ? (
@@ -1127,28 +1167,38 @@ function PoolDetail() {
         )}
       </Section>
       <PoolFolders pool={pool} volumes={volumes.items} />
-      {allowed("storage.pool.delete") ? (
+      {canBuildParity || allowed("storage.pool.delete") ? (
         <Section
           title={intl.formatMessage(m("storage.danger.title"))}
           className="critical-area rounded-lg border p-4"
         >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex max-w-xl flex-col gap-0.5">
-              <p className="font-medium">{intl.formatMessage(m("storage.pool.delete"))}</p>
-              <p className="text-muted-foreground text-sm">
-                {intl.formatMessage(
-                  onPool.length > 0
-                    ? m("storage.pool.deleteHasVolumes")
-                    : m("storage.pool.deleteHelp"),
-                  { count: onPool.length },
-                )}
-              </p>
-            </div>
-            <Button variant="critical" onClick={remove} disabled={onPool.length > 0}>
-              <Trash2 aria-hidden="true" />
-              {intl.formatMessage(m("storage.pool.delete"))}
-            </Button>
-          </div>
+          {canBuildParity ? (
+            <DangerRow
+              title={intl.formatMessage(m("storage.pool.buildParity"))}
+              help={intl.formatMessage(m("storage.pool.buildParityWhen"))}
+            >
+              <Button variant="critical" onClick={buildParity}>
+                <Hammer aria-hidden="true" />
+                {intl.formatMessage(m("storage.pool.buildParity"))}
+              </Button>
+            </DangerRow>
+          ) : null}
+          {allowed("storage.pool.delete") ? (
+            <DangerRow
+              title={intl.formatMessage(m("storage.pool.delete"))}
+              help={intl.formatMessage(
+                onPool.length > 0
+                  ? m("storage.pool.deleteHasVolumes")
+                  : m("storage.pool.deleteHelp"),
+                { count: onPool.length },
+              )}
+            >
+              <Button variant="critical" onClick={remove} disabled={onPool.length > 0}>
+                <Trash2 aria-hidden="true" />
+                {intl.formatMessage(m("storage.pool.delete"))}
+              </Button>
+            </DangerRow>
+          ) : null}
         </Section>
       ) : null}
       {change.dialog}

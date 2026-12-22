@@ -255,6 +255,8 @@ func (m *Module) Hints() []modules.Hint {
 			Examples: []string{"Replace the failing disk in tank with the new one."}},
 		{Kind: Pool.Name(), Action: "make_writable", Description: "Makes a pool taken in read-only, such as an Unraid array, the server's own. A parity pool's parity disks are formatted and parity built anew, encrypted with the pool's key when its disks are encrypted; confirm with the pool's name.",
 			Examples: []string{"I've copied what I need; make the imported array writable."}},
+		{Kind: Pool.Name(), Action: "build_parity", Description: "Gives up what a parity pool's parity holds and works it out anew from every file, which takes hours, or a day for large disks. For parity SnapRAID can't read, or that can't be trusted after the server's memory failed; until it is done a disk that fails loses its files. Confirm with the pool's name.",
+			Examples: []string{"I replaced the bad memory; build the parity of array from scratch."}},
 		{Kind: Pool.Name(), Action: "remove_disk", Description: "Takes a disk out of a pool that keeps its data without it. A Btrfs pool moves the disk's data onto its other disks first, which need room for it, and a job follows until the disk is empty; confirm with the pool's name.",
 			Examples: []string{"Take the old 2 TB disk out of tank."}},
 		{Kind: Volume.Name(), Description: "A place on a pool for a share, an app, a VM or backups, with its own quota and snapshots on Btrfs and ZFS.",
