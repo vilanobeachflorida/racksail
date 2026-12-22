@@ -15,29 +15,38 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
 // Release is the release Racksail runs on, as Debian's archive names it.
 const Release = "trixie"
 
 // The components of Debian's archive Racksail installs from: Main, the one
-// every server has, and Firmware, which the installer adds for a machine
-// whose hardware needs it.
+// every server has; Firmware, which the installer adds for a machine whose
+// hardware needs it; and Contrib, which the storage module turns on for ZFS
+// alone, whose license can't be combined with the kernel's.
 const (
 	Main     = "main"
+	Contrib  = "contrib"
 	Firmware = "non-free-firmware"
 )
+
+// Components are the components of Debian's archive Racksail installs
+// from, each of which has its own record.
+var Components = []string{Main, Contrib, Firmware}
+
+// FromContrib are the packages Racksail installs from contrib, all of them
+// built from ZFS's source package, system.ZFSSourcePackage.
+var FromContrib = []string{"zfs-dkms", "zfsutils-linux"}
 
 // Arches are the architectures Racksail runs on, as Debian names them.
 var Arches = []string{"amd64", "arm64"}
 
 // KnownMissing are packages Racksail names though a server's lists don't
-// have them, with why. One that Debian's main component gains, or that
-// nothing names any more, is taken out: the checks say so.
-var KnownMissing = map[string]string{
-	"zfs-dkms":       "Debian keeps ZFS in contrib, which Racksail doesn't turn on: its license can't be combined with the kernel's",
-	"zfsutils-linux": "Debian keeps ZFS in contrib, which Racksail doesn't turn on: its license can't be combined with the kernel's",
-}
+// have them, with why. One that Debian's archive gains, or that nothing
+// names any more, is taken out: the checks say so.
+var KnownMissing = map[string]string{}
 
 // Record is where a component's packages for an architecture are recorded,
 // below this package's directory.
@@ -75,10 +84,37 @@ func Packages(component, arch string) []string {
 
 // Has reports whether Debian 13's main component has a package for an
 // architecture, as far as it is recorded.
-func Has(arch, name string) bool {
-	_, ok := slices.BinarySearch(Packages(Main, arch), name)
+func Has(arch, name string) bool { return HasIn(Main, arch, name) }
+
+// HasIn reports whether a component of Debian 13's archive has a package
+// for an architecture, as far as it is recorded.
+func HasIn(component, arch, name string) bool {
+	_, ok := slices.BinarySearch(Packages(component, arch), name)
 	return ok
 }
+
+// KernelFlavor returns the flavor of one of Debian's kernels by its
+// release, as uname -r says it: amd64 for 6.12.48+deb13-amd64, cloud-amd64
+// for 6.12.48+deb13-cloud-amd64, and amd64 for Debian 12's 6.1.0-37-amd64,
+// whose release has the number of its ABI first. The packages linux-image-
+// and linux-headers- with the flavor bring the newest kernel of it and its
+// headers. A release that isn't made like one of Debian's has none.
+func KernelFlavor(release string) string {
+	version, rest, ok := strings.Cut(release, "-")
+	if !ok || version == "" || version[0] < '0' || version[0] > '9' {
+		return ""
+	}
+	if abi, after, ok := strings.Cut(rest, "-"); ok && strings.Trim(abi, "0123456789") == "" {
+		rest = after
+	}
+	if !flavorPattern.MatchString(rest) {
+		return ""
+	}
+	return rest
+}
+
+// flavorPattern matches a kernel's flavor, such as amd64 or cloud-arm64.
+var flavorPattern = lazyregexp.New(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 // ReadIndex reads the names one of Debian's Packages indexes lists, and the
 // virtual names exactly one of its packages provides, which apt installs

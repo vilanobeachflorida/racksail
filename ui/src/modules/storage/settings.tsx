@@ -32,6 +32,9 @@ import { type SettingsSpec, useKind, useOne, useSettingsList, useZFS, zfsKey } f
 import { m } from "./ids";
 import { StorageScreen } from "./parts";
 
+/** Where the server keeps what the compiler said when ZFS's module failed to compile. */
+const zfsBuildLog = "/var/log/racksail-zfs-build.log";
+
 /** What applies while nobody saved settings, as the server has it. */
 const defaults: Required<SettingsSpec> = {
   monitoring: true,
@@ -407,6 +410,25 @@ function ZFSSettings() {
             {intl.formatMessage(m("storage.zfs.readyHelp"))}
           </Alert>
         ) : null}
+        {(st.problems ?? []).map((p) =>
+          p.code === "not_compiled" ? (
+            <Alert
+              key={p.code}
+              tone="warning"
+              title={intl.formatMessage(m("storage.zfs.notCompiled"), { kernel: p.kernel ?? "" })}
+            >
+              {intl.formatMessage(m("storage.zfs.notCompiledHelp"), { log: zfsBuildLog })}
+            </Alert>
+          ) : p.code === "next_kernel" ? (
+            <Alert
+              key={p.code}
+              tone="warning"
+              title={intl.formatMessage(m("storage.zfs.nextKernel"))}
+            >
+              {intl.formatMessage(m("storage.zfs.nextKernelHelp"), { kernel: p.kernel ?? "" })}
+            </Alert>
+          ) : null,
+        )}
         <ol className="flex flex-col gap-5">
           <Step step={step("allow")} title={intl.formatMessage(m("storage.zfs.stepAllow"))}>
             <p className="text-muted-foreground text-sm">

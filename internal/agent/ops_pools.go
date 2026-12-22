@@ -652,7 +652,7 @@ var ClearArrayMember = Register(Def[DeviceInput, Result]{
 // there, saying why. In check mode, where an earlier step may install
 // them, only a module Secure Boot keeps out is refused.
 func zfsUsable(ctx context.Context, env *Env, op string) (bool, error) {
-	st, err := env.System.ZFS.Status(ctx)
+	st, err := zfsStatus(ctx, env)
 	if err != nil {
 		return false, err
 	}
@@ -660,15 +660,13 @@ func zfsUsable(ctx context.Context, env *Env, op string) (bool, error) {
 	case st.Installed && st.Loaded:
 		return true, nil
 	case st.Installed && st.SecureBoot && !st.KeyEnrolled:
-		reason := "the ZFS module isn't loaded, because Secure Boot only loads it once its signing key is enrolled; enroll it and restart the server"
-		if st.KeyPending {
-			reason = "the ZFS module's signing key waits to be enrolled at the next start; restart the server and confirm it"
-		}
-		return false, ErrConflict.New("op", op, "reason", reason)
+		return false, ErrConflict.New("op", op, "reason", zfsKeyReason(st))
 	case env.Check:
 		return false, nil
 	case !st.Installed:
 		return false, ErrNotFound.New("op", op, "reason", "ZFS isn't installed")
+	case st.Kernel != "" && !st.ModuleFor(st.Kernel) && !st.ModuleFor(st.NextKernel()):
+		return false, ErrConflict.New("op", op, "reason", "the ZFS module isn't compiled for the kernel "+st.Kernel+"; set a ZFS pool up again to compile it")
 	}
 	return false, ErrConflict.New("op", op, "reason", "the ZFS module isn't loaded; restart the server to load it")
 }
@@ -697,7 +695,7 @@ var ZFSStatus = Register(Def[Empty, ZFSState]{
 		"and lists the imported pools and those on this server's disks that could be imported.",
 	ReadOnly: true,
 	Run: func(ctx context.Context, env *Env, _ Empty) (ZFSState, error) {
-		st, err := env.System.ZFS.Status(ctx)
+		st, err := zfsStatus(ctx, env)
 		out := ZFSState{ZFSStatus: st, Pools: []system.ZPool{}, Importable: []system.ZPool{}}
 		if err != nil || !st.Installed || !st.Loaded {
 			return out, err

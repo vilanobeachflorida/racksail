@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
@@ -206,14 +207,25 @@ func allowZFSHere(t *testing.T, e *modulestest.Env) {
 	spec := mod.Spec
 	spec.OptIn = append(spec.OptIn, "zfs")
 	e.MustApply(t, changeset.Request{Title: "Allow ZFS", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: modules.Kind.Name(), ID: id, Spec: jsonOf(t, spec)}}})
-	b := e.Machine.Backend()
-	if err := b.Packages.Install(ctx, system.PackageRequest{Name: "zfs-dkms"}, system.PackageRequest{Name: "zfsutils-linux"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.ZFS.EnrollKey(ctx, "one-time password"); err != nil {
+	setUpZFS(t, e)
+	if err := e.Machine.Backend().ZFS.EnrollKey(ctx, "one-time password"); err != nil {
 		t.Fatal(err)
 	}
 	e.Machine.Reboot()
+}
+
+// setUpZFS installs ZFS on a server that was installed to a disk, as the
+// steps the first ZFS pool's plan starts with do.
+func setUpZFS(t *testing.T, e *modulestest.Env) {
+	t.Helper()
+	steps := []agent.Step{
+		agent.EnsureZFSSource.Step(agent.Empty{}),
+		agent.InstallKernelHeaders.Step(agent.Empty{}),
+		agent.InstallPackages.Step(agent.InstallPackagesInput{Packages: []system.PackageRequest{{Name: "zfs-dkms"}, {Name: "zfsutils-linux"}}}),
+	}
+	if _, err := agent.Execute(context.Background(), e.Agent, steps, agent.CallOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestAdoptUnraidDiskFormattedWithZFS(t *testing.T) {

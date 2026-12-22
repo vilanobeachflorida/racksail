@@ -175,8 +175,16 @@ func (c MDCreate) Validate() error {
 // datasets by pool/path and snapshots by their name after the @.
 type ZFS interface {
 	// Status says whether ZFS is installed and its kernel module loaded,
-	// and where the key that signs the module for Secure Boot stands.
+	// which kernels the module is compiled for, and where the key that
+	// signs the module for Secure Boot stands.
 	Status(ctx context.Context) (ZFSStatus, error)
+	// Build compiles the ZFS module for an installed kernel with DKMS,
+	// against the kernel's headers, which have to be installed. A build
+	// that fails leaves what the compiler said in ZFSBuildLog.
+	Build(ctx context.Context, kernel string) error
+	// Load loads the ZFS module, which has to be compiled for the kernel
+	// that runs.
+	Load(ctx context.Context) error
 	Pools(ctx context.Context) ([]ZPool, error)
 	// Importable lists pools on this server's disks that aren't imported,
 	// such as those of disks moved in from another server.
@@ -228,6 +236,11 @@ type ZFSStatus struct {
 	// with; KeyPending that enrolling it waits for the next boot.
 	KeyEnrolled bool `json:"keyEnrolled,omitempty" doc:"Whether the firmware trusts the key the ZFS module is signed with"`
 	KeyPending  bool `json:"keyPending,omitempty" doc:"Whether enrolling the key waits for the next boot"`
+	// Kernel is the kernel the server runs, and Kernels are those
+	// installed, the oldest first, with whether the ZFS module is compiled
+	// for each. The server starts with the last.
+	Kernel  string      `json:"kernel,omitempty" doc:"The kernel the server runs"`
+	Kernels []ZFSKernel `json:"kernels,omitempty" doc:"The kernels installed, the oldest first, with whether the ZFS module is compiled for each; the server starts with the last"`
 }
 
 // ZPool is a ZFS pool.

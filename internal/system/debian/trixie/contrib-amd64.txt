@@ -1,0 +1,4 @@
+# The packages Racksail installs that contrib of Debian trixie has for amd64.
+# Written by go run ./packaging/debcheck update, from Debian's package lists.
+zfs-dkms
+zfsutils-linux

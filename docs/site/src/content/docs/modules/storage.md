@@ -75,14 +75,24 @@ When you remove a cache or switch to another, what the old cache still holds sta
 
 ## ZFS
 
-ZFS can't ship with Linux itself, so it is optional software, built on the server with DKMS when you first need it. **Settings → Storage** takes you through it:
+ZFS can't ship with Linux itself, so it is optional software, compiled on the server with DKMS when you first need it. **Settings → Storage** takes you through it:
 
 1. **Allow ZFS**, which lets the storage module install it. Nothing is installed yet.
-2. Create or take in a ZFS pool. ZFS installs, and its kernel module is built for the server's kernel.
+2. Create or take in a ZFS pool. ZFS installs, and its kernel module is compiled for the server's kernel, which takes a few minutes.
 3. With Secure Boot on, the firmware only loads kernel modules signed with a key it trusts, and the ZFS module is signed with a key of this server's. Choose a one-time password and **Enroll the key**.
 4. Restart the server with a screen and keyboard at hand, or a remote console. A blue screen asks about the key: choose **Enroll MOK**, **Continue**, **Yes**, type the password, then **Reboot**. ZFS loads from then on, and the pool you created in step 2 is made.
 
 Without Secure Boot, steps 3 and 4 aren't needed.
+
+A ZFS pool made elsewhere, such as by TrueNAS or Unraid, shows up under [Take in disks](#taking-in-existing-disks) before ZFS is installed, found by what its disks say; its layout shows once it is in. Taking it in installs ZFS first, as step 2 does.
+
+On a server installed to a disk, step 2 sets ZFS up as you would by hand on Debian, and the preview lists each part:
+
+- Debian keeps ZFS in its `contrib` component, which a server doesn't have. The storage module turns `contrib` on for ZFS alone, from the Debian mirrors the server's own apt sources name: `/etc/apt/sources.list.d/racksail-zfs.sources` adds it, and `/etc/apt/preferences.d/racksail-zfs.pref` lets apt install from it only what Debian builds from ZFS's source package, `zfs-linux`. A server whose own sources have `contrib` gets neither file, and adding `contrib` to them later removes both.
+- The headers of the kernel the server runs are installed, which DKMS compiles the module against, with the package that brings those of each kernel update, such as `linux-headers-amd64`.
+- Installing `zfs-dkms` compiles the module. If that fails, `/var/log/racksail-zfs-build.log` has what the compiler said, and the step that failed says so.
+
+Each kernel update brings its headers, and DKMS compiles the module for the new kernel as it is installed, before the server restarts into it. When the module isn't compiled for the kernel the server starts with next, as when its headers' package was removed, **Settings → Storage** says so; the storage module installs that kernel's headers the next time it checks the ZFS pools, within a quarter of an hour, which compiles it, so restart once the message is gone. A server that restarts into a kernel without the module has its ZFS pools offline until that check compiles the module for the kernel it runs and loads it. Debian's archive keeps only the newest kernel's headers, so a server that hasn't installed its updates for a while is asked to install them, kernel included, and restart before ZFS can be compiled.
 
 A server that runs from a [USB stick](../../install/usb-stick/#zfs) compiles ZFS in step 2 and keeps it on the stick, so it's there after each start.
 

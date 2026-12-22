@@ -161,10 +161,17 @@ func withZFS(t *testing.T) (*modulestest.Env, *Module) {
 	spec := mod.Spec
 	spec.OptIn = append(spec.OptIn, "zfs")
 	e.MustApply(t, changeset.Request{Title: "Allow ZFS", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: modules.Kind.Name(), ID: id, Spec: modulestest.JSON(t, spec)}}})
-	b := e.Machine.Backend()
-	if err := b.Packages.Install(ctx, system.PackageRequest{Name: "zfs-dkms"}, system.PackageRequest{Name: "zfsutils-linux"}); err != nil {
+	// ZFS is installed as the storage module installs it, and its key
+	// enrolled, which Secure Boot asks for before the module loads.
+	steps := []agent.Step{
+		agent.EnsureZFSSource.Step(agent.Empty{}),
+		agent.InstallKernelHeaders.Step(agent.Empty{}),
+		agent.InstallPackages.Step(agent.InstallPackagesInput{Packages: []system.PackageRequest{{Name: "zfs-dkms"}, {Name: "zfsutils-linux"}}}),
+	}
+	if _, err := agent.Execute(ctx, e.Agent, steps, agent.CallOptions{}, nil); err != nil {
 		t.Fatal(err)
 	}
+	b := e.Machine.Backend()
 	if err := b.ZFS.EnrollKey(ctx, "one-time password"); err != nil {
 		t.Fatal(err)
 	}

@@ -227,10 +227,10 @@ func (r *poolReconciler) Plan(ctx context.Context, obj *store.Object[PoolSpec, P
 	case TypeMD:
 		steps, err = r.planMD(ctx, req.Read, obj, ms)
 	case TypeZFS:
-		steps, err = r.planZFS(ctx, req.Read, obj, ms)
+		steps, err = r.planZFS(ctx, req, obj, ms)
 	case TypeParity:
 		if caches, err = cachesOf(ctx, req.Read, obj); err == nil {
-			steps, err = r.planParity(ctx, req.Read, obj, ms, caches, serverData)
+			steps, err = r.planParity(ctx, req, obj, ms, caches, serverData)
 		}
 	}
 	if err != nil {
@@ -429,11 +429,11 @@ func (r *poolReconciler) planMD(ctx context.Context, rd store.Reader, obj *store
 	return steps, nil
 }
 
-func (r *poolReconciler) planZFS(ctx context.Context, rd store.Reader, obj *store.Object[PoolSpec, PoolStatus], ms []member) ([]agent.Step, error) {
+func (r *poolReconciler) planZFS(ctx context.Context, req reconcile.Request, obj *store.Object[PoolSpec, PoolStatus], ms []member) ([]agent.Step, error) {
 	s := obj.Spec
-	steps, err := r.m.install(ctx, rd, "zfs")
+	steps, err := r.m.installZFS(ctx, req)
 	if err != nil {
-		return nil, ErrZFSOptIn.Wrap(err)
+		return nil, err
 	}
 	if s.Import != nil || made(obj) {
 		steps = append(steps, agent.ImportZpool.Titled("Import the ZFS pool "+s.Name, agent.ImportZpoolInput{Name: s.Name, Mountpoint: poolMount(s.Name), ReadOnly: s.ReadOnly}))
@@ -459,8 +459,8 @@ func zfsCompression(c string) string {
 	return c
 }
 
-func (r *poolReconciler) planParity(ctx context.Context, rd store.Reader, obj *store.Object[PoolSpec, PoolStatus], ms []member, caches cacheView, serverData bool) ([]agent.Step, error) {
-	s := obj.Spec
+func (r *poolReconciler) planParity(ctx context.Context, req reconcile.Request, obj *store.Object[PoolSpec, PoolStatus], ms []member, caches cacheView, serverData bool) ([]agent.Step, error) {
+	s, rd := obj.Spec, req.Read
 	steps, err := r.m.install(ctx, rd, "mergerfs")
 	if err != nil {
 		return nil, err
@@ -476,9 +476,9 @@ func (r *poolReconciler) planParity(ctx context.Context, rd store.Reader, obj *s
 	// Unraid formats some array disks with ZFS, each a pool of its own,
 	// which is imported where the disk is mounted.
 	if slices.ContainsFunc(ms, func(m member) bool { return m.FileSystem == "zfs" && m.Device != "" }) {
-		install, err := r.m.install(ctx, rd, "zfs")
+		install, err := r.m.installZFS(ctx, req)
 		if err != nil {
-			return nil, ErrZFSOptIn.Wrap(err)
+			return nil, err
 		}
 		steps = append(steps, install...)
 	}

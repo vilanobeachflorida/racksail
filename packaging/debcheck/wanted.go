@@ -100,10 +100,11 @@ func (w want) matches(have map[string]bool) []string {
 
 // wanted lists the packages Racksail installs from each component of
 // Debian's archive on an architecture: the ones the modules' manifests
-// name, the installer's, those the Debian package depends on, as its
-// configuration at nfpm says, and the code's own.
+// name, from contrib those debian.FromContrib names, the installer's, those
+// the Debian package depends on, as its configuration at nfpm says, and the
+// code's own.
 func wanted(arch, nfpm string) (map[string][]want, error) {
-	main, firmware := packages{}, packages{}
+	main, contrib, firmware := packages{}, packages{}, packages{}
 	for _, m := range modules.Default().All() {
 		man := m.Manifest()
 		if on := man.Hardware.Arch; len(on) > 0 && !slices.Contains(on, arch) {
@@ -113,7 +114,13 @@ func wanted(arch, nfpm string) (map[string][]want, error) {
 			if t := u.Source.Type; t != "debian" && t != "present" || !u.For(arch) {
 				continue
 			}
-			main.add("the "+man.ID+" module, for "+u.Name, u.Source.Packages...)
+			for _, name := range u.Source.Packages {
+				if slices.Contains(debian.FromContrib, name) {
+					contrib.add("the "+man.ID+" module, for "+u.Name, name)
+				} else {
+					main.add("the "+man.ID+" module, for "+u.Name, name)
+				}
+			}
 		}
 	}
 	main.add("the web module, for its runtimes", web.AptPackages()[debianHost]...)
@@ -128,7 +135,10 @@ func wanted(arch, nfpm string) (map[string][]want, error) {
 	for name, what := range inCode {
 		main.add(what, name)
 	}
-	return map[string][]want{debian.Main: main.list(), debian.Firmware: firmware.list()}, nil
+	// The headers of the newest kernel there is, which a server has ZFS's
+	// module compiled against.
+	main.add("the agent, for ZFS's module", "linux-headers-"+arch)
+	return map[string][]want{debian.Main: main.list(), debian.Contrib: contrib.list(), debian.Firmware: firmware.list()}, nil
 }
 
 // vendored lists the packages modules install from one of the vendors: the

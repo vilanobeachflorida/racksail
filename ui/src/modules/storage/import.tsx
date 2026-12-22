@@ -283,6 +283,9 @@ function CandidateCard({
         {candidate.source === "zfs" && !zfsAllowed ? (
           <Alert tone="warning">{intl.formatMessage(m("storage.import.zfsNotAllowed"))}</Alert>
         ) : null}
+        {candidate.source === "zfs" && !candidate.level ? (
+          <Alert>{intl.formatMessage(m("storage.import.zfsFirst"))}</Alert>
+        ) : null}
         {!usable ? (
           <Alert tone="warning">{intl.formatMessage(m("storage.import.unsupported"))}</Alert>
         ) : null}

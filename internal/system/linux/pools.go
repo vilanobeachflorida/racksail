@@ -36,7 +36,13 @@ const (
 )
 
 // dkmsKey is the certificate DKMS signs the modules it builds with.
-const dkmsKey = "/var/lib/dkms/mok.pub"
+const dkmsKey = system.DKMSDir + "/mok.pub"
+
+// Programs that compile ZFS's module and load it.
+const (
+	progDkms     = "/usr/sbin/dkms"
+	progModprobe = "/usr/sbin/modprobe"
+)
 
 type raid struct{ h *host }
 
@@ -525,6 +531,10 @@ func (z *zfsAdapter) Status(ctx context.Context) (system.ZFSStatus, error) {
 	if data, err := os.ReadFile(z.h.path("/sys/module/zfs/version")); err == nil {
 		st.Loaded, st.Version = true, strings.TrimSpace(string(data))
 	}
+	if data, err := os.ReadFile(z.h.path("/proc/sys/kernel/osrelease")); err == nil {
+		st.Kernel = strings.TrimSpace(string(data))
+	}
+	st.Kernels = z.kernels(st.Kernel)
 	if _, err := os.Stat(z.h.path(progMokutil)); err == nil && st.SecureBoot {
 		if _, err := os.Stat(z.h.path(dkmsKey)); err == nil {
 			out, err := z.h.run.Run(ctx, system.Command{Path: progMokutil, Args: []string{"--test-key", dkmsKey}})
@@ -537,6 +547,65 @@ func (z *zfsAdapter) Status(ctx context.Context) (system.ZFSStatus, error) {
 		}
 	}
 	return st, nil
+}
+
+// kernels lists the kernels installed, by the files GRUB starts them from,
+// and the one that runs, the oldest first, with whether the ZFS module is
+// compiled for each.
+func (z *zfsAdapter) kernels(running string) []system.ZFSKernel {
+	var releases []string
+	if system.ValidKernel(running) {
+		releases = append(releases, running)
+	}
+	entries, _ := os.ReadDir(z.h.path("/boot"))
+	for _, e := range entries {
+		if r, ok := strings.CutPrefix(e.Name(), "vmlinuz-"); ok && system.ValidKernel(r) && !slices.Contains(releases, r) {
+			releases = append(releases, r)
+		}
+	}
+	slices.SortFunc(releases, system.CompareKernels)
+	out := make([]system.ZFSKernel, 0, len(releases))
+	for _, r := range releases {
+		out = append(out, system.ZFSKernel{Release: r, Module: z.compiled(r)})
+	}
+	return out
+}
+
+// compiled reports whether DKMS installed the ZFS module for a kernel:
+// where Debian's DKMS puts the modules it compiles, or where others do, as
+// ZFS's own configuration of it asks.
+func (z *zfsAdapter) compiled(kernel string) bool {
+	for _, dir := range []string{system.ZFSModuleDir(kernel), path.Dir(system.ZFSModuleDir(kernel)), "/usr/lib/modules/" + kernel + "/extra"} {
+		entries, err := os.ReadDir(z.h.path(dir))
+		if err == nil && slices.ContainsFunc(entries, func(e os.DirEntry) bool { return strings.HasPrefix(e.Name(), "zfs.ko") }) {
+			return true
+		}
+	}
+	return false
+}
+
+// Build has DKMS compile the module of every package that gives it one,
+// ZFS's among them, for the kernel. It takes minutes.
+func (z *zfsAdapter) Build(ctx context.Context, kernel string) error {
+	if !system.ValidKernel(kernel) {
+		return fmt.Errorf("kernel %q: %w", kernel, system.ErrInvalid)
+	}
+	_, err := z.h.run.Run(ctx, system.Command{Path: progDkms, Args: []string{"autoinstall", "-k", kernel}, Timeout: time.Hour})
+	if err == nil && !z.compiled(kernel) {
+		err = fmt.Errorf("DKMS compiled no ZFS module for it")
+	}
+	if err == nil {
+		return nil
+	}
+	if kept, _ := system.KeepZFSBuildLog(ctx, &files{z.h}); kept {
+		return fmt.Errorf("compiling ZFS for the kernel %s: %w; %s has what the compiler said", kernel, err, system.ZFSBuildLog)
+	}
+	return wrap("compiling ZFS for the kernel "+kernel, err)
+}
+
+func (z *zfsAdapter) Load(ctx context.Context) error {
+	_, err := z.h.exec(ctx, progModprobe, "zfs")
+	return wrap("loading the ZFS module", err)
 }
 
 // parseZpoolList reads zpool list -H -p -o

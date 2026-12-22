@@ -144,6 +144,8 @@ type Machine struct {
 	// picked is the image someone picks in the stick's menu at the next
 	// start.
 	picked string
+	// zfsFails are the kernels ZFS's module fails to compile for.
+	zfsFails map[string]bool
 }
 
 // Call records one adapter call, for test assertions.
@@ -424,6 +426,11 @@ func (m *Machine) seed(opts Options) {
 		"PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nNAME=\"Debian GNU/Linux\"\nVERSION_ID=\"13\"\nVERSION=\"13 (trixie)\"\nVERSION_CODENAME=trixie\nID=debian\n")}
 	m.files["/etc/hostname"] = &node{mode: 0o644, modTime: now, data: []byte(opts.Hostname + "\n")}
 	m.files["/etc/machine-id"] = &node{mode: 0o444, modTime: now, data: []byte(m.facts.MachineID + "\n")}
+	if !opts.Stick {
+		// As Debian's installer leaves a server: main, with the firmware
+		// that isn't free.
+		m.files[debianSources] = &node{mode: 0o644, modTime: now, data: []byte(debianSourcesData)}
+	}
 	// The server runs Racksail, installed where its package puts it.
 	m.files["/usr/bin/racksail"] = &node{mode: 0o755, modTime: now, data: []byte("simulated racksail executable\n")}
 

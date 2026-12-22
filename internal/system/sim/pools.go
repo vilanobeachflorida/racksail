@@ -1,6 +1,7 @@
 package sim
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"path"
@@ -832,6 +833,9 @@ func (m *Machine) zfsReady() error {
 	if _, ok := m.packages["zfsutils-linux"]; !ok {
 		return notFound("program /usr/sbin/zpool")
 	}
+	if !m.zfsCompiled(m.facts.Kernel) {
+		return invalid("the ZFS modules are not loaded: none is compiled for the kernel %s", m.facts.Kernel)
+	}
 	if m.facts.Firmware.SecureBoot && (m.mok == nil || !m.mok.Enrolled) {
 		return invalid("the ZFS modules are not loaded: Secure Boot refuses a module signed with a key the firmware doesn't trust")
 	}
@@ -855,6 +859,7 @@ func (z simZFS) Status(ctx context.Context) (system.ZFSStatus, error) {
 		st.KeyEnrolled, st.KeyPending = m.mok.Enrolled, m.mok.Pending
 	}
 	st.Loaded = installed && m.zfsReady() == nil
+	st.Kernel, st.Kernels = m.facts.Kernel, m.zfsKernels()
 	return st, nil
 }
 
@@ -1938,6 +1943,36 @@ func (m *Machine) AddForeignArray(spec system.MDCreate, fsType string) error {
 	a.Dev = &system.Disk{SizeBytes: arraySize(spec.Level, len(spec.Devices), smallest), Transport: "md", ByID: system.MDByID(spec.UUID),
 		FSType: fsType, UUID: m.fsUUID(spec.UUID, fsType, spec.Name)}
 	m.arrays[spec.UUID] = a
+	m.changed()
+	return nil
+}
+
+// AddForeignZPool puts a ZFS pool made on another server, such as one of
+// Unraid or TrueNAS, on disks of this one, exported, as moving its disks in
+// does. This server needs no ZFS for it. The disks must be in the server
+// already.
+func (m *Machine) AddForeignZPool(spec system.ZPoolCreate) error {
+	if err := spec.Validate(); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p := &zpool{Name: spec.Name, Datasets: map[string]*zdataset{}, Snapshots: map[string]*zsnapshot{}}
+	p.GUID = fmt.Sprintf("%d", hash("elsewhere:"+spec.Name)%1_000_000_000_000_000)
+	for _, vs := range spec.Vdevs {
+		vd := zvdev{Type: vs.Type}
+		for _, dev := range vs.Devices {
+			kernel, _, err := m.claimDevice(dev)
+			if err != nil {
+				return err
+			}
+			vd.Devices = append(vd.Devices, zdev{Path: dev, Kernel: kernel})
+			m.setDeviceFS(kernel, "zfs_member", spec.Name, p.GUID)
+		}
+		p.Vdevs = append(p.Vdevs, vd)
+	}
+	p.Datasets[spec.Name] = &zdataset{Props: map[string]string{"mountpoint": spec.Mountpoint, "compression": cmp.Or(spec.Compression, "lz4")}, Created: m.now()}
+	m.zpools[p.GUID] = p
 	m.changed()
 	return nil
 }

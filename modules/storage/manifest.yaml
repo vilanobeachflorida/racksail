@@ -99,11 +99,14 @@ upstream:
       type: debian
       packages: [zfs-dkms, zfsutils-linux, mokutil]
       verification: >-
-        Debian contrib; DKMS builds the kernel module on the server and signs it with the server's own
-        key, which a server with Secure Boot enrolls once with mokutil and a confirmation at its console.
+        Debian contrib, which a server installed to a disk turns on for ZFS alone, pinned so apt installs
+        nothing else from it; DKMS builds the kernel module on the server against the kernel's headers and
+        signs it with the server's own key, which a server with Secure Boot enrolls once with mokutil and a
+        confirmation at its console.
     install: >-
       Only when an admin allows ZFS in the storage settings, which explain the Secure Boot key step first,
-      and a ZFS pool is created or taken in.
+      and a ZFS pool is created or taken in. A server installed to a disk also gets the headers of its
+      kernel and of each kernel update, so the module is compiled for every new kernel.
     optIn: true
 hooks:
   - point: system.snapraid.config

@@ -67682,12 +67682,18 @@
         "additionalProperties": false,
         "properties": {
           "code": {
-            "description": "not_allowed until an admin allows ZFS, key_not_enrolled while Secure Boot waits for the module key, or restart_needed until the server starts again",
+            "description": "not_allowed until an admin allows ZFS, key_not_enrolled while Secure Boot waits for the module key, restart_needed until the server starts again, not_compiled while the ZFS module isn't compiled for the kernel that runs, which setting a ZFS pool up compiles, or next_kernel while it isn't compiled for the kernel the server starts with next, as after a kernel update",
             "enum": [
               "not_allowed",
               "key_not_enrolled",
-              "restart_needed"
+              "restart_needed",
+              "not_compiled",
+              "next_kernel"
             ],
+            "type": "string"
+          },
+          "kernel": {
+            "description": "The kernel the ZFS module isn't compiled for, for not_compiled and next_kernel",
             "type": "string"
           }
         },
@@ -67745,6 +67751,20 @@
           "installed": {
             "description": "Whether the ZFS tools are installed",
             "type": "boolean"
+          },
+          "kernel": {
+            "description": "The kernel the server runs",
+            "type": "string"
+          },
+          "kernels": {
+            "description": "The kernels installed, the oldest first, with whether the ZFS module is compiled for each; the server starts with the last",
+            "items": {
+              "$ref": "#/components/schemas/ZFSKernel"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "keyEnrolled": {
             "description": "Whether the firmware trusts the key the ZFS module is signed with",
@@ -76360,6 +76380,24 @@
         "required": [
           "path",
           "state"
+        ],
+        "type": "object"
+      },
+      "ZFSKernel": {
+        "additionalProperties": false,
+        "properties": {
+          "module": {
+            "description": "Whether the ZFS module is compiled for it",
+            "type": "boolean"
+          },
+          "release": {
+            "description": "The kernel's release, as uname -r says",
+            "type": "string"
+          }
+        },
+        "required": [
+          "release",
+          "module"
         ],
         "type": "object"
       },

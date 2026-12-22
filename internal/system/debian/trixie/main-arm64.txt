@@ -50,6 +50,7 @@ libssl-dev
 liburing2
 libwin-hivex-perl
 libyaml-dev
+linux-headers-arm64
 linux-image-arm64
 lm-sensors
 locales

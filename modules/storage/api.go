@@ -122,10 +122,13 @@ type ZFSSetupStep struct {
 	Needs bool   `json:"needed" doc:"Whether this server needs the step"`
 }
 
-// ZFSProblem is what keeps ZFS from working now.
+// ZFSProblem is what keeps ZFS from working now, or after the next start.
 type ZFSProblem struct {
-	// Code is not_allowed, key_not_enrolled or restart_needed.
-	Code string `json:"code" enum:"not_allowed,key_not_enrolled,restart_needed" doc:"not_allowed until an admin allows ZFS, key_not_enrolled while Secure Boot waits for the module key, or restart_needed until the server starts again"`
+	// Code is not_allowed, key_not_enrolled, restart_needed, not_compiled
+	// or next_kernel.
+	Code string `json:"code" enum:"not_allowed,key_not_enrolled,restart_needed,not_compiled,next_kernel" doc:"not_allowed until an admin allows ZFS, key_not_enrolled while Secure Boot waits for the module key, restart_needed until the server starts again, not_compiled while the ZFS module isn't compiled for the kernel that runs, which setting a ZFS pool up compiles, or next_kernel while it isn't compiled for the kernel the server starts with next, as after a kernel update"`
+	// Kernel is the kernel the module isn't compiled for.
+	Kernel string `json:"kernel,omitempty" doc:"The kernel the ZFS module isn't compiled for, for not_compiled and next_kernel"`
 }
 
 type zfsOutput struct {
@@ -275,9 +278,9 @@ func (m *Module) inventory(ctx context.Context) (Inventory, error) {
 	inv := buildInventory(list.Disks, watched, pools)
 	if svc.Stick.OnStick() {
 		leaveSticks(inv.Disks)
-		if !zfs.Loaded {
-			zfs.Importable = unseenZPools(list.Disks)
-		}
+	}
+	if !zfs.Loaded {
+		zfs.Importable = unseenZPools(list.Disks)
 	}
 	inv.Candidates = importCandidates(list.Disks, arrays.Foreign, zfs.Importable, pools)
 	inv.SecureBoot = zfs.SecureBoot
@@ -462,15 +465,29 @@ func (m *Module) zfsState(ctx context.Context) (ZFSState, error) {
 		{ID: "enroll", Done: st.KeyEnrolled || st.KeyPending, Needs: st.SecureBoot},
 		{ID: "reboot", Done: st.Loaded, Needs: st.SecureBoot},
 	}
-	switch {
-	case !out.Allowed:
-		out.Problems = append(out.Problems, ZFSProblem{Code: "not_allowed"})
-	case st.Installed && !st.Loaded && st.SecureBoot && !st.KeyEnrolled && !st.KeyPending:
-		out.Problems = append(out.Problems, ZFSProblem{Code: "key_not_enrolled"})
-	case st.Installed && !st.Loaded:
-		out.Problems = append(out.Problems, ZFSProblem{Code: "restart_needed"})
-	}
+	out.Problems = problemsOfZFS(out.Allowed, st.ZFSStatus)
 	return out, nil
+}
+
+// problemsOfZFS says what keeps ZFS from working, now or once the server
+// starts again.
+func problemsOfZFS(allowed bool, st system.ZFSStatus) []ZFSProblem {
+	running, next := st.Kernel, st.NextKernel()
+	switch {
+	case !allowed:
+		return []ZFSProblem{{Code: "not_allowed"}}
+	case !st.Installed:
+		return nil
+	case !st.Loaded && running != "" && !st.ModuleFor(running) && !st.ModuleFor(next):
+		return []ZFSProblem{{Code: "not_compiled", Kernel: running}}
+	case !st.Loaded && st.SecureBoot && !st.KeyEnrolled && !st.KeyPending:
+		return []ZFSProblem{{Code: "key_not_enrolled"}}
+	case !st.Loaded:
+		return []ZFSProblem{{Code: "restart_needed"}}
+	case next != running && !st.ModuleFor(next):
+		return []ZFSProblem{{Code: "next_kernel", Kernel: next}}
+	}
+	return nil
 }
 
 func zfsUpstream(m *Module) modules.Upstream {

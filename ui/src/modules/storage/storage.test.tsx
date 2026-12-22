@@ -1133,6 +1133,55 @@ describe("the storage screens", () => {
     );
   });
 
+  it("say when ZFS isn't compiled for the kernel that runs or the one that comes next", async () => {
+    renderShell({
+      modules: [storage],
+      messages,
+      path: "/settings/storage/disks",
+      api: api({
+        "GET /api/v1/storage/zfs": () =>
+          json({
+            ...zfs,
+            allowed: true,
+            installed: true,
+            problems: [{ code: "not_compiled", kernel: "6.12.57+deb13-amd64" }],
+          }),
+      }),
+    });
+    expect(
+      await screen.findByText("ZFS isn't compiled for the kernel 6.12.57+deb13-amd64"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/\/var\/log\/racksail-zfs-build\.log on the server/),
+    ).toBeInTheDocument();
+  });
+
+  it("warn before a restart into a kernel ZFS isn't compiled for", async () => {
+    renderShell({
+      modules: [storage],
+      messages,
+      path: "/settings/storage/disks",
+      api: api({
+        "GET /api/v1/storage/zfs": () =>
+          json({
+            ...zfs,
+            allowed: true,
+            installed: true,
+            loaded: true,
+            version: "2.3.2",
+            problems: [{ code: "next_kernel", kernel: "6.12.63+deb13-amd64" }],
+          }),
+      }),
+    });
+    expect(
+      await screen.findByText("ZFS isn't compiled for the next kernel yet"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/starts with the kernel 6\.12\.63\+deb13-amd64 next/),
+    ).toBeInTheDocument();
+    expect(screen.getByText("ZFS 2.3.2 is ready")).toBeInTheDocument();
+  });
+
   it("enroll the module key only after a dry run, with the key its preview made", async () => {
     const calls: { dryRun: boolean; key: string | null; body: unknown }[] = [];
     const user = userEvent.setup();

@@ -122,7 +122,7 @@ var (
 	sha256Hex         = lazyregexp.New(`^[0-9a-f]{64}$`)
 	snapshotLabel     = lazyregexp.New(`^[a-z][a-z0-9_]{0,63}$`)
 	codenamePattern   = lazyregexp.New(`^[a-z]{3,16}$`)
-	debianSourceFiles = []string{"/etc/apt/sources.list.d/debian.sources", "/etc/apt/sources.list"}
+	debianSourceFiles = []string{"/etc/apt/sources.list.d/debian.sources", "/etc/apt/sources.list", system.ZFSSourcesFile}
 	debianPrefFile    = "/etc/apt/preferences.d/racksail-debian.pref"
 )
 
@@ -784,9 +784,9 @@ func moveRelease(content []byte, from, to string) []byte {
 }
 
 // SetDebianRelease points apt at the next Debian release: the suites of
-// Debian's own sources and Racksail's pin that keeps a server on its
-// release. Each file it changes is kept as it was, beside it, for a
-// rollback.
+// Debian's own sources, of the contrib Racksail turned on for ZFS, and of
+// Racksail's pin that keeps a server on its release. Each file it changes is
+// kept as it was, beside it, for a rollback.
 var SetDebianRelease = agent.Register(agent.Def[SetDebianReleaseInput, agent.Result]{
 	Name: "SetDebianRelease", Summary: "Point apt at another Debian release",
 	Description: "Rewrites the suites in Debian's apt sources and in Racksail's release pin from one Debian release to another, " +

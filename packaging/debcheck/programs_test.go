@@ -165,8 +165,10 @@ func TestEveryProgramIsInstalled(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, w := range want[debian.Main] {
-			all = append(all, w.Name)
+		for _, wants := range want {
+			for _, w := range wants {
+				all = append(all, w.Name)
+			}
 		}
 	}
 	for _, m := range modules.Default().All() {

@@ -23,7 +23,7 @@ func TestReadIndex(t *testing.T) {
 // and holds nothing known to be missing.
 func TestRecord(t *testing.T) {
 	for _, arch := range Arches {
-		for _, component := range []string{Main, Firmware} {
+		for _, component := range Components {
 			have := Packages(component, arch)
 			if len(have) == 0 {
 				t.Errorf("%s is empty", Record(component, arch))
@@ -40,8 +40,30 @@ func TestRecord(t *testing.T) {
 		if !Has(arch, "samba") || Has(arch, "wsdd") || Has(arch, "") {
 			t.Errorf("on %s: samba %v, wsdd %v", arch, Has(arch, "samba"), Has(arch, "wsdd"))
 		}
+		for _, name := range FromContrib {
+			if !HasIn(Contrib, arch, name) || Has(arch, name) {
+				t.Errorf("on %s: %s is in contrib %v, in main %v", arch, name, HasIn(Contrib, arch, name), Has(arch, name))
+			}
+		}
 	}
 	if Has("riscv64", "samba") {
 		t.Error("an architecture that isn't recorded has samba")
+	}
+}
+
+func TestKernelFlavor(t *testing.T) {
+	for release, want := range map[string]string{
+		"6.12.48+deb13-amd64":       "amd64",
+		"6.12.48+deb13-cloud-amd64": "cloud-amd64",
+		"6.12.48+deb13-rt-arm64":    "rt-arm64",
+		"6.1.0-37-amd64":            "amd64",
+		"6.1.0-37-cloud-arm64":      "cloud-arm64",
+		"6.12.48":                   "",
+		"amd64":                     "",
+		"6.12.48+deb13-amd64 x":     "",
+	} {
+		if got := KernelFlavor(release); got != want {
+			t.Errorf("%s: %q, want %q", release, got, want)
+		}
 	}
 }

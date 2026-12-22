@@ -157,6 +157,7 @@ func TestZFS(t *testing.T) {
 	if st, _ := b.ZFS.Status(ctx); st.Installed || st.Loaded || !st.SecureBoot {
 		t.Fatalf("before installing: %+v", st)
 	}
+	setUpZFS(t, m)
 	if err := b.Packages.Install(ctx, system.PackageRequest{Name: "zfs-dkms"}, system.PackageRequest{Name: "zfsutils-linux"}); err != nil {
 		t.Fatal(err)
 	}
@@ -548,5 +549,136 @@ func TestEncryptedDisks(t *testing.T) {
 	}
 	if list, _ := b.Crypt.Containers(ctx); len(list) != 1 || list[0].Volume.FSType != "" {
 		t.Fatalf("a new container holds %+v", list)
+	}
+}
+
+// setUpZFS turns Debian's contrib on for ZFS alone and installs the
+// headers of the kernel that runs, as the storage module does before it
+// installs ZFS.
+func setUpZFS(t *testing.T, m *Machine) {
+	t.Helper()
+	ctx := context.Background()
+	b := m.Backend()
+	entries, err := system.ReadAptSources(ctx, b.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources, prefs, err := system.ZFSSources(system.DebianEntries(entries, "trixie"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts, _ := b.Facts.Facts(ctx)
+	err = errors.Join(b.Files.WriteFile(ctx, system.ZFSPrefsFile, prefs, 0o644, system.Owner{}),
+		b.Files.WriteFile(ctx, system.ZFSSourcesFile, sources, 0o644, system.Owner{}),
+		b.Packages.Install(ctx, system.PackageRequest{Name: "linux-headers-" + facts.Kernel}, system.PackageRequest{Name: "linux-headers-amd64"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// ZFS comes from Debian's contrib, which apt has for ZFS alone, and DKMS
+// compiles its module for each kernel whose headers are installed: for the
+// one that runs, and for each kernel update, whose headers come with it.
+func TestZFSModuleForEachKernel(t *testing.T) {
+	ctx := context.Background()
+	m := New(Options{})
+	b := m.Backend()
+	RegisterPackage("b43-fwcutter", PackageInfo{Version: "1:019-11", Component: "contrib", Source: "b43-fwcutter"})
+	zfs := []system.PackageRequest{{Name: "zfs-dkms"}, {Name: "zfsutils-linux"}}
+	if err := b.Packages.Install(ctx, zfs...); !errors.Is(err, system.ErrNotFound) || !strings.Contains(err.Error(), "contrib") {
+		t.Fatalf("ZFS without contrib: %v", err)
+	}
+	entries, err := system.ReadAptSources(ctx, b.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources, prefs, err := system.ZFSSources(system.DebianEntries(entries, "trixie"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(b.Files.WriteFile(ctx, system.ZFSPrefsFile, prefs, 0o644, system.Owner{}),
+		b.Files.WriteFile(ctx, system.ZFSSourcesFile, sources, 0o644, system.Owner{})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Packages.Candidates(ctx, "b43-fwcutter"); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the pin lets in what else contrib has: %v", err)
+	}
+	// Without the headers, installing ZFS compiles nothing.
+	if err := b.Packages.Install(ctx, zfs...); err != nil {
+		t.Fatal(err)
+	}
+	facts, _ := b.Facts.Facts(ctx)
+	running := facts.Kernel
+	st, _ := b.ZFS.Status(ctx)
+	if !st.Installed || st.Loaded || st.Kernel != running || st.ModuleFor(running) || st.NextKernel() != running {
+		t.Fatalf("without the headers: %+v", st)
+	}
+	if err := b.ZFS.Build(ctx, running); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("compiling without the headers: %v", err)
+	}
+	if err := b.Packages.Install(ctx, system.PackageRequest{Name: "linux-headers-" + running}, system.PackageRequest{Name: "linux-headers-amd64"}); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := b.ZFS.Status(ctx); !st.ModuleFor(running) || st.Loaded || !st.SecureBoot {
+		t.Fatalf("with the headers, before the key is trusted: %+v", st)
+	}
+	if err := b.ZFS.Load(ctx); err == nil || !strings.Contains(err.Error(), "Key was rejected") {
+		t.Errorf("loading before the key is trusted: %v", err)
+	}
+	if err := b.ZFS.EnrollKey(ctx, "correct horse"); err != nil {
+		t.Fatal(err)
+	}
+	m.Reboot()
+	if st, _ := b.ZFS.Status(ctx); !st.Loaded || b.ZFS.Load(ctx) != nil {
+		t.Fatalf("after the key is trusted: %+v", st)
+	}
+
+	// A kernel update brings its headers, which DKMS compiles ZFS for.
+	m.OfferUpgrade("linux-image-amd64", "6.12.57-1")
+	m.OfferUpgrade("linux-headers-amd64", "6.12.57-1")
+	if err := b.Packages.Upgrade(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	st, _ = b.ZFS.Status(ctx)
+	if next := st.NextKernel(); next != "6.12.57+deb13-amd64" || !st.ModuleFor(next) || !st.Loaded {
+		t.Fatalf("after the kernel update: %+v", st)
+	}
+	m.Reboot()
+	if st, _ := b.ZFS.Status(ctx); st.Kernel != "6.12.57+deb13-amd64" || !st.Loaded {
+		t.Fatalf("on the new kernel: %+v", st)
+	}
+
+	// Without the headers' package, the next kernel has no module until
+	// someone compiles it, and one that ZFS doesn't know fails.
+	if err := b.Packages.Remove(ctx, false, "linux-headers-amd64"); err != nil {
+		t.Fatal(err)
+	}
+	m.OfferUpgrade("linux-image-amd64", "6.12.63-1")
+	if err := b.Packages.Upgrade(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	m.Reboot()
+	if st, _ := b.ZFS.Status(ctx); st.Kernel != "6.12.63+deb13-amd64" || st.Loaded || st.ModuleFor(st.Kernel) {
+		t.Fatalf("a kernel without its headers: %+v", st)
+	}
+	if err := b.Packages.Install(ctx, system.PackageRequest{Name: "linux-headers-6.12.41+deb13-amd64"}); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the headers of a kernel the archive no longer has: %v", err)
+	}
+	m.FailZFSBuild("6.12.63+deb13-amd64", true)
+	if err := b.Packages.Install(ctx, system.PackageRequest{Name: "linux-headers-6.12.63+deb13-amd64"}); err == nil || !strings.Contains(err.Error(), "dkms") {
+		t.Fatalf("headers whose module fails to compile: %v", err)
+	}
+	if err := b.ZFS.Build(ctx, "6.12.63+deb13-amd64"); err == nil || !strings.Contains(err.Error(), system.ZFSBuildLog) {
+		t.Errorf("a module that fails to compile: %v", err)
+	}
+	if log, err := b.Files.ReadFile(ctx, system.ZFSBuildLog, 0); err != nil || !strings.Contains(string(log), "newer than ZFS knows") {
+		t.Errorf("what the compiler said: %q %v", log, err)
+	}
+	m.FailZFSBuild("6.12.63+deb13-amd64", false)
+	if err := errors.Join(b.Packages.Install(ctx, zfs...), b.ZFS.Build(ctx, "6.12.63+deb13-amd64"), b.ZFS.Load(ctx)); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := b.ZFS.Status(ctx); !st.Loaded {
+		t.Fatalf("compiled again: %+v", st)
 	}
 }

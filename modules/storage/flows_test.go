@@ -1142,9 +1142,7 @@ func (c statusUnread) Call(ctx context.Context, op string, input json.RawMessage
 func TestZFSKeyPendingWithoutStatus(t *testing.T) {
 	e, m := newModule(t)
 	ctx := context.Background()
-	if err := e.Machine.Backend().Packages.Install(ctx, system.PackageRequest{Name: "zfs-dkms"}, system.PackageRequest{Name: "zfsutils-linux"}); err != nil {
-		t.Fatal(err)
-	}
+	setUpZFS(t, e)
 	svc := m.services()
 	unread := *svc
 	unread.Agent = statusUnread{svc.Agent}

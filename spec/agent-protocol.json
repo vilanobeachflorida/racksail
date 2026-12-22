@@ -24460,6 +24460,24 @@
         ],
         "type": "object"
       },
+      "ZFSKernel": {
+        "additionalProperties": false,
+        "properties": {
+          "module": {
+            "description": "Whether the ZFS module is compiled for it",
+            "type": "boolean"
+          },
+          "release": {
+            "description": "The kernel's release, as uname -r says",
+            "type": "string"
+          }
+        },
+        "required": [
+          "release",
+          "module"
+        ],
+        "type": "object"
+      },
       "ZFSState": {
         "additionalProperties": false,
         "properties": {
@@ -24476,6 +24494,20 @@
           "installed": {
             "description": "Whether the ZFS tools are installed",
             "type": "boolean"
+          },
+          "kernel": {
+            "description": "The kernel the server runs",
+            "type": "string"
+          },
+          "kernels": {
+            "description": "The kernels installed, the oldest first, with whether the ZFS module is compiled for each; the server starts with the last",
+            "items": {
+              "$ref": "#/components/schemas/ZFSKernel"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "keyEnrolled": {
             "description": "Whether the firmware trusts the key the ZFS module is signed with",
@@ -31392,6 +31424,232 @@
         ]
       }
     },
+    "/v1/ops/EnsureZFSModule": {
+      "post": {
+        "description": "Loads the ZFS kernel module, which DKMS compiled when ZFS was installed. When it isn't compiled for the kernel that runs, as after a kernel update without the kernel's headers, it is compiled first, which takes a few minutes. Where Secure Boot is on, the module loads once the firmware trusts the key it is signed with; until then this fails with what to do.",
+        "operationId": "EnsureZFSModule",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Load the ZFS module",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/EnsureZFSSource": {
+      "post": {
+        "description": "Debian keeps ZFS in contrib, which a server doesn't have. This adds contrib from the Debian mirrors of the server's own sources, pinned so that apt installs from it what Debian builds from ZFS's source package and nothing else, and downloads the package lists. A server whose own sources have contrib already gets nothing of the kind, and one that runs from a USB stick is left as it is.",
+        "operationId": "EnsureZFSSource",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Turn on Debian's contrib for ZFS",
+        "tags": [
+          "core"
+        ]
+      }
+    },
     "/v1/ops/ExportZpool": {
       "post": {
         "description": "Unmounts a ZFS pool and exports it, so its disks can be moved or imported again. Its data stays on them.",
@@ -33755,6 +34013,119 @@
           }
         },
         "summary": "Put a new system image on the USB stick",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/InstallKernelHeaders": {
+      "post": {
+        "description": "Installs the headers of the kernel that runs and of the one the server starts with next, which DKMS compiles kernel modules such as ZFS's against, and the package of the headers of the kernels of their flavor, such as linux-headers-amd64, which brings those of each kernel update along with it, so that DKMS compiles the modules for every new kernel. The headers of a kernel that Debian's archive no longer has are left out when the server starts with a newer one next. A server that runs from a USB stick is left as it is.",
+        "operationId": "InstallKernelHeaders",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Install the kernel headers",
         "tags": [
           "core"
         ]

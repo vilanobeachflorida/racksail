@@ -51241,10 +51241,12 @@ export interface components {
         };
         StorageZFSProblem: {
             /**
-             * @description not_allowed until an admin allows ZFS, key_not_enrolled while Secure Boot waits for the module key, or restart_needed until the server starts again
+             * @description not_allowed until an admin allows ZFS, key_not_enrolled while Secure Boot waits for the module key, restart_needed until the server starts again, not_compiled while the ZFS module isn't compiled for the kernel that runs, which setting a ZFS pool up compiles, or next_kernel while it isn't compiled for the kernel the server starts with next, as after a kernel update
              * @enum {string}
              */
-            code: "not_allowed" | "key_not_enrolled" | "restart_needed";
+            code: "not_allowed" | "key_not_enrolled" | "restart_needed" | "not_compiled" | "next_kernel";
+            /** @description The kernel the ZFS module isn't compiled for, for not_compiled and next_kernel */
+            kernel?: string;
         };
         StorageZFSSetupStep: {
             /** @description Whether the step is done */
@@ -51264,6 +51266,10 @@ export interface components {
             importable: components["schemas"]["ZPool"][] | null;
             /** @description Whether the ZFS tools are installed */
             installed: boolean;
+            /** @description The kernel the server runs */
+            kernel?: string;
+            /** @description The kernels installed, the oldest first, with whether the ZFS module is compiled for each; the server starts with the last */
+            kernels?: components["schemas"]["ZFSKernel"][] | null;
             /** @description Whether the firmware trusts the key the ZFS module is signed with */
             keyEnrolled?: boolean;
             /** @description Whether enrolling the key waits for the next boot */
@@ -55204,6 +55210,12 @@ export interface components {
             path: string;
             /** @description ONLINE, DEGRADED, FAULTED, OFFLINE, UNAVAIL or REMOVED */
             state: string;
+        };
+        ZFSKernel: {
+            /** @description Whether the ZFS module is compiled for it */
+            module: boolean;
+            /** @description The kernel's release, as uname -r says */
+            release: string;
         };
         ZPool: {
             /**

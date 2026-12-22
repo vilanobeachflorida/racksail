@@ -116,7 +116,7 @@ func (c checker) debianLists(ctx context.Context) (map[string]map[string]map[str
 	lists, mains := map[string]map[string]map[string]bool{}, map[string]index{}
 	for _, arch := range debian.Arches {
 		lists[arch] = map[string]map[string]bool{}
-		for _, component := range []string{debian.Main, debian.Firmware} {
+		for _, component := range debian.Components {
 			x, err := c.list(ctx, c.mirror+"/dists/"+debian.Release+"/"+component, arch)
 			if err != nil {
 				return nil, nil, err
@@ -231,12 +231,12 @@ func missing(where, arch string, w want) string {
 }
 
 // checkSimulated lists the packages the simulated server has from Debian
-// that Debian has for no architecture.
+// that Debian has for no architecture, in no component.
 func checkSimulated(lists map[string]map[string]map[string]bool) []string {
 	var problems []string
 	for _, w := range simulated(debianHost) {
 		_, known := debian.KnownMissing[w.Name]
-		if !known && !slices.ContainsFunc(debian.Arches, func(arch string) bool { return lists[arch][debian.Main][w.Name] }) {
+		if !known && !slices.ContainsFunc(debian.Arches, func(arch string) bool { return inAny(lists[arch], w.Name) }) {
 			problems = append(problems, fmt.Sprintf("the simulated server has %s from Debian, and Debian %s has no such package", w.Name, debian.Release))
 		}
 	}
@@ -244,17 +244,22 @@ func checkSimulated(lists map[string]map[string]map[string]bool) []string {
 }
 
 // checkKnownMissing lists the packages known to be missing that Debian has
-// after all.
+// after all, in any component.
 func checkKnownMissing(lists map[string]map[string]map[string]bool) []string {
 	var problems []string
 	for _, name := range slices.Sorted(maps.Keys(debian.KnownMissing)) {
 		for _, arch := range debian.Arches {
-			if lists[arch][debian.Main][name] {
+			if inAny(lists[arch], name) {
 				problems = append(problems, fmt.Sprintf("Debian %s has %s for %s: take it out of KnownMissing in internal/system/debian", debian.Release, name, arch))
 			}
 		}
 	}
 	return problems
+}
+
+// inAny reports whether any component's list has a name.
+func inAny(lists map[string]map[string]bool, name string) bool {
+	return slices.ContainsFunc(debian.Components, func(component string) bool { return lists[component][name] })
 }
 
 // checkVendors lists the packages modules install from the repositories

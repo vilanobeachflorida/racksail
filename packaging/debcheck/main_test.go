@@ -30,7 +30,7 @@ func recorded() map[string]map[string]map[string]bool {
 	lists := map[string]map[string]map[string]bool{}
 	for _, arch := range debian.Arches {
 		lists[arch] = map[string]map[string]bool{}
-		for _, component := range []string{debian.Main, debian.Firmware} {
+		for _, component := range debian.Components {
 			have := map[string]bool{}
 			for _, name := range debian.Packages(component, arch) {
 				have[name] = true
@@ -78,8 +78,10 @@ func TestKnownMissing(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, w := range want[debian.Main] {
-			named[w.Name] = true
+		for _, wants := range want {
+			for _, w := range wants {
+				named[w.Name] = true
+			}
 		}
 	}
 	for name, why := range debian.KnownMissing {
@@ -186,13 +188,16 @@ func TestCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := debcheck(t, newArchive(), dir, false)
-	if err != nil || !strings.Contains(out, "known to be missing on arm64: zfs-dkms") ||
+	if err != nil || strings.Contains(out, "known to be missing on") ||
 		!strings.Contains(out, "known to be missing from packages.sury.org for arm64: php5.6-excimer, ") {
 		t.Fatalf("with everything there: %v\n%s", err, out)
 	}
 	for name, tc := range map[string]struct {
 		change func(a archive)
-		want   []string
+		// missing is a package Racksail names that is said to be known to
+		// be missing.
+		missing string
+		want    []string
 	}{
 		"a module's package": {
 			change: func(a archive) { delete(a["trixie/main/binary-arm64"], "samba") },
@@ -222,9 +227,25 @@ func TestCheck(t *testing.T) {
 			},
 			want: []string{"the simulated server has cron from Debian, and Debian trixie has no such package"},
 		},
+		"one from contrib": {
+			change: func(a archive) { delete(a["trixie/contrib/binary-arm64"], "zfsutils-linux") },
+			want: []string{
+				"contrib of Debian trixie has no package zfsutils-linux for arm64, which is installed by the storage module, for OpenZFS",
+				filepath.Join(dir, "trixie", "contrib-arm64.txt") + " isn't what Debian's lists say",
+			},
+		},
 		"one that was missing": {
-			change: func(a archive) { a["trixie/main/binary-amd64"]["zfs-dkms"] = "" },
-			want:   []string{"Debian trixie has zfs-dkms for amd64: take it out of KnownMissing"},
+			change:  func(a archive) {},
+			missing: "zfs-dkms",
+			want:    []string{"Debian trixie has zfs-dkms for amd64: take it out of KnownMissing"},
+		},
+		"one missing all the same": {
+			change: func(a archive) {
+				delete(a["trixie/contrib/binary-amd64"], "zfs-dkms")
+				delete(a["trixie/contrib/binary-arm64"], "zfs-dkms")
+			},
+			missing: "zfs-dkms",
+			want:    []string{"known to be missing on amd64: zfs-dkms (for a test)", "contrib-amd64.txt isn't what Debian's lists say"},
 		},
 		"a vendor's": {
 			change: func(a archive) { delete(a["php/binary-arm64"], "php5.6-json") },
@@ -247,6 +268,10 @@ func TestCheck(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
+			if tc.missing != "" {
+				debian.KnownMissing[tc.missing] = "for a test"
+				t.Cleanup(func() { delete(debian.KnownMissing, tc.missing) })
+			}
 			a := newArchive()
 			tc.change(a)
 			out, err := debcheck(t, a, dir, false)
@@ -331,7 +356,7 @@ func TestUpdate(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	for _, arch := range debian.Arches {
-		for _, component := range []string{debian.Main, debian.Firmware} {
+		for _, component := range debian.Components {
 			want, err := os.ReadFile(filepath.Join(recordDir, debian.Record(component, arch)))
 			if err != nil {
 				t.Fatal(err)

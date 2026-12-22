@@ -52,6 +52,11 @@ type PackageInfo struct {
 	// database, made like Dirs when it is installed. Purging the package
 	// removes them with what they hold, as its maintainer scripts do.
 	State []string
+	// Component is the component of Debian's archive the package is in:
+	// main when empty, or contrib, which a server's apt sources have to
+	// turn on. Source is the source package it is built from, which apt's
+	// pins may name.
+	Component, Source string
 }
 
 // PackageUser is a system user a simulated package creates.
@@ -76,6 +81,8 @@ type catalogItem struct {
 	dirs      []string
 	files     map[string]string
 	state     []string
+	// component and source are those of PackageInfo.
+	component, source string
 	// madeUp marks an entry for a name the archive was never told of.
 	madeUp bool
 }
@@ -133,8 +140,10 @@ var (
 		"cryptsetup-bin":         {version: "2:2.7.5-2", download: 220 << 10, installed: 700 << 10},
 		"smartmontools":          {version: "7.4-3", download: 600 << 10, installed: 2 << 20, units: []string{"smartmontools.service"}},
 		"hd-idle":                {version: "1.21+ds-3", download: 1 << 20, installed: 3 << 20, units: []string{"hd-idle.service"}},
-		"zfs-dkms":               {version: "2.3.2-2", origin: debianOrigin, download: 3 << 20, installed: 20 << 20},
-		"zfsutils-linux":         {version: "2.3.2-2", download: 600 << 10, installed: 2 << 20, units: []string{"zfs-import-cache.service", "zfs-mount.service"}},
+		"zfs-dkms":               {version: "2.3.2-2", origin: debianOrigin, download: 3 << 20, installed: 20 << 20, component: debian.Contrib, source: system.ZFSSourcePackage},
+		"zfsutils-linux":         {version: "2.3.2-2", download: 600 << 10, installed: 2 << 20, units: []string{"zfs-import-cache.service", "zfs-mount.service"}, component: debian.Contrib, source: system.ZFSSourcePackage},
+		"linux-headers-amd64":    {version: "6.12.48-1", download: 1 << 20, installed: 4 << 20},
+		"linux-headers-arm64":    {version: "6.12.48-1", download: 1 << 20, installed: 4 << 20},
 		"samba":                  {version: "2:4.22.4+dfsg-1", download: 4 << 20, installed: 20 << 20, units: []string{"smbd.service", "nmbd.service"}},
 		"nfs-kernel-server":      {version: "1:2.8.3-1", download: 200 << 10, installed: 600 << 10, units: []string{"nfs-server.service"}},
 		"nut":                    {version: "2.8.1-5", download: 300 << 10, installed: 1 << 20, units: []string{"nut-server.service", "nut-monitor.service"}},
@@ -187,7 +196,7 @@ func RegisterPackage(name string, info PackageInfo) {
 		version: info.Version, origin: info.Origin, download: info.DownloadBytes,
 		installed: info.InstalledBytes, units: slices.Clone(info.Units), depends: slices.Clone(info.Depends),
 		users: slices.Clone(info.Users), dirs: slices.Clone(info.Dirs), files: maps.Clone(info.Files),
-		state: slices.Clone(info.State),
+		state: slices.Clone(info.State), component: info.Component, source: info.Source,
 	}
 }
 
@@ -255,9 +264,25 @@ func (m *Machine) resolve(names []string) ([]system.Package, error) {
 		if m.noLists {
 			return fmt.Errorf("unable to locate package %s, as the package lists were never downloaded: %w", name, system.ErrNotFound)
 		}
+		if release, ok := headersOf(name); ok {
+			if release != m.availableKernel() {
+				return fmt.Errorf("package %s has no installation candidate; Debian's archive has the headers of the kernel %s alone: %w", name, m.availableKernel(), system.ErrNotFound)
+			}
+			out = append(out, system.Package{Name: name, Version: m.newestVersion(name), Arch: m.facts.Arch, DownloadBytes: 12 << 20, InstalledBytes: 70 << 20, Origin: debianOrigin})
+			return nil
+		}
 		e := catalogEntry(name)
 		if e.origin != debianOrigin && !m.hasSourceFor(e.origin, name) {
 			return fmt.Errorf("package %s has no installation candidate; it comes from %s: %w", name, e.origin, system.ErrNotFound)
+		}
+		if e.component == debian.Contrib && m.facts.Stick == nil && !m.contribFor(name, e.source) {
+			return fmt.Errorf("package %s has no installation candidate; Debian keeps it in contrib, which the server's apt sources don't have or its pins keep out: %w", name, system.ErrNotFound)
+		}
+		if name == headersPackage[m.facts.Arch] {
+			// It brings the headers of the newest kernel there is.
+			if err := visit("linux-headers-" + m.availableKernel()); err != nil {
+				return err
+			}
 		}
 		if e.madeUp && !debian.Has(m.facts.Arch, name) && !m.hasSourceFor("", name) {
 			return fmt.Errorf("package %s has no installation candidate; Debian %s has none for %s, as internal/system/debian records: %w",
@@ -384,6 +409,9 @@ func (p simPackages) Install(ctx context.Context, pkgs ...system.PackageRequest)
 			m.addPackageDirs([]string{path.Dir(name)})
 			m.files[name] = &node{mode: 0o644, modTime: m.now(), data: []byte(content)}
 		}
+	}
+	if err := m.dkmsInstalled(add); err != nil {
+		return err
 	}
 	// Debian starts and enables the services a package ships once all the
 	// packages are unpacked. One that doesn't start doesn't keep its package
@@ -573,8 +601,9 @@ func (p simPackages) Upgradable(ctx context.Context, full bool) ([]system.Packag
 	var out []system.Package
 	image := m.ofImage()
 	for name, pkg := range m.packages {
-		// A new kernel brings new packages, so a plain upgrade keeps it back.
-		if name == kernelPackage[m.facts.Arch] && !full || image[name] != nil {
+		// A new kernel brings new packages, so a plain upgrade keeps it back,
+		// and its headers with it.
+		if (name == kernelPackage[m.facts.Arch] || name == headersPackage[m.facts.Arch]) && !full || image[name] != nil {
 			continue
 		}
 		if v := m.newestVersion(name); v != pkg.Version {
@@ -590,8 +619,25 @@ func (p simPackages) Upgradable(ctx context.Context, full bool) ([]system.Packag
 	return out, nil
 }
 
-// kernelPackage is the package whose upgrades install a new kernel.
-var kernelPackage = map[string]string{"amd64": "linux-image-amd64", "arm64": "linux-image-arm64"}
+// kernelPackage is the package whose upgrades install a new kernel, and
+// headersPackage the one whose upgrades install its headers.
+var (
+	kernelPackage  = map[string]string{"amd64": "linux-image-amd64", "arm64": "linux-image-arm64"}
+	headersPackage = map[string]string{"amd64": "linux-headers-amd64", "arm64": "linux-headers-arm64"}
+)
+
+// headersOf returns the kernel whose headers a package has, for the
+// packages of one kernel's headers, such as linux-headers-6.12.48+deb13-amd64.
+func headersOf(name string) (string, bool) {
+	release, ok := strings.CutPrefix(name, "linux-headers-")
+	return release, ok && system.ValidKernel(release)
+}
+
+// availableKernel is the kernel Debian's archive has now, whose headers
+// alone it has too. The caller holds m.mu.
+func (m *Machine) availableKernel() string {
+	return kernelRelease(m.newestVersion(kernelPackage[m.facts.Arch]), m.facts.Arch)
+}
 
 // kernelRelease turns a kernel package version such as 6.12.57-1 into the
 // release the kernel reports, 6.12.57+deb13-amd64.
@@ -624,6 +670,17 @@ func (p simPackages) Upgrade(ctx context.Context, full bool) error {
 			}
 			release := kernelRelease(v, m.facts.Arch)
 			if err := m.writeFile("/boot/vmlinuz-"+release, []byte("simulated kernel "+release), 0o644, system.Owner{}); err != nil {
+				return err
+			}
+		}
+		if name == headersPackage[m.facts.Arch] {
+			if !full {
+				continue
+			}
+			headers := "linux-headers-" + kernelRelease(v, m.facts.Arch)
+			m.packages[headers] = system.Package{Name: headers, Version: m.newestVersion(headers), Arch: m.facts.Arch, Origin: debianOrigin}
+			// DKMS compiles what it has for a kernel whose headers come.
+			if err := m.dkmsInstalled([]system.Package{m.packages[headers]}); err != nil {
 				return err
 			}
 		}
@@ -757,6 +814,10 @@ func notDigit(r rune) bool { return r < '0' || r > '9' }
 func (m *Machine) newestVersion(name string) string {
 	if v, ok := m.offers[name]; ok {
 		return v
+	}
+	if release, ok := headersOf(name); ok {
+		upstream, _, _ := strings.Cut(release, "+")
+		return upstream + "-1"
 	}
 	return catalogEntry(name).version
 }

@@ -129,7 +129,12 @@ var InstallPackages = Register(Def[InstallPackagesInput, Result]{
 		if env.Check {
 			return Changed(effects...), nil
 		}
-		return Changed(effects...), withFreshLists(ctx, pk, &fresh, func() error { return pk.Install(ctx, missing...) })
+		err = withFreshLists(ctx, pk, &fresh, func() error { return pk.Install(ctx, missing...) })
+		if slices.Contains(missingNames, system.ZFSModulePackage) {
+			// Installing it compiles ZFS's module.
+			err = withZFSBuildLog(ctx, env, err)
+		}
+		return Changed(effects...), err
 	},
 })
 
