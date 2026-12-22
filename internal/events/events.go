@@ -276,6 +276,9 @@ type Query struct {
 	ChangeSet store.ID
 	// Job keeps events of one job; audit records have none.
 	Job store.ID
+	// After keeps events stored after the one with this sequence number;
+	// it doesn't apply to audit records.
+	After int64
 	// Types or actions as glob patterns.
 	Types []string
 	// MinSeverity keeps events at least this urgent.
@@ -333,6 +336,8 @@ func decodeSeq(cursor string) (int64, error) {
 // matchEvent reports whether an event passes a query, apart from the cursor.
 func (q Query) matchEvent(e Event) bool {
 	switch {
+	case q.After > 0 && e.Seq <= q.After:
+		return false
 	case !q.Since.IsZero() && e.Time.Before(q.Since):
 		return false
 	case !q.Until.IsZero() && !e.Time.Before(q.Until):

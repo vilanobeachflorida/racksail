@@ -150,11 +150,21 @@ func (w *where) common(q Query, column string) {
 		w.add("change_set = ?", q.ChangeSet)
 	}
 	if len(q.Types) > 0 {
-		// GLOB matches the way path.Match does for names without slashes.
+		// GLOB matches the way path.Match does for names without slashes,
+		// one pattern after the other. Names are looked up all at once.
 		var alts []string
+		var names []any
 		for _, p := range q.Types {
+			if !strings.ContainsAny(p, `*?[\`) {
+				names = append(names, p)
+				continue
+			}
 			alts = append(alts, column+" GLOB ?")
 			w.args = append(w.args, p)
+		}
+		if len(names) > 0 {
+			alts = append(alts, column+" IN ("+strings.TrimSuffix(strings.Repeat("?, ", len(names)), ", ")+")")
+			w.args = append(w.args, names...)
 		}
 		w.clauses = append(w.clauses, "("+strings.Join(alts, " OR ")+")")
 	}
@@ -187,21 +197,36 @@ func scanEvent(row interface{ Scan(...any) error }) (Event, error) {
 	return e, nil
 }
 
-func (s *sqlStorage) queryEvents(ctx context.Context, q Query) ([]Event, string, error) {
+// eventsQuery returns the statement that reads the events of a query, newest
+// first and one more than its limit, with its arguments.
+func eventsQuery(q Query) (string, []any) {
 	var w where
 	w.common(q, "type")
+	if q.After > 0 {
+		w.add("seq > ?", q.After)
+	}
 	if q.Job != "" {
 		w.add("job = ?", q.Job)
 	}
 	if q.MinSeverity != "" {
 		w.add("severity_rank >= ?", severityRank[q.MinSeverity])
+		// SQLite uses the index of warnings and worse only for queries that
+		// say what the index does, word for word.
+		if q.MinSeverity.AtLeast(SeverityWarning) {
+			w.add("severity_rank >= 2")
+		}
 	}
 	if q.Summary {
 		// Event.SummedUp, in SQL.
 		w.add("NOT (change_set <> '' AND subject <> '' AND type <> kind || '.failed')")
 	}
+	return `SELECT ` + eventColumns + ` FROM events` + w.sql() + ` ORDER BY seq DESC LIMIT ?`, append(w.args, q.limit()+1)
+}
+
+func (s *sqlStorage) queryEvents(ctx context.Context, q Query) ([]Event, string, error) {
 	limit := q.limit()
-	rows, err := s.db.Reader().QueryContext(ctx, `SELECT `+eventColumns+` FROM events`+w.sql()+` ORDER BY seq DESC LIMIT ?`, append(w.args, limit+1)...)
+	stmt, args := eventsQuery(q)
+	rows, err := s.db.Reader().QueryContext(ctx, stmt, args...)
 	if err != nil {
 		return nil, "", fmt.Errorf("events: querying the timeline: %w", err)
 	}

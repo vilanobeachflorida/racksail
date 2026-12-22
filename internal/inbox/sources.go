@@ -253,11 +253,14 @@ func (a Alerts) Items(ctx context.Context, q Query) ([]Item, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(list) == 0 {
+		return nil, nil
+	}
 	known := typesOf(a.Types)
 	// What ends an alert is often no warning itself, such as a service
-	// that works again, so it is read apart.
+	// that works again, so it is read apart, from the oldest alert on.
 	if enders := known.enders(); len(enders) > 0 {
-		query.MinSeverity, query.Types = "", enders
+		query.MinSeverity, query.Types, query.After = "", enders, list[len(list)-1].Seq
 		later, _, err := a.Events.QueryEvents(ctx, query)
 		if err != nil {
 			return nil, err

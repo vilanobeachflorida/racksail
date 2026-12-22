@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -216,6 +217,8 @@ func TestTimelineFilters(t *testing.T) {
 			"all":          {Query{}, []string{"core.panel.started", "dns.zone.failed", "web.site.password_reset", "web.site.created"}},
 			"glob":         {Query{Types: []string{"web.site.*"}}, []string{"web.site.password_reset", "web.site.created"}},
 			"globs":        {Query{Types: []string{"*.failed", "core.*"}}, []string{"core.panel.started", "dns.zone.failed"}},
+			"name":         {Query{Types: []string{"dns.zone.failed"}}, []string{"dns.zone.failed"}},
+			"names, globs": {Query{Types: []string{"dns.zone.failed", "web.site.c*", "core.panel.started"}, Kind: "web.site"}, []string{"web.site.created"}},
 			"kind":         {Query{Kind: "dns.zone"}, []string{"dns.zone.failed"}},
 			"scope":        {Query{Scope: &acct}, []string{"web.site.password_reset", "web.site.created"}},
 			"scopes":       {Query{Scopes: []store.Scope{store.ServerScope()}}, []string{"core.panel.started", "dns.zone.failed"}},
@@ -231,7 +234,48 @@ func TestTimelineFilters(t *testing.T) {
 				t.Errorf("%s: %v, want %v", name, got, tc.want)
 			}
 		}
+		all, _, err := m.QueryEvents(ctx, Query{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := types(Query{After: all[2].Seq}), []string{"core.panel.started", "dns.zone.failed"}; !slices.Equal(got, want) {
+			t.Errorf("after an event: %v, want %v", got, want)
+		}
+		if got := types(Query{After: all[0].Seq}); len(got) != 0 {
+			t.Errorf("after the last event: %v", got)
+		}
 	})
+}
+
+// Warnings are read from the index they have, whatever else a query asks:
+// a timeline holds hundreds of thousands of events, and the inbox looks for
+// the few warnings among them on every page.
+func TestWarningsAreReadFromTheirIndex(t *testing.T) {
+	ctx := context.Background()
+	db, err := store.OpenDB(ctx, filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if _, err := NewSQL(ctx, db, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	since := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	for name, q := range map[string]Query{
+		"warnings":        {MinSeverity: SeverityWarning},
+		"recent warnings": {MinSeverity: SeverityWarning, Since: since, Limit: store.MaxLimit},
+		"recent errors":   {MinSeverity: SeverityError, Since: since},
+	} {
+		stmt, args := eventsQuery(q)
+		var id, parent, unused int
+		var step string
+		if err := db.Reader().QueryRowContext(ctx, "EXPLAIN QUERY PLAN "+stmt, args...).Scan(&id, &parent, &unused, &step); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(step, "events_warnings") {
+			t.Errorf("%s: %s", name, step)
+		}
+	}
 }
 
 // A summary has a line per change: it leaves out the events of the
