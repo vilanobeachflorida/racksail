@@ -1885,6 +1885,55 @@ func TestHomeAppHealthFollowsItsContainer(t *testing.T) {
 	}
 }
 
+// An item whose app never stays up isn't installed: the engine answers
+// that the app's container runs each time it starts it again, and its
+// health check never passes, so the install would otherwise wait out the
+// check and call it installed. It fails once the engine started the
+// container again a few times, with the end of what it wrote, which says
+// why, and the app works once its program starts.
+func TestHomeAppThatNeverStaysUpIsntInstalled(t *testing.T) {
+	if testing.Short() {
+		t.Skip("installs an app for home servers on a simulated server")
+	}
+	h := newHomeEnv(t)
+	h.Machine.CrashLoop(homeDocker, "navidrome", 1, "FATAL: unable to open the music folder /music")
+	req, err := h.installRequest(t, "navidrome", homeMore["navidrome"], false)
+	if err != nil {
+		t.Fatal(homeError(err))
+	}
+	cs, err := h.Submit(t, req)
+	if err != nil {
+		t.Fatal(homeError(err))
+	}
+	if cs.State != changeset.StateFailed {
+		t.Fatalf("navidrome's install %s: %s", cs.State, cs.Error)
+	}
+	for _, want := range []string{"the container navidrome keeps stopping", "FATAL: unable to open the music folder /music"} {
+		if !strings.Contains(cs.Error, want) {
+			t.Errorf("navidrome's install failed with %q, without %q", cs.Error, want)
+		}
+	}
+	i := slices.IndexFunc(cs.Changes, func(c changeset.ResourceChange) bool {
+		return c.Kind == recipes.ServerInstallationKind.Name() && c.Op == changeset.OpCreate
+	})
+	if i < 0 {
+		t.Fatalf("installing navidrome made no installation: %+v", cs.Changes)
+	}
+	inst := h.installation(t, cs.Changes[i].ID)
+	app := h.apps(t, inst)["app"]
+	if app == nil || app.Status.Phase != store.PhaseFailed || !strings.Contains(app.Status.Message, "keeps stopping") {
+		t.Fatalf("navidrome's app after its install failed: %+v", app)
+	}
+	h.Machine.FixCrash(homeDocker, "navidrome")
+	ctx := context.Background()
+	if err := h.Runner.Reconcile(ctx, app.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if health, err := h.Services.Recipes.Check(ctx, inst.ID); err != nil || !health.Healthy {
+		t.Errorf("navidrome once it starts: %+v, %v", health, err)
+	}
+}
+
 // An upgrade from the catalog replaces what the recipes set and keeps what
 // the apps and networks were given when they were made, such as where an
 // app's data is, the port the edge reaches it at and a network's driver,

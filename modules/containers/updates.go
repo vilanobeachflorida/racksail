@@ -585,23 +585,39 @@ func (m *Module) autoUpdate(ctx context.Context, settings EngineSpec, now time.T
 }
 
 // healthWatch remembers how containers were the last time the module
-// looked, so a container that stops or turns unhealthy on its own is told
-// once.
+// looked, so a container that stops, keeps stopping or turns unhealthy on
+// its own is told once.
 type healthWatch struct {
 	mu   sync.Mutex
 	seen map[string]watched
+	// now is the watch's clock.
+	now func() time.Time
+
+	// loops are the containers the watch looked at, with those that keep
+	// stopping, and remadeKeys those an apply made again since, which
+	// reconciles read and write while the watch looks.
+	loopMu     sync.Mutex
+	loops      map[string]*restartLoop
+	remadeKeys map[string]bool
 }
 
 type watched struct {
 	state, health string
 	finished      time.Time
+	// restarts are how often the engine had started the container again
+	// when the watch looked, oldest first, and loop says it keeps
+	// stopping.
+	restarts []restartMark
+	loop     *restartLoop
 }
 
-func newHealthWatch() *healthWatch { return &healthWatch{seen: map[string]watched{}} }
+func newHealthWatch() *healthWatch {
+	return &healthWatch{seen: map[string]watched{}, now: time.Now, loops: map[string]*restartLoop{}, remadeKeys: map[string]bool{}}
+}
 
 // watch looks at every engine's containers: it says when one that should
-// run stopped or turned unhealthy, and removes the containers of apps and
-// stacks that are gone.
+// run stopped, keeps stopping or turned unhealthy, and removes the
+// containers of apps and stacks that are gone.
 func (m *Module) watch(ctx context.Context) error {
 	svc, err := m.serviceSet()
 	if err != nil {
@@ -616,6 +632,10 @@ func (m *Module) watch(ctx context.Context) error {
 		scope   store.Scope
 		name    string
 		stopped bool
+		// restarting is the container the owner's status says keeps
+		// stopping, as a panel that ran before this one found.
+		restarting string
+		loop       *restartLoop
 	}
 	owners := map[string]owned{}
 	apps, err := listAll(ctx, svc.store, AppKind, store.Query{IncludeDeleted: true})
@@ -623,17 +643,20 @@ func (m *Module) watch(ctx context.Context) error {
 		return err
 	}
 	for _, a := range apps {
-		owners[string(a.ID)] = owned{kind: AppKind.Name(), scope: a.Scope, name: a.Spec.Name, stopped: a.Spec.Stopped || a.Deleted()}
+		restarting, loop := restartingOf(a.Status.Status)
+		owners[string(a.ID)] = owned{kind: AppKind.Name(), scope: a.Scope, name: a.Spec.Name, stopped: a.Spec.Stopped || a.Deleted(), restarting: restarting, loop: loop}
 	}
 	stacks, err := listAll(ctx, svc.store, StackKind, store.Query{IncludeDeleted: true})
 	if err != nil {
 		return err
 	}
 	for _, s := range stacks {
-		owners[string(s.ID)] = owned{kind: StackKind.Name(), scope: s.Scope, name: s.Spec.Name, stopped: s.Spec.Stopped || s.Deleted()}
+		restarting, loop := restartingOf(s.Status.Status)
+		owners[string(s.ID)] = owned{kind: StackKind.Name(), scope: s.Scope, name: s.Spec.Name, stopped: s.Spec.Stopped || s.Deleted(), restarting: restarting, loop: loop}
 	}
 	m.health.mu.Lock()
 	defer m.health.mu.Unlock()
+	now := m.health.now()
 	inUse, inspected, current := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, p := range engines {
 		e := p.EngineRef
@@ -660,17 +683,48 @@ func (m *Module) watch(ctx context.Context) error {
 				}
 				continue
 			}
-			key := e.String() + "/" + c.Name
+			key := loopKey(e, c.Name)
 			current[key] = true
 			before, had := m.health.seen[key]
-			m.health.seen[key] = watched{state: c.State, health: c.Health, finished: c.FinishedAt}
+			w := watched{state: c.State, health: c.Health, finished: c.FinishedAt, restarts: before.restarts, loop: before.loop}
+			switch {
+			case o.stopped || m.health.takeRemade(key):
+				// What it counted is of a container that is stopped, or that
+				// an apply made again since.
+				w.restarts, w.loop = nil, nil
+			case !had && o.restarting == c.Name:
+				// It kept stopping when the panel last looked, and goes on
+				// doing so until a whole window passes without.
+				w.loop = o.loop
+			}
+			recent, whole := w.restarted(c.RestartCount, now)
+			keeps := !o.stopped && looping(w.loop != nil, recent, whole)
+			found, ended := keeps && w.loop == nil, !keeps && w.loop != nil
+			switch {
+			case found:
+				w.loop = &restartLoop{said: lastSaid(ctx, client, e, c.Name, store.ID(ownerID))}
+			case ended:
+				w.loop = nil
+			}
+			m.health.seen[key] = w
+			m.health.setLoop(key, w.loop)
 			if !had || o.stopped {
 				continue
 			}
-			// The owner's status says whether its containers pass their
-			// health checks, and only its reconcile writes it, so a check
-			// that starts or stops failing has the owner reconciled again
-			// rather than wait for the next resync.
+			// The owner's status says whether its containers keep stopping
+			// and whether they pass their health checks, and only its
+			// reconcile writes it, so a container that starts or stops doing
+			// either has the owner reconciled again rather than wait for the
+			// next resync.
+			if found || ended {
+				reason := "the container " + c.Name + " stays up again"
+				if found {
+					reason = "the container " + c.Name + " keeps stopping"
+				}
+				if all := m.services(); all != nil {
+					all.Modules.Enqueue(store.ID(ownerID), reason)
+				}
+			}
 			if failing := c.Health == "unhealthy"; failing != (before.health == "unhealthy") {
 				reason := "the health check of " + c.Name + " passes again"
 				if failing {
@@ -687,7 +741,14 @@ func (m *Module) watch(ctx context.Context) error {
 				crashed, unhealthy = EventStackCrashed, EventStackUnhealthy
 			}
 			switch {
-			case (c.State == "exited" || c.State == "dead") && (before.state == "running" || !c.FinishedAt.Equal(before.finished)):
+			case found:
+				m.publish(ctx, svc, events.Event{
+					Type: crashed.Name, Severity: crashed.Severity, Subject: store.ID(ownerID), Kind: o.kind, Scope: o.scope,
+					Message: fmt.Sprintf("The container %s of %s keeps stopping: the engine started it again %d times in the last 15 minutes.", c.Name, o.name, recent),
+				}, notice)
+			case w.loop == nil && (c.State == "exited" || c.State == "dead") && (before.state == "running" || !c.FinishedAt.Equal(before.finished)):
+				// The crashes of one that keeps stopping were told when it was
+				// found to.
 				m.publish(ctx, svc, events.Event{
 					Type: crashed.Name, Severity: crashed.Severity, Subject: store.ID(ownerID), Kind: o.kind, Scope: o.scope,
 					Message: fmt.Sprintf("The container %s of %s stopped on its own with exit code %d.", c.Name, o.name, c.ExitCode),
@@ -707,7 +768,18 @@ func (m *Module) watch(ctx context.Context) error {
 		engine := key[:strings.LastIndex(key, "/")]
 		if !inUse[engine] || (inspected[engine] && !current[key]) {
 			delete(m.health.seen, key)
+			m.health.forgetLoop(key)
 		}
 	}
 	return nil
+}
+
+// lastSaid is the end of what a container wrote, which says why it keeps
+// stopping; nothing when it can't be read.
+func lastSaid(ctx context.Context, client agent.Client, e system.EngineRef, name string, owner store.ID) string {
+	out, err := ContainerLogs.Call(ctx, client, LogsInput{Engine: e, Name: name, Tail: 5}, agent.CallOptions{Owner: owner})
+	if err != nil {
+		return ""
+	}
+	return joinLines(out.Lines)
 }

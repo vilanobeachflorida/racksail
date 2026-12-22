@@ -14,7 +14,7 @@ import {
   useKinds,
 } from "@/app/screens/resources/kinds";
 import { useResource } from "@/app/screens/resources/queries";
-import { PhaseBadge, When } from "@/app/screens/resources/values";
+import { When } from "@/app/screens/resources/values";
 import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Alert, Badge } from "@/design/components/ui/display";
@@ -29,7 +29,7 @@ import {
 import { useFormat } from "@/lib/format";
 import { execPermission } from "./api";
 import { AppForm } from "./app-form";
-import { engineLabel, firewall, StateBadge, WebLink, webNote } from "./components";
+import { AppState, engineLabel, firewall, WebLink, webNote } from "./components";
 import {
   ActionButton,
   Fact,
@@ -94,7 +94,7 @@ function AppOverview({ resource }: { resource: Resource }) {
         <CardContent>
           <Facts>
             <Fact term={intl.formatMessage(m.detailState)}>
-              {c ? <StateBadge container={c} /> : <PhaseBadge phase={phaseOf(resource)} />}
+              <AppState status={status} phase={phaseOf(resource)} />
             </Fact>
             {c?.state === "running" && c.startedAt ? (
               <Fact term={intl.formatMessage(m.detailStarted)}>
@@ -451,11 +451,7 @@ function appView(intl: IntlShape, allowed: (p: string) => boolean) {
       ),
       badges: (
         <>
-          {status.container ? (
-            <StateBadge container={status.container} />
-          ) : (
-            <PhaseBadge phase={phaseOf(resource)} />
-          )}
+          <AppState status={status} phase={phaseOf(resource)} />
           {waiting ? <Badge variant="info">{intl.formatMessage(m.updateAvailable)}</Badge> : null}
         </>
       ),

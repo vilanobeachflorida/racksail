@@ -2,6 +2,8 @@ import { ExternalLink } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { type IntlShape, type PrimitiveType, useIntl } from "react-intl";
 import type { ChangeFlow } from "@/app/screens/changes/flow";
+import type { Phase } from "@/app/screens/resources/kinds";
+import { PhaseBadge } from "@/app/screens/resources/values";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
 import { Input, Textarea } from "@/design/components/ui/input";
@@ -10,16 +12,25 @@ import { errorMessage, problemMessage } from "@/lib/errors";
 import { whenIdle } from "@/lib/idle";
 import { messages as m } from "./messages";
 import {
+  type AppStatus,
   type ContainerState,
   type Owner,
   parseVars,
   stateTone,
+  stoppingContainer,
   type Warning,
   type WebState,
 } from "./model";
 
 /** A container's state, and its health when its health check says something. */
-export function StateBadge({ container }: { container: ContainerState | undefined }) {
+export function StateBadge({
+  container,
+  stopping = false,
+}: {
+  container: ContainerState | undefined;
+  /** Whether its owner's status says it keeps stopping, which its state at one moment hides. */
+  stopping?: boolean;
+}) {
   const intl = useIntl();
   const tone = stateTone(container?.state, container?.health);
   return (
@@ -30,7 +41,28 @@ export function StateBadge({ container }: { container: ContainerState | undefine
           {intl.formatMessage(m.health, { health: container.health })}
         </Badge>
       ) : null}
+      {stopping ? <Badge variant="danger">{intl.formatMessage(m.keepsStopping)}</Badge> : null}
     </span>
+  );
+}
+
+/**
+ * An app's state at a glance: its container's, with whether it keeps
+ * stopping, and the app's phase when applying it failed or it doesn't
+ * work for another reason, which the container's state alone hides.
+ */
+export function AppState({ status, phase }: { status: AppStatus; phase: Phase }) {
+  if (!status.container) {
+    return <PhaseBadge phase={phase} />;
+  }
+  const stopping = stoppingContainer(status) === status.container.name;
+  return (
+    <>
+      <StateBadge container={status.container} stopping={stopping} />
+      {!stopping && (phase === "failed" || phase === "degraded") ? (
+        <PhaseBadge phase={phase} />
+      ) : null}
+    </>
   );
 }
 

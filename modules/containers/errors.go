@@ -84,3 +84,12 @@ var (
 // its containers fails its health check: it is degraded until the check
 // passes again.
 var ErrUnhealthy = i18n.Define("containers.unhealthy", http.StatusServiceUnavailable, "The health check of {container} fails.")
+
+// ErrRestarting and ErrRestartingSaid are what the status of an app or a
+// stack says while one of its containers keeps stopping and its engine
+// keeps starting it again: it is degraded until the container stays up,
+// and what the container last wrote, when it wrote anything, says why.
+var (
+	ErrRestarting     = i18n.Define("containers.restarting", http.StatusServiceUnavailable, "The container {container} keeps stopping, and the engine keeps starting it again.")
+	ErrRestartingSaid = i18n.Define("containers.restarting_said", http.StatusServiceUnavailable, "The container {container} keeps stopping, and the engine keeps starting it again. It last said: {lines}")
+)

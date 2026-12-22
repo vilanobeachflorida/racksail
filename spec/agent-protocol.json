@@ -4352,7 +4352,7 @@
             "description": "The container's settings"
           },
           "waitSeconds": {
-            "description": "How long to wait for the container to run, failing when it stops or turns unhealthy",
+            "description": "How long to wait for the container to run, failing when it stops, keeps stopping and being started again, or turns unhealthy",
             "format": "int64",
             "type": "integer"
           }

@@ -6,6 +6,7 @@
   "containers.tab.compose": "Compose file",
   "containers.state": "{state, select, created {Created} running {Running} paused {Paused} restarting {Restarting} exited {Stopped} dead {Dead} removing {Removing} other {Not created}}",
   "containers.health": "{health, select, healthy {Healthy} unhealthy {Unhealthy} starting {Starting} other {Unknown}}",
+  "containers.keepsStopping": "Keeps stopping",
   "containers.updateAvailable": "Update available",
   "containers.owner.server": "This server",
   "containers.owner.account": "Account {name}",

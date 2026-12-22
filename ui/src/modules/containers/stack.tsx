@@ -29,7 +29,13 @@ import { ContainersScreen } from "./i18n";
 import { ComposeTab, ConsoleTab } from "./lazy-tabs";
 import LogsTab from "./logs-tab";
 import { messages as m } from "./messages";
-import { type StackSpec, type StackStatus, shortDigest, stackKind } from "./model";
+import {
+  type StackSpec,
+  type StackStatus,
+  shortDigest,
+  stackKind,
+  stoppingContainer,
+} from "./model";
 import { StackSettings } from "./stack-settings";
 import UpdatesTab from "./updates-tab";
 import UsageTab from "./usage-tab";
@@ -87,7 +93,10 @@ function StackOverview({ resource }: { resource: Resource }) {
                     </TableCell>
                     <TableCell>
                       <span className="inline-flex flex-wrap gap-1">
-                        <StateBadge container={s.container} />
+                        <StateBadge
+                          container={s.container}
+                          stopping={!!s.container && stoppingContainer(status) === s.container.name}
+                        />
                         {s.update?.available ? (
                           <Badge variant="info">{intl.formatMessage(m.updateAvailable)}</Badge>
                         ) : null}

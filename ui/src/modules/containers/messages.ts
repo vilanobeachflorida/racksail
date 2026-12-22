@@ -39,6 +39,7 @@ export const messages = {
 
   state: m("containers.state"),
   health: m("containers.health"),
+  keepsStopping: m("containers.keepsStopping"),
   updateAvailable: m("containers.updateAvailable"),
   ownerServer: m("containers.owner.server"),
   ownerAccount: m("containers.owner.account"),

@@ -1671,6 +1671,71 @@ describe("the home card", () => {
   });
 });
 
+describe("an app that keeps stopping", () => {
+  const said =
+    "The container notes keeps stopping, and the engine keeps starting it again. It last said: Error: DATABASE_URL isn't set";
+  const stopping = app({
+    id: "app_01jq0000000000000000000002",
+    spec: { name: "notes", image: "ghcr.io/example/notes:1" },
+    status: {
+      phase: "degraded",
+      observedGeneration: 1,
+      code: "containers.restarting_said",
+      message: said,
+      params: { container: "notes", lines: "Error: DATABASE_URL isn't set" },
+      engine: "docker",
+      container: { name: "notes", state: "running", restartCount: 41 },
+    },
+  } as Partial<Resource>);
+  const failed = app({
+    id: "app_01jq0000000000000000000003",
+    spec: { name: "media", image: "jellyfin/jellyfin:10.10" },
+    status: {
+      phase: "failed",
+      observedGeneration: 1,
+      message:
+        "the container media keeps stopping: the engine started it again 3 times as it started",
+      engine: "docker",
+      container: { name: "media", state: "restarting", restartCount: 3 },
+    },
+  } as Partial<Resource>);
+  const routes = {
+    "GET /api/v1/containers/apps": () => json({ items: [app(), stopping, failed] }),
+    "GET /api/v1/containers/apps/app_01jq0000000000000000000002": () => json(stopping),
+  };
+
+  it("says so in the list beside its state, and an app that failed says that", async () => {
+    render("/containers", panel(routes).api);
+    const apps = await screen.findByRole("table", { name: "Apps" });
+    const row = (name: string) => {
+      const link = within(apps).getByRole("link", { name });
+      return within(link.closest("tr") as HTMLElement);
+    };
+    expect(await row("notes").findByText("Keeps stopping")).toBeInTheDocument();
+    expect(row("notes").getByText("Running")).toBeInTheDocument();
+    expect(row("media").getByText("Failed")).toBeInTheDocument();
+    expect(row("media").queryByText("Keeps stopping")).toBeNull();
+    expect(row("jellyfin").queryByText("Keeps stopping")).toBeNull();
+    expect(row("jellyfin").queryByText("Degraded")).toBeNull();
+  });
+
+  it("says why on its screen, with what it last wrote", async () => {
+    render("/containers/apps/app_01jq0000000000000000000002", panel(routes).api);
+    expect(await screen.findByRole("heading", { level: 1, name: "notes" })).toBeInTheDocument();
+    expect(screen.getByText(said)).toBeInTheDocument();
+    expect(screen.getByText("Degraded")).toBeInTheDocument();
+    expect(screen.getAllByText("Keeps stopping").length).toBeGreaterThan(0);
+    expect(screen.getByText("41")).toBeInTheDocument();
+  });
+
+  it("needs a look on the home card, which doesn't count it as running", async () => {
+    render("/", panel(routes).api);
+    const card = await screen.findByRole("region", { name: "Apps" });
+    expect(await within(card).findByText("1 of 3 running")).toBeInTheDocument();
+    expect(within(card).getByText("2 need a look")).toBeInTheDocument();
+  });
+});
+
 describe("an account's apps", () => {
   it("lists the account's apps and stacks on its screen", async () => {
     const account = "acct_01jq0000000000000000000001";

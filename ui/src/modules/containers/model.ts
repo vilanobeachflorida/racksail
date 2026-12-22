@@ -172,6 +172,22 @@ export function stateTone(state: string | undefined, health?: string): Tone {
   }
 }
 
+/** The codes of a status that says one of its containers keeps stopping. */
+const stoppingCodes = new Set(["containers.restarting", "containers.restarting_said"]);
+
+/**
+ * The container an app's or a stack's status says keeps stopping, as its
+ * engine keeps starting it again: undefined while none does.
+ */
+export function stoppingContainer(
+  status: { code?: string | null; params?: Record<string, unknown> | null } | null | undefined,
+): string | undefined {
+  const name = status?.params?.container;
+  return status?.code && stoppingCodes.has(status.code) && typeof name === "string"
+    ? name
+    : undefined;
+}
+
 /** A row of the ports an app publishes, as the form edits it. */
 export interface PortRow {
   key: string;

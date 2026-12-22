@@ -33,6 +33,8 @@
   "error.containers.path_reserved": "{path} can't be used: it holds Racksail's own sockets.",
   "error.containers.port_taken": "Port {port}/{protocol} is already published by {name}. Choose another port.",
   "error.containers.port_taken_elsewhere": "Port {port}/{protocol} is already taken on this server. Choose another port.",
+  "error.containers.restarting": "The container {container} keeps stopping, and the engine keeps starting it again.",
+  "error.containers.restarting_said": "The container {container} keeps stopping, and the engine keeps starting it again. It last said: {lines}",
   "error.containers.risk_capability": "{name} gets {capability}, which gives power over the server as running privileged does. Accept the risk by adding privileged to acceptRisks to go ahead.",
   "error.containers.risk_docker_socket": "{name} gets the container engine's socket, and with it control of every container and through them of the server. Accept the risk by adding docker-socket to acceptRisks to go ahead.",
   "error.containers.risk_host_network": "{name} uses the server's own network, with every address and port of the server and the services listening on its loopback. Accept the risk by adding host-network to acceptRisks to go ahead.",

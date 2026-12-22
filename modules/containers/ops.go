@@ -902,8 +902,8 @@ type EnsureContainerInput struct {
 	Pull bool                 `json:"pull,omitempty" doc:"Whether the image is pulled again even when the engine has it"`
 	Auth *system.RegistryAuth `json:"auth,omitempty" doc:"How to sign in to the image's registry"`
 	// WaitSeconds waits for the container to run and, with a health check,
-	// not to be unhealthy, failing when it stops.
-	WaitSeconds int `json:"waitSeconds,omitempty" doc:"How long to wait for the container to run, failing when it stops or turns unhealthy"`
+	// not to be unhealthy, failing when it stops or keeps stopping.
+	WaitSeconds int `json:"waitSeconds,omitempty" doc:"How long to wait for the container to run, failing when it stops, keeps stopping and being started again, or turns unhealthy"`
 	// EnvFiles are read in order, each over the one before, and the spec's
 	// own variables go over them all.
 	EnvFiles []EnvFile `json:"envFiles,omitempty" doc:"Files of variables the container reads, in order, below its own variables"`
@@ -1324,7 +1324,13 @@ var EnsureContainer = agent.Register(agent.Def[EnsureContainerInput, ContainerRe
 			out.Container = current
 			return out, nil
 		}
-		info, err := waitFor(ctx, c, e, spec.Name, in.Running && len(effects) > 0, in.WaitSeconds)
+		// Restarts are counted from what the engine had counted before the
+		// container started now: none for one it made.
+		before := 0
+		if same {
+			before = current.RestartCount
+		}
+		info, err := waitFor(ctx, c, e, spec.Name, in.Running && len(effects) > 0, in.WaitSeconds, before)
 		if err != nil {
 			return out, err
 		}
@@ -1342,9 +1348,12 @@ func stopTimeout(s system.ContainerSpec) time.Duration {
 
 // waitFor reads a container once it started: when asked, it waits until
 // the container runs and isn't unhealthy, and fails with the end of its
-// output when it stops or turns unhealthy, and what its health check said.
-func waitFor(ctx context.Context, c system.Containers, e system.EngineRef, name string, wait bool, seconds int) (system.ContainerInfo, error) {
+// output when it stops, keeps stopping as the engine starts it again or
+// turns unhealthy, and what its health check said. Before is what the
+// engine had counted of its restarts before it was started now.
+func waitFor(ctx context.Context, c system.Containers, e system.EngineRef, name string, wait bool, seconds, before int) (system.ContainerInfo, error) {
 	deadline := time.Now().Add(time.Duration(seconds) * time.Second)
+	base, restarts := -1, 0
 	for {
 		info, err := c.InspectContainer(ctx, e, name)
 		if err != nil {
@@ -1353,9 +1362,21 @@ func waitFor(ctx context.Context, c system.Containers, e system.EngineRef, name 
 		if !wait || seconds == 0 {
 			return info, nil
 		}
+		// The engine counts the times it started the container again on
+		// its own: Docker from the last start by hand, which this was, and
+		// Podman from when it made the container.
+		if base < 0 {
+			base = before
+			if info.RestartCount < before {
+				base = 0
+			}
+		}
+		restarts = max(restarts, info.RestartCount-base)
 		switch {
 		case info.State == "exited" || info.State == "dead":
 			return info, fmt.Errorf("the container %s stopped with exit code %d%s", name, info.ExitCode, lastLines(ctx, c, e, name))
+		case restarts >= loopRestarts:
+			return info, keepsStopping(ctx, c, e, name, restarts)
 		case info.Health == "unhealthy":
 			said := ""
 			if info.HealthOutput != "" {
@@ -1365,6 +1386,11 @@ func waitFor(ctx context.Context, c system.Containers, e system.EngineRef, name 
 		case info.State == "running" && info.Health != "starting":
 			return info, nil
 		case time.Now().After(deadline):
+			// A slow app is ready once it runs; one that stopped again
+			// meanwhile and isn't back never stayed up.
+			if restarts > 0 && info.State != "running" {
+				return info, keepsStopping(ctx, c, e, name, restarts)
+			}
 			return info, nil
 		}
 		select {
@@ -1375,17 +1401,38 @@ func waitFor(ctx context.Context, c system.Containers, e system.EngineRef, name 
 	}
 }
 
+// keepsStopping is the error of a container the engine started again
+// restarts times as it started.
+func keepsStopping(ctx context.Context, c system.Containers, e system.EngineRef, name string, restarts int) error {
+	return fmt.Errorf("the container %s keeps stopping: the engine started it again %d times as it started%s", name, restarts, lastLines(ctx, c, e, name))
+}
+
 // lastLines is the end of a container's output, for errors.
 func lastLines(ctx context.Context, c system.Containers, e system.EngineRef, name string) string {
 	lines, err := c.Logs(ctx, e, name, system.LogOptions{Tail: 5})
 	if err != nil || len(lines) == 0 {
 		return ""
 	}
+	return ": " + joinLines(lines)
+}
+
+// maxLineRunes is as much of one line of a container's output as an error
+// or a status says.
+const maxLineRunes = 400
+
+// joinLines puts lines of a container's output on one, each cut short
+// when it is long. A line said again, as a container that keeps stopping
+// says the same as it starts each time, is said once, where it was last.
+func joinLines(lines []system.LogLine) string {
 	var texts []string
 	for _, l := range lines {
-		texts = append(texts, l.Text)
+		text := l.Text
+		if r := []rune(text); len(r) > maxLineRunes {
+			text = string(r[:maxLineRunes]) + "…"
+		}
+		texts = append(slices.DeleteFunc(texts, func(t string) bool { return t == text }), text)
 	}
-	return ": " + strings.Join(texts, " / ")
+	return strings.Join(texts, " / ")
 }
 
 // ContainerInput names a container of an engine.

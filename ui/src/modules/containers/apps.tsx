@@ -29,7 +29,7 @@ import {
   TableRow,
 } from "@/design/components/ui/table";
 import type { ResourceContext } from "../types";
-import { StateBadge } from "./components";
+import { AppState } from "./components";
 import { ContainersScreen } from "./i18n";
 import { messages as m } from "./messages";
 import {
@@ -145,6 +145,7 @@ function AppsTable({ kind, account }: TableProps) {
         {items.map((r) => {
           const spec = r.spec as AppSpec;
           const status = (r.status ?? {}) as AppStatus;
+          const phase = phaseOf(r);
           return (
             <TableRow key={r.id}>
               <TableCell>
@@ -163,11 +164,7 @@ function AppsTable({ kind, account }: TableProps) {
               </TableCell>
               <TableCell>
                 <span className="inline-flex flex-wrap items-center gap-1">
-                  {status.container ? (
-                    <StateBadge container={status.container} />
-                  ) : (
-                    <PhaseBadge phase={phaseOf(r)} />
-                  )}
+                  <AppState status={status} phase={phase} />
                   {status.update?.available ? (
                     <Badge variant="info">{intl.formatMessage(m.updateAvailable)}</Badge>
                   ) : null}

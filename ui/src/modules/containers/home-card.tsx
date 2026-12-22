@@ -8,7 +8,7 @@ import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState, StatusDot } from "@/design/components/ui/states";
 import { ContainersMessages } from "./i18n";
 import { messages as m } from "./messages";
-import { type AppStatus, appKind, type StackStatus, stackKind } from "./model";
+import { type AppStatus, appKind, type StackStatus, stackKind, stoppingContainer } from "./model";
 
 /**
  * The home screen's card: how many apps run, which need a look, and the
@@ -45,9 +45,11 @@ function Summary() {
   const pending = kinds.isPending || apps.isPending;
   const items = apps.data?.items ?? [];
   const stackItems = stacks.data?.items ?? [];
-  const running = items.filter(
-    (r) => (r.status as AppStatus | null)?.container?.state === "running",
-  ).length;
+  // A container that keeps stopping runs only for moments at a time.
+  const running = items.filter((r) => {
+    const status = r.status as AppStatus | null;
+    return status?.container?.state === "running" && !stoppingContainer(status);
+  }).length;
   const failing = [...items, ...stackItems].filter((r) => {
     const phase = phaseOf(r);
     return phase === "failed" || phase === "degraded";

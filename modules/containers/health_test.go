@@ -31,7 +31,7 @@ func TestAFailingHealthCheckSaysWhy(t *testing.T) {
 		"/bin/sh: 1:\ncurl: not found": "the container browser runs but its health check fails (/bin/sh: 1: curl: not found): no bus / listening",
 		"":                             "the container browser runs but its health check fails: no bus / listening",
 	} {
-		_, err := waitFor(context.Background(), failing{said: said}, docker, "browser", true, 5)
+		_, err := waitFor(context.Background(), failing{said: said}, docker, "browser", true, 5, 0)
 		if err == nil || err.Error() != want {
 			t.Errorf("a check that printed %q: %v, want %s", said, err, want)
 		}

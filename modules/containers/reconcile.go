@@ -621,6 +621,9 @@ func (r *appReconciler) Apply(ctx context.Context, obj *store.Object[AppSpec, Ap
 		cr := outs[0]
 		st.Container = containerState(cr.Container)
 		st.Image = trackImage(st.Image, in.Spec.Image, digestsOf(cr), cr.Image.ID, obj.Spec.Updates.KeepImages, obj.Spec.Refresh, now)
+		if remadeBy(cr) {
+			r.m.health.remade(in.Engine, in.Spec.Name)
+		}
 	}
 	if err != nil {
 		return st, err
@@ -628,6 +631,8 @@ func (r *appReconciler) Apply(ctx context.Context, obj *store.Object[AppSpec, Ap
 	st.Volumes = volumeStates(obj.Spec.Volumes, in.Spec.Mounts)
 	st.Web = r.m.webState(ctx, obj.ID, obj.Spec.Web, obj.Spec.Network.Mode)
 	st.Update = r.m.updates.state(obj.ID, "", checkedImage(obj.Spec.Image), st.Image.known(), st.Update)
+	loops := map[string]*restartLoop{in.Spec.Name: r.m.health.restartLoopOf(in.Engine, in.Spec.Name, obj.Status.Status)}
+	degradeRestarting(&st.Status, !obj.Spec.Stopped, loops, in.Spec.Name)
 	degradeUnhealthy(&st.Status, !obj.Spec.Stopped, st.Container)
 	return st, nil
 }
@@ -1162,6 +1167,9 @@ func (r *stackReconciler) Apply(ctx context.Context, obj *store.Object[StackSpec
 				cr := outs[i]
 				prev.Container = containerState(cr.Container)
 				prev.Image = trackImage(prev.Image, in.Spec.Image, digestsOf(cr), cr.Image.ID, obj.Spec.Updates.KeepImages, obj.Spec.Refresh, now)
+				if remadeBy(cr) {
+					r.m.health.remade(in.Engine, in.Spec.Name)
+				}
 			}
 			prev.Update = r.m.updates.state(obj.ID, svc, checkedImage(prev.Image.Reference), prev.Image.known(), prev.Update)
 			services = append(services, prev)
@@ -1204,9 +1212,16 @@ func (r *stackReconciler) Apply(ctx context.Context, obj *store.Object[StackSpec
 		st.Web = append(st.Web, *ws)
 	}
 	var containers []*ContainerState
+	var names []string
+	loops := map[string]*restartLoop{}
 	for _, s := range st.Services {
 		containers = append(containers, s.Container)
+		if s.Container != nil {
+			names = append(names, s.Container.Name)
+			loops[s.Container.Name] = r.m.health.restartLoopOf(engine, s.Container.Name, obj.Status.Status)
+		}
 	}
+	degradeRestarting(&st.Status, !obj.Spec.Stopped, loops, names...)
 	degradeUnhealthy(&st.Status, !obj.Spec.Stopped, containers...)
 	return st, nil
 }
