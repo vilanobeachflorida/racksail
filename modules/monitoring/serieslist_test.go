@@ -203,9 +203,12 @@ func TestSeriesAccessReadsEachResourceOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	counting := &countingStore{Store: e.Services.Store}
-	e.Services.Store = counting
-	defer func() { e.Services.Store = counting.Store }()
+	// The module gets services of its own: the module manager reads the
+	// others' store meanwhile.
+	counting := &countingStore{Store: e.Store}
+	svc := *e.Services
+	svc.Store = counting
+	e.m.bind(&svc)
 
 	ctx := auth.WithActor(context.Background(), e.owner())
 	access := e.m.newSeriesAccess()
