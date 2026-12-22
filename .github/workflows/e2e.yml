@@ -105,6 +105,13 @@ jobs:
             runner: ubuntu-24.04
             image: racksail-0.0.0-dev-amd64.iso
             flags: -firmware uefi -disks 2 -suites none -pool -pool-type zfs -boot-timeout 40m
+          # SnapRAID, the real one, finds a file that went bad on a data
+          # disk of a parity pool, and the pool's repair gives it back.
+          - name: amd64, a parity pool that loses a file and repairs it
+            arch: amd64
+            runner: ubuntu-24.04
+            image: racksail-0.0.0-dev-amd64.iso
+            flags: -firmware uefi -disks 4 -suites none -parity
           - name: amd64, NVMe with a static address
             arch: amd64
             runner: ubuntu-24.04

@@ -114,6 +114,12 @@ type Config struct {
 	// SiteMail checks that a PHP site sends mail, with the mail module on.
 	SiteMail bool
 
+	// Parity makes a parity pool through the panel of the machine's last
+	// three disks, which the system must leave empty, damages a file on one
+	// of its data disks, and checks that SnapRAID finds the damage and the
+	// pool's repair gives the file back.
+	Parity bool
+
 	// App is the folder of a catalog item to try, and AppFrom that of the
 	// same item as people have it now, which is upgraded to it; next and
 	// from are the items in them. With BinaryFrom, the racksail that servers
@@ -194,6 +200,7 @@ func parseFlags(args []string) (Config, error) {
 	flags.DurationVar(&c.Settle, "settle", time.Minute, "how long the server settles, once it has set itself up, before its idle memory is measured")
 	flags.BoolVar(&c.Pool, "pool", false, "after the suites, make a pool through the panel on the machine's last disk, which the system must leave empty")
 	flags.StringVar(&c.PoolType, "pool-type", "btrfs", "the type of the pool -pool makes: btrfs, or zfs, which the storage module installs first")
+	flags.BoolVar(&c.Parity, "parity", false, "after the suites, make a parity pool of the machine's last three disks, which the system must leave empty, damage a file on a data disk, and check that SnapRAID finds it and the pool's repair gives it back")
 	flags.BoolVar(&c.SiteMail, "site-mail", false, "after the suites, turn mail and web hosting on and check that a PHP site sends mail from inside its sandbox")
 	flags.StringVar(&c.App, "app", "", "folder of a catalog item to try instead of running the suites, such as catalog/apps/jellyfin; the machine gets the memory and the disks it needs")
 	flags.StringVar(&c.AppFrom, "app-from", "", "folder of the same item as people have it now, to upgrade to -app")
@@ -207,8 +214,8 @@ func parseFlags(args []string) (Config, error) {
 	switch {
 	case c.BinaryFrom != "" && (c.Binary == "" || c.AppFrom == ""):
 		return c, errors.New("-binary-from needs -binary, the racksail to update to, and -app-from, the item to use before that")
-	case c.USBImage != "" && (c.ISO != "" || c.CloudImage != "" || c.Binary != "" || c.Deb != "" || c.UpgradeFrom != "" || c.Pool || c.SiteMail || c.App != ""):
-		return c, errors.New("-usb-image brings the whole server and makes a pool of its own; it goes with none of -iso, -cloud-image, -binary, -deb, -upgrade-from, -pool, -site-mail and -app")
+	case c.USBImage != "" && (c.ISO != "" || c.CloudImage != "" || c.Binary != "" || c.Deb != "" || c.UpgradeFrom != "" || c.Pool || c.Parity || c.SiteMail || c.App != ""):
+		return c, errors.New("-usb-image brings the whole server and makes a pool of its own; it goes with none of -iso, -cloud-image, -binary, -deb, -upgrade-from, -pool, -parity, -site-mail and -app")
 	case c.USBImage != "" && !slices.Contains([]string{"btrfs", "mdadm", "zfs"}, c.USBPool):
 		return c, fmt.Errorf("-usb-pool is btrfs, mdadm or zfs, not %q", c.USBPool)
 	case c.USBUpdate != "" && c.USBImage == "":
@@ -234,14 +241,18 @@ func parseFlags(args []string) (Config, error) {
 		return c, errors.New("-upgrade-from needs -version, the version -deb holds, which the panel must report after the upgrade")
 	case c.Pool && c.Disks < 2:
 		return c, errors.New("-pool needs a disk the system leaves empty; give the machine one more with -disks")
+	case c.Parity && c.Pool:
+		return c, errors.New("-parity makes a pool of the machine's last three disks, and -pool one of its last disk; give one of them")
+	case c.Parity && c.Disks < 4:
+		return c, errors.New("-parity needs three disks the system leaves empty; give the machine three more with -disks")
 	case c.PoolType != "btrfs" && c.PoolType != "zfs":
 		return c, fmt.Errorf("-pool-type is btrfs or zfs, not %q", c.PoolType)
 	case c.PoolType != "btrfs" && !c.Pool:
 		return c, errors.New("-pool-type goes with -pool, which makes the pool")
 	case c.AppFrom != "" && c.App == "":
 		return c, errors.New("-app-from needs -app, the item to upgrade to")
-	case c.App != "" && c.Pool:
-		return c, errors.New("-app makes the pool an item needs itself; it doesn't go with -pool")
+	case c.App != "" && (c.Pool || c.Parity):
+		return c, errors.New("-app makes the pool an item needs itself; it doesn't go with -pool or -parity")
 	case c.App != "" && c.SiteMail:
 		return c, errors.New("-app tries an item on a server of its own; it doesn't go with -site-mail")
 	}
@@ -493,7 +504,7 @@ func run(ctx context.Context, c Config) error {
 	// The panel answers before a new server has set itself up, which an
 	// idle server and the suites need done.
 	setUp := true
-	if c.MemoryBudget > 0 || len(c.Suites) > 0 || c.Pool || c.SiteMail || c.App != "" {
+	if c.MemoryBudget > 0 || len(c.Suites) > 0 || c.Pool || c.Parity || c.SiteMail || c.App != "" {
 		wait, cancel := context.WithTimeout(ctx, c.BootTimeout)
 		err := WaitForSetUp(wait, panel, 5*time.Second)
 		cancel()
@@ -532,6 +543,13 @@ func run(ctx context.Context, c Config) error {
 	password := filepath.Join(c.Work, "panel-password")
 	if c.Pool && sshReady && setUp {
 		if err := checkPool(ctx, ssh, panel, DiskSerial(len(m.Disks)-1), c.PoolType, password, c.BootTimeout, 2*time.Second); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if c.Parity && sshReady && setUp {
+		n := len(m.Disks)
+		disks := [3]string{DiskSerial(n - 3), DiskSerial(n - 2), DiskSerial(n - 1)}
+		if err := checkParity(ctx, ssh, panel, disks, password, c.BootTimeout, 2*time.Second); err != nil {
 			errs = append(errs, err)
 		}
 	}
