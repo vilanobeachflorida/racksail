@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // trialDatabase is the database a trial makes on a server an item brings,
@@ -275,14 +276,19 @@ func (a *appServer) create(ctx context.Context, path string, in any) (string, er
 
 // act has a resource do something, and reads what that returned into out.
 func (a *appServer) act(ctx context.Context, path string, in, out any) error {
+	return a.session.act(ctx, path, in, out, a.every)
+}
+
+// act has a resource do something, and reads what that returned into out.
+func (p *session) act(ctx context.Context, path string, in, out any, every time.Duration) error {
 	var set changeSet
-	if err := a.call(ctx, http.MethodPost, path, in, &set); err != nil {
+	if err := p.call(ctx, http.MethodPost, path, in, &set); err != nil {
 		return err
 	}
-	if err := a.applied(ctx, set, a.every); err != nil {
+	if err := p.applied(ctx, set, every); err != nil {
 		return err
 	}
-	if err := a.call(ctx, http.MethodGet, "/changesets/"+set.ID, nil, &set); err != nil {
+	if err := p.call(ctx, http.MethodGet, "/changesets/"+set.ID, nil, &set); err != nil {
 		return err
 	}
 	for _, ch := range set.Changes {

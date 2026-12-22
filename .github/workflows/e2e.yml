@@ -6,10 +6,11 @@ name: End to end
 # firmware, disk layouts, disk buses and network setups the installer
 # supports, both architectures, the firmware image, converting Debian's
 # cloud image on both architectures, installing the Debian package on one,
-# and ZFS on an installed server. It also runs servers from a USB stick,
-# with each kind of pool for their data, and updates them to another image
-# and back. Upgrades from the previous release are tested before every
-# release, in the release workflow.
+# and ZFS on an installed server. The amd64 server converted from the cloud
+# image also turns mail and web hosting on, and sends mail from a PHP site.
+# It also runs servers from a USB stick, with each kind of pool for their
+# data, and updates them to another image and back. Upgrades from the
+# previous release are tested before every release, in the release workflow.
 #
 # New versions of the Go modules Racksail is built from are merged without
 # anyone looking at them (.github/renovate.json), so a pull request that
@@ -255,7 +256,7 @@ jobs:
         include:
           - arch: amd64
             runner: ubuntu-24.04
-            flags: ""
+            flags: -site-mail
           # The arm64 runners have no KVM, so the machine runs emulated.
           - arch: arm64
             runner: ubuntu-24.04-arm
