@@ -4,15 +4,6 @@
 # ignoreUntil on, the advisory fails the check until it is fixed or
 # reviewed.
 
-[[IgnoredVulns]]
-id = "GHSA-rj75-hqrm-r3gf"
-ignoreUntil = 2027-01-15
-reason = """postcss-selector-parser 6.1.4 reaches the docs site through its \
-code highlighting (@astrojs/starlight, expressive-code, postcss-nested 6) and \
-only parses the site's own CSS while it builds. The advisory is about parsing \
-untrusted selectors and says build-time use on trusted sources isn't \
-affected. The fix is in 7.1.6, which postcss-nested 7 uses."""
-
 # css-what comes with the docs site's Astro, through the SVG optimizer it
 # offers (svgo 4.1, which uses it directly and through css-select 6). The
 # site's build doesn't turn that optimizer on, so css-what never runs, and
@@ -40,6 +31,45 @@ reason = """css-what lets a selector carry CSS rule delimiters into the \
 stylesheet it's written into. It comes with the docs site's Astro, whose SVG \
 optimizer, which uses it, the site's build doesn't turn on, and nothing \
 hands the site selectors from outside."""
+
+# domutils comes the same way, through css-select 6, and never runs either.
+# The fixes are in domutils 4.1.0, which css-select 7 takes; svgo 4.1.0, the
+# latest, still takes css-select 6.
+
+[[IgnoredVulns]]
+id = "GHSA-42h4-gpjh-8xhf"
+ignoreUntil = 2027-03-01
+reason = """domutils takes quadratic time to drop the nodes that are inside \
+others from a list of them. It comes with the docs site's Astro, whose SVG \
+optimizer, which uses it, the site's build doesn't turn on."""
+
+[[IgnoredVulns]]
+id = "GHSA-5pwf-qwq7-cwxj"
+ignoreUntil = 2027-03-01
+reason = """domutils runs out of stack searching a deeply nested document for \
+one element. It comes with the docs site's Astro, whose SVG optimizer, which \
+uses it, the site's build doesn't turn on."""
+
+[[IgnoredVulns]]
+id = "GHSA-f3vc-4w2g-4762"
+ignoreUntil = 2027-03-01
+reason = """domutils runs out of stack taking the text out of a deeply nested \
+document. It comes with the docs site's Astro, whose SVG optimizer, which \
+uses it, the site's build doesn't turn on."""
+
+[[IgnoredVulns]]
+id = "GHSA-pvqx-4ghw-x6gp"
+ignoreUntil = 2027-03-01
+reason = """domutils takes quadratic time to tell which of two deeply nested \
+nodes comes first. It comes with the docs site's Astro, whose SVG optimizer, \
+which uses it, the site's build doesn't turn on."""
+
+[[IgnoredVulns]]
+id = "GHSA-qx47-vpjg-465w"
+ignoreUntil = 2027-03-01
+reason = """domutils takes quadratic time to search a deeply nested document. \
+It comes with the docs site's Astro, whose SVG optimizer, which uses it, the \
+site's build doesn't turn on."""
 
 # go-jose v3 reaches Racksail only through the edge's embedded Caddy, whose
 # internal certificate authority (caddypki) builds on smallstep's
