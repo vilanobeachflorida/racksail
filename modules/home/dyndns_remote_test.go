@@ -192,3 +192,49 @@ func TestNamePublishedWhereLastChecked(t *testing.T) {
 		t.Errorf("the add-on's records after the reconcile: %+v", recs)
 	}
 }
+
+// A name that is being deleted isn't pointed again once its records went,
+// neither by a check, to which it looks changed, nor by a reconcile that
+// read it before.
+func TestDeletedNameNotPointedAgain(t *testing.T) {
+	te := newEnv(t)
+	ctx := context.Background()
+	cloud := capabilitiestest.NewDNSProvider("example.net")
+	if err := te.Hooks.Registry.Register(hooks.Registration{
+		Point: hooks.ProvideDNS, Kind: hooks.Provide, Owner: "addon:cloud-dns",
+		Provider: &hooks.Provider{Name: "cloud", Title: "Cloud DNS", Open: func(context.Context, json.RawMessage) (any, error) { return cloud, nil }},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	name := store.NewID(DynamicDNS.Info().Prefix)
+	te.apply(t, "Keep vpn.example.net current", create(t, DynamicDNS.Name(), name, DynamicDNSSpec{Name: "vpn.example.net", Provider: "cloud"}, nil))
+	eventually(t, "the first check", func() bool { return len(te.eventsOf(t, EventAddressChanged)) == 1 })
+	read, err := te.Store.Get(ctx, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Deleted, and its records removed, as while a deletion is carried out.
+	if err := te.Store.Write(ctx, store.WriteMeta{Actor: "system:test"}, func(tx store.Tx) error { return tx.Delete(ctx, name, 0) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := cloud.SetRecords(ctx, "example.net", hooks.DNSRecordSet{Name: "vpn.example.net", Type: capabilities.DNSA, Values: []string{}}); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := te.m.checkName(ctx, name); err != nil || out.Changed {
+		t.Errorf("checking it: %+v, %v", out, err)
+	}
+	if recs, _ := cloud.Records(ctx, "example.net"); len(recs) != 0 {
+		t.Errorf("the check made %+v", recs)
+	}
+	for _, r := range te.m.Reconcilers() {
+		if r.Kind() != DynamicDNS.Name() {
+			continue
+		}
+		if _, err := r.Apply(ctx, reconcile.Request{Resource: read, Read: te.Store}, reconcile.Plan{}, noSteps{}); err != nil {
+			t.Error(err)
+		}
+	}
+	if recs, _ := cloud.Records(ctx, "example.net"); len(recs) != 0 {
+		t.Errorf("the reconcile made %+v", recs)
+	}
+}

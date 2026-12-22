@@ -163,13 +163,18 @@ func (m *Module) publishName(ctx context.Context, obj *store.Object[DynamicDNSSp
 }
 
 // publishChecked publishes a name at the addresses its last check found,
-// which may be newer than those of the name the reconcile read. Checks
-// wait meanwhile, so none points the name elsewhere while it is published.
+// which may be newer than those of the name the reconcile read, unless the
+// name was deleted since. Checks wait meanwhile, so none points the name
+// elsewhere while it is published.
 func (m *Module) publishChecked(ctx context.Context, obj *store.Object[DynamicDNSSpec, DynamicDNSStatus], st *DynamicDNSStatus) error {
 	m.namesMu.Lock()
 	defer m.namesMu.Unlock()
 	if svc := m.services(); svc != nil {
-		if cur, err := DynamicDNS.Get(ctx, svc.Store, obj.ID); err == nil {
+		cur, err := DynamicDNS.Get(ctx, svc.Store, obj.ID)
+		if store.ErrNotFound.Is(err) || err == nil && cur.Deleted() {
+			return nil
+		}
+		if err == nil {
 			checked(st, cur.Status)
 		}
 	}
@@ -205,11 +210,14 @@ func (m *Module) racksailZone(ctx context.Context, spec DynamicDNSSpec, st *Dyna
 	return nil
 }
 
-// forgetName removes a deleted name's records from its outside provider;
-// the records in a zone this server serves go with the name's change set.
+// forgetName removes a deleted name's records. A check that was running
+// when the name was deleted finishes first, as it may still point the name
+// somewhere, and later ones leave the name alone.
 func (m *Module) forgetName(ctx context.Context, obj *store.Object[DynamicDNSSpec, DynamicDNSStatus]) error {
+	m.namesMu.Lock()
+	defer m.namesMu.Unlock()
 	if obj.Spec.Provider == providerRacksail {
-		return nil
+		return m.releaseRecords(ctx, obj)
 	}
 	p, err := m.openProvider(ctx, obj.Spec)
 	if ErrUnknownProvider.Is(err) {
@@ -235,8 +243,30 @@ func (m *Module) forgetName(ctx context.Context, obj *store.Object[DynamicDNSSpe
 	return nil
 }
 
+// releaseRecords removes the records a deleted name still has in a zone
+// this server serves. Those it had when it was deleted went with its change
+// set, so these are of a check that was running then.
+func (m *Module) releaseRecords(ctx context.Context, obj *store.Object[DynamicDNSSpec, DynamicDNSStatus]) error {
+	svc := m.services()
+	if svc == nil {
+		return nil
+	}
+	dns, err := capabilities.DNS.Get(svc.Capabilities)
+	if err != nil {
+		// Without the DNS module no check made any.
+		return nil
+	}
+	changes, err := dns.Release(ctx, svc.Store, obj.ID)
+	if err != nil || len(changes) == 0 {
+		return err
+	}
+	_, err = svc.Pipeline.Submit(ctx, changeset.Request{Actor: actor(), Title: "Remove the records of " + obj.Spec.Name, Changes: changes})
+	return err
+}
+
 // checkName looks up the address the internet sees this server at and
-// points a name at it when it changed.
+// points a name at it when it changed. A name being deleted is left alone:
+// its records are gone, or about to be.
 func (m *Module) checkName(ctx context.Context, id store.ID) (CheckOutput, error) {
 	svc := m.services()
 	if svc == nil {
@@ -247,7 +277,7 @@ func (m *Module) checkName(ctx context.Context, id store.ID) (CheckOutput, error
 	m.namesMu.Lock()
 	defer m.namesMu.Unlock()
 	obj, err := DynamicDNS.Get(ctx, svc.Store, id)
-	if err != nil {
+	if err != nil || obj.Deleted() {
 		return CheckOutput{}, err
 	}
 	now := time.Now().UTC()
@@ -299,7 +329,17 @@ func (m *Module) checkName(ctx context.Context, id store.ID) (CheckOutput, error
 		err = pubErr
 	}
 	st := obj.Status
+	// The status says how the check went, so a provider that refused the
+	// new address leaves the name degraded rather than current. Without a
+	// zone here, the records to make by hand say where the name should
+	// point meanwhile.
 	checkErr := err
+	here := DynamicDNSStatus{IPv4: v4, IPv6: v6, Zone: st.Zone, Manual: st.Manual}
+	if obj.Spec.Provider == providerRacksail {
+		if zerr := m.racksailZone(ctx, obj.Spec, &here); checkErr == nil {
+			checkErr = zerr
+		}
+	}
 	nowBehind := false
 	if err := m.updateStatus(ctx, obj.ID, func(r *store.Resource) error {
 		o, err := DynamicDNS.Decode(r)
@@ -313,17 +353,10 @@ func (m *Module) checkName(ctx context.Context, id store.ID) (CheckOutput, error
 		o.Status.IPv4, o.Status.IPv6 = v4, v6
 		nowBehind = carrier && !o.Status.CarrierNAT
 		o.Status.CarrierNAT = carrier
-		// The status says how the check went, so a provider that refused
-		// the new address leaves the name degraded rather than current.
-		statusErr := checkErr
 		if obj.Spec.Provider == providerRacksail {
-			// Without a zone here, the records to make by hand say where
-			// the name should point meanwhile.
-			if zerr := m.racksailZone(ctx, obj.Spec, &o.Status); statusErr == nil {
-				statusErr = zerr
-			}
+			o.Status.Zone, o.Status.Manual = here.Zone, here.Manual
 		}
-		published(&o.Status, o.Generation, statusErr, now)
+		published(&o.Status, o.Generation, checkErr, now)
 		return encodeStatus(r, o.Status)
 	}); err != nil {
 		return out, err
