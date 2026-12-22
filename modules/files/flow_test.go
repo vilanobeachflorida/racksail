@@ -2,6 +2,7 @@ package files
 
 import (
 	"encoding/json"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -241,6 +242,20 @@ func TestShellFlow(t *testing.T) {
 	if err != nil || l.Shell != system.LoginShellSh || l.PasswordHash != "" {
 		t.Errorf("login = %+v, %v", l, err)
 	}
+	// Its shells send mail with Racksail's sendmail, first on their path,
+	// which mail() in PHP sends with too.
+	for file, want := range map[string]string{
+		shellSendmail(e.slug): "exec /usr/bin/racksail sendmail \"$@\"\n",
+		shellPHPINI(e.slug):   "sendmail_path = \"/usr/bin/racksail sendmail -t -i\"\n",
+	} {
+		info, err := e.Machine.Backend().Files.Stat(ctx, file)
+		if err != nil || !strings.HasSuffix(e.file(t, file), want) || info.Group != e.slug || info.Perm()&0o007 != 0 {
+			t.Errorf("%s = %q %+v %v", file, e.file(t, file), info, err)
+		}
+	}
+	if !strings.Contains(e.file(t, path.Join(system.UnitDir, shellServiceUnit(e.slug))), "TemporaryFileSystem=/var/spool:ro\n") {
+		t.Error("the shell host's sandbox shows the spool, where Postfix's sendmail waits for ever")
+	}
 
 	// A terminal opens a shell as the account's user in its directory.
 	con, err := e.Agent.(agent.Terminals).Terminal(ctx, agent.TerminalInput{Account: e.slug, Cols: 100, Rows: 30})
@@ -264,6 +279,9 @@ func TestShellFlow(t *testing.T) {
 	e.apply(t, changeset.Change{Op: changeset.OpDelete, Kind: kindShell, ID: sh.ID})
 	if _, err := e.Agent.(agent.Terminals).Terminal(ctx, agent.TerminalInput{Account: e.slug}); err == nil {
 		t.Error("a terminal opened without shell access")
+	}
+	if e.exists(system.ShellConfigDir(e.slug)) {
+		t.Error("the shells' sendmail stayed")
 	}
 }
 

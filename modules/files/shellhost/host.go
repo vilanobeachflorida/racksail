@@ -210,9 +210,15 @@ func (h *host) environment(hello system.ShellHello) []string {
 	if lang == "" {
 		lang = "C.UTF-8"
 	}
+	// Racksail's sendmail comes first, since Postfix's can't run in the
+	// sandbox, and PHP reads that it sends with it after its own settings,
+	// those PHP has built in coming first, as the empty name before the
+	// colon has it. A login shell's profile sets the path again, but not
+	// what PHP reads.
 	return []string{
 		"HOME=" + h.o.Home, "USER=" + h.o.Account, "LOGNAME=" + h.o.Account, "SHELL=" + h.o.Shell,
-		"PATH=/usr/local/bin:/usr/bin:/bin", "LANG=" + lang, "TERM=" + term,
+		"PATH=" + system.ShellBinDir(h.o.Account) + ":/usr/local/bin:/usr/bin:/bin", "LANG=" + lang, "TERM=" + term,
+		"PHP_INI_SCAN_DIR=:" + system.ShellPHPDir(h.o.Account),
 	}
 }
 

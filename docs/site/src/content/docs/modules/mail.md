@@ -113,6 +113,8 @@ A site's processes run in a sandbox that keeps them from gaining privileges, whi
 
 Software that runs `sendmail` by its name, or calls PHP's `mail()`, needs nothing more: WordPress, PHPMailer and Symfony Mailer's `native://default` send this way. Software that runs `/usr/sbin/sendmail`, as Laravel and Symfony Mailer's `sendmail://default` do unless told otherwise, fails at once, since that's Postfix's: tell it to run `sendmail -bs -i` instead, as `MAIL_SENDMAIL_PATH` in Laravel's environment, or `sendmail://default?command=sendmail%20-bs` for Symfony Mailer.
 
+Accounts' shells send the same way, in the panel's terminal and over SSH: PHP's `mail()` runs Racksail's `sendmail`, a command run over SSH finds `sendmail` first on its path, and `racksail sendmail` works anywhere in the shell ([Files and terminal](../files/#shell-access-and-ssh)).
+
 Without the mail module, or on another server of a [cluster](../cluster/), there's no mail server for sites to send through: `sendmail` sends nothing, says so and ends with 69, and `mail()` returns false. Sites there send over SMTP, signed in to a mailbox.
 
 ## Deliverability

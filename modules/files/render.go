@@ -2,6 +2,7 @@ package files
 
 import (
 	"fmt"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -185,8 +186,32 @@ func renderShellUnits(slug, binary string) (socket, service []byte, err error) {
 		SyslogIdentifier: "racksail-shell",
 		StopTimeout:      10 * time.Second,
 		// What runs in a shell is anything the account runs, JIT
-		// compilers included.
-		Sandbox: &system.Sandbox{User: slug, Group: slug, BindPaths: []string{dir}, AllowWriteExecute: true},
+		// compilers included. Postfix's sendmail, which can't run here,
+		// fails at once without the spool rather than try again for ever.
+		Sandbox: &system.Sandbox{User: slug, Group: slug, BindPaths: []string{dir}, Hidden: []string{spoolDir}, AllowWriteExecute: true},
 	}.Render()
 	return socket, service, err
+}
+
+// spoolDir is the system's spool, Postfix's queue among what it holds.
+const spoolDir = "/var/spool"
+
+// shellSendmail and shellPHPINI are the files of an account's shells in
+// system.ShellConfigDir: the sendmail first on their path, and PHP's
+// settings for mail().
+func shellSendmail(slug string) string { return path.Join(system.ShellBinDir(slug), "sendmail") }
+func shellPHPINI(slug string) string   { return path.Join(system.ShellPHPDir(slug), "sendmail.ini") }
+
+// renderShellSendmail renders the sendmail of accounts' shells, which runs
+// Racksail's: it hands what it sends to the mail service, which knows the
+// account by the user the kernel says ran it.
+func renderShellSendmail(binary string) []byte {
+	return []byte("#!/bin/sh\n" + system.GeneratedHeader + "\nexec " + binary + " sendmail \"$@\"\n")
+}
+
+// renderShellPHPINI renders what PHP run in a shell reads after its own
+// settings: Racksail's sendmail, which mail() and the libraries that read
+// sendmail_path then send with.
+func renderShellPHPINI(binary string) []byte {
+	return []byte("; " + system.GeneratedHeader + "\n; What an account's shells ask of PHP.\n[PHP]\nsendmail_path = \"" + binary + " sendmail -t -i\"\n")
 }

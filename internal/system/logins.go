@@ -156,6 +156,19 @@ func SSHConfigFile(login string) string { return path.Join(SSHConfigDir, "racksa
 // ShellSocket returns the socket of an account's shell host.
 func ShellSocket(slug string) string { return path.Join(ShellSocketDir, slug+".sock") }
 
+// ShellConfigDir returns the folder of what an account's shells run with:
+// the sendmail that sends from inside their sandbox.
+func ShellConfigDir(slug string) string { return path.Join(GeneratedDir, "shell-"+slug) }
+
+// ShellBinDir returns the folder first on the path of an account's shells,
+// which holds a sendmail that runs Racksail's: Postfix's can't run in
+// their sandbox.
+func ShellBinDir(slug string) string { return path.Join(ShellConfigDir(slug), "bin") }
+
+// ShellPHPDir returns the folder of settings PHP reads after its own in an
+// account's shells: Racksail's sendmail, for mail().
+func ShellPHPDir(slug string) string { return path.Join(ShellConfigDir(slug), "php.d") }
+
 // Validate checks a login before it is created or changed.
 func (l Login) Validate() error {
 	switch {

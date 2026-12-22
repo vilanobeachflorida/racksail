@@ -1,0 +1,3 @@
+#!/bin/sh
+# Managed by Racksail. Changes made here are overwritten.
+exec /usr/bin/racksail sendmail "$@"

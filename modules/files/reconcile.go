@@ -160,13 +160,24 @@ func (r *shellReconciler) Plan(ctx context.Context, obj *store.Object[ShellSpec,
 			agent.DisableUnits.Titled("Stop the shell host of "+slug, agent.UnitsInput{Names: []string{socketUnit}, IfPresent: true, Now: true}),
 			agent.RemoveUnit.Step(agent.UnitInput{Name: socketUnit}),
 			agent.RemoveUnit.Step(agent.UnitInput{Name: serviceUnit}),
+			agent.RemovePath.Step(agent.RemovePathInput{Path: system.ShellConfigDir(slug), Recursive: true}),
 		}}, nil
 	}
-	socket, service, err := renderShellUnits(slug, req.Facts.Racksail())
+	binary := req.Facts.Racksail()
+	if !slices.Contains(system.RacksailBinaries, binary) {
+		return reconcile.Plan{}, fmt.Errorf("shells send mail with the racksail executable, not %q: %w", binary, system.ErrInvalid)
+	}
+	socket, service, err := renderShellUnits(slug, binary)
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
+	owner := system.Owner{Group: slug}
 	steps := []agent.Step{
+		agent.EnsureDir.Step(agent.EnsureDirInput{Path: system.ShellConfigDir(slug), Mode: 0o750, Owner: owner, Parents: true}),
+		agent.EnsureDir.Step(agent.EnsureDirInput{Path: system.ShellBinDir(slug), Mode: 0o750, Owner: owner}),
+		agent.EnsureDir.Step(agent.EnsureDirInput{Path: system.ShellPHPDir(slug), Mode: 0o750, Owner: owner}),
+		agent.WriteFile.Titled("Write the sendmail of "+slug+"'s shells", agent.WriteFileInput{Path: shellSendmail(slug), Content: renderShellSendmail(binary), Mode: 0o750, Owner: owner}),
+		agent.WriteFile.Step(agent.WriteFileInput{Path: shellPHPINI(slug), Content: renderShellPHPINI(binary), Mode: 0o640, Owner: owner}),
 		agent.EnsureUnit.Titled("Write the shell host of "+slug, agent.EnsureUnitInput{Name: serviceUnit, Content: service}),
 		agent.EnsureUnit.Titled("Write the shell host's socket", agent.EnsureUnitInput{Name: socketUnit, Content: socket}),
 		agent.EnableUnits.Titled("Listen for the shell of "+slug, agent.UnitsInput{Names: []string{socketUnit}, Now: true}),

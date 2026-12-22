@@ -153,6 +153,8 @@ func TestRender(t *testing.T) {
 	}
 	golden(t, "racksail-shell-acme.socket", socket)
 	golden(t, "racksail-shell-acme.service", service)
+	golden(t, "shell-sendmail", renderShellSendmail(system.PackagedRacksail))
+	golden(t, "shell-sendmail.ini", renderShellPHPINI(system.PackagedRacksail))
 	// The agent takes them as an account's units, with the sandbox
 	// security.md requires.
 	for name, content := range map[string][]byte{shellSocketUnit("acme"): socket, shellServiceUnit("acme"): service} {

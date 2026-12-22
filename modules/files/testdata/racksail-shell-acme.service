@@ -33,5 +33,6 @@ CapabilityBoundingSet=
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 InaccessiblePaths=-/run/racksail
+TemporaryFileSystem=/var/spool:ro
 BindPaths=/srv/racksail/accounts/acme
 SocketBindDeny=any

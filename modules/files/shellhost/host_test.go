@@ -94,6 +94,12 @@ func TestPipeSessions(t *testing.T) {
 	if want := h.home + "\n" + h.home + " acme acme /bin/sh vt100 en_US.UTF-8\n"; code != 0 || out != want {
 		t.Errorf("environment = %d %q, want %q", code, out, want)
 	}
+	// Racksail's sendmail comes first on the path, and PHP reads that it
+	// sends with it after what it has built in.
+	code, out, _ = h.join(t, JoinIO{Command: `echo "$PATH $PHP_INI_SCAN_DIR"`})
+	if want := "/etc/racksail/generated/shell-acme/bin:/usr/local/bin:/usr/bin:/bin :/etc/racksail/generated/shell-acme/php.d\n"; code != 0 || out != want {
+		t.Errorf("sendmail = %d %q, want %q", code, out, want)
+	}
 	// What an SSH client sends that the protocol doesn't take is dropped.
 	code, out, _ = h.join(t, JoinIO{Command: `echo "$TERM $LANG"`, Term: "xterm; rm -rf ~", Lang: "C;id"})
 	if code != 0 || out != "xterm-256color C.UTF-8\n" {
