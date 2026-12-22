@@ -18,6 +18,10 @@
 // the suites' output are saved in the work directory's logs, whatever
 // happens, the panel never answering included.
 //
+// With -kernel-errors it has the kernel log an error that can mean failing
+// hardware, made up for the run, after the suites, and checks that the panel
+// warns of it, in its inbox too, until the warning is dismissed.
+//
 // With -usb-image it writes that image to a USB stick, starts the server
 // from it, and takes it through what happens to such a server: its data
 // moves to a pool, it restarts, its stick is pulled out, it starts from a
@@ -120,6 +124,11 @@ type Config struct {
 	// pool's repair gives the file back.
 	Parity bool
 
+	// KernelErrors has the kernel log an error that can mean failing
+	// hardware, and checks that the panel warns of it until the warning is
+	// dismissed.
+	KernelErrors bool
+
 	// App is the folder of a catalog item to try, and AppFrom that of the
 	// same item as people have it now, which is upgraded to it; next and
 	// from are the items in them. With BinaryFrom, the racksail that servers
@@ -202,6 +211,7 @@ func parseFlags(args []string) (Config, error) {
 	flags.StringVar(&c.PoolType, "pool-type", "btrfs", "the type of the pool -pool makes: btrfs, or zfs, which the storage module installs first")
 	flags.BoolVar(&c.Parity, "parity", false, "after the suites, make a parity pool of the machine's last three disks, which the system must leave empty, damage a file on a data disk, and check that SnapRAID finds it and the pool's repair gives it back")
 	flags.BoolVar(&c.SiteMail, "site-mail", false, "after the suites, turn mail and web hosting on and check that a PHP site sends mail from inside its sandbox")
+	flags.BoolVar(&c.KernelErrors, "kernel-errors", false, "after the suites, have the kernel log an error that can mean failing hardware, and check that the panel warns of it until the warning is dismissed")
 	flags.StringVar(&c.App, "app", "", "folder of a catalog item to try instead of running the suites, such as catalog/apps/jellyfin; the machine gets the memory and the disks it needs")
 	flags.StringVar(&c.AppFrom, "app-from", "", "folder of the same item as people have it now, to upgrade to -app")
 	flags.StringVar(&c.BinaryFrom, "binary-from", "", "the racksail that servers have now, for an item of a program that comes with it: the server is converted with this, and updated to -binary")
@@ -214,8 +224,8 @@ func parseFlags(args []string) (Config, error) {
 	switch {
 	case c.BinaryFrom != "" && (c.Binary == "" || c.AppFrom == ""):
 		return c, errors.New("-binary-from needs -binary, the racksail to update to, and -app-from, the item to use before that")
-	case c.USBImage != "" && (c.ISO != "" || c.CloudImage != "" || c.Binary != "" || c.Deb != "" || c.UpgradeFrom != "" || c.Pool || c.Parity || c.SiteMail || c.App != ""):
-		return c, errors.New("-usb-image brings the whole server and makes a pool of its own; it goes with none of -iso, -cloud-image, -binary, -deb, -upgrade-from, -pool, -parity, -site-mail and -app")
+	case c.USBImage != "" && (c.ISO != "" || c.CloudImage != "" || c.Binary != "" || c.Deb != "" || c.UpgradeFrom != "" || c.Pool || c.Parity || c.SiteMail || c.KernelErrors || c.App != ""):
+		return c, errors.New("-usb-image brings the whole server and makes a pool of its own; it goes with none of -iso, -cloud-image, -binary, -deb, -upgrade-from, -pool, -parity, -site-mail, -kernel-errors and -app")
 	case c.USBImage != "" && !slices.Contains([]string{"btrfs", "mdadm", "zfs"}, c.USBPool):
 		return c, fmt.Errorf("-usb-pool is btrfs, mdadm or zfs, not %q", c.USBPool)
 	case c.USBUpdate != "" && c.USBImage == "":
@@ -504,7 +514,7 @@ func run(ctx context.Context, c Config) error {
 	// The panel answers before a new server has set itself up, which an
 	// idle server and the suites need done.
 	setUp := true
-	if c.MemoryBudget > 0 || len(c.Suites) > 0 || c.Pool || c.Parity || c.SiteMail || c.App != "" {
+	if c.MemoryBudget > 0 || len(c.Suites) > 0 || c.Pool || c.Parity || c.SiteMail || c.KernelErrors || c.App != "" {
 		wait, cancel := context.WithTimeout(ctx, c.BootTimeout)
 		err := WaitForSetUp(wait, panel, 5*time.Second)
 		cancel()
@@ -555,6 +565,11 @@ func run(ctx context.Context, c Config) error {
 	}
 	if c.SiteMail && sshReady && setUp {
 		if err := checkSiteMail(ctx, ssh, panel, password, c.BootTimeout, 2*time.Second); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if c.KernelErrors && sshReady && setUp {
+		if err := checkKernelErrors(ctx, ssh, panel, password, c.BootTimeout, 5*time.Second, kernelSettle); err != nil {
 			errs = append(errs, err)
 		}
 	}

@@ -8,10 +8,12 @@ name: End to end
 # cloud image on both architectures, installing the Debian package on one,
 # and ZFS on an installed server. The amd64 server converted from the cloud
 # image also turns mail and web hosting on, and sends mail from a PHP site
-# and from its account's shell. It also runs servers from a USB stick, with
-# each kind of pool for their data, and updates them to another image and
-# back. Upgrades from the previous release are tested before every release,
-# in the release workflow.
+# and from its account's shell. On one installed server the kernel logs an
+# error that can mean failing hardware, and the panel has to warn of it
+# until the warning is dismissed. It also runs servers from a USB stick,
+# with each kind of pool for their data, and updates them to another image
+# and back. Upgrades from the previous release are tested before every
+# release, in the release workflow.
 #
 # New versions of the Go modules Racksail is built from are merged without
 # anyone looking at them (.github/renovate.json), so a pull request that
@@ -112,11 +114,12 @@ jobs:
             runner: ubuntu-24.04
             image: racksail-0.0.0-dev-amd64.iso
             flags: -firmware uefi -disks 4 -suites none -parity
-          - name: amd64, NVMe with a static address
+          # The kernel error is made up, and written to the kernel's log.
+          - name: amd64, NVMe with a static address, and a kernel error
             arch: amd64
             runner: ubuntu-24.04
             image: racksail-0.0.0-dev-amd64.iso
-            flags: -firmware uefi -disk-bus nvme -answers test/fixtures/answers/install-static.yaml
+            flags: -firmware uefi -disk-bus nvme -answers test/fixtures/answers/install-static.yaml -kernel-errors
           - name: amd64, firmware image
             arch: amd64
             runner: ubuntu-24.04
