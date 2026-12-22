@@ -433,7 +433,7 @@ func (m *Module) watchSensors(ctx context.Context, now time.Time) error {
 		is[key] = true
 		if _, ok := was[key]; !ok {
 			publish(ctx, svc, events.Event{
-				Type: EventSensorAlert, Subject: settings.ID, Kind: Sensors.Name(), Scope: settings.Scope, Actor: actor(),
+				Type: EventSensorAlert, Severity: events.SeverityWarning, Subject: settings.ID, Kind: Sensors.Name(), Scope: settings.Scope, Actor: actor(),
 				Message: a.Label + " on " + a.Chip + " went past its limit.",
 			}, SensorData{Chip: a.Chip, Label: a.Label, Type: string(a.Type), Value: a.Value, Limit: a.Limit})
 		}
@@ -441,7 +441,7 @@ func (m *Module) watchSensors(ctx context.Context, now time.Time) error {
 	for key, a := range was {
 		if !is[key] {
 			publish(ctx, svc, events.Event{
-				Type: EventSensorCleared, Subject: settings.ID, Kind: Sensors.Name(), Scope: settings.Scope, Actor: actor(),
+				Type: EventSensorCleared, Severity: events.SeverityNotice, Subject: settings.ID, Kind: Sensors.Name(), Scope: settings.Scope, Actor: actor(),
 				Message: a.Label + " on " + a.Chip + " is back within its limits.",
 			}, SensorData{Chip: a.Chip, Label: a.Label, Type: string(a.Type), Value: a.Value, Limit: a.Limit})
 		}

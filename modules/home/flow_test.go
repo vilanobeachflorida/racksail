@@ -764,6 +764,30 @@ func TestSensorsFlow(t *testing.T) {
 	if got := te.eventsOf(t, EventSensorAlert); len(got) != 1 || !strings.Contains(got[0], "Package id 0") {
 		t.Errorf("alerts: %v", got)
 	}
+	// The alert is a warning, which the home screen shows once: the
+	// module's own item stands for it for as long as it lasts.
+	alerts := inbox.Registration{Name: "alerts", Source: inbox.Alerts{Events: te.Events, Types: te.m.Events, Store: te.Store}}
+	shown := func(sources ...inbox.Registration) []string {
+		t.Helper()
+		res, err := inbox.New(ctx, inbox.Options{Sources: sources}).List(ctx, inbox.Query{All: true}, nil, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, it := range res.Items {
+			if it.Subject == settings {
+				out = append(out, it.ID)
+			}
+		}
+		return out
+	}
+	all := append([]inbox.Registration{alerts}, te.m.InboxSources(te.Services)...)
+	if got := shown(alerts); len(got) != 1 {
+		t.Errorf("the alert alone = %v", got)
+	}
+	if got, want := shown(all...), []string{"home.sensor.coretemp-isa-0000.Package id 0"}; !slices.Equal(got, want) {
+		t.Errorf("on the home screen = %v, want %v", got, want)
+	}
 	s := get(t, te, Sensors, settings)
 	if len(s.Status.Alerting) != 1 || s.Status.Alerting[0].Limit != 40 || s.Status.Sensors < 5 {
 		t.Errorf("the status: %+v", s.Status)
@@ -791,6 +815,12 @@ func TestSensorsFlow(t *testing.T) {
 	}
 	if got := te.eventsOf(t, EventSensorCleared); len(got) != 1 {
 		t.Errorf("cleared: %v", got)
+	}
+	if got := shown(all...); len(got) != 0 {
+		t.Errorf("back within its limits, the home screen shows %v", got)
+	}
+	if got := shown(alerts); len(got) != 0 {
+		t.Errorf("back within its limits, the alert shows: %v", got)
 	}
 }
 

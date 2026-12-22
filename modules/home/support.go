@@ -85,12 +85,17 @@ func (m *Module) Hints() []modules.Hint {
 
 // InboxSources implements modules.InboxProvider: a UPS on battery or asking
 // for a new battery, sensors past their limits and a dynamic DNS name that
-// can't be kept current, for as long as each lasts.
+// can't be kept current, for as long as each lasts. They stand for the
+// events that said so, whose alerts would show the same thing twice.
 func (m *Module) InboxSources(svc *modules.Services) []inbox.Registration {
 	m.use(svc)
-	return []inbox.Registration{{Name: "home", Source: inbox.SourceFunc(func(ctx context.Context, q inbox.Query) ([]inbox.Item, error) {
-		return m.inboxItems(ctx, svc)
-	})}}
+	return []inbox.Registration{{
+		Name:   "home",
+		Covers: []string{EventOnBattery, EventReplaceBattery, EventCarrierNAT, EventSensorAlert},
+		Source: inbox.SourceFunc(func(ctx context.Context, q inbox.Query) ([]inbox.Item, error) {
+			return m.inboxItems(ctx, svc)
+		}),
+	}}
 }
 
 func (m *Module) inboxItems(ctx context.Context, svc *modules.Services) ([]inbox.Item, error) {
