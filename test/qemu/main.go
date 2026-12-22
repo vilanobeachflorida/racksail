@@ -122,7 +122,8 @@ type Config struct {
 	// Parity makes a parity pool through the panel of the machine's last
 	// three disks, which the system must leave empty, damages a file on one
 	// of its data disks, and checks that SnapRAID finds the damage and the
-	// pool's repair gives the file back.
+	// pool's repair gives the file back, also with parity built from scratch
+	// after SnapRAID's list of the pool's files was damaged on every disk.
 	Parity bool
 
 	// KernelErrors has the kernel log an error that can mean failing
@@ -210,7 +211,7 @@ func parseFlags(args []string) (Config, error) {
 	flags.DurationVar(&c.Settle, "settle", time.Minute, "how long the server settles, once it has set itself up, before its idle memory is measured")
 	flags.BoolVar(&c.Pool, "pool", false, "after the suites, make a pool through the panel on the machine's last disk, which the system must leave empty")
 	flags.StringVar(&c.PoolType, "pool-type", "btrfs", "the type of the pool -pool makes: btrfs, or zfs, which the storage module installs first")
-	flags.BoolVar(&c.Parity, "parity", false, "after the suites, make a parity pool of the machine's last three disks, which the system must leave empty, damage a file on a data disk, and check that SnapRAID finds it and the pool's repair gives it back")
+	flags.BoolVar(&c.Parity, "parity", false, "after the suites, make a parity pool of the machine's last three disks, which the system must leave empty, damage a file on a data disk, and check that SnapRAID finds it and the pool's repair gives it back, also with parity built from scratch after SnapRAID's list of the files was damaged on every disk")
 	flags.BoolVar(&c.SiteMail, "site-mail", false, "after the suites, turn mail and web hosting on and check that a PHP site sends mail from inside its sandbox, and that other machines send the server mail and read it there")
 	flags.BoolVar(&c.KernelErrors, "kernel-errors", false, "after the suites, have the kernel log an error that can mean failing hardware, and check that the panel warns of it until the warning is dismissed")
 	flags.StringVar(&c.App, "app", "", "folder of a catalog item to try instead of running the suites, such as catalog/apps/jellyfin; the machine gets the memory and the disks it needs")

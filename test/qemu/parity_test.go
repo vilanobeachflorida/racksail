@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,22 +14,23 @@ import (
 	"time"
 )
 
-// parityPanel is a panel's API as far as making a parity pool and repairing
-// it go. What the server's tools did is in the files of state: the pool's
-// page shows the damage once the panel looked at the pool after the scrub,
-// as a change of its settings has it do, and the repair's job rewrites the
-// file.
+// parityPanel is a panel's API as far as making a parity pool, repairing it
+// and building its parity from scratch go. What the server's tools did is in
+// the files of state: the pool's page shows it once the panel looked at the
+// pool, as a change of its settings and the end of a repair have it do.
 type parityPanel struct {
 	state string
-	// disk is the data disk the page lists the damaged file on, and lost
-	// says the repair couldn't give it back.
-	disk string
-	lost bool
+	// disk is the data disk the page lists the damaged file on, lost says
+	// the repair couldn't give it back, and quiet that the page doesn't say
+	// SnapRAID can't read its list of the pool's files.
+	disk        string
+	lost, quiet bool
 
 	made      []string
 	shares    []any
-	looked    bool
+	page      string
 	repairs   int
+	builds    int
 	jobAsked  int
 	repaired  bool
 	failRead  bool
@@ -43,10 +45,6 @@ func (p *parityPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	problem := func(status int, code, detail string) {
 		w.WriteHeader(status)
 		fmt.Fprintf(w, `{"code":%q,"detail":%q}`, code, detail)
-	}
-	did := func(name string) bool {
-		_, err := os.Stat(filepath.Join(p.state, name))
-		return err == nil
 	}
 	what := r.Method + " " + strings.TrimPrefix(r.URL.Path, "/api/v1")
 	switch what {
@@ -81,16 +79,31 @@ func (p *parityPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "PUT /storage/pools/pool_1":
 		spec, _ := body["spec"].(map[string]any)
 		p.shares = append(p.shares, spec["scrubPercent"])
-		p.looked = p.looked || did("scrubbed")
+		p.page = p.look()
 		fmt.Fprint(w, `{"id":"chg_put","state":"applying"}`)
 	case "POST /storage/pools/pool_1/actions/repair":
-		if !p.looked {
+		if !strings.Contains(p.page, `"damaged"`) {
 			problem(http.StatusConflict, "storage.no_damage", "SnapRAID knows of no damaged blocks in the pool array, so there is nothing to repair.")
 			return
 		}
 		p.repairs++
+		p.jobAsked, p.repaired = 0, false
 		fmt.Fprint(w, `{"id":"chg_repair","state":"planned"}`)
-	case "GET /changesets/chg_module", "GET /changesets/chg_pool", "GET /changesets/chg_put":
+	case "POST /storage/pools/pool_1/actions/build_parity":
+		if body["confirm"] != "array" {
+			problem(http.StatusUnprocessableEntity, "storage.confirm_mismatch", "Type array to confirm.")
+			return
+		}
+		p.builds++
+		p.repaired = false
+		for _, slot := range []string{"disk1", "disk2", "parity1"} {
+			os.Remove(contentFile(p.state, slot))
+		}
+		os.Remove(filepath.Join(p.state, "unreadable"))
+		os.WriteFile(filepath.Join(p.state, "building"), nil, 0o644)
+		p.page = p.look()
+		fmt.Fprint(w, `{"id":"chg_build","state":"planned"}`)
+	case "GET /changesets/chg_module", "GET /changesets/chg_pool", "GET /changesets/chg_put", "GET /changesets/chg_build":
 		fmt.Fprintf(w, `{"id":%q,"state":"applied"}`, r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:])
 	case "GET /changesets/chg_repair":
 		fmt.Fprint(w, `{"id":"chg_repair","state":"applied","changes":[{"op":"action","kind":"storage.pool","id":"pool_1","output":{"job":"job_repair"}}]}`)
@@ -102,8 +115,10 @@ func (p *parityPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !p.repaired {
 			p.repaired = true
 			if !p.lost {
-				os.WriteFile(filepath.Join(p.state, "repaired"), nil, 0o644)
+				os.Remove(filepath.Join(p.state, "damaged"))
+				os.Remove(filepath.Join(p.state, "scrubbed"))
 			}
+			p.page = p.look()
 		}
 		fmt.Fprint(w, `{"id":"job_repair","state":"succeeded","progress":{"message":"Repaired 1 file, rewriting 1 block from parity."}}`)
 	case "GET /storage/pools/pool_1":
@@ -111,44 +126,104 @@ func (p *parityPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			problem(http.StatusServiceUnavailable, "", "not now")
 			return
 		}
-		fmt.Fprintf(w, `{"id":"pool_1","spec":{"name":"array","type":"parity","scrubPercent":8},"status":{"parity":%s}}`, p.parity())
+		share := any(8)
+		if len(p.shares) > 0 {
+			share = p.shares[len(p.shares)-1]
+		}
+		if p.page == "" {
+			p.page = p.look()
+		}
+		fmt.Fprintf(w, `{"id":"pool_1","spec":{"name":"array","type":"parity","scrubPercent":%v},"status":%s}`, share, p.page)
 	default:
 		problem(http.StatusNotFound, "", what)
 	}
 }
 
-// parity is what the pool's page shows of its parity.
-func (p *parityPanel) parity() string {
+// look is what the panel finds of the pool, for its page.
+func (p *parityPanel) look() string {
+	is := func(name string) bool {
+		_, err := os.Stat(filepath.Join(p.state, name))
+		return err == nil
+	}
 	file := fmt.Sprintf(`{"count":1,"files":[{"disk":%q,"path":"e2e/damaged.bin"}]}`, p.disk)
 	switch {
+	case is("building"):
+		return `{"health":"healthy","parityBuilt":false,"parity":{"building":true,"errors":0,"repair":"missing"}}`
+	case is("unreadable") && !p.quiet:
+		return `{"health":"degraded","problems":["parity_unreadable"],"parityBuilt":true,"parity":{"unreadable":true,"errors":0,"repair":"idle"}}`
 	case p.repaired && p.lost:
-		return `{"errors":1,"repair":"idle","damaged":{"blocks":1,"files":` + file + `},"repaired":{"fixed":0,"left":1,"recovered":{"count":0},"unrecoverable":` + file + `}}`
+		return `{"health":"degraded","problems":["parity_errors"],"parityBuilt":true,"parity":{"synced":true,"errors":1,"repair":"idle","damaged":{"blocks":1,"files":` + file + `},"repaired":{"fixed":0,"left":1,"recovered":{"count":0},"unrecoverable":` + file + `}}}`
+	case is("scrubbed"):
+		return `{"health":"degraded","problems":["parity_errors"],"parityBuilt":true,"parity":{"synced":true,"errors":1,"repair":"missing","damaged":{"blocks":1,"files":` + file + `}}}`
 	case p.repaired:
-		return `{"errors":0,"repair":"idle","damaged":{"blocks":0,"files":{"count":0}},"repaired":{"fixed":1,"left":0,"recovered":` + file + `,"unrecoverable":{"count":0}}}`
-	case p.looked:
-		return `{"errors":1,"repair":"missing","damaged":{"blocks":1,"files":` + file + `}}`
+		return `{"health":"healthy","parityBuilt":true,"parity":{"synced":true,"errors":0,"repair":"idle","damaged":{"blocks":0,"files":{"count":0}},"repaired":{"fixed":1,"left":0,"recovered":` + file + `,"unrecoverable":{"count":0}}}}`
 	}
-	return `{"errors":0,"repair":"missing"}`
+	return `{"health":"healthy","parityBuilt":true,"parity":{"synced":true,"errors":0,"repair":"missing"}}`
 }
 
+// contentFile is where the stand-in of a server keeps the copy of SnapRAID's
+// list that is on one of the pool's disks.
+func contentFile(state, slot string) string {
+	return filepath.Join(state, "mnt/racksail/array."+slot, ".snapraid.content")
+}
+
+// wholeList stands in for SnapRAID's list of the pool's files.
+const wholeList = "SNAPCNT3 the files of the pool array, and where their blocks are"
+
 // paritySudo stands in for the server's sudo, which keeps in $STATE what it
-// did: the file reads back as it was written until it is damaged, and once
-// the repair rewrote it.
+// did: the file reads back as it was written unless it is damaged, and the
+// copies of SnapRAID's list are files there. The sync goes on with a copy
+// that is whole, unless $STUCK has it end with the first it finds, writes
+// all of them, and fails when there are only damaged ones.
 const paritySudo = `#!/bin/sh
 whole=` + wholeHash + `
 bad=` + badHash + `
+list='` + wholeList + `'
+sync() {
+	echo started >>"$STATE/synced"
+	found= good=
+	for slot in disk1 disk2 parity1; do
+		f="$STATE/mnt/racksail/array.$slot/.snapraid.content"
+		[ -e "$f" ] || continue
+		found=1
+		if [ "$(cat "$f")" = "$list" ]; then good=1; fi
+		[ -z "$STUCK" ] || break
+	done
+	if [ -n "$found" ] && [ -z "$good" ]; then
+		touch "$STATE/unreadable"
+		echo "Job for racksail-snapraid-array-sync.service failed." >&2
+		exit 1
+	fi
+	for slot in disk1 disk2 parity1; do
+		printf %s "$list" >"$STATE/mnt/racksail/array.$slot/.snapraid.content"
+	done
+	rm -f "$STATE/building"
+}
 case "$*" in
+"-n sed -n s/^content //p /etc/snapraid/racksail-array.conf")
+	for slot in disk1 disk2 parity1; do echo "/mnt/racksail/array.$slot/.snapraid.content"; done ;;
+"-n sh -c "*" flip /mnt/racksail/array."*)
+	script=$4
+	shift 5
+	for f; do
+		set -- "$@" "$STATE$f"
+		shift
+	done
+	sh -c "$script" flip "$@" ;;
+"-n sha256sum /mnt/racksail/array."*"/.snapraid.content "*)
+	shift 2
+	for f; do echo "$(od -An -v -tx1 "$STATE$f" | tr -d ' \n' | cut -c1-64)  $f"; done ;;
 "-n cat /var/lib/racksail/setup-code") echo abcd-efgh ;;
 "-n mkdir -p /mnt/racksail/array/e2e") ;;
 "-n dd if=/dev/urandom of=/mnt/racksail/array/e2e/damaged.bin bs=256K count=8 status=none") touch "$STATE/written" ;;
-"-n systemctl start racksail-snapraid-array-sync.service") echo started >>"$STATE/synced" ;;
+"-n systemctl start racksail-snapraid-array-sync.service") sync ;;
 "-n sh -c ls -d /mnt/racksail/array.disk*/e2e/damaged.bin") echo /mnt/racksail/array.disk2/e2e/damaged.bin ;;
 "-n touch -r /mnt/racksail/array.disk2/e2e/damaged.bin /tmp/racksail-e2e-times") ;;
 "-n dd if=/dev/urandom of=/mnt/racksail/array.disk2/e2e/damaged.bin bs=64 count=1 seek=4700 conv=notrunc status=none") touch "$STATE/damaged" ;;
 "-n touch -r /tmp/racksail-e2e-times /mnt/racksail/array.disk2/e2e/damaged.bin") ;;
 "-n racksail parity-run --lock array -- scrub -p new") touch "$STATE/scrubbed"; echo "SnapRAID found 1 damaged block." >&2; exit 1 ;;
 "-n sha256sum "*)
-	if [ -e "$STATE/damaged" ] && [ ! -e "$STATE/repaired" ]; then echo "$bad  $3"; else echo "$whole  $3"; fi ;;
+	if [ -e "$STATE/damaged" ]; then echo "$bad  $3"; else echo "$whole  $3"; fi ;;
 *) echo "sudo: $*: not what the check runs" >&2; exit 1 ;;
 esac
 `
@@ -163,6 +238,11 @@ func TestCheckParity(t *testing.T) {
 		p.state = t.TempDir()
 		if p.disk == "" {
 			p.disk = "disk2"
+		}
+		for _, slot := range []string{"disk1", "disk2", "parity1"} {
+			if err := os.MkdirAll(filepath.Dir(contentFile(p.state, slot)), 0o755); err != nil {
+				t.Fatal(err)
+			}
 		}
 		installStubs(t, map[string]string{"ssh": sshStub, "sudo": paritySudo})
 		t.Setenv("STATE", p.state)
@@ -180,23 +260,34 @@ func TestCheckParity(t *testing.T) {
 	if !slices.Equal(p.made, want) {
 		t.Errorf("asked the panel for\n%s\nwant\n%s", strings.Join(p.made, "\n"), strings.Join(want, "\n"))
 	}
-	if !slices.Equal(p.shares, []any{float64(9)}) || p.repairs != 1 {
-		t.Errorf("changed the scrub share to %v and repaired %d times, not 9 and once", p.shares, p.repairs)
+	if !slices.Equal(p.shares, []any{float64(9), float64(10), float64(9), float64(10)}) || p.repairs != 2 || p.builds != 1 {
+		t.Errorf("changed the scrub share to %v, repaired %d times and built parity %d times; want 9, 10, 9 and 10, twice and once", p.shares, p.repairs, p.builds)
 	}
-	if synced, _ := os.ReadFile(filepath.Join(p.state, "synced")); string(synced) != "started\nstarted\n" {
-		t.Errorf("started the sync service %q, not twice", synced)
+	// Twice for the file, then with one list damaged, with all of them, and
+	// to wait for the build.
+	if synced, _ := os.ReadFile(filepath.Join(p.state, "synced")); string(synced) != strings.Repeat("started\n", 5) {
+		t.Errorf("started the sync service %q, not five times", synced)
+	}
+	for _, slot := range []string{"disk1", "disk2", "parity1"} {
+		if list, err := os.ReadFile(contentFile(p.state, slot)); string(list) != wholeList {
+			t.Errorf("the list on %s ends up %q, %v", slot, list, err)
+		}
 	}
 
 	failures := []struct {
 		name    string
 		panel   *parityPanel
+		stuck   string
 		timeout time.Duration
 		want    string
 	}{
-		{"a repair that can't give the file back", &parityPanel{lost: true}, time.Minute, `the repair couldn't give back {Count:1 Files:[{Disk:disk2 Path:e2e/damaged.bin}]}`},
-		{"damage on another disk", &parityPanel{disk: "disk1"}, 5 * time.Second, "the pool's page doesn't list the damaged file: the pool lists {Count:1 Files:[{Disk:disk1 Path:e2e/damaged.bin}]} as damaged, not e2e/damaged.bin on disk2: context deadline exceeded"},
+		{"a repair that can't give the file back", &parityPanel{lost: true}, "", time.Minute, `the repair couldn't give back {Count:1 Files:[{Disk:disk2 Path:e2e/damaged.bin}]}`},
+		{"damage on another disk", &parityPanel{disk: "disk1"}, "", 5 * time.Second, "the pool's page doesn't list the damaged file: the pool lists {Count:1 Files:[{Disk:disk1 Path:e2e/damaged.bin}]} as damaged, not e2e/damaged.bin on disk2: context deadline exceeded"},
+		{"a sync that ends with the damaged list", &parityPanel{}, "yes", time.Minute, "the sync didn't go on with another copy of SnapRAID's list, with /mnt/racksail/array.disk1/.snapraid.content damaged: "},
+		{"a page that doesn't say the lists are damaged", &parityPanel{quiet: true}, "", 10 * time.Second, `the pool's page doesn't say that SnapRAID can't read its list: the pool is healthy, with the problems []: context deadline exceeded`},
 	}
 	for _, tc := range failures {
+		t.Setenv("STUCK", tc.stuck)
 		err := check(tc.panel, tc.timeout)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s must fail with %q: %v", tc.name, tc.want, err)
@@ -261,6 +352,64 @@ func TestRepairedWhole(t *testing.T) {
 		wait, err := repairedWhole(st, "disk2")
 		if wait != tc.wait || (err == nil) != (tc.fail == "") || err != nil && err.Error() != tc.fail {
 			t.Errorf("%s = %q, %v; want %q, %q", tc.parity, wait, err, tc.wait, tc.fail)
+		}
+	}
+}
+
+func TestPageOfDamagedLists(t *testing.T) {
+	read := func(status string) parityState {
+		var st parityState
+		if err := json.Unmarshal([]byte(`{"status":`+status+`}`), &st); err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	for status, want := range map[string]string{
+		`{}`:                               "the pool shows no parity",
+		`{"health":"healthy","parity":{}}`: "the pool is healthy, with the problems []",
+		`{"health":"degraded","problems":["sync_failed"],"parity":{}}`:                            `the pool is degraded, with the problems ["sync_failed"]`,
+		`{"health":"degraded","problems":["parity_unreadable"],"parity":{"unreadable":true}}`:     "",
+		`{"health":"degraded","problems":["sync_failed"],"parity":{"unreadable":true}}`:           `the pool is degraded, with the problems ["sync_failed"]`,
+		`{"health":"degraded","problems":["parity_unreadable","x"],"parity":{"unreadable":true}}`: "",
+	} {
+		if got := unreadableShown(read(status)); got != want {
+			t.Errorf("unreadableShown(%s) = %q, want %q", status, got, want)
+		}
+	}
+	for status, want := range map[string]string{
+		`{}`: "the pool shows no parity",
+		`{"health":"healthy","parity":{"building":true}}`:                                                "the pool's parity is still being built",
+		`{"health":"healthy","parity":{"synced":true}}`:                                                  "the pool's parity is still being built",
+		`{"health":"healthy","parityBuilt":true,"parity":{}}`:                                            "the pool's parity isn't up to date",
+		`{"health":"degraded","parityBuilt":true,"problems":["parity_errors"],"parity":{"synced":true}}`: `the pool is degraded, with the problems ["parity_errors"]`,
+		`{"health":"healthy","parityBuilt":true,"parity":{"synced":true}}`:                               "",
+	} {
+		if got := builtAnew(read(status)); got != want {
+			t.Errorf("builtAnew(%s) = %q, want %q", status, got, want)
+		}
+	}
+}
+
+func TestFlipBits(t *testing.T) {
+	// A byte the shell's printf takes for more than itself, such as the %
+	// a flipped $ becomes, is written as it is.
+	files := map[string]string{"a": "0123456789", "percent": "$$$", "zero": "\x01\x01", "backslash": "]", "high": "\xff\xfe\xff"}
+	want := map[string]string{"a": "0123446789", "percent": "$%$", "zero": "\x01\x00", "backslash": "\\", "high": "\xff\xff\xff"}
+	dir := t.TempDir()
+	args := []string{"-c", flipScript, "flip"}
+	for name, data := range files {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		args = append(args, path)
+	}
+	if out, err := exec.Command("sh", args...).CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	for name := range files {
+		if got, err := os.ReadFile(filepath.Join(dir, name)); string(got) != want[name] {
+			t.Errorf("%s: %q became %q, not %q: %v", name, files[name], got, want[name], err)
 		}
 	}
 }

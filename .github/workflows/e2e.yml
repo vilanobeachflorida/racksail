@@ -108,7 +108,9 @@ jobs:
             image: racksail-0.0.0-dev-amd64.iso
             flags: -firmware uefi -disks 2 -suites none -pool -pool-type zfs -boot-timeout 40m
           # SnapRAID, the real one, finds a file that went bad on a data
-          # disk of a parity pool, and the pool's repair gives it back.
+          # disk of a parity pool, and the pool's repair gives it back. Then
+          # its list of the pool's files goes bad on every disk, and parity
+          # built from scratch gives the file back too.
           - name: amd64, a parity pool that loses a file and repairs it
             arch: amd64
             runner: ubuntu-24.04

@@ -36,8 +36,10 @@ const (
 // yet marks them damaged. The pool's page must then list the file, and
 // Repair damaged files must give it back whole and leave nothing damaged.
 // The pool's own scrubs check only blocks a day old or more, so that scrub
-// is the parity-run the pool's services run, over SSH. The admin's password
-// goes in passwordFile. All of it must finish within timeout.
+// is the parity-run the pool's services run, over SSH. Then SnapRAID's list
+// of the pool's files is damaged, on one disk and on all of them, and the
+// parity built from scratch must give the file back once more. The admin's
+// password goes in passwordFile. All of it must finish within timeout.
 func checkParity(ctx context.Context, s SSH, panel string, serials [3]string, passwordFile string, timeout, every time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -54,10 +56,30 @@ func checkParity(ctx context.Context, s SSH, panel string, serials [3]string, pa
 	if err != nil {
 		return err
 	}
-	if err := repairDamage(ctx, s, p, id, every); err != nil {
+	if err := useParity(ctx, s, p, id, every); err != nil {
 		return errors.Join(err, parityLogs(ctx, s))
 	}
+	return nil
+}
+
+// useParity has the pool's parity give a file back, before and after it is
+// built from scratch.
+func useParity(ctx context.Context, s SSH, p *session, id string, every time.Duration) error {
+	f, err := syncFile(ctx, s)
+	if err != nil {
+		return err
+	}
+	if err := repairDamage(ctx, s, p, id, f, every); err != nil {
+		return err
+	}
 	log.Print("SnapRAID found the damaged file, and the pool's repair gave it back whole")
+	if err := loseLists(ctx, s, p, id, every); err != nil {
+		return err
+	}
+	if err := repairDamage(ctx, s, p, id, f, every); err != nil {
+		return fmt.Errorf("with parity built from scratch: %w", err)
+	}
+	log.Print("the parity built from scratch gave the damaged file back whole too")
 	return nil
 }
 
@@ -110,17 +132,23 @@ func paritySpec(serials [3]string) map[string]any {
 	}
 }
 
-// repairDamage writes the file and syncs it, damages it on its data disk,
-// has SnapRAID find the damage and the pool's page list it, and the pool's
-// repair give the file back.
-func repairDamage(ctx context.Context, s SSH, p *session, id string, every time.Duration) error {
+// syncedFile is a file of the pool that its parity covers.
+type syncedFile struct {
+	// path is where it is on its data disk, and disk the disk's slot.
+	path, disk string
+	// whole is the SHA-256 of what was written to it.
+	whole string
+}
+
+// syncFile writes the file and has the pool's sync service sync it.
+func syncFile(ctx context.Context, s SSH) (syncedFile, error) {
+	var f syncedFile
 	out, err := s.Run(ctx, writeScript)
 	if err != nil {
-		return fmt.Errorf("writing a file to the pool: %w: %s", err, bytes.TrimSpace(out))
+		return f, fmt.Errorf("writing a file to the pool: %w: %s", err, bytes.TrimSpace(out))
 	}
-	whole, err := sha256Of(out)
-	if err != nil {
-		return err
+	if f.whole, err = sha256Of(out); err != nil {
+		return f, err
 	}
 	// The pool's first parity build, of no files, may still run: starting
 	// its service then waits for it, without a run of its own, and fails
@@ -128,24 +156,29 @@ func repairDamage(ctx context.Context, s SSH, p *session, id string, every time.
 	// file.
 	_, _ = s.Run(ctx, "sudo -n systemctl start "+syncUnit)
 	if out, err := s.Run(ctx, "sudo -n systemctl start "+syncUnit); err != nil {
-		return fmt.Errorf("syncing the pool's parity: %w: %s", err, bytes.TrimSpace(out))
+		return f, fmt.Errorf("syncing the pool's parity: %w: %s", err, bytes.TrimSpace(out))
 	}
 	out, err = s.Run(ctx, "sudo -n sh -c 'ls -d /mnt/racksail/"+parityPool+".disk*/"+damagedFile+"'")
 	if err != nil {
-		return fmt.Errorf("finding the file on its data disk: %w: %s", err, bytes.TrimSpace(out))
+		return f, fmt.Errorf("finding the file on its data disk: %w: %s", err, bytes.TrimSpace(out))
 	}
-	path := strings.TrimSpace(string(out))
-	disk, err := slotOf(path)
+	f.path = strings.TrimSpace(string(out))
+	f.disk, err = slotOf(f.path)
+	return f, err
+}
+
+// repairDamage damages the file on its data disk, has SnapRAID find the
+// damage and the pool's page list it, and the pool's repair give the file
+// back.
+func repairDamage(ctx context.Context, s SSH, p *session, id string, f syncedFile, every time.Duration) error {
+	out, err := s.Run(ctx, damageScript(f.path))
 	if err != nil {
-		return err
+		return fmt.Errorf("damaging the file on %s: %w: %s", f.disk, err, bytes.TrimSpace(out))
 	}
-	if out, err = s.Run(ctx, damageScript(path)); err != nil {
-		return fmt.Errorf("damaging the file on %s: %w: %s", disk, err, bytes.TrimSpace(out))
+	if bad, err := sha256Of(out); err != nil || bad == f.whole {
+		return fmt.Errorf("the file on %s didn't change: %s, %v", f.disk, bytes.TrimSpace(out), err)
 	}
-	if bad, err := sha256Of(out); err != nil || bad == whole {
-		return fmt.Errorf("the file on %s didn't change: %s, %v", disk, bytes.TrimSpace(out), err)
-	}
-	log.Printf("damaged %s on %s, its size and times kept", damagedFile, disk)
+	log.Printf("damaged %s on %s, its size and times kept", damagedFile, f.disk)
 	// SnapRAID ends the scrub with an error, as it finds the damage.
 	scrubbed, _ := s.Run(ctx, "sudo -n racksail parity-run --lock "+parityPool+" -- scrub -p new")
 	// The panel looks at a pool again when its settings change, and asks
@@ -153,10 +186,10 @@ func repairDamage(ctx context.Context, s SSH, p *session, id string, every time.
 	if err := p.lookAgain(ctx, id, every); err != nil {
 		return fmt.Errorf("changing the pool's scrub share, to have the panel look at it again: %w", err)
 	}
-	if err := p.waitParity(ctx, id, every, func(st parityState) (string, error) { return damageListed(st, disk), nil }); err != nil {
+	if err := p.waitParity(ctx, id, every, func(st parityState) (string, error) { return damageListed(st, f.disk), nil }); err != nil {
 		return fmt.Errorf("the pool's page doesn't list the damaged file: %w\nThe scrub said:\n%s", err, bytes.TrimSpace(scrubbed))
 	}
-	log.Printf("the pool's page lists %s on %s as damaged; repairing it", damagedFile, disk)
+	log.Printf("the pool's page lists %s on %s as damaged; repairing it", damagedFile, f.disk)
 	var started struct{ Job string }
 	if err := p.act(ctx, "/storage/pools/"+id+"/actions/repair", struct{}{}, &started, every); err != nil {
 		return fmt.Errorf("repairing the damaged files: %w", err)
@@ -164,15 +197,126 @@ func repairDamage(ctx context.Context, s SSH, p *session, id string, every time.
 	if err := p.waitJob(ctx, started.Job, every); err != nil {
 		return err
 	}
-	if err := p.waitParity(ctx, id, every, func(st parityState) (string, error) { return repairedWhole(st, disk) }); err != nil {
+	if err := p.waitParity(ctx, id, every, func(st parityState) (string, error) { return repairedWhole(st, f.disk) }); err != nil {
 		return err
 	}
-	out, err = s.Run(ctx, "sudo -n sha256sum "+path)
+	out, err = s.Run(ctx, "sudo -n sha256sum "+f.path)
 	if err != nil {
 		return fmt.Errorf("reading the repaired file: %w: %s", err, bytes.TrimSpace(out))
 	}
-	if after, err := sha256Of(out); err != nil || after != whole {
-		return fmt.Errorf("the repaired file isn't what was written: %s, not %s, %v", bytes.TrimSpace(out), whole, err)
+	if after, err := sha256Of(out); err != nil || after != f.whole {
+		return fmt.Errorf("the repaired file isn't what was written: %s, not %s, %v", bytes.TrimSpace(out), f.whole, err)
+	}
+	return nil
+}
+
+// loseLists flips a bit of SnapRAID's list of the pool's files, as failing
+// memory does: first in the copy SnapRAID reads, which the pool's sync must
+// do without and write anew, and then in every copy, which the pool's page
+// must say, until its parity is built from scratch.
+func loseLists(ctx context.Context, s SSH, p *session, id string, every time.Duration) error {
+	lists, err := contentFiles(ctx, s)
+	if err != nil {
+		return err
+	}
+	if err := flipBits(ctx, s, lists[:1]); err != nil {
+		return err
+	}
+	if out, err := s.Run(ctx, "sudo -n systemctl start "+syncUnit); err != nil {
+		return fmt.Errorf("the sync didn't go on with another copy of SnapRAID's list, with %s damaged: %w: %s", lists[0], err, bytes.TrimSpace(out))
+	}
+	if err := sameLists(ctx, s, lists); err != nil {
+		return fmt.Errorf("the sync didn't write the damaged copy of SnapRAID's list anew: %w", err)
+	}
+	log.Printf("the sync went on without the damaged %s, and wrote it anew", lists[0])
+
+	if err := flipBits(ctx, s, lists); err != nil {
+		return err
+	}
+	if _, err := s.Run(ctx, "sudo -n systemctl start "+syncUnit); err == nil {
+		return errors.New("the sync succeeded with every copy of SnapRAID's list damaged")
+	}
+	if err := p.lookAgain(ctx, id, every); err != nil {
+		return fmt.Errorf("having the panel look at the pool with every list damaged: %w", err)
+	}
+	if err := p.waitParity(ctx, id, every, func(st parityState) (string, error) { return unreadableShown(st), nil }); err != nil {
+		return fmt.Errorf("the pool's page doesn't say that SnapRAID can't read its list: %w", err)
+	}
+	log.Print("the pool's page says that SnapRAID can't read its list on any disk; building parity from scratch")
+	if err := p.change(ctx, "/storage/pools/"+id+"/actions/build_parity", map[string]string{"confirm": parityPool}, every); err != nil {
+		return fmt.Errorf("building parity from scratch: %w", err)
+	}
+	// The build is a run of the pool's sync service, which this waits for,
+	// or runs once more when it is over.
+	if out, err := s.Run(ctx, "sudo -n systemctl start "+syncUnit); err != nil {
+		return fmt.Errorf("building parity from scratch: %w: %s", err, bytes.TrimSpace(out))
+	}
+	if err := p.lookAgain(ctx, id, every); err != nil {
+		return fmt.Errorf("having the panel look at the pool with its parity built from scratch: %w", err)
+	}
+	if err := p.waitParity(ctx, id, every, func(st parityState) (string, error) { return builtAnew(st), nil }); err != nil {
+		return fmt.Errorf("the pool's page doesn't show the parity built from scratch: %w", err)
+	}
+	if err := sameLists(ctx, s, lists); err != nil {
+		return fmt.Errorf("with parity built from scratch: %w", err)
+	}
+	return nil
+}
+
+// contentFiles are the copies of SnapRAID's list of the pool's files, one on
+// each of its disks, in the order SnapRAID looks for them.
+func contentFiles(ctx context.Context, s SSH) ([]string, error) {
+	out, err := s.Run(ctx, "sudo -n sed -n 's/^content //p' /etc/snapraid/racksail-"+parityPool+".conf")
+	if err != nil {
+		return nil, fmt.Errorf("finding SnapRAID's lists of the pool's files: %w: %s", err, bytes.TrimSpace(out))
+	}
+	lists := strings.Fields(string(out))
+	if len(lists) != 3 {
+		return nil, fmt.Errorf("SnapRAID keeps %d lists of the pool's files, not one on each of the three disks: %q", len(lists), out)
+	}
+	return lists, nil
+}
+
+// flipBits flips a bit in the middle of each file.
+func flipBits(ctx context.Context, s SSH, files []string) error {
+	if out, err := s.Run(ctx, "sudo -n sh -c '"+flipScript+"' flip "+strings.Join(files, " ")); err != nil {
+		return fmt.Errorf("damaging %s: %w: %s", strings.Join(files, ", "), err, bytes.TrimSpace(out))
+	}
+	return nil
+}
+
+// flipScript flips the lowest bit of the byte in the middle of each file it
+// is given.
+const flipScript = `set -e
+for f; do
+	at=$(($(wc -c <"$f") / 2))
+	bit=$(printf %03o $(($(od -An -tu1 -j "$at" -N 1 "$f") ^ 1)))
+	printf "\\$bit" | dd of="$f" bs=1 seek="$at" conv=notrunc status=none
+done
+sync`
+
+// sameLists checks that every copy of SnapRAID's list is the same, as each
+// is after SnapRAID wrote them.
+func sameLists(ctx context.Context, s SSH, lists []string) error {
+	out, err := s.Run(ctx, "sudo -n sha256sum "+strings.Join(lists, " "))
+	if err != nil {
+		return fmt.Errorf("reading SnapRAID's lists: %w: %s", err, bytes.TrimSpace(out))
+	}
+	var first string
+	lines := bytes.Split(bytes.TrimSpace(out), []byte("\n"))
+	for i, line := range lines {
+		sum, err := sha256Of(line)
+		switch {
+		case err != nil:
+			return err
+		case i == 0:
+			first = sum
+		case sum != first:
+			return fmt.Errorf("SnapRAID's lists differ:\n%s", bytes.TrimSpace(out))
+		}
+	}
+	if len(lines) != len(lists) {
+		return fmt.Errorf("sha256sum read %d of SnapRAID's %d lists:\n%s", len(lines), len(lists), bytes.TrimSpace(out))
 	}
 	return nil
 }
@@ -294,10 +438,16 @@ func (p *session) waitJob(ctx context.Context, id string, every time.Duration) e
 // parityState is what the pool's page shows of its parity.
 type parityState struct {
 	Status struct {
-		Parity *struct {
-			Errors  int    `json:"errors"`
-			Repair  string `json:"repair"`
-			Damaged *struct {
+		Health      string   `json:"health"`
+		Problems    []string `json:"problems"`
+		ParityBuilt bool     `json:"parityBuilt"`
+		Parity      *struct {
+			Synced     bool   `json:"synced"`
+			Unreadable bool   `json:"unreadable"`
+			Building   bool   `json:"building"`
+			Errors     int    `json:"errors"`
+			Repair     string `json:"repair"`
+			Damaged    *struct {
 				Files snapraidFiles `json:"files"`
 			} `json:"damaged"`
 			Repaired *struct {
@@ -373,6 +523,34 @@ func repairedWhole(st parityState, disk string) (string, error) {
 		return fmt.Sprintf("SnapRAID still counts %d damaged blocks", p.Errors), nil
 	}
 	return "", nil
+}
+
+// unreadableShown says what keeps the pool's page from saying that SnapRAID
+// can't read its list of the pool's files, or nothing once it does.
+func unreadableShown(st parityState) string {
+	switch p := st.Status.Parity; {
+	case p == nil:
+		return "the pool shows no parity"
+	case !p.Unreadable || !slices.Contains(st.Status.Problems, "parity_unreadable"):
+		return fmt.Sprintf("the pool is %s, with the problems %q", st.Status.Health, st.Status.Problems)
+	}
+	return ""
+}
+
+// builtAnew says what keeps the pool's page from showing the parity built
+// and the pool healthy, or nothing once it does.
+func builtAnew(st parityState) string {
+	switch p := st.Status.Parity; {
+	case p == nil:
+		return "the pool shows no parity"
+	case p.Building || !st.Status.ParityBuilt:
+		return "the pool's parity is still being built"
+	case !p.Synced:
+		return "the pool's parity isn't up to date"
+	case st.Status.Health != "healthy" || len(st.Status.Problems) > 0:
+		return fmt.Sprintf("the pool is %s, with the problems %q", st.Status.Health, st.Status.Problems)
+	}
+	return ""
 }
 
 // parityLogs is what the server says of the pool's runs, and the notes they
