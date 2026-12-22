@@ -30,6 +30,7 @@ export const messages = {
   routeRoles: m("app.route.roles"),
   userMenu: m("app.user.menu"),
   userMenuFor: m("app.user.menuFor"),
+  userMenuForInitials: m("app.user.menuForInitials"),
   userToken: m("app.user.token"),
   userProfile: m("app.user.profile"),
   userSecurity: m("app.user.security"),

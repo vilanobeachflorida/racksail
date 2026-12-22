@@ -119,6 +119,10 @@ export function UserMenu() {
       },
     );
   }
+  // The initials are the button's visible label, so its name starts with
+  // them, for those who name a control by what it shows, as speech input
+  // does (WCAG 2.5.3).
+  const letters = initials(user.name);
   return (
     <DeferredMenu
       tooltip={intl.formatMessage(messages.userMenu)}
@@ -126,13 +130,20 @@ export function UserMenu() {
         <Button
           variant="ghost"
           size="icon"
-          aria-label={intl.formatMessage(messages.userMenuFor, { name: user.name })}
+          aria-label={
+            letters
+              ? intl.formatMessage(messages.userMenuForInitials, {
+                  initials: letters,
+                  name: user.name,
+                })
+              : intl.formatMessage(messages.userMenuFor, { name: user.name })
+          }
         >
           <span
             aria-hidden="true"
             className="flex size-7 items-center justify-center rounded-full bg-primary-subtle font-semibold text-foreground text-xs"
           >
-            {initials(user.name) || <UserRound className="size-4" />}
+            {letters || <UserRound className="size-4" />}
           </span>
         </Button>
       }

@@ -54,6 +54,7 @@
   "app.route.roles": "Roles and permissions",
   "app.user.menu": "Your account",
   "app.user.menuFor": "Your account: {name}",
+  "app.user.menuForInitials": "{initials}, your account: {name}",
   "app.user.token": "With the API token {name}",
   "app.user.profile": "Profile",
   "app.user.security": "Security",
