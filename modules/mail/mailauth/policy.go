@@ -260,8 +260,9 @@ func servePolicy(ctx context.Context, p *Policy, conn net.Conn) {
 	defer conn.Close()
 	r := bufio.NewReader(conn)
 	for ctx.Err() == nil {
-		_ = conn.SetDeadline(time.Now().Add(5 * time.Minute))
+		got := awaitRequest(ctx, conn, 5*time.Minute)
 		attrs, err := ParsePolicyRequest(r)
+		got()
 		if err != nil || attrs == nil {
 			return
 		}

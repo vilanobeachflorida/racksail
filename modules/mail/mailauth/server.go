@@ -65,6 +65,9 @@ type Options struct {
 	// SitesUsers are the first and last user ID whose mail the sendmail
 	// socket takes; accounts' when zero.
 	SitesUsers [2]uint32
+	// Program is the binary the service runs from; this process's when
+	// empty.
+	Program string
 }
 
 // Stats is what the service writes to stats.json for the panel: what went
@@ -81,8 +84,16 @@ type Stats struct {
 // StatsFile is where the service keeps its counters.
 func StatsFile(stateDir string) string { return filepath.Join(stateDir, "stats.json") }
 
-// Serve answers on the sockets until ctx ends.
+// stopWithin is how long the service waits for what it is answering when
+// it stops, a little less than systemd waits for the service.
+const stopWithin = 25 * time.Second
+
+// Serve answers on the sockets until ctx ends, or until another binary is
+// where the service's was, as after an update of Racksail: systemd then
+// starts the service again, from the new one.
 func Serve(ctx context.Context, opts Options) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	if opts.DataDir == "" {
 		opts.DataDir = DataDir
 	}
@@ -149,6 +160,10 @@ func Serve(ctx context.Context, opts Options) error {
 		}()
 	}
 	opts.Log.Info("mail service ready", "sockets", len(listeners))
+	stats := func() error {
+		return writeStats(opts.StateDir, Stats{Updated: time.Now().UTC(), Sent: rates.Snapshot(time.Now()), Logins: a.Logins()})
+	}
+	updated := replaced(opts.Program)
 	ticker := time.NewTicker(opts.StatsEvery)
 	defer ticker.Stop()
 	for {
@@ -157,14 +172,50 @@ func Serve(ctx context.Context, opts Options) error {
 			for _, l := range listeners {
 				l.Close()
 			}
-			wg.Wait()
-			return writeStats(opts.StateDir, Stats{Updated: time.Now().UTC(), Sent: rates.Snapshot(time.Now()), Logins: a.Logins()})
+			done := make(chan struct{})
+			go func() { wg.Wait(); close(done) }()
+			select {
+			case <-done:
+			case <-time.After(stopWithin):
+				opts.Log.Warn("the mail service stops in the middle of what it still answers")
+			}
+			return stats()
 		case <-ticker.C:
-			if err := writeStats(opts.StateDir, Stats{Updated: time.Now().UTC(), Sent: rates.Snapshot(time.Now()), Logins: a.Logins()}); err != nil {
+			if err := stats(); err != nil {
 				opts.Log.Error("writing the mail service's counters", "error", err)
+			}
+			if updated() {
+				opts.Log.Info("Racksail was updated; the mail service starts again from the new binary")
+				cancel()
 			}
 		}
 	}
+}
+
+// replaced returns what reports whether the binary at path, this
+// process's when empty, is another file than it was now. One that is gone
+// isn't: an update puts the new one in its place in one step.
+func replaced(path string) func() bool {
+	if path == "" {
+		path, _ = os.Executable()
+	}
+	was, err := os.Stat(path)
+	return func() bool {
+		if err != nil {
+			return false
+		}
+		is, err := os.Stat(path)
+		return err == nil && !os.SameFile(was, is)
+	}
+}
+
+// awaitRequest gives the client of a connection until its next request, d
+// from now. A service that stops doesn't wait for that, as Postfix keeps
+// its connections open between its questions; what was asked before is
+// still answered. The caller calls what it returns once it has the request.
+func awaitRequest(ctx context.Context, conn net.Conn, d time.Duration) func() bool {
+	_ = conn.SetDeadline(time.Now().Add(d))
+	return context.AfterFunc(ctx, func() { _ = conn.SetReadDeadline(time.Unix(1, 0)) })
 }
 
 // accept serves a listener's connections until it closes, each in its own

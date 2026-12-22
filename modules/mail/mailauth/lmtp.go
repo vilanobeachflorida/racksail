@@ -104,8 +104,9 @@ func serveLMTP(ctx context.Context, rp *Reports, conn net.Conn) {
 		return
 	}
 	for ctx.Err() == nil {
-		_ = conn.SetDeadline(time.Now().Add(5 * time.Minute))
+		got := awaitRequest(ctx, conn, 5*time.Minute)
 		line, err := s.r.ReadString('\n')
+		got()
 		if err != nil {
 			return
 		}

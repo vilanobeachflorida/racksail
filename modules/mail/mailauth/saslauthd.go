@@ -92,8 +92,9 @@ func ReadSASLAnswer(r io.Reader) (bool, string, error) {
 // serveSASL answers one connection, from a client that serves on.
 func serveSASL(ctx context.Context, a *Authenticator, on Listener, conn net.Conn) {
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
+	got := awaitRequest(ctx, conn, 30*time.Second)
 	req, err := ReadSASLRequest(bufio.NewReader(conn))
+	got()
 	if err != nil {
 		return
 	}
