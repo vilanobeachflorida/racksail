@@ -306,6 +306,15 @@ func TestMonitoring(t *testing.T) {
 	if !slices.Equal(targets[1].Units, announcerUnits) || targets[1].Resource != "" {
 		t.Errorf("what announces the server = %+v", targets[1])
 	}
+	// A check is named by a short noun, as the alert of one that fails
+	// says "Docs is down: its smbd check fails".
+	for _, tg := range targets {
+		for _, c := range tg.Checks {
+			if strings.Contains(c.Name, " ") || strings.HasSuffix(c.Name, ".service") {
+				t.Errorf("%s is down: its %s check fails: reads badly", tg.Name, c.Name)
+			}
+		}
+	}
 	samples, err := mon.Collect(ctx)
 	if err != nil {
 		t.Fatal(err)

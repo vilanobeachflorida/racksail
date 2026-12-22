@@ -39,7 +39,7 @@ func (p *monitoring) Targets(ctx context.Context, rd store.Reader) ([]capabiliti
 		}
 		t := capabilities.MonitoringTarget{Name: "UPS " + u.Spec.Name, Resource: u.ID, Kind: UPS.Name(), Scope: u.Scope, Units: units}
 		for _, unit := range units {
-			t.Checks = append(t.Checks, reconcile.HealthCheck{Name: unit + " runs", Type: reconcile.CheckUnit, Target: unit})
+			t.Checks = append(t.Checks, reconcile.HealthCheck{Name: strings.TrimSuffix(unit, ".service"), Type: reconcile.CheckUnit, Target: unit})
 		}
 		out = append(out, t)
 	}
@@ -50,7 +50,7 @@ func (p *monitoring) Targets(ctx context.Context, rd store.Reader) ([]capabiliti
 	for _, v := range vpns {
 		out = append(out, capabilities.MonitoringTarget{
 			Name: "VPN " + v.Spec.Interface, Resource: v.ID, Kind: VPN.Name(), Scope: v.Scope, Units: []string{"systemd-networkd.service"},
-			Checks: []reconcile.HealthCheck{{Name: "systemd-networkd runs", Type: reconcile.CheckUnit, Target: "systemd-networkd.service"}},
+			Checks: []reconcile.HealthCheck{{Name: "systemd-networkd", Type: reconcile.CheckUnit, Target: "systemd-networkd.service"}},
 		})
 	}
 	if mesh, err := theMesh(ctx, rd); err != nil {
@@ -58,7 +58,7 @@ func (p *monitoring) Targets(ctx context.Context, rd store.Reader) ([]capabiliti
 	} else if mesh != nil {
 		out = append(out, capabilities.MonitoringTarget{
 			Name: "Headscale", Resource: mesh.ID, Kind: Mesh.Name(), Scope: mesh.Scope, Units: []string{headscaleUnit},
-			Checks: []reconcile.HealthCheck{{Name: "Headscale runs", Type: reconcile.CheckUnit, Target: headscaleUnit}},
+			Checks: []reconcile.HealthCheck{{Name: "Headscale", Type: reconcile.CheckUnit, Target: headscaleUnit}},
 		})
 	}
 	return out, nil

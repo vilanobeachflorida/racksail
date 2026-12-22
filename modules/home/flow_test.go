@@ -974,6 +974,13 @@ func TestMonitoringAndHealth(t *testing.T) {
 		if len(tg.Units) == 0 || len(tg.Checks) == 0 {
 			t.Errorf("%s has no units or checks", tg.Name)
 		}
+		// A check is named by a short noun, as the alert of one that
+		// fails says "UPS rack is down: its nut-monitor check fails".
+		for _, c := range tg.Checks {
+			if strings.Contains(c.Name, " ") || strings.HasSuffix(c.Name, ".service") {
+				t.Errorf("%s is down: its %s check fails: reads badly", tg.Name, c.Name)
+			}
+		}
 	}
 	samples, err := (&monitoring{m: te.m}).Collect(ctx)
 	if err != nil {

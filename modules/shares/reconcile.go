@@ -129,7 +129,7 @@ func (m *Module) serviceSteps(ctx context.Context, req reconcile.Request, w worl
 			agent.EnableUnits.Step(agent.UnitsInput{Names: []string{smbdUnit}}),
 			agent.StartUnit.Titled("Start Samba", agent.UnitInput{Name: smbdUnit}),
 		)
-		checks = append(checks, reconcile.HealthCheck{Name: "Samba runs", Type: reconcile.CheckUnit, Target: smbdUnit})
+		checks = append(checks, reconcile.HealthCheck{Name: "Samba", Type: reconcile.CheckUnit, Target: smbdUnit})
 	} else {
 		steps = append(steps, StopServices.Titled("Stop Samba, which no share uses", UnitsInput{Units: []string{smbdUnit, nmbdUnit}}))
 	}
@@ -145,7 +145,7 @@ func (m *Module) serviceSteps(ctx context.Context, req reconcile.Request, w worl
 			agent.EnableUnits.Step(agent.UnitsInput{Names: []string{nfsUnit}}),
 			agent.StartUnit.Titled("Start the NFS server", agent.UnitInput{Name: nfsUnit}),
 		)
-		checks = append(checks, reconcile.HealthCheck{Name: "The NFS server runs", Type: reconcile.CheckUnit, Target: nfsUnit})
+		checks = append(checks, reconcile.HealthCheck{Name: "NFS", Type: reconcile.CheckUnit, Target: nfsUnit})
 	} else {
 		steps = append(steps, StopServices.Titled("Stop the NFS server, which no share uses", UnitsInput{Units: []string{nfsUnit}}))
 	}
@@ -187,7 +187,7 @@ func (m *Module) serviceSteps(ctx context.Context, req reconcile.Request, w worl
 			agent.EnableUnits.Step(agent.UnitsInput{Names: []string{socket}}),
 			agent.StartUnit.Titled("Listen for WebDAV clients", agent.UnitInput{Name: socket}),
 		)
-		checks = append(checks, reconcile.HealthCheck{Name: "WebDAV listens", Type: reconcile.CheckUnit, Target: socket})
+		checks = append(checks, reconcile.HealthCheck{Name: "WebDAV", Type: reconcile.CheckUnit, Target: socket})
 	} else {
 		for _, name := range webdavUnits {
 			steps = append(steps, agent.RemoveUnit.Step(agent.UnitInput{Name: name}))

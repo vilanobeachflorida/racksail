@@ -193,7 +193,7 @@ func (r *upsReconciler) Plan(ctx context.Context, obj *store.Object[UPSSpec, UPS
 		if strings.HasPrefix(unit, "nut-driver@") {
 			continue
 		}
-		plan.Checks = append(plan.Checks, reconcile.HealthCheck{Name: unit + " runs", Type: reconcile.CheckUnit, Target: unit})
+		plan.Checks = append(plan.Checks, reconcile.HealthCheck{Name: strings.TrimSuffix(unit, ".service"), Type: reconcile.CheckUnit, Target: unit})
 	}
 	return plan, nil
 }

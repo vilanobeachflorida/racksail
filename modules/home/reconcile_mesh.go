@@ -68,7 +68,7 @@ func (r *meshReconciler) Plan(ctx context.Context, obj *store.Object[MeshSpec, M
 	}
 	return reconcile.Plan{
 		Steps:   steps,
-		Checks:  []reconcile.HealthCheck{{Name: "Headscale runs", Type: reconcile.CheckUnit, Target: headscaleUnit}},
+		Checks:  []reconcile.HealthCheck{{Name: "Headscale", Type: reconcile.CheckUnit, Target: headscaleUnit}},
 		Effects: append([]system.Effect{{Type: system.EffectProcess, Action: "run", Target: "Headscale", MemoryBytes: 60 << 20}}, patched...),
 	}, nil
 }
@@ -121,7 +121,7 @@ func (r *meshReconciler) PlanAction(ctx context.Context, req reconcile.ActionReq
 	}
 	return reconcile.ActionPlan{Plan: reconcile.Plan{
 		Steps:  []agent.Step{agent.RestartUnit.Titled("Restart Headscale", agent.UnitInput{Name: headscaleUnit})},
-		Checks: []reconcile.HealthCheck{{Name: "Headscale runs", Type: reconcile.CheckUnit, Target: headscaleUnit}},
+		Checks: []reconcile.HealthCheck{{Name: "Headscale", Type: reconcile.CheckUnit, Target: headscaleUnit}},
 	}}, nil
 }
 

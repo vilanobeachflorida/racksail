@@ -63,7 +63,7 @@ func (t *monitoring) Targets(ctx context.Context, rd store.Reader) ([]capabiliti
 	err := each(ctx, rd, Share, func(s *store.Object[ShareSpec, ShareStatus]) error {
 		target := capabilities.MonitoringTarget{Name: s.Spec.Name, Resource: s.ID, Kind: Share.Name(), Scope: s.Scope, Units: unitsOf(s.Spec)}
 		for _, u := range target.Units {
-			target.Checks = append(target.Checks, reconcile.HealthCheck{Name: u + " runs", Type: reconcile.CheckUnit, Target: u})
+			target.Checks = append(target.Checks, reconcile.HealthCheck{Name: strings.TrimSuffix(u, ".service"), Type: reconcile.CheckUnit, Target: u})
 		}
 		if s.Status.Volume != "" {
 			target.DependsOn = []store.ID{s.Status.Volume}
@@ -82,7 +82,7 @@ func (t *monitoring) Targets(ctx context.Context, rd store.Reader) ([]capabiliti
 	if units := announcersOf(set); len(units) > 0 {
 		target := capabilities.MonitoringTarget{Name: "Announcing the shares", Scope: store.ServerScope(), Units: units}
 		for _, u := range units {
-			target.Checks = append(target.Checks, reconcile.HealthCheck{Name: u + " runs", Type: reconcile.CheckUnit, Target: u})
+			target.Checks = append(target.Checks, reconcile.HealthCheck{Name: strings.TrimSuffix(u, ".service"), Type: reconcile.CheckUnit, Target: u})
 		}
 		out = append(out, target)
 	}
