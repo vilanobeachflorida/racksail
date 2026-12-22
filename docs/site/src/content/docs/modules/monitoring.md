@@ -96,8 +96,30 @@ Monitoring looks for trouble on its own, every five minutes, without any rule:
 | An error spike | a site answered with five times its usual rate of server errors in the last ten minutes |
 | A sign-in attack | 30 sign-ins failed in ten minutes, to the panel and over SSH |
 | Sudden outgoing mail | at least 100 messages went out in the last hour, four times as many as usually went out in an hour over the day before |
+| Kernel errors | the kernel reported an error that can mean failing hardware in the last 7 days, before a restart too |
 
 A warning shows on the overview and under **Monitoring → Alerts** while it holds, with its forecast for a disk, and is published as `monitoring.warning.raised`, which reaches you as your notification settings say. The settings change each threshold, or leave a warning out.
+
+### Kernel errors
+
+The kernel says in its log when something goes wrong that it can't handle, and some of what it says often means failing hardware. Monitoring warns of:
+
+- **Oopses**, where part of the kernel crashed: its `BUG:` lines, such as `BUG: unable to handle page fault for address`, its `Oops:` lines, general protection faults and `kernel BUG at` lines.
+- **Lockups**, where a processor stopped responding: soft and hard lockups, and processors that stalled.
+- **Hardware errors** the processor or the memory reported: machine checks, lines marked `[Hardware Error]`, the memory errors ECC memory reports, and memory pages the kernel took out of use.
+
+Failing memory is a common cause of all three, and a server that logs them often freezes next. The warning says how many errors came, when the first and the latest came, and what the kernel logged of the latest, and links to [how to test the memory](#test-the-memory). The lines the kernel prints about one error count once, and lines that only mention such words, such as a program's crash or a note from the firmware, don't count. Its severity is error, or warning when the hardware corrected every error, as ECC memory does.
+
+A server that froze is usually restarted before anyone looks, so monitoring reads the errors of every start the journal kept, not only of the current one. The warning holds until no new error came for 7 days, which the settings change, or until someone who may change monitoring's settings presses **Dismiss** on it under **Monitoring → Alerts**, such as once the memory was tested or replaced. A new error after that raises it again, counting only what came since.
+
+### Test the memory
+
+Everything a server writes to its disks goes through its memory first, so memory that fails damages files without anyone noticing. A memory test runs on its own, before any system starts, so it needs the server for a night:
+
+- A server started from a [Racksail stick](../../install/usb-stick/#test-the-memory) has the test in the stick's menu.
+- A server installed on a disk has none of its own. An amd64 server can start from a Racksail stick for the test: [write a stick](../../install/usb-stick/#write-the-stick) on another computer, start the server from it, press an arrow key while the stick shows its menu for three seconds, and pick **Memory test**. The test only reads and writes the memory, never a disk. If the menu goes before you press a key, switch the server off and start it again. Any other memory test that starts from a USB stick works too, on any server.
+
+Let the test run overnight. It goes over the memory again and again until you press <kbd>Esc</kbd>, which restarts the machine. A single error is one too many: test the modules one at a time to find the bad one. If each is fine alone, look in the machine's firmware settings for a profile such as XMP, which runs memory faster than standard, and turn it off. With Secure Boot on, the stick's menu has no memory test, since only signed software starts then; turn it off for as long as the test runs.
 
 ## Alerts
 
@@ -147,7 +169,7 @@ To push metrics instead, give an OpenTelemetry collector's OTLP/HTTP address und
 | Metrics | How long metrics are kept at each resolution: per minute, hourly and daily |
 | Logs | Whether Racksail sets the journals' limits, and how large and how old the server's journal and each account's may get; how many days of access logs are kept; and whether the server's logs are passed to syslog too |
 | Visitor analytics | Whether visitors are counted on the sites, and the addresses whose visits aren't |
-| Early warnings | The early warnings to leave out, and when the others warn: how soon a disk may fill, how many failed sign-ins count as an attack, and how many times the usual server errors and outgoing mail count as a spike |
+| Early warnings | The early warnings to leave out, and when the others warn: how soon a disk may fill, how many failed sign-ins count as an attack, how many times the usual server errors and outgoing mail count as a spike, and how many days a warning of kernel errors holds |
 | Security | Whether Debian's security updates are looked for, and whether osv.dev is asked about the runtimes' vulnerabilities |
 | OpenTelemetry | The OpenTelemetry collector metrics are sent to, the headers sent with them and how often they go |
 
@@ -169,4 +191,4 @@ Besides the events of its kinds, monitoring publishes `monitoring.alert.fired` a
 
 ## From the command line and the API
 
-Every screen works through the panel's API, so the same is done with `racksail monitoring` commands, such as `racksail monitoring check list` and `racksail monitoring read-monitoring-logs`, with a site's `racksail web site analytics`, `bots`, `set-bots` and `access-log`, and through `/api/v1/monitoring/...`: `overview`, `metrics` and `series` for what is recorded, `query` for charts, `services`, `logs` and `logs/stream`, `sites/{id}/analytics`, `sites/{id}/bots` and `sites/{id}/access`, `alerts`, `warnings` and `security`. `GET /api/v1/monitoring/stream` sends a pulse whenever monitoring records something new. Changes go through the [change pipeline](../../architecture/change-pipeline/), with their preview and undo.
+Every screen works through the panel's API, so the same is done with `racksail monitoring` commands, such as `racksail monitoring check list` and `racksail monitoring read-monitoring-logs`, with a site's `racksail web site analytics`, `bots`, `set-bots` and `access-log`, and through `/api/v1/monitoring/...`: `overview`, `metrics` and `series` for what is recorded, `query` for charts, `services`, `logs` and `logs/stream`, `sites/{id}/analytics`, `sites/{id}/bots` and `sites/{id}/access`, `alerts`, `warnings`, `warnings/{id}/dismiss` and `security`. `GET /api/v1/monitoring/stream` sends a pulse whenever monitoring records something new. Changes go through the [change pipeline](../../architecture/change-pipeline/), with their preview and undo.

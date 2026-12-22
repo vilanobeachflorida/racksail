@@ -640,7 +640,7 @@ func (r *AlertRuleItem) Validate() error {
 		return fmt.Errorf("the alert rule %s looks at most a day back and counts up to 100000 events", r.Name)
 	case r.Check != "" && !ValidItemKey(r.Check):
 		return fmt.Errorf("the alert rule %s watches %q, which isn't an item's key", r.Name, r.Check)
-	case r.Warning != "" && !slices.Contains([]string{"disk_full", "memory_creep", "restart_loop", "error_spike", "login_attack", "mail_volume"}, r.Warning):
+	case r.Warning != "" && !slices.Contains([]string{"disk_full", "memory_creep", "restart_loop", "error_spike", "login_attack", "mail_volume", "kernel_error"}, r.Warning):
 		return fmt.Errorf("the alert rule %s fires on the early warning %q", r.Name, r.Warning)
 	case r.Condition == "event" && len(r.Events) == 0, len(r.Events) > maxRuleEvents:
 		return fmt.Errorf("the alert rule %s counts events, and needs up to %d of their types", r.Name, maxRuleEvents)

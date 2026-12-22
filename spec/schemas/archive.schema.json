@@ -604,7 +604,7 @@
         "windowMinutes": { "type": "integer", "minimum": 0, "maximum": 1440 },
         "check": { "description": "The key of the check item a metric or check condition watches.", "$ref": "#/$defs/key" },
         "resource": { "description": "The key of the item whose resource a metric condition reads or a service condition watches, such as a site's.", "$ref": "#/$defs/key" },
-        "warning": { "enum": ["disk_full", "memory_creep", "restart_loop", "error_spike", "login_attack", "mail_volume"] },
+        "warning": { "enum": ["disk_full", "memory_creep", "restart_loop", "error_spike", "login_attack", "mail_volume", "kernel_error"] },
         "events": {
           "description": "The event types an event condition counts, as patterns such as backups.run.failed or *.failed.",
           "type": "array",

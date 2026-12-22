@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -22,11 +23,11 @@ import (
 // Early warnings come from what the module records, without the
 // assistant: a disk forecast to fill up, memory that keeps growing, a
 // service restarting over and over, a spike of server errors, someone
-// trying passwords, and a sudden rise of outgoing mail. Each is raised
-// once while it holds and cleared when it stops. A warning carries what
-// it is about and the figures it was raised on, so screens put it in
-// their own words; its title and message are the English of events and
-// notifications.
+// trying passwords, a sudden rise of outgoing mail, and errors the kernel
+// reported that can mean failing hardware. Each is raised once while it
+// holds and cleared when it stops. A warning carries what it is about and
+// the figures it was raised on, so screens put it in their own words; its
+// title and message are the English of events and notifications.
 
 // mailSentHour is what the mail module counts of what goes out: the
 // messages mailboxes sent in the hour before each minute.
@@ -46,6 +47,11 @@ const (
 type warner struct {
 	m *Module
 
+	// looking is held while a round looks for warnings, so a warning
+	// dismissed meanwhile isn't raised again from what the round read
+	// before.
+	looking sync.Mutex
+
 	mu sync.Mutex
 	// restarts are units' restart counts as they were read, oldest first.
 	restarts map[string][]restartMark
@@ -63,6 +69,8 @@ func newWarner(m *Module) *warner {
 // round looks for every kind of warning, raising what holds and clearing
 // what stopped.
 func (w *warner) round(ctx context.Context, now time.Time) error {
+	w.looking.Lock()
+	defer w.looking.Unlock()
 	m := w.m
 	ds, err := m.store(ctx)
 	if err != nil {
@@ -98,6 +106,8 @@ func (w *warner) round(ctx context.Context, now time.Time) error {
 			add(w.loginAttack(ctx, s, now))
 		case WarnMailVolume:
 			add(w.mailVolume(ctx, ds, s, now))
+		case WarnKernelError:
+			add(w.kernelErrors(ctx, ds, s, now))
 		}
 	}
 	active, err := activeWarnings(ctx, ds.db)
@@ -542,4 +552,57 @@ func (m *Module) resourceName(ctx context.Context, id store.ID) string {
 		}
 	}
 	return string(id)
+}
+
+// dismissible are the warnings of what happened, rather than of what
+// holds now, which someone may dismiss before they clear by themselves.
+var dismissible = []string{WarnKernelError}
+
+// dismiss clears a warning of kernel errors, such as once the memory was
+// tested, until the kernel reports a new error, and reports whether it
+// did. A dismissal of a warning that cleared already changes nothing, so
+// a repeat is safe.
+func (w *warner) dismiss(ctx context.Context, id string, dryRun bool) (Warning, bool, error) {
+	m := w.m
+	ds, err := m.store(ctx)
+	if err != nil {
+		return Warning{}, false, err
+	}
+	w.looking.Lock()
+	defer w.looking.Unlock()
+	x, ok, err := warningOf(ctx, ds.db, id)
+	switch {
+	case err != nil:
+		return Warning{}, false, err
+	case !ok:
+		return Warning{}, false, ErrNoWarning.New("id", id)
+	case !slices.Contains(dismissible, x.Kind):
+		return Warning{}, false, ErrNotDismissible.New()
+	case x.Cleared != nil || dryRun:
+		return x, false, nil
+	}
+	now := m.now()
+	if err := dismissWarningAt(ctx, ds.db, x, now); err != nil {
+		return Warning{}, false, err
+	}
+	x.Dismissed, x.Cleared = &now, &now
+	m.publish(ctx, events.Event{
+		Type: EventWarningCleared, Severity: events.SeverityInfo, Subject: x.Resource, Scope: x.Scope,
+		Message: "Dismissed: " + x.Title + ".", Data: eventData(x),
+	})
+	return x, true, nil
+}
+
+// audit records something done outside the change pipeline.
+func (m *Module) audit(ctx context.Context, action, summary string) {
+	svc := m.services()
+	actor, err := api.Actor(ctx)
+	if err != nil || svc == nil || svc.Audit == nil {
+		return
+	}
+	if err := svc.Audit.Record(context.WithoutCancel(ctx), events.AuditRecord{
+		Actor: *actor, Action: action, Kind: Settings.Name(), Scope: store.ServerScope(), Outcome: events.OutcomeSuccess, Summary: summary,
+	}); err != nil && svc.Log != nil {
+		svc.Log.Warn("recording in the audit log", "action", action, "error", err)
+	}
 }

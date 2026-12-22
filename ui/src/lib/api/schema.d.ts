@@ -14173,11 +14173,31 @@ export interface paths {
         };
         /**
          * List the early warnings
-         * @description Lists the early warnings that hold, and those that cleared in the last week, as far as the caller may see: disks forecast to fill up, memory that keeps growing, services restarting over and over, spikes of server errors, attacks on sign-ins and sudden rises of outgoing mail.
+         * @description Lists the early warnings that hold, and those that cleared in the last week, as far as the caller may see: disks forecast to fill up, memory that keeps growing, services restarting over and over, spikes of server errors, attacks on sign-ins, sudden rises of outgoing mail and errors the kernel reported that can mean failing hardware.
          */
         get: operations["listMonitoringWarnings"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/monitoring/warnings/{id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss an early warning
+         * @description Clears a warning of kernel errors before the days the monitoring settings give have passed, such as once the memory was tested or replaced. It is raised again when the kernel reports a new error. Warnings of what holds now, such as a disk filling up, clear by themselves once it stops, so they can't be dismissed. Dismissing a warning that cleared already changes nothing. With dryRun=true it checks the request and answers with the warning as it is.
+         */
+        post: operations["dismissMonitoringWarning"];
         delete?: never;
         options?: never;
         head?: never;
@@ -20557,7 +20577,7 @@ export interface components {
              * @description The early warning a warning condition fires on; any when left out
              * @enum {string}
              */
-            warning?: "disk_full" | "memory_creep" | "restart_loop" | "error_spike" | "login_attack" | "mail_volume";
+            warning?: "disk_full" | "memory_creep" | "restart_loop" | "error_spike" | "login_attack" | "mail_volume" | "kernel_error";
             /**
              * Format: int64
              * @description How many minutes a metric or event condition looks at
@@ -40943,7 +40963,7 @@ export interface components {
              * @description For warning: the early warning; any when left out
              * @enum {string}
              */
-            warning?: "" | "disk_full" | "memory_creep" | "restart_loop" | "error_spike" | "login_attack" | "mail_volume";
+            warning?: "" | "disk_full" | "memory_creep" | "restart_loop" | "error_spike" | "login_attack" | "mail_volume" | "kernel_error";
             /**
              * Format: int64
              * @description For metric and event: how many minutes are looked at; 5 when left out
@@ -41863,6 +41883,20 @@ export interface components {
              */
             perDay: number;
         };
+        MonitoringKernelErrors: {
+            /**
+             * Format: date-time
+             * @description When the kernel reported the first of the errors
+             */
+            first: string;
+            /**
+             * Format: date-time
+             * @description When it reported the latest
+             */
+            latest: string;
+            /** @description The first line the kernel logged of the latest, as it logged it */
+            line: string;
+        };
         MonitoringLogLine: {
             /** @description Where it is in the journal, to carry on after it */
             cursor: string;
@@ -42725,15 +42759,22 @@ export interface components {
              * @description When it stopped holding
              */
             cleared?: string;
+            /**
+             * Format: date-time
+             * @description For kernel errors, when someone last dismissed the warning; it counts only the errors that came after
+             */
+            dismissed?: string;
             /** @description For a disk filling up, when it is forecast to be full */
             forecast?: components["schemas"]["MonitoringForecast"];
             /** @description The warning's ID, the same while it holds */
             id: string;
+            /** @description For kernel errors, when the first and the latest came and what the kernel said of the latest */
+            kernel?: components["schemas"]["MonitoringKernelErrors"];
             /**
              * @description What it warns about
              * @enum {string}
              */
-            kind: "disk_full" | "memory_creep" | "restart_loop" | "error_spike" | "login_attack" | "mail_volume";
+            kind: "disk_full" | "memory_creep" | "restart_loop" | "error_spike" | "login_attack" | "mail_volume" | "kernel_error";
             /** @description What was found and what to do, in English */
             message: string;
             /** @description What it is about, as people know it: a mount point, a site's domain, a service's or a unit's name; left out for the server */
@@ -42763,7 +42804,7 @@ export interface components {
              * @description When it was last found to hold
              */
             updated: string;
-            /** @description The figures it was raised on, by name: a disk's percent in use, and used and capacity in bytes; memory creep's from and to, in bytes; a restart loop's restarts and total; an error spike's errors and usual; a sign-in attack's failures, panel and ssh; sudden mail's messages and usual, in an hour */
+            /** @description The figures it was raised on, by name: a disk's percent in use, and used and capacity in bytes; memory creep's from and to, in bytes; a restart loop's restarts and total; an error spike's errors and usual; a sign-in attack's failures, panel and ssh; sudden mail's messages and usual, in an hour; kernel errors' errors, and of them oopses, lockups and hardware errors, and the hardware errors the hardware corrected */
             values?: {
                 [key: string]: number;
             };
@@ -42785,6 +42826,11 @@ export interface components {
             errorFactor?: number;
             /**
              * Format: int64
+             * @description How many days a warning of kernel errors holds after the latest error; 7 when left out
+             */
+            kernelDays?: number;
+            /**
+             * Format: int64
              * @description How many failed sign-ins in ten minutes count as an attack; 30 when left out
              */
             loginFailures?: number;
@@ -42793,8 +42839,8 @@ export interface components {
              * @description How many times the usual volume of outgoing mail counts as sudden; 4 when left out
              */
             mailFactor?: number;
-            /** @description Early warnings to leave out: disk_full, memory_creep, restart_loop, error_spike, login_attack or mail_volume */
-            off?: ("disk_full" | "memory_creep" | "restart_loop" | "error_spike" | "login_attack" | "mail_volume")[] | null;
+            /** @description Early warnings to leave out: disk_full, memory_creep, restart_loop, error_spike, login_attack, mail_volume or kernel_error */
+            off?: ("disk_full" | "memory_creep" | "restart_loop" | "error_spike" | "login_attack" | "mail_volume" | "kernel_error")[] | null;
         };
         MyPreferences: {
             /** @description Send notifications to my email address */
@@ -95362,6 +95408,53 @@ export interface operations {
                 };
             };
             /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    dismissMonitoringWarning: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The warning's ID, such as kernel_error */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The warning as it is, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringWarning"];
+                };
+            };
+            /** @description The warning as it is now, cleared */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonitoringWarning"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
             default: {
                 headers: {
                     [name: string]: unknown;

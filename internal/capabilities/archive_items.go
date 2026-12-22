@@ -653,7 +653,7 @@ type AlertRuleItem struct {
 	// service condition without one watches every service of the
 	// account's.
 	Resource    string   `json:"resource,omitempty" doc:"The key of the item whose resource a metric condition reads or a service condition watches, such as a site's"`
-	Warning     string   `json:"warning,omitempty" enum:"disk_full,memory_creep,restart_loop,error_spike,login_attack,mail_volume" doc:"The early warning a warning condition fires on; any when left out"`
+	Warning     string   `json:"warning,omitempty" enum:"disk_full,memory_creep,restart_loop,error_spike,login_attack,mail_volume,kernel_error" doc:"The early warning a warning condition fires on; any when left out"`
 	Events      []string `json:"events,omitempty" doc:"The event types an event condition counts, as patterns such as backups.run.failed or *.failed"`
 	MinSeverity string   `json:"minSeverity,omitempty" enum:"info,notice,warning,error,critical" doc:"The least urgent events an event condition counts"`
 	Count       int      `json:"count,omitempty" doc:"How many events in the window fire the alert"`

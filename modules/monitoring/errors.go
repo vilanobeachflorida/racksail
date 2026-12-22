@@ -30,6 +30,12 @@ var (
 	// ErrModuleOff refuses running checks now while the module is off,
 	// since it makes no network calls then.
 	ErrModuleOff = i18n.Define("monitoring.off", http.StatusConflict, "The monitoring module is off, so it doesn't check anything. Turn it on first.")
+	// ErrNoWarning answers about an early warning there isn't.
+	ErrNoWarning = i18n.Define("monitoring.no_warning", http.StatusNotFound, "There is no early warning {id}.")
+	// ErrNotDismissible refuses dismissing a warning of what holds now,
+	// which clears by itself once it stops.
+	ErrNotDismissible = i18n.Define("monitoring.not_dismissible", http.StatusConflict,
+		"Only a warning of kernel errors can be dismissed; the others clear by themselves once what they found stops, or the monitoring settings leave them out.")
 	// ErrBotsNoChange refuses a change of a site's bot rules that changes
 	// nothing.
 	ErrBotsNoChange = i18n.Define("monitoring.bots_unchanged", http.StatusUnprocessableEntity, "The site's bot rules are already set that way.")

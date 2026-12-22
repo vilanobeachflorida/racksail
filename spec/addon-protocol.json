@@ -375,7 +375,8 @@
               "restart_loop",
               "error_spike",
               "login_attack",
-              "mail_volume"
+              "mail_volume",
+              "kernel_error"
             ],
             "type": "string"
           },

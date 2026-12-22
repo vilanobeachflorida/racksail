@@ -262,6 +262,20 @@ type WarningList struct {
 
 type warningsOutput struct{ Body WarningList }
 
+type dismissWarningInput struct {
+	ID string `path:"id" maxLength:"512" doc:"The warning's ID, such as kernel_error"`
+	api.KeyedParams
+}
+
+type warningOutput struct {
+	Status int
+	Body   Warning
+}
+
+// permDismissWarnings is what dismissing a warning takes: changing
+// monitoring's settings, which can leave the warning out altogether.
+var permDismissWarnings = auth.KindPermission(Settings.Name(), "update")
+
 type securityInput struct {
 	Days int `query:"days" minimum:"0" maximum:"90" doc:"How many days of security events; 7 when left out"`
 }
@@ -583,7 +597,8 @@ func (m *Module) registerAPI(a huma.API) {
 		OperationID: "listMonitoringWarnings", Method: http.MethodGet, Path: base + "/warnings",
 		Summary: "List the early warnings",
 		Description: "Lists the early warnings that hold, and those that cleared in the last week, as far as the caller may see: disks forecast to fill up, " +
-			"memory that keeps growing, services restarting over and over, spikes of server errors, attacks on sign-ins and sudden rises of outgoing mail.",
+			"memory that keeps growing, services restarting over and over, spikes of server errors, attacks on sign-ins, sudden rises of outgoing mail " +
+			"and errors the kernel reported that can mean failing hardware.",
 	}, api.Info{Operation: "warnings", Risk: store.RiskRead})
 	huma.Register(a, *op, func(ctx context.Context, in *struct{}) (*warningsOutput, error) {
 		ds, err := m.store(ctx)
@@ -602,6 +617,37 @@ func (m *Module) registerAPI(a huma.API) {
 			}
 		}
 		return out, nil
+	})
+
+	op = register(huma.Operation{
+		OperationID: "dismissMonitoringWarning", Method: http.MethodPost, Path: base + "/warnings/{id}/dismiss",
+		Summary: "Dismiss an early warning",
+		Description: "Clears a warning of kernel errors before the days the monitoring settings give have passed, such as once the memory was " +
+			"tested or replaced. It is raised again when the kernel reports a new error. Warnings of what holds now, such as a disk filling up, " +
+			"clear by themselves once it stops, so they can't be dismissed. Dismissing a warning that cleared already changes nothing. With " +
+			"dryRun=true it checks the request and answers with the warning as it is.",
+		Responses: api.ChangeResponses(a, reflect.TypeFor[Warning](),
+			"The warning as it is, for a dry run", "The warning as it is now, cleared"),
+	}, api.Info{Operation: "dismiss-warning", Permission: string(permDismissWarnings), Risk: store.RiskLow, DryRun: true})
+	huma.Register(a, *op, func(ctx context.Context, in *dismissWarningInput) (*warningOutput, error) {
+		svc := m.services()
+		if err := api.Authorize(ctx, svc.Authorizer, permDismissWarnings, authServer()); err != nil {
+			return nil, err
+		}
+		return api.Keyed(ctx, "dismissMonitoringWarning", in.KeyedParams, func() (*warningOutput, error) {
+			w, dismissed, err := m.warnings.dismiss(ctx, in.ID, in.DryRun)
+			if err != nil {
+				return nil, err
+			}
+			if dismissed {
+				m.audit(ctx, "monitoring.warning.dismiss", "Dismissed the warning: "+w.Title)
+			}
+			status := http.StatusAccepted
+			if in.DryRun {
+				status = http.StatusOK
+			}
+			return &warningOutput{Status: status, Body: w}, nil
+		})
 	})
 
 	op = register(huma.Operation{

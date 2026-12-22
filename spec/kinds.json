@@ -33577,7 +33577,8 @@
                   "restart_loop",
                   "error_spike",
                   "login_attack",
-                  "mail_volume"
+                  "mail_volume",
+                  "kernel_error"
                 ],
                 "type": "string"
               },
@@ -36542,7 +36543,8 @@
                   "restart_loop",
                   "error_spike",
                   "login_attack",
-                  "mail_volume"
+                  "mail_volume",
+                  "kernel_error"
                 ],
                 "type": "string"
               },
@@ -37541,6 +37543,9 @@
           "warnings.errorFactor": {
             "order": 4
           },
+          "warnings.kernelDays": {
+            "order": 6
+          },
           "warnings.loginFailures": {
             "order": 3
           },
@@ -37734,6 +37739,13 @@
                 "minimum": 0,
                 "type": "integer"
               },
+              "kernelDays": {
+                "description": "How many days a warning of kernel errors holds after the latest error; 7 when left out",
+                "format": "int64",
+                "maximum": 30,
+                "minimum": 0,
+                "type": "integer"
+              },
               "loginFailures": {
                 "description": "How many failed sign-ins in ten minutes count as an attack; 30 when left out",
                 "format": "int64",
@@ -37749,7 +37761,7 @@
                 "type": "integer"
               },
               "off": {
-                "description": "Early warnings to leave out: disk_full, memory_creep, restart_loop, error_spike, login_attack or mail_volume",
+                "description": "Early warnings to leave out: disk_full, memory_creep, restart_loop, error_spike, login_attack, mail_volume or kernel_error",
                 "items": {
                   "enum": [
                     "disk_full",
@@ -37757,11 +37769,12 @@
                     "restart_loop",
                     "error_spike",
                     "login_attack",
-                    "mail_volume"
+                    "mail_volume",
+                    "kernel_error"
                   ],
                   "type": "string"
                 },
-                "maxItems": 6,
+                "maxItems": 7,
                 "type": [
                   "array",
                   "null"

@@ -604,14 +604,16 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		// Monitoring: the overview, the series, services and warnings list
 		// what the caller may see, and the metrics Racksail records and its
 		// pulses are the same for everyone; the server's metrics, logs and
-		// security are its admins', and a site's analytics, bots and access
-		// log are for who may see or change the site.
+		// security are its admins', dismissing a warning is for who may
+		// change monitoring's settings, and a site's analytics, bots and
+		// access log are for who may see or change the site.
 		"getMonitoringOverview":      {open: true},
 		"streamMonitoring":           {open: true},
 		"listMonitoringMetrics":      {open: true},
 		"listMonitoringSeries":       {open: true},
 		"listMonitoringServices":     {open: true},
 		"listMonitoringWarnings":     {open: true},
+		"dismissMonitoringWarning":   {path: map[string]string{"id": "kernel_error"}},
 		"queryMonitoringMetrics":     {query: url.Values{"name": {"system.cpu"}}},
 		"readMonitoringLogs":         {},
 		"streamMonitoringLogs":       {},

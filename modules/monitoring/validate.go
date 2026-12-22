@@ -53,7 +53,7 @@ func validateSettings(ctx context.Context, obj, old *store.Object[SettingsSpec, 
 	seen := map[string]bool{}
 	for i, w := range s.Warnings.Off {
 		if !slices.Contains(WarningKinds, w) || seen[w] {
-			fields = append(fields, badField(fmt.Sprintf("spec.warnings.off[%d]", i), "use disk_full, memory_creep, restart_loop, error_spike, login_attack or mail_volume, each once"))
+			fields = append(fields, badField(fmt.Sprintf("spec.warnings.off[%d]", i), "use disk_full, memory_creep, restart_loop, error_spike, login_attack, mail_volume or kernel_error, each once"))
 		}
 		seen[w] = true
 	}

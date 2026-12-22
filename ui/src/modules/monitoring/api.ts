@@ -219,6 +219,11 @@ export function useWarnings() {
   });
 }
 
+/** Dismisses a warning of kernel errors until the kernel reports a new error. */
+export function dismissWarning(api: ApiClient, id: string): Promise<Warning> {
+  return unwrap(api.POST("/api/v1/monitoring/warnings/{id}/dismiss", { params: { path: { id } } }));
+}
+
 /** The server's security: events, updates waiting and vulnerabilities known. */
 export function useSecurity(days = 7, enabled = true) {
   const api = useApi();

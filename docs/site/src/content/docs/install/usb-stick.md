@@ -45,6 +45,8 @@ A single error is one too many. Test the modules one at a time to find the bad o
 
 With Secure Boot on the menu has no memory test, since only signed software starts then. Turn it off for as long as the test runs.
 
+Memory can also start failing later. Monitoring warns when the kernel reports [errors that often mean failing memory](../../modules/monitoring/#kernel-errors): test it again then.
+
 ## The first start
 
 1. Start the machine from the stick. Most show a menu of what to start from when you press a key as they come on, often <kbd>F11</kbd> or <kbd>F12</kbd>.

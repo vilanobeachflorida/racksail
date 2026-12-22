@@ -16,7 +16,7 @@ import (
 // Warning is an early warning.
 type Warning struct {
 	ID       string      `json:"id" doc:"The warning's ID, the same while it holds"`
-	Kind     string      `json:"kind" enum:"disk_full,memory_creep,restart_loop,error_spike,login_attack,mail_volume" doc:"What it warns about"`
+	Kind     string      `json:"kind" enum:"disk_full,memory_creep,restart_loop,error_spike,login_attack,mail_volume,kernel_error" doc:"What it warns about"`
 	Target   string      `json:"target,omitempty" doc:"What it is about: a mount point, a resource's ID or a unit"`
 	Scope    store.Scope `json:"scope" doc:"Who may see it"`
 	Resource store.ID    `json:"resource,omitempty" doc:"The resource it is about"`
@@ -29,12 +29,25 @@ type Warning struct {
 	// Forecast is a disk's forecast of when it fills up.
 	Forecast *Forecast `json:"forecast,omitempty" doc:"For a disk filling up, when it is forecast to be full"`
 	// Values are the figures it was raised on, by name.
-	Values map[string]float64 `json:"values,omitempty" doc:"The figures it was raised on, by name: a disk's percent in use, and used and capacity in bytes; memory creep's from and to, in bytes; a restart loop's restarts and total; an error spike's errors and usual; a sign-in attack's failures, panel and ssh; sudden mail's messages and usual, in an hour"`
+	Values map[string]float64 `json:"values,omitempty" doc:"The figures it was raised on, by name: a disk's percent in use, and used and capacity in bytes; memory creep's from and to, in bytes; a restart loop's restarts and total; an error spike's errors and usual; a sign-in attack's failures, panel and ssh; sudden mail's messages and usual, in an hour; kernel errors' errors, and of them oopses, lockups and hardware errors, and the hardware errors the hardware corrected"`
 	// Sources are where a sign-in attack came from.
-	Sources []string   `json:"sources,omitempty" doc:"For a sign-in attack, the addresses most failed sign-ins came from"`
-	Since   time.Time  `json:"since" doc:"When it was first raised"`
-	Updated time.Time  `json:"updated" doc:"When it was last found to hold"`
-	Cleared *time.Time `json:"cleared,omitempty" doc:"When it stopped holding"`
+	Sources []string `json:"sources,omitempty" doc:"For a sign-in attack, the addresses most failed sign-ins came from"`
+	// Kernel is when the kernel reported the errors a warning of kernel
+	// errors counts.
+	Kernel  *KernelErrors `json:"kernel,omitempty" doc:"For kernel errors, when the first and the latest came and what the kernel said of the latest"`
+	Since   time.Time     `json:"since" doc:"When it was first raised"`
+	Updated time.Time     `json:"updated" doc:"When it was last found to hold"`
+	Cleared *time.Time    `json:"cleared,omitempty" doc:"When it stopped holding"`
+	// Dismissed is when someone last dismissed a warning of kernel
+	// errors, which counts only the errors that came after.
+	Dismissed *time.Time `json:"dismissed,omitempty" doc:"For kernel errors, when someone last dismissed the warning; it counts only the errors that came after"`
+}
+
+// KernelErrors are when the kernel reported the errors a warning counts.
+type KernelErrors struct {
+	First  time.Time `json:"first" doc:"When the kernel reported the first of the errors"`
+	Latest time.Time `json:"latest" doc:"When it reported the latest"`
+	Line   string    `json:"line" doc:"The first line the kernel logged of the latest, as it logged it"`
 }
 
 // Forecast is when a disk is forecast to be full.
@@ -47,10 +60,12 @@ type Forecast struct {
 
 // warningData is what a warning row keeps besides its columns.
 type warningData struct {
-	Name     string             `json:"name,omitempty"`
-	Forecast *Forecast          `json:"forecast,omitempty"`
-	Values   map[string]float64 `json:"values,omitempty"`
-	Sources  []string           `json:"sources,omitempty"`
+	Name      string             `json:"name,omitempty"`
+	Forecast  *Forecast          `json:"forecast,omitempty"`
+	Values    map[string]float64 `json:"values,omitempty"`
+	Sources   []string           `json:"sources,omitempty"`
+	Kernel    *KernelErrors      `json:"kernel,omitempty"`
+	Dismissed *time.Time         `json:"dismissed,omitempty"`
 }
 
 func scanWarning(rows interface{ Scan(...any) error }) (Warning, error) {
@@ -65,7 +80,7 @@ func scanWarning(rows interface{ Scan(...any) error }) (Warning, error) {
 	}
 	var d warningData
 	_ = json.Unmarshal([]byte(data), &d)
-	w.Name, w.Forecast, w.Values, w.Sources = d.Name, d.Forecast, d.Values, d.Sources
+	w.Name, w.Forecast, w.Values, w.Sources, w.Kernel, w.Dismissed = d.Name, d.Forecast, d.Values, d.Sources, d.Kernel, d.Dismissed
 	w.Since, _ = store.ParseTime(since)
 	w.Updated, _ = store.ParseTime(updated)
 	if cleared != "" {
@@ -81,6 +96,16 @@ const warningColumns = `id, kind, target, scope, resource, severity, title, mess
 // activeWarnings lists the warnings that hold.
 func activeWarnings(ctx context.Context, db *store.DB) ([]Warning, error) {
 	return queryWarnings(ctx, db, `SELECT `+warningColumns+` FROM monitoring_warnings WHERE cleared = '' ORDER BY since DESC`)
+}
+
+// warningOf returns a warning as it was last kept, whether it holds or
+// cleared.
+func warningOf(ctx context.Context, db *store.DB, id string) (Warning, bool, error) {
+	list, err := queryWarnings(ctx, db, `SELECT `+warningColumns+` FROM monitoring_warnings WHERE id = ?`, id)
+	if err != nil || len(list) == 0 {
+		return Warning{}, false, err
+	}
+	return list[0], true, nil
 }
 
 // recentWarnings lists the warnings that hold and those that cleared since
@@ -109,7 +134,7 @@ func queryWarnings(ctx context.Context, db *store.DB, q string, args ...any) ([]
 // saveWarning keeps a warning that holds, keeping when it was first
 // raised.
 func saveWarning(ctx context.Context, db *store.DB, w Warning) error {
-	data, err := json.Marshal(warningData{Name: w.Name, Forecast: w.Forecast, Values: w.Values, Sources: w.Sources})
+	data, err := json.Marshal(warningData{Name: w.Name, Forecast: w.Forecast, Values: w.Values, Sources: w.Sources, Kernel: w.Kernel, Dismissed: w.Dismissed})
 	if err != nil {
 		return err
 	}
@@ -118,6 +143,18 @@ func saveWarning(ctx context.Context, db *store.DB, w Warning) error {
 			updated = excluded.updated, since = CASE WHEN monitoring_warnings.cleared = '' THEN monitoring_warnings.since ELSE excluded.since END, cleared = ''`,
 		w.ID, w.Kind, w.Target, w.Scope.String(), string(w.Resource), string(w.Severity), w.Title, w.Message, string(data),
 		store.FormatTime(w.Since), store.FormatTime(w.Updated))
+	return err
+}
+
+// dismissWarningAt clears a warning someone dismissed, keeping when they
+// did.
+func dismissWarningAt(ctx context.Context, db *store.DB, w Warning, at time.Time) error {
+	w.Dismissed = &at
+	data, err := json.Marshal(warningData{Name: w.Name, Forecast: w.Forecast, Values: w.Values, Sources: w.Sources, Kernel: w.Kernel, Dismissed: w.Dismissed})
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(ctx, `UPDATE monitoring_warnings SET cleared = ?, data = ? WHERE id = ? AND cleared = ''`, store.FormatTime(at), string(data), w.ID)
 	return err
 }
 

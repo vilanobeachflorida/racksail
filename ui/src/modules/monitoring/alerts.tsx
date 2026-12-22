@@ -1,9 +1,11 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Bell, BellOff, Plus, Send, TriangleAlert } from "lucide-react";
 import { type MessageDescriptor, useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
 import { useResourceChanges } from "@/app/screens/resources/actions";
 import { useResourceList } from "@/app/screens/resources/queries";
+import { docsURL } from "@/app/topbar";
 import { Button } from "@/design/components/ui/button";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { EmptyState, ErrorState, StatusDot } from "@/design/components/ui/states";
@@ -15,11 +17,14 @@ import {
   TableHeader,
   TableRow,
 } from "@/design/components/ui/table";
+import { useApi } from "@/lib/api/context";
 import { useFormat } from "@/lib/format";
 import {
   type AlertRuleSpec,
   type AlertRuleStatus,
+  dismissWarning,
   kindNames,
+  monitoringKey,
   typed,
   useAlerts,
   useKind,
@@ -39,10 +44,25 @@ const conditionMessages: Record<string, MessageDescriptor> = {
   security: m("monitoring.alerts.condition.security"),
 };
 
-/** An early warning, with its forecast when it has one. */
+/**
+ * An early warning, with its forecast when it has one. A warning of kernel
+ * errors links to how to test the memory, and can be dismissed.
+ */
 function WarningItem({ warning }: { warning: Warning }) {
   const intl = useIntl();
   const f = useFormat();
+  const api = useApi();
+  const allowed = usePermission();
+  const queryClient = useQueryClient();
+  const dismiss = useMutation({
+    mutationFn: () => dismissWarning(api, warning.id),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: monitoringKey }),
+  });
+  const kernel = warning.kind === "kernel_error";
+  const dismissed =
+    warning.cleared !== undefined &&
+    warning.dismissed !== undefined &&
+    new Date(warning.dismissed).getTime() === new Date(warning.cleared).getTime();
   const tone = warning.cleared
     ? "success"
     : warning.severity === "error" || warning.severity === "critical"
@@ -50,13 +70,49 @@ function WarningItem({ warning }: { warning: Warning }) {
       : "warning";
   const text = warningText(intl, f, warning);
   return (
-    <Alert tone={tone} title={text.title}>
+    <Alert
+      tone={tone}
+      title={text.title}
+      actions={
+        kernel ? (
+          <div className="flex flex-wrap gap-2">
+            <Button asChild size="sm" variant="outline">
+              <a
+                href={`${docsURL}modules/monitoring/#test-the-memory`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {intl.formatMessage(m("monitoring.warnings.memoryTest"))}
+              </a>
+            </Button>
+            {!warning.cleared && allowed("monitoring.settings.update") ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => dismiss.mutate()}
+                busy={dismiss.isPending}
+              >
+                {intl.formatMessage(m("monitoring.warnings.dismiss"))}
+              </Button>
+            ) : null}
+          </div>
+        ) : null
+      }
+    >
       <p>{text.message}</p>
+      {dismiss.error ? (
+        <p className="mt-1 text-xs">
+          {intl.formatMessage(m("monitoring.warnings.dismissFailed"), {
+            error: dismiss.error.message,
+          })}
+        </p>
+      ) : null}
       <p className="mt-1 text-muted-foreground text-xs">
         {warning.cleared
-          ? intl.formatMessage(m("monitoring.warnings.cleared"), {
-              when: f.relative(new Date(warning.cleared)),
-            })
+          ? intl.formatMessage(
+              dismissed ? m("monitoring.warnings.dismissed") : m("monitoring.warnings.cleared"),
+              { when: f.relative(new Date(warning.cleared)) },
+            )
           : intl.formatMessage(m("monitoring.warnings.since"), {
               when: f.relative(new Date(warning.since)),
             })}

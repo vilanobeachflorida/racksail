@@ -62,14 +62,15 @@ const (
 	WarnErrorSpike  = "error_spike"
 	WarnLoginAttack = "login_attack"
 	WarnMailVolume  = "mail_volume"
+	WarnKernelError = "kernel_error"
 )
 
 // WarningKinds lists the early warnings, in the order screens list them.
-var WarningKinds = []string{WarnDiskFull, WarnMemoryCreep, WarnRestartLoop, WarnErrorSpike, WarnLoginAttack, WarnMailVolume}
+var WarningKinds = []string{WarnDiskFull, WarnMemoryCreep, WarnRestartLoop, WarnErrorSpike, WarnLoginAttack, WarnMailVolume, WarnKernelError}
 
 // WarningSettings say which early warnings are raised and when.
 type WarningSettings struct {
-	Off []string `json:"off,omitempty" maxItems:"6" enum:"disk_full,memory_creep,restart_loop,error_spike,login_attack,mail_volume" doc:"Early warnings to leave out: disk_full, memory_creep, restart_loop, error_spike, login_attack or mail_volume"`
+	Off []string `json:"off,omitempty" maxItems:"7" enum:"disk_full,memory_creep,restart_loop,error_spike,login_attack,mail_volume,kernel_error" doc:"Early warnings to leave out: disk_full, memory_creep, restart_loop, error_spike, login_attack, mail_volume or kernel_error"`
 	// DiskDays is how far ahead a disk filling up is a warning.
 	DiskDays int `json:"diskDays,omitempty" minimum:"0" maximum:"90" doc:"Warn when a disk is forecast to fill up within this many days; 7 when left out"`
 	// LoginFailures in ten minutes count as an attack.
@@ -78,6 +79,9 @@ type WarningSettings struct {
 	ErrorFactor int `json:"errorFactor,omitempty" minimum:"0" maximum:"1000" doc:"How many times a site's usual rate of server errors counts as a spike; 5 when left out"`
 	// MailFactor is how many times the usual mail volume is sudden.
 	MailFactor int `json:"mailFactor,omitempty" minimum:"0" maximum:"1000" doc:"How many times the usual volume of outgoing mail counts as sudden; 4 when left out"`
+	// KernelDays is how long kernel errors are warned of after the
+	// latest.
+	KernelDays int `json:"kernelDays,omitempty" minimum:"0" maximum:"30" doc:"How many days a warning of kernel errors holds after the latest error; 7 when left out"`
 }
 
 // SecuritySettings say which security checks run while the module is on.
@@ -245,7 +249,7 @@ type AlertCondition struct {
 	Check store.ID `json:"check,omitempty" doc:"For check: the check; any check of the rule's owner when left out"`
 	// Resource is a service's resource; empty means any of the owner's.
 	Resource store.ID `json:"resource,omitempty" doc:"For service: the resource whose service is watched; any of the rule's owner's when left out"`
-	Warning  string   `json:"warning,omitempty" enum:",disk_full,memory_creep,restart_loop,error_spike,login_attack,mail_volume" doc:"For warning: the early warning; any when left out"`
+	Warning  string   `json:"warning,omitempty" enum:",disk_full,memory_creep,restart_loop,error_spike,login_attack,mail_volume,kernel_error" doc:"For warning: the early warning; any when left out"`
 	// Events are patterns of event types, such as backups.run.failed.
 	Events      []string        `json:"events,omitempty" maxItems:"20" doc:"For event: the event types, as patterns such as backups.run.failed or *.failed" example:"[\"backups.run.failed\"]"`
 	MinSeverity events.Severity `json:"minSeverity,omitempty" enum:",info,notice,warning,error,critical" doc:"For event: only events at least this urgent"`
@@ -367,8 +371,8 @@ var Settings = store.Define[SettingsSpec, SettingsStatus](store.KindInfo{
 			"logs.accountDays": {Order: 5}, "logs.forwardSyslog": {Order: 6}, "logs.accessDays": {Order: 7},
 			"analytics.off": {Order: 1}, "analytics.ignore": {Order: 2},
 			"warnings.off": {Order: 1}, "warnings.diskDays": {Order: 2}, "warnings.loginFailures": {Order: 3}, "warnings.errorFactor": {Order: 4},
-			"warnings.mailFactor": {Order: 5},
-			"security.noUpdates":  {Order: 1}, "security.noVulnerabilities": {Order: 2},
+			"warnings.mailFactor": {Order: 5}, "warnings.kernelDays": {Order: 6},
+			"security.noUpdates": {Order: 1}, "security.noVulnerabilities": {Order: 2},
 			"export.otel.endpoint": {Order: 1}, "export.otel.headers": {Sensitive: true, Widget: "password", Order: 2},
 			"export.otel.intervalSeconds": {Order: 3}, "export.otel.disabled": {Order: 4},
 		},

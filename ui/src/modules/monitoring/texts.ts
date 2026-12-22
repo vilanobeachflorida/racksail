@@ -17,6 +17,7 @@ const warningKinds: Record<Warning["kind"], MessageDescriptor> = {
   error_spike: m("monitoring.kinds.settings.values.warnings.off.error_spike"),
   login_attack: m("monitoring.kinds.settings.values.warnings.off.login_attack"),
   mail_volume: m("monitoring.kinds.settings.values.warnings.off.mail_volume"),
+  kernel_error: m("monitoring.kinds.settings.values.warnings.off.kernel_error"),
 };
 
 /** The name of a kind of early warning, such as "A disk filling up". */
@@ -139,8 +140,50 @@ export function warningText(
             }),
           }
         : fallback;
+    case "kernel_error":
+      return w.kernel && has("errors", "oopses", "lockups", "hardware", "corrected")
+        ? kernelErrorText(intl, f, w.kernel, num)
+        : fallback;
   }
   return fallback;
+}
+
+/** What a warning of kernel errors says, a sentence for each kind of error. */
+function kernelErrorText(
+  intl: IntlShape,
+  f: Formatters,
+  kernel: NonNullable<Warning["kernel"]>,
+  num: (k: string) => number,
+): { title: string; message: string } {
+  const sentences: string[] = [];
+  const count = (id: MessageDescriptor, n: number) => {
+    if (n > 0) {
+      sentences.push(intl.formatMessage(id, { count: n }));
+    }
+  };
+  count(m("monitoring.warning.kernelOopses"), num("oopses"));
+  count(m("monitoring.warning.kernelLockups"), num("lockups"));
+  count(
+    num("corrected") === num("hardware")
+      ? m("monitoring.warning.kernelCorrected")
+      : m("monitoring.warning.kernelHardware"),
+    num("hardware"),
+  );
+  const latest = f.dateTime(new Date(kernel.latest));
+  sentences.push(
+    num("errors") === 1
+      ? intl.formatMessage(m("monitoring.warning.kernelOnce"), { when: latest, line: kernel.line })
+      : intl.formatMessage(m("monitoring.warning.kernelBetween"), {
+          first: f.dateTime(new Date(kernel.first)),
+          latest,
+          line: kernel.line,
+        }),
+  );
+  sentences.push(intl.formatMessage(m("monitoring.warning.kernelAdvice")));
+  return {
+    title: intl.formatMessage(m("monitoring.warning.kernelError"), { errors: num("errors") }),
+    message: sentences.join(" "),
+  };
 }
 
 const metricReasons: Record<

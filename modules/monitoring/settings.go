@@ -23,6 +23,7 @@ const (
 	defaultLoginFailures = 30
 	defaultErrorFactor   = 5
 	defaultMailFactor    = 4
+	defaultKernelDays    = 7
 	defaultExportSeconds = 60
 )
 
@@ -98,6 +99,7 @@ func (s settingsOf) loginFailures() int {
 }
 func (s settingsOf) errorFactor() int { return orDefault(s.Warnings.ErrorFactor, defaultErrorFactor) }
 func (s settingsOf) mailFactor() int  { return orDefault(s.Warnings.MailFactor, defaultMailFactor) }
+func (s settingsOf) kernelDays() int  { return orDefault(s.Warnings.KernelDays, defaultKernelDays) }
 
 // otel returns the collector to send metrics to, if one is set and on.
 func (s settingsOf) otel() *OTelExport {

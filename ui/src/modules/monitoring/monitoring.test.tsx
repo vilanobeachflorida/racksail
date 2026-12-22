@@ -496,6 +496,68 @@ describe("the monitoring screens", () => {
     expect(screen.getByText("/ fills up in about 3 days")).toBeInTheDocument();
   });
 
+  it("link a warning of kernel errors to the memory test, and dismiss it", async () => {
+    let dismissed = false;
+    const user = userEvent.setup();
+    const kernelWarning = {
+      id: "kernel_error",
+      kind: "kernel_error",
+      scope: server,
+      severity: "error",
+      title: "The kernel reported 2 errors that can mean failing hardware",
+      message: "Part of the kernel crashed twice.",
+      since: "2026-10-26T08:00:00Z",
+      updated: "2026-10-26T10:00:00Z",
+      values: { errors: 2, oopses: 2, lockups: 0, hardware: 0, corrected: 0 },
+      kernel: {
+        first: "2026-10-26T02:14:00Z",
+        latest: "2026-10-26T07:32:00Z",
+        line: "BUG: unable to handle page fault for address: ffff9e2b4c2d1000",
+      },
+    };
+    renderShell({
+      modules: [monitoring],
+      messages,
+      path: "/monitoring/alerts",
+      api: api({
+        "GET /api/v1/monitoring/warnings": () =>
+          json({
+            warnings: [
+              dismissed
+                ? {
+                    ...kernelWarning,
+                    cleared: "2026-10-26T10:05:00Z",
+                    dismissed: "2026-10-26T10:05:00Z",
+                  }
+                : kernelWarning,
+            ],
+          }),
+        "POST /api/v1/monitoring/warnings/kernel_error/dismiss": () => {
+          dismissed = true;
+          return json({
+            ...kernelWarning,
+            cleared: "2026-10-26T10:05:00Z",
+            dismissed: "2026-10-26T10:05:00Z",
+          });
+        },
+      }),
+    });
+    expect(
+      await screen.findByText("The kernel reported 2 errors that can mean failing hardware"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/^Part of the kernel crashed twice\. The first was on/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "How to test the memory" })).toHaveAttribute(
+      "href",
+      "https://vilanobeachflorida.github.io/racksail/modules/monitoring/#test-the-memory",
+    );
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(await screen.findByText(/^Dismissed /)).toBeInTheDocument();
+    expect(dismissed).toBe(true);
+    expect(screen.queryByRole("button", { name: "Dismiss" })).not.toBeInTheDocument();
+  });
+
   it("list the updates waiting and look again when asked", async () => {
     let checked = false;
     const user = userEvent.setup();
@@ -993,6 +1055,37 @@ describe("what monitoring found, in the person's words", () => {
     expect(
       warningText(english, f, warning("mail_volume", { messages: 400, usual: 20 })).title,
     ).toBe("The server suddenly sends much more mail");
+    const kernel = {
+      first: "2026-12-20T02:14:00Z",
+      latest: "2026-12-20T11:32:00Z",
+      line: "BUG: unable to handle page fault for address: ffff9e2b4c2d1000",
+    };
+    const oopses = warningText(
+      english,
+      f,
+      warning(
+        "kernel_error",
+        { errors: 3, oopses: 2, lockups: 0, hardware: 1, corrected: 0 },
+        { kernel },
+      ),
+    );
+    expect(oopses.title).toBe("The kernel reported 3 errors that can mean failing hardware");
+    expect(oopses.message).toMatch(
+      /^Part of the kernel crashed twice\. The processor or the memory reported 1 hardware error\. The first was on .+ and the latest on .+, when the kernel logged “BUG: unable to handle page fault for address: ffff9e2b4c2d1000”\. Failing memory is a common cause/,
+    );
+    const corrected = warningText(
+      english,
+      f,
+      warning(
+        "kernel_error",
+        { errors: 1, oopses: 0, lockups: 0, hardware: 1, corrected: 1 },
+        { kernel },
+      ),
+    );
+    expect(corrected.title).toBe("The kernel reported an error that can mean failing hardware");
+    expect(corrected.message).toMatch(
+      /^The processor or the memory corrected 1 error\. It happened on .+, and the kernel logged “/,
+    );
     // A warning kept before warnings carried their values reads as the server put it.
     expect(warningText(english, f, warning("memory_creep", {}))).toEqual({
       title: "The server's English title",
