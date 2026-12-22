@@ -173,12 +173,46 @@ func (s *SQLStorage) Update(ctx context.Context, id store.ID, fn func(cs *Change
 
 // List implements Storage.
 func (s *SQLStorage) List(ctx context.Context, q ListQuery) ([]*ChangeSet, string, error) {
+	query, args, err := listQuery(q)
+	if err != nil {
+		return nil, "", err
+	}
+	rows, err := s.db.Reader().QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, "", fmt.Errorf("changeset: listing: %w", err)
+	}
+	defer rows.Close()
+	var out []*ChangeSet
+	var last store.ID
+	for n := 0; rows.Next(); n++ {
+		if n == q.limit() {
+			return out, store.EncodeCursor(last), nil
+		}
+		var body string
+		if err := rows.Scan(&last, &body); err != nil {
+			return nil, "", err
+		}
+		cs, err := decodeSet(body)
+		if err != nil {
+			return nil, "", err
+		}
+		out = append(out, cs)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, "", err
+	}
+	return out, "", nil
+}
+
+// listQuery returns the statement that reads the change sets a query
+// selects, newest first, and one more than a page has if there is one.
+func listQuery(q ListQuery) (string, []any, error) {
 	where := []string{"dry_run = ?"}
 	args := []any{boolInt(q.DryRuns)}
 	if q.Cursor != "" {
 		before, err := store.DecodeCursor(q.Cursor)
 		if err != nil {
-			return nil, "", err
+			return "", nil, err
 		}
 		where, args = append(where, "id < ?"), append(args, before)
 	}
@@ -216,32 +250,7 @@ func (s *SQLStorage) List(ctx context.Context, q ListQuery) ([]*ChangeSet, strin
 				AND NOT EXISTS (SELECT 1 FROM change_set_resources r WHERE r.change_set = change_sets.id AND NOT (`+inReach+`))))`)
 		args = append(append(args, v.Person, v.Person), reachArgs...)
 	}
-	limit := q.limit()
-	rows, err := s.db.Reader().QueryContext(ctx, `SELECT body FROM change_sets WHERE `+strings.Join(where, " AND ")+` ORDER BY id DESC LIMIT ?`, append(args, limit+1)...)
-	if err != nil {
-		return nil, "", fmt.Errorf("changeset: listing: %w", err)
-	}
-	defer rows.Close()
-	var out []*ChangeSet
-	for rows.Next() {
-		var body string
-		if err := rows.Scan(&body); err != nil {
-			return nil, "", err
-		}
-		cs, err := decodeSet(body)
-		if err != nil {
-			return nil, "", err
-		}
-		out = append(out, cs)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, "", err
-	}
-	if len(out) > limit {
-		out = out[:limit]
-		return out, store.EncodeCursor(out[limit-1].ID), nil
-	}
-	return out, "", nil
+	return `SELECT id, body FROM change_sets WHERE ` + strings.Join(where, " AND ") + ` ORDER BY id DESC LIMIT ?`, append(args, q.limit()+1), nil
 }
 
 // Prune implements Storage.

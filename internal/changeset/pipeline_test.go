@@ -991,6 +991,48 @@ func TestResourceScopesMigration(t *testing.T) {
 	}
 }
 
+// A page of change sets is read in the order it's listed in: a panel keeps
+// thousands, and sorting them would read every one for each page.
+func TestChangeSetsAreReadInOrder(t *testing.T) {
+	ctx := context.Background()
+	db := openDB(t)
+	if _, err := NewSQLStorage(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	user := store.NewID("user")
+	for name, q := range map[string]ListQuery{
+		"applied":          {},
+		"the next page":    {Cursor: store.EncodeCursor(store.NewID(store.PrefixChangeSet))},
+		"previews":         {DryRuns: true},
+		"in a state":       {State: StateApplying},
+		"someone's":        {Actor: user},
+		"of a resource":    {Resource: store.NewID("page")},
+		"someone can read": {Visible: &Visibility{Person: user, Scopes: []store.Scope{store.AccountScope(store.NewID("acct"))}}},
+	} {
+		stmt, args, err := listQuery(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows, err := db.Reader().QueryContext(ctx, "EXPLAIN QUERY PLAN "+stmt, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var id, parent, unused int
+			var step string
+			if err := rows.Scan(&id, &parent, &unused, &step); err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(step, "FOR ORDER BY") {
+				t.Errorf("%s: %s", name, step)
+			}
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // A second resource of a kind with one per scope is refused when it's
 // planned, with the error the store gives when it's written, so a preview
 // says what applying would and no hook plans for it.
