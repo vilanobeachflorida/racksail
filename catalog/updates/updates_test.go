@@ -84,12 +84,20 @@ func newHub(t *testing.T) *hub {
 		t.Setenv(k, "")
 		os.Unsetenv(k)
 	}
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	dir := t.TempDir()
+	// After a push, Git packs a repository's objects in the background, and
+	// a clone made meanwhile fails when a file it is about to copy goes. The
+	// repository pushed to reads files alone, not settings in the
+	// environment.
+	config := filepath.Join(dir, "gitconfig")
+	if err := os.WriteFile(config, []byte("[maintenance]\n\tauto = false\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	// The command writes to these in GitHub Actions, where the tests run too.
 	t.Setenv("GITHUB_OUTPUT", "")
 	t.Setenv("GITHUB_STEP_SUMMARY", "")
-	dir := t.TempDir()
 	h := &hub{
 		t: t, origin: filepath.Join(dir, "origin.git"), work: filepath.Join(dir, "work"), checkout: filepath.Join(dir, "checkout"),
 		pulls: map[string]int{}, appeared: map[string]int{}, failures: map[string]int{},
