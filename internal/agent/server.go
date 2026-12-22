@@ -34,7 +34,7 @@ import (
 // operations or optional fields are added, so a cluster part way through an
 // upgrade can tell why a call was refused. cmd/racksail's tests hold it to
 // what the protocol's description shows.
-const ProtocolVersion = "4.7.0"
+const ProtocolVersion = "4.8.0"
 
 // maxBody bounds the requests and responses of operations. The largest are
 // files written or read whole, whose contents travel base64-encoded in JSON,

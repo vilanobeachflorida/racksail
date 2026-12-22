@@ -3,6 +3,7 @@ package render
 import (
 	"fmt"
 	"io/fs"
+	"slices"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -25,6 +26,8 @@ const (
 	// WebmailPHP is the PHP that runs Roundcube, Debian's own, as a FastCGI
 	// server.
 	WebmailPHP = "/usr/bin/php-cgi8.4"
+	// CyrusUser runs Cyrus, whose package adds it with the first mailbox.
+	CyrusUser = "cyrus"
 )
 
 // whose says who connects to each of the service's sockets: Postfix for
@@ -36,8 +39,8 @@ var whose = map[string]string{
 	mailauth.SocketPostfixLocalSASL: "postfix",
 	mailauth.SocketPostfixCyrusSASL: "postfix",
 	mailauth.SocketPostfixSitesSASL: "postfix",
-	mailauth.SocketCyrusSASL:        "cyrus",
-	mailauth.SocketCyrusLocalSASL:   "cyrus",
+	mailauth.SocketCyrusSASL:        CyrusUser,
+	mailauth.SocketCyrusLocalSASL:   CyrusUser,
 	mailauth.SocketMaps:             "postfix",
 	mailauth.SocketPolicy:           "postfix",
 	mailauth.SocketReports:          "postfix",
@@ -46,10 +49,16 @@ var whose = map[string]string{
 // AuthSocketUnit names the socket unit of one of the service's sockets.
 func AuthSocketUnit(name string) string { return "racksail-mail-auth-" + name + ".socket" }
 
-// AuthUnitNames lists every unit of the mail service.
-func AuthUnitNames() []string {
+// authSockets lists the service's sockets, with Cyrus's when cyrus is set.
+func authSockets(cyrus bool) []string {
+	return slices.DeleteFunc(slices.Clone(mailauth.Sockets), func(s string) bool { return !cyrus && whose[s] == CyrusUser })
+}
+
+// AuthUnitNames lists the units of the mail service, with those of Cyrus's
+// sockets when cyrus is set.
+func AuthUnitNames(cyrus bool) []string {
 	out := []string{AuthService}
-	for _, s := range mailauth.Sockets {
+	for _, s := range authSockets(cyrus) {
 		out = append(out, AuthSocketUnit(s))
 	}
 	return out
@@ -60,11 +69,14 @@ func AuthUnitNames() []string {
 // reads the data directory and writes its state; each socket is its
 // client's alone but the sendmail socket, which sites reach from their
 // sandboxes. That one goes when it stops, so Racksail's sendmail tells a
-// server whose mail is off from one whose mail service is down.
-func AuthUnits(binary string) (map[string][]byte, error) {
+// server whose mail is off from one whose mail service is down. Cyrus's
+// sockets come with cyrus, once its user exists: systemd can't open a
+// socket for a user who doesn't. Starting the service starts the sockets
+// it names first.
+func AuthUnits(binary string, cyrus bool) (map[string][]byte, error) {
 	out := map[string][]byte{}
 	var sockets []string
-	for _, name := range mailauth.Sockets {
+	for _, name := range authSockets(cyrus) {
 		var u system.UnitFile
 		u.Section("Unit").Add("Description", "Racksail mail service ("+name+" socket)").Add("PartOf", AuthService)
 		sock := u.Section("Socket").Add("ListenStream", mailauth.SocketPath(name))

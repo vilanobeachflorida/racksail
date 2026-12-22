@@ -141,7 +141,7 @@ func mkdirAll(ctx context.Context, files system.Files, dir string, owner system.
 	return nil
 }
 
-var cyrusOwner = system.Owner{User: "cyrus", Group: "mail"}
+var cyrusOwner = system.Owner{User: render.CyrusUser, Group: "mail"}
 
 func (b *simMailbox) used() int64 {
 	var n int64

@@ -435,16 +435,19 @@ func unitNames(set string) []string {
 	if set == UnitsWebmail {
 		return render.WebmailUnitNames()
 	}
-	return render.AuthUnitNames()
+	return render.AuthUnitNames(true)
 }
 
 // EnsureUnits installs the units of the mail service or of webmail, which
-// run the racksail binary wherever it is installed.
+// run the racksail binary wherever it is installed. The mail service gets
+// Cyrus's sockets once Cyrus's user exists; until then their units go, as
+// systemd would fail to open them at every boot.
 var EnsureUnits = agent.Register(agent.Def[EnsureUnitsInput, agent.Result]{
 	Name:    "mail.EnsureUnits",
 	Summary: "Install the mail service's or webmail's units",
 	Description: "Renders the units of the mail service and its sockets, or of webmail, with the path of the racksail binary on " +
-		"this server, and installs them as EnsureUnit does, with its checks; or removes them.",
+		"this server, and installs them as EnsureUnit does, with its checks; or removes them. The mail service has no sockets " +
+		"for Cyrus until Cyrus is installed.",
 	Effects: func(in EnsureUnitsInput) []system.Effect {
 		var out []system.Effect
 		for _, u := range unitNames(in.Set) {
@@ -478,18 +481,26 @@ var EnsureUnits = agent.Register(agent.Def[EnsureUnitsInput, agent.Result]{
 		if in.Set == UnitsWebmail {
 			units, err = render.WebmailUnits(bin)
 		} else {
-			units, err = render.AuthUnits(bin)
+			var cyrus bool
+			if cyrus, err = hasCyrus(ctx, env); err == nil {
+				units, err = render.AuthUnits(bin, cyrus)
+			}
 		}
 		if err != nil {
 			return res, err
 		}
-		names := make([]string, 0, len(units))
-		for n := range units {
-			names = append(names, n)
-		}
-		slices.Sort(names)
-		for _, n := range names {
+		for _, n := range sortedNames(units) {
 			r, err := invoke[agent.Result](ctx, env, agent.EnsureUnit, agent.EnsureUnitInput{Name: n, Content: units[n]})
+			if err != nil {
+				return res, err
+			}
+			add(r)
+		}
+		for _, n := range unitNames(in.Set) {
+			if _, ok := units[n]; ok {
+				continue
+			}
+			r, err := invoke[agent.Result](ctx, env, agent.RemoveUnit, agent.UnitInput{Name: n})
 			if err != nil {
 				return res, err
 			}
@@ -498,6 +509,72 @@ var EnsureUnits = agent.Register(agent.Def[EnsureUnitsInput, agent.Result]{
 		return res, nil
 	},
 })
+
+// hasCyrus reports whether Cyrus's user exists, which its package adds.
+func hasCyrus(ctx context.Context, env *agent.Env) (bool, error) {
+	_, err := env.System.Users.LookupUser(ctx, render.CyrusUser)
+	if errors.Is(err, system.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// StartService starts the mail service with the sockets installed for it.
+// systemd starts those the service names before it, but opens none while
+// it runs, so a service that runs without one is restarted: Cyrus's come
+// with the first mailbox, and an update can bring others.
+var StartService = agent.Register(agent.Def[NoInput, agent.Result]{
+	Name:    "mail.StartService",
+	Summary: "Start the mail service",
+	Description: "Starts the mail service with the sockets installed for it. One that runs without all of them is restarted, as " +
+		"systemd opens no socket of a service that runs.",
+	Effects: func(NoInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectService, Action: "start", Target: render.AuthService}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, _ NoInput) (agent.Result, error) {
+		closed, err := closedSockets(ctx, env)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		st, err := env.System.Units.Status(ctx, render.AuthService)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		op := agent.StartUnit
+		if st.Active() && len(closed) > 0 {
+			op = agent.RestartUnit
+		}
+		res, err := invoke[agent.Result](ctx, env, op, agent.UnitInput{Name: render.AuthService})
+		if err != nil || env.Check {
+			return res, err
+		}
+		// The service starts all the same without a socket that fails to.
+		if closed, err = closedSockets(ctx, env); err != nil {
+			return res, err
+		}
+		if len(closed) > 0 {
+			return res, fmt.Errorf("systemd couldn't start %s", strings.Join(closed, ", "))
+		}
+		return res, nil
+	},
+})
+
+// closedSockets lists the mail service's sockets that are installed but
+// not open.
+func closedSockets(ctx context.Context, env *agent.Env) ([]string, error) {
+	var out []string
+	for _, s := range mailauth.Sockets {
+		unit := render.AuthSocketUnit(s)
+		st, err := env.System.Units.Status(ctx, unit)
+		if err != nil {
+			return nil, err
+		}
+		if st.LoadState != "not-found" && !st.Active() {
+			out = append(out, unit)
+		}
+	}
+	return out, nil
+}
 
 // runTool runs the mail tool as the mail service's user.
 func runTool(ctx context.Context, env *agent.Env, verb string, req mailauth.ToolRequest, timeout time.Duration) (mailauth.ToolResponse, error) {

@@ -28,7 +28,7 @@ var stackUnits = []string{"rspamd.service", "cyrus-imapd.service", "postfix.serv
 // and the mail too unless it is kept.
 func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionRequest) (reconcile.Plan, error) {
 	var plan reconcile.Plan
-	ours := append(append(render.AuthUnitNames(), render.WebmailUnitNames()...), render.ValkeyService)
+	ours := append(append(render.AuthUnitNames(true), render.WebmailUnitNames()...), render.ValkeyService)
 	var stack []string
 	for _, u := range stackUnits {
 		if by, ok := req.Shared.Unit(u); !ok || by == req.Module.ID {
@@ -39,9 +39,9 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 	case req.To == modules.StateOn:
 		start := []string{render.ValkeyService}
 		start = append(start, stackUnits...)
-		for _, s := range mailauth.Sockets {
-			start = append(start, render.AuthSocketUnit(s))
-		}
+		// The mail service brings its sockets. Opened one by one, the first
+		// connection would start it before the rest, which systemd then
+		// refuses to open.
 		start = append(start, render.AuthService, render.WebmailBase+".socket")
 		plan.Steps = append(plan.Steps, ControlUnits.Titled("Start the mail server", ControlUnitsInput{Names: start, Start: true}))
 	case req.Remove:

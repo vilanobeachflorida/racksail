@@ -343,14 +343,30 @@ func (m *Machine) startUnit(name string) error {
 	}
 	rt := m.units[name]
 	if rt == nil {
-		rt = &unitRuntime{}
+		rt = &unitRuntime{active: "inactive", sub: "dead"}
 		m.units[name] = rt
 	}
 	if rt.active == "active" {
 		return nil
 	}
-	rt.active, rt.since = "active", m.now()
 	desc := m.describe(name)
+	switch path.Ext(name) {
+	case ".service":
+		// systemd starts the sockets a service names first, and starts the
+		// service without those that fail.
+		content, _ := m.unitFile(name)
+		for _, sockets := range unitDirectives(content, "Sockets") {
+			for _, s := range strings.Fields(sockets) {
+				_ = m.startUnit(s)
+			}
+		}
+	case ".socket":
+		if err := m.checkSocket(name, rt); err != nil {
+			m.logSystemd(name, system.PriorityError, "Failed to listen on %s.", desc)
+			return err
+		}
+	}
+	rt.active, rt.since = "active", m.now()
 	switch path.Ext(name) {
 	case ".service":
 		content, _ := m.unitFile(name)
@@ -397,6 +413,41 @@ func (m *Machine) startUnit(name string) error {
 		m.logSystemd(name, system.PriorityInfo, "Reached %s.", desc)
 	}
 	return nil
+}
+
+// checkSocket refuses to start a socket when systemd would: while the
+// service it hands its connections to runs, and when the user or group its
+// file goes to doesn't exist. The caller holds m.mu.
+func (m *Machine) checkSocket(name string, rt *unitRuntime) error {
+	content, ok := m.unitFile(name)
+	if !ok {
+		return nil
+	}
+	service := unitDirective(content, "Service")
+	if service == "" {
+		service = strings.TrimSuffix(name, ".socket") + ".service"
+	}
+	if m.unitState(service).Active() {
+		m.logSystemd(name, system.PriorityError, "%s: Socket service %s already active, refusing.", name, service)
+		return fmt.Errorf("starting %s: job failed", name)
+	}
+	user, group := unitDirective(content, "SocketUser"), unitDirective(content, "SocketGroup")
+	_, hasUser := m.users[user]
+	_, hasGroup := m.groups[group]
+	var missing, status string
+	switch {
+	case user != "" && !hasUser:
+		missing, status = "user "+user, "217/USER"
+	case group != "" && !hasGroup:
+		missing, status = "group "+group, "216/GROUP"
+	default:
+		return nil
+	}
+	rt.active, rt.sub = "failed", "failed"
+	m.logLocked(name, "(sd-chown)", 0, system.PriorityError, fmt.Sprintf("%s: Failed to resolve %s: No such process", name, missing))
+	m.logSystemd(name, system.PriorityError, "%s: Control process exited, code=exited, status=%s", name, status)
+	m.logSystemd(name, system.PriorityWarning, "%s: Failed with result 'exit-code'.", name)
+	return fmt.Errorf("starting %s: job failed", name)
 }
 
 // missingProgram returns the program a service runs when no installed

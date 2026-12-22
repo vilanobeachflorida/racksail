@@ -342,7 +342,7 @@ func TestValkeyGolden(t *testing.T) {
 
 func TestUnitsGolden(t *testing.T) {
 	rules := system.UnitRules{Dependency: func(string) bool { return true }, MountPoint: func(string) bool { return false }}
-	auth, err := AuthUnits("/usr/bin/racksail")
+	auth, err := AuthUnits("/usr/bin/racksail", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -362,8 +362,25 @@ func TestUnitsGolden(t *testing.T) {
 			golden(t, "units/"+name, data)
 		}
 	}
-	if len(auth) != len(AuthUnitNames()) || len(web) != len(WebmailUnitNames()) {
+	if len(auth) != len(AuthUnitNames(true)) || len(web) != len(WebmailUnitNames()) {
 		t.Errorf("the unit names don't match what is rendered")
+	}
+}
+
+// Without Cyrus the mail service has none of its sockets, nor names them.
+func TestUnitsWithoutCyrus(t *testing.T) {
+	units, err := AuthUnits("/usr/bin/racksail", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := AuthUnitNames(false)
+	if len(units) != len(names) || len(names) != len(AuthUnitNames(true))-2 {
+		t.Errorf("without Cyrus the units are %v", names)
+	}
+	for _, name := range names {
+		if data := string(units[name]); data == "" || strings.Contains(data, "SocketUser="+CyrusUser) || strings.Contains(data, "auth-cyrus-") {
+			t.Errorf("%s without Cyrus is\n%s", name, data)
+		}
 	}
 }
 

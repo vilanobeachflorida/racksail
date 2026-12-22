@@ -1,6 +1,6 @@
 # The agent protocol as a panel calls it, recorded at its version by
 # go test ./cmd/racksail -run TestAgentProtocolVersion -update
-version 4.7.0
+version 4.8.0
 GET /v1/events in
 GET /v1/events out by drift drift.kind! drift.owner drift.reason! drift.target! fingerprint message time! token type! undone
 GET /v1/health in
@@ -755,6 +755,8 @@ POST /v1/ops/mail.RemoveWebmailSettings in ?Racksail-Owner ?check
 POST /v1/ops/mail.RemoveWebmailSettings out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/mail.SendTest in ?Racksail-Owner ?check from! hostname! messageId! to!
 POST /v1/ops/mail.SendTest out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/mail.StartService in ?Racksail-Owner ?check
+POST /v1/ops/mail.StartService out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/mail.SyncSieve in ?Racksail-Owner ?check active address! remove scripts scripts[].content! scripts[].name!
 POST /v1/ops/mail.SyncSieve out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/mail.WriteConfig in ?Racksail-Owner ?check files! files[].content files[].mode! files[].owner files[].owner.group files[].owner.user files[].path! reload restart

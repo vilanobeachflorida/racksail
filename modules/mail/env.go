@@ -542,12 +542,9 @@ func (p *planEnv) baseSteps(need parts) ([]agent.Step, error) {
 	}, nil, nil))
 	steps = append(steps,
 		EnsureUnits.Titled("Install the mail service", EnsureUnitsInput{Set: UnitsAuth}),
-		agent.EnableUnits.Titled("Start the mail service at boot", agent.UnitsInput{Names: render.AuthUnitNames()}),
+		agent.EnableUnits.Titled("Start the mail service at boot", agent.UnitsInput{Names: render.AuthUnitNames(need.cyrus)}),
+		StartService.Titled("Start the mail service", NoInput{}),
 	)
-	for _, s := range mailauth.Sockets {
-		steps = append(steps, agent.StartUnit.Titled("Listen on the mail service's "+s+" socket", agent.UnitInput{Name: render.AuthSocketUnit(s)}))
-	}
-	steps = append(steps, agent.StartUnit.Titled("Start the mail service", agent.UnitInput{Name: render.AuthService}))
 
 	in := p.renderServer()
 	if need.postfix || need.rspamd {
@@ -621,7 +618,7 @@ func (p *planEnv) baseSteps(need parts) ([]agent.Step, error) {
 		}
 		steps = append(steps,
 			dir(render.SpoolDir, 0o755, system.Owner{}),
-			dir(render.LMTPDir, 0o750, system.Owner{User: "cyrus", Group: "postfix"}),
+			dir(render.LMTPDir, 0o750, system.Owner{User: render.CyrusUser, Group: "postfix"}),
 			ConfigureCyrus.Titled("Configure Cyrus IMAP", cyrusInput(imapd, cyrusDoc, sieve, jmap)),
 		)
 	}
