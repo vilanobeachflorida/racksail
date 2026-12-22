@@ -93,7 +93,7 @@ func (m *Machine) dkms(kernel string) (bool, error) {
 	if m.zfsFails[kernel] {
 		m.put(path.Join(system.DKMSDir, "zfs", strings.Split(zfs.Version, "-")[0], "build/make.log"),
 			[]byte("simulated compiler: error: the kernel "+kernel+" is newer than ZFS knows\n"))
-		return false, fmt.Errorf("Error! Bad return status for module build on kernel: %s (%s): exit status 2", kernel, m.facts.Arch)
+		return false, fmt.Errorf("dkms: Error! Bad return status for module build on kernel: %s (%s): exit status 2", kernel, m.facts.Arch)
 	}
 	m.put(system.ZFSModuleDir(kernel)+"/zfs.ko.xz", []byte("simulated ZFS "+zfs.Version+" for "+kernel+"\n"))
 	if m.files[system.DKMSDir+"/mok.key"] == nil {
