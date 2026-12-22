@@ -17,16 +17,18 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
 // fakePostfix stands in for Postfix on its port for sites: it takes the
 // service's sign-in and queues what it is given, unless refuse names the
 // reply to a command ("MAIL", "RCPT", or "END" for the end of the
-// message).
+// message). With silent, it says nothing at that point.
 type fakePostfix struct {
 	token  string
 	refuse map[string]string
+	silent string
 
 	mu     sync.Mutex
 	mail   []string
@@ -56,6 +58,10 @@ func (f *fakePostfix) serve(c net.Conn) {
 	defer func() { f.ended <- struct{}{} }()
 	defer c.Close()
 	tp := textproto.NewConn(c)
+	if f.silent == "greeting" {
+		_, _ = tp.ReadLine()
+		return
+	}
 	_ = tp.PrintfLine("220 mail.example.net ESMTP Postfix")
 	var from string
 	var to []string
@@ -105,6 +111,10 @@ func (f *fakePostfix) serve(c net.Conn) {
 				f.mu.Lock()
 				f.dropped++
 				f.mu.Unlock()
+				return
+			}
+			if f.silent == "END" {
+				_, _ = tp.ReadLine()
 				return
 			}
 			reply = "250 2.0.0 Ok: queued as 4QX1Y2Z3"
@@ -390,6 +400,66 @@ func TestSendmailFailsFast(t *testing.T) {
 	l.Close()
 	if code, _, stderr := runSendmail(t, filepath.Join(dir, "gone.sock"), msg, "-t", "-i"); code != exitTempFail || !strings.Contains(stderr, "the mail service isn't running") {
 		t.Errorf("with the service stopped: got %d %q", code, stderr)
+	}
+}
+
+// Postfix that doesn't answer keeps nobody waiting for longer than the
+// service gives it, and the client hears that it was Postfix, while it
+// still waits for the service.
+func TestSendmailSaysPostfixDoesntAnswer(t *testing.T) {
+	_, st := fixture(t)
+	for _, tc := range []struct {
+		name   string
+		silent string
+		after  time.Duration
+		says   string
+	}{
+		{"a connection", "connection", connectWithin, "Postfix isn't taking mail; try again later"},
+		{"the greeting", "greeting", postfixWithin, "Postfix didn't take the mail service's sign-in: "},
+		{"the end of the message", "END", messageWithin, "Postfix stopped taking the message; try again later"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				pf := newFakePostfix("site-token")
+				pf.silent = tc.silent
+				g := &Sendmail{
+					Store: st, Log: quiet, Token: pf.token, Users: [2]uint32{20000, 59999},
+					PeerUID: func(net.Conn) (uint32, error) { return 20001, nil },
+					Login:   func(uint32) (string, error) { return "acme", nil },
+					Dial: func(ctx context.Context) (net.Conn, error) {
+						if tc.silent == "connection" {
+							<-ctx.Done()
+							return nil, ctx.Err()
+						}
+						return pf.dial(ctx)
+					},
+				}
+				c, service := net.Pipe()
+				defer c.Close()
+				go g.serve(t.Context(), service)
+				start := time.Now()
+				if _, err := io.WriteString(c, `{"to":["ann@example.org"]}`+"\n"); err != nil {
+					t.Fatal(err)
+				}
+				client := &transfer{conn: c, r: bufio.NewReader(c)}
+				r := client.reply(replyWithin)
+				if tc.silent == "END" {
+					if r.Exit != exitOK {
+						t.Fatalf("the request got %+v", r)
+					}
+					if err := errors.Join(writeChunk(c, []byte("Subject: x\r\n\r\nbody\r\n")), writeChunk(c, nil)); err != nil {
+						t.Fatal(err)
+					}
+					r = client.reply(lastReplyWithin)
+				}
+				if r.Exit != exitTempFail || !strings.HasPrefix(r.Error, tc.says) || !strings.HasSuffix(r.Error, "try again later") {
+					t.Errorf("the client got %+v, want %q", r, tc.says)
+				}
+				if took := time.Since(start); took != tc.after {
+					t.Errorf("it took %v, not %v", took, tc.after)
+				}
+			})
+		})
 	}
 }
 

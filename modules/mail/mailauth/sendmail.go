@@ -92,9 +92,15 @@ const (
 	maxChunk = 1 << 20
 	// perUser bounds the messages one user hands over at once.
 	perUser = 8
-	// requestWithin is how long a client has to say what it sends.
+	// requestWithin is how long a client has to say what it sends, and
+	// answerWithin to take an answer.
 	requestWithin = 30 * time.Second
-	// postfixWithin is how long Postfix has to take the envelope.
+	answerWithin  = 10 * time.Second
+	// connectWithin is how long Postfix, on this same server, has to take a
+	// connection, and postfixWithin to take the envelope after that. The
+	// client waits longer than the two together (replyWithin), so it hears
+	// that Postfix didn't answer.
+	connectWithin = 5 * time.Second
 	postfixWithin = 30 * time.Second
 	// messageWithin is how long the message may take, Rspamd's look at it
 	// included.
@@ -211,7 +217,12 @@ func (g *Sendmail) release(uid uint32) {
 // serve takes one message on a connection to the sendmail socket.
 func (g *Sendmail) serve(ctx context.Context, c net.Conn) {
 	defer c.Close()
-	answer := func(r sendReply) { writeReply(c, r) }
+	// An answer has its own time to go out, or the client wouldn't hear what
+	// went wrong when something before it took all the time it had.
+	answer := func(r sendReply) {
+		_ = c.SetWriteDeadline(time.Now().Add(answerWithin))
+		writeReply(c, r)
+	}
 	uid, err := g.peer(c)
 	if err != nil {
 		g.log().Error("telling who connected to the sendmail socket", "error", err)
@@ -265,7 +276,7 @@ func (g *Sendmail) serve(ctx context.Context, c net.Conn) {
 		return
 	}
 
-	dialCtx, cancel := context.WithTimeout(ctx, postfixWithin)
+	dialCtx, cancel := context.WithTimeout(ctx, connectWithin)
 	pc, err := g.dial(dialCtx)
 	cancel()
 	if err != nil {
@@ -285,7 +296,6 @@ func (g *Sendmail) serve(ctx context.Context, c net.Conn) {
 		answer(postfixRefused(err, "Postfix refused the message"))
 		return
 	}
-	_ = c.SetDeadline(time.Now().Add(postfixWithin))
 	answer(sendReply{From: from})
 
 	_ = c.SetDeadline(time.Now().Add(messageWithin))
