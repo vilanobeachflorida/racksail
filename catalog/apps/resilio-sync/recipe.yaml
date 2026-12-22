@@ -3,7 +3,7 @@ kind: app
 id: resilio-sync
 name: Resilio Sync
 # renovate: datasource=docker depName=ghcr.io/linuxserver/resilio-sync versioning=regex:^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)\.(?<build>\d+)-1-ls(?<revision>\d+)$
-version: "3.1.2.1076-1-ls271"
+version: "3.1.2.1076-1-ls272"
 summary: Keeps folders the same on all your computers and phones by passing changes straight between them.
 description: >-
   Resilio Sync copies changes to your folders directly between your devices, without a company's server
@@ -68,8 +68,8 @@ resources:
       name: resilio-sync
       description: Resilio Sync folder synchronization
       # renovate: datasource=docker depName=ghcr.io/linuxserver/resilio-sync versioning=regex:^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)\.(?<build>\d+)-1-ls(?<revision>\d+)$
-      image: ghcr.io/linuxserver/resilio-sync:3.1.2.1076-1-ls271
-      digest: sha256:61b4760f1848718bab96d2d07d9e94a9248b9c723c1d658150464639bac6e5bf
+      image: ghcr.io/linuxserver/resilio-sync:3.1.2.1076-1-ls272
+      digest: sha256:4c20ed517d1126f7b26c233fe78041a9d64acfbd10db327f1020dd4c78f0f410
       updates: {policy: manual}
       # The share's files belong to the shares' group, whose number is the
       # server's own, so it is read from the share and given to the image's
