@@ -3,7 +3,7 @@ kind: app
 id: homepage
 name: Homepage
 # renovate: datasource=docker depName=ghcr.io/gethomepage/homepage extractVersion=^v(?<version>.+)$
-version: "2.10.0"
+version: "2.11.0"
 summary: A fast start page that shows your apps with live figures from more than a hundred of them.
 description: >-
   Homepage is a start page written in plain files: your apps and bookmarks in groups, with live figures from
@@ -56,8 +56,8 @@ resources:
       name: homepage
       description: Homepage start page
       # renovate: datasource=docker depName=ghcr.io/gethomepage/homepage
-      image: ghcr.io/gethomepage/homepage:v2.10.0
-      digest: sha256:4bc3722255a9265326a963ec0897fd4281a3431f7506e0b4f72dd51187f2242f
+      image: ghcr.io/gethomepage/homepage:v2.11.0
+      digest: sha256:4a82cc6e2cd63d709039a9ea8827274751a1bb04575ef354b8f7295c1d5403b3
       updates: {policy: manual}
       env:
         PUID: "1000"
