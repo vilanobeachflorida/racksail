@@ -42,6 +42,8 @@ var (
 	ErrNotMounted     = i18n.Define("storage.not_mounted", http.StatusConflict, "The pool {pool} isn't mounted, so its disks can't change. Its problems say why.")
 	ErrVolumeOwned    = i18n.Define("storage.volume_owned", http.StatusConflict, "The volume {volume} keeps the data of the {kind} {owner}, which still uses it. Delete the {kind} instead: the volume goes with it, or stays as a kept volume if the {kind} keeps its data.")
 	ErrNoCopy         = i18n.Define("storage.no_copy", http.StatusConflict, "Nothing else in the pool {pool} kept a copy of what was on {serial}, so it can't be rebuilt. Copy what is left elsewhere and restore the rest from a backup.")
+	ErrNoDamage       = i18n.Define("storage.no_damage", http.StatusConflict, "SnapRAID knows of no damaged blocks in the pool {pool}, so there is nothing to repair.")
+	ErrSyncFirst      = i18n.Define("storage.sync_first", http.StatusConflict, "The last repair of the pool {pool} renamed the files it couldn't repair, whose blocks SnapRAID counts as damaged until a sync takes those files for deleted. Restore them from a backup if you have one, sync the parity, then repair what is still damaged.")
 
 	// These are for a server that runs from a USB stick, which keeps its
 	// own data on a pool.
@@ -397,6 +399,11 @@ type ReplaceOutput struct {
 	Job store.ID `json:"job" doc:"The job that follows the rebuild onto the new disk"`
 }
 
+// RepairOutput is the job that follows a parity pool's repair.
+type RepairOutput struct {
+	Job store.ID `json:"job" doc:"The job that follows the repair and reports what it repaired and what it couldn't"`
+}
+
 // Pool is storage.pool.
 var Pool = store.Define[PoolSpec, PoolStatus](store.KindInfo{
 	Name: "storage.pool", Prefix: "pool", Scope: store.ScopeServer,
@@ -412,13 +419,22 @@ var Pool = store.Define[PoolSpec, PoolStatus](store.KindInfo{
 	Actions: []store.Action{
 		{
 			Name: "scrub", Title: "Scrub now", ChangeTitle: "Scrub a pool", Summary: "Check the pool's data now",
-			Description: "Reads the pool's data back and checks it against its checksums or parity, repairing what it can, in the background. Pools are scrubbed on schedule too.",
-			Risk:        store.RiskLow, Past: "scrubbed",
+			Description: "Reads the pool's data back and checks it, in the background: a Btrfs or ZFS pool against its checksums, repairing what it can from its other copies, " +
+				"an mdadm array its disks against each other, and a parity pool part of its data against its parity. A parity pool's scrub repairs nothing: " +
+				"it marks the blocks it finds damaged, which the pool's page lists with the files they belong to, for you to repair. Pools are scrubbed on schedule too.",
+			Risk: store.RiskLow, Past: "scrubbed",
 		},
 		{
 			Name: "sync", Title: "Sync parity now", ChangeTitle: "Sync a pool's parity", Summary: "Bring a parity pool's parity up to date now",
 			Description: "Updates a parity pool's parity to cover the files written since the last sync, in the background. It runs on schedule too.",
 			Risk:        store.RiskLow, Past: "synced",
+		},
+		{
+			Name: "repair", Title: "Repair damaged files", ChangeTitle: "Repair a pool's damaged files", Summary: "Rewrite the blocks a parity pool found damaged from its parity",
+			Description: "Rewrites the blocks a parity pool's sync or scrub found damaged from its parity, then checks them again, in the background. Only files that didn't " +
+				"change since the last sync are repaired. A file whose blocks the parity can't give back is renamed with .unrecoverable added to its name, so restore it " +
+				"from a backup. A job follows the repair and reports what it repaired and what it couldn't. Every disk of the pool must be in the server.",
+			Risk: store.RiskMedium, Output: RepairOutput{}, Long: true, Past: "repair_started",
 		},
 		{
 			Name: "run_mover", Title: "Run the mover now", ChangeTitle: "Run a pool's mover", Summary: "Move the cache's files onto the pool's disks now",

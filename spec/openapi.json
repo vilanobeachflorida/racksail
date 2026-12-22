@@ -54001,6 +54001,10 @@
             "description": "Whether the parity was worked out in full, but for files that changed while it was",
             "type": "boolean"
           },
+          "damaged": {
+            "$ref": "#/components/schemas/SnapraidDamage",
+            "description": "Which files hold the blocks a sync or a scrub found damaged, as the latest check of those blocks found"
+          },
           "errors": {
             "description": "What SnapRAID found wrong",
             "format": "int64",
@@ -54024,6 +54028,20 @@
               "array",
               "null"
             ]
+          },
+          "repair": {
+            "description": "Whether a repair of damaged blocks runs, or the last one failed",
+            "enum": [
+              "idle",
+              "running",
+              "failed",
+              "missing"
+            ],
+            "type": "string"
+          },
+          "repaired": {
+            "$ref": "#/components/schemas/SnapraidRepair",
+            "description": "How the last repair of damaged blocks went"
           },
           "scrub": {
             "description": "Whether a scrub runs, or the last one failed",
@@ -64777,6 +64795,122 @@
         ],
         "type": "object"
       },
+      "SnapraidDamage": {
+        "additionalProperties": false,
+        "properties": {
+          "blocks": {
+            "description": "How many damaged blocks the check found in the files",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "checked": {
+            "description": "When the blocks marked bad were checked",
+            "format": "date-time",
+            "type": "string"
+          },
+          "files": {
+            "$ref": "#/components/schemas/SnapraidFiles",
+            "description": "The files that hold damaged blocks"
+          }
+        },
+        "required": [
+          "checked",
+          "blocks",
+          "files"
+        ],
+        "type": "object"
+      },
+      "SnapraidFile": {
+        "additionalProperties": false,
+        "properties": {
+          "disk": {
+            "description": "The data disk the file is on, by its name in the pool, such as disk1",
+            "type": "string"
+          },
+          "path": {
+            "description": "Where the file is on that disk, from the disk's top",
+            "type": "string"
+          }
+        },
+        "required": [
+          "disk",
+          "path"
+        ],
+        "type": "object"
+      },
+      "SnapraidFiles": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "description": "How many there are in all",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "files": {
+            "description": "The files, the first 100 of them",
+            "items": {
+              "$ref": "#/components/schemas/SnapraidFile"
+            },
+            "maxItems": 100,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "type": "object"
+      },
+      "SnapraidRepair": {
+        "additionalProperties": false,
+        "properties": {
+          "failed": {
+            "description": "What went wrong, when it couldn't come to its end",
+            "type": "string"
+          },
+          "finished": {
+            "description": "When it ended",
+            "format": "date-time",
+            "type": "string"
+          },
+          "fixed": {
+            "description": "How many blocks it rewrote from parity, of files or of the parity itself",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "left": {
+            "description": "How many blocks the check after it still found damaged",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "recovered": {
+            "$ref": "#/components/schemas/SnapraidFiles",
+            "description": "The files it repaired"
+          },
+          "stopped": {
+            "description": "Whether it was told to stop before its end, as when the server shuts down",
+            "type": "boolean"
+          },
+          "unrecoverable": {
+            "$ref": "#/components/schemas/SnapraidFiles",
+            "description": "The files whose damaged blocks the parity couldn't give back, which it renamed with .unrecoverable added to their names"
+          }
+        },
+        "required": [
+          "finished",
+          "fixed",
+          "recovered",
+          "unrecoverable",
+          "left"
+        ],
+        "type": "object"
+      },
       "Snapshot": {
         "additionalProperties": false,
         "properties": {
@@ -66926,6 +67060,19 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "StorageRepairOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "description": "The job that follows the repair and reports what it repaired and what it couldn't",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job"
+        ],
         "type": "object"
       },
       "StorageReplaceDiskInput": {
@@ -171720,6 +171867,93 @@
         "x-racksail-risk": "high"
       }
     },
+    "/api/v1/storage/pools/{id}/actions/repair": {
+      "post": {
+        "description": "Rewrites the blocks a parity pool's sync or scrub found damaged from its parity, then checks them again, in the background. Only files that didn't change since the last sync are repaired. A file whose blocks the parity can't give back is renamed with .unrecoverable added to its name, so restore it from a backup. A job follows the repair and reports what it repaired and what it couldn't. Every disk of the pool must be in the server. It runs as a job: the answer is 202 with the change set, whose job reports progress.",
+        "operationId": "repairStoragePool",
+        "parameters": [
+          {
+            "description": "The pool's ID, which starts with pool_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job carries out the action"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Rewrite the blocks a parity pool found damaged from its parity",
+        "tags": [
+          "Storage"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "storage.pool",
+        "x-racksail-long": true,
+        "x-racksail-operation": "repair",
+        "x-racksail-output": {
+          "$ref": "#/components/schemas/StorageRepairOutput"
+        },
+        "x-racksail-permission": "storage.pool.repair",
+        "x-racksail-risk": "medium"
+      }
+    },
     "/api/v1/storage/pools/{id}/actions/replace_disk": {
       "post": {
         "description": "Puts a new disk in the place of one that fails or is gone and rebuilds what it held from the pool's redundancy: Btrfs adds the new disk and moves the old one's data onto the pool's disks, the old disk leaving the pool's settings once it is empty, ZFS resilvers onto it, an mdadm array copies onto it, and a parity pool rebuilds a data disk's files from its parity. A job follows the rebuild. It runs as a job: the answer is 202 with the change set, whose job reports progress.",
@@ -171903,7 +172137,7 @@
     },
     "/api/v1/storage/pools/{id}/actions/scrub": {
       "post": {
-        "description": "Reads the pool's data back and checks it against its checksums or parity, repairing what it can, in the background. Pools are scrubbed on schedule too. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
+        "description": "Reads the pool's data back and checks it, in the background: a Btrfs or ZFS pool against its checksums, repairing what it can from its other copies, an mdadm array its disks against each other, and a parity pool part of its data against its parity. A parity pool's scrub repairs nothing: it marks the blocks it finds damaged, which the pool's page lists with the files they belong to, for you to repair. Pools are scrubbed on schedule too. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
         "operationId": "scrubStoragePool",
         "parameters": [
           {

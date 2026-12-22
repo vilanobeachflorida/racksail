@@ -324,9 +324,9 @@ var EnsurePoolScrub = Register(Def[PoolScrubInput, Result]{
 // PoolTaskInput starts one of a pool's long tasks.
 type PoolTaskInput struct {
 	Pool string `json:"pool" doc:"The pool's name"`
-	// Task is balance or remove, for a Btrfs pool, or fix, for a parity
-	// pool.
-	Task string `json:"task" enum:"balance,remove,fix" doc:"balance converts a Btrfs pool's profiles, remove moves the data off one of its disks and takes it out, fix rebuilds a parity pool's disk from its parity"`
+	// Task is balance or remove, for a Btrfs pool, or fix or repair, for a
+	// parity pool.
+	Task string `json:"task" enum:"balance,remove,fix,repair" doc:"balance converts a Btrfs pool's profiles, remove moves the data off one of its disks and takes it out, fix rebuilds a parity pool's disk from its parity, repair rewrites the blocks of a parity pool's files that a sync or a scrub found damaged from its parity"`
 	// Profiles are what a balance converts the pool to, and what a removal
 	// converts back what the pool wrote with fewer copies while it ran
 	// without a disk.
@@ -340,7 +340,7 @@ type PoolTaskInput struct {
 
 func (in PoolTaskInput) task() system.PoolTask {
 	t := system.PoolTask{Pool: in.Pool, Kind: in.Task, Profiles: in.Profiles, Before: in.Before, Disk: in.Disk, Device: in.Device, Type: system.PoolBtrfs}
-	if in.Task == "fix" {
+	if in.Task == "fix" || in.Task == "repair" {
 		t.Type = system.PoolParity
 	}
 	return t
@@ -376,14 +376,36 @@ func fixTask(ctx context.Context, env *Env, t system.PoolTask) (system.PoolTask,
 	return t, nil
 }
 
+// repairTask gives a repair the disks it binds to, from the pool's
+// configuration. Every one of them must be mounted: SnapRAID would take
+// the files of one that isn't for lost, and write what it repairs of them
+// where nothing keeps it.
+func repairTask(ctx context.Context, env *Env, t system.PoolTask) (system.PoolTask, error) {
+	_, mounted, missing, err := parityMounts(ctx, env, t.Pool)
+	if errors.Is(err, system.ErrNotFound) {
+		return t, ErrNotFound.New("op", "StartPoolTask", "reason", "the pool "+t.Pool+" has no parity")
+	}
+	if err != nil {
+		return t, err
+	}
+	if len(missing) > 0 {
+		return t, ErrConflict.New("op", "StartPoolTask", "reason", "a repair needs every disk of the pool "+t.Pool+", and "+strings.Join(missing, ", ")+" isn't mounted")
+	}
+	t.Mounts = mounted
+	return t, nil
+}
+
 // StartPoolTask starts a Btrfs pool's balance or the removal of one of its
-// disks, or the rebuild of a parity pool's disk, in the background.
+// disks, or the rebuild of a parity pool's disk or the repair of its
+// damaged blocks, in the background.
 var StartPoolTask = Register(Def[PoolTaskInput, Result]{
 	Name:    "StartPoolTask",
-	Summary: "Start a pool's balance, disk removal or rebuild",
+	Summary: "Start a pool's balance, disk removal, rebuild or repair",
 	Description: "Writes the service of a long task, converting a Btrfs pool to other profiles, moving the data off one of its disks and taking it out, " +
-		"or rebuilding a parity pool's disk from its parity, and starts it in the background. A task that runs already is left to finish. " +
-		"The change that puts the disk in the pool holds the pool's syncs and scrubs with HoldForRebuild first, until the sync after the rebuild lifts that.",
+		"rebuilding a parity pool's disk from its parity, or repairing the blocks of a parity pool's files that a sync or a scrub found damaged, " +
+		"and starts it in the background. A task that runs already is left to finish. " +
+		"The change that puts the disk in the pool holds the pool's syncs and scrubs with HoldForRebuild first, until the sync after the rebuild lifts that. " +
+		"A repair needs every disk of the pool mounted; what the last one noted of how it went goes as the next starts, which notes that anew when it ends.",
 	Effects: func(in PoolTaskInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectService, Action: "start", Target: system.PoolTaskUnit(in.Pool, in.Task, in.Disk)}}
 	},
@@ -395,7 +417,9 @@ var StartPoolTask = Register(Def[PoolTaskInput, Result]{
 		} else if st.Active() || st.ActiveState == "activating" {
 			return Unchanged(), nil
 		}
-		if t.Kind == "fix" {
+		var effects []system.Effect
+		switch t.Kind {
+		case "fix":
 			fix, err := fixTask(ctx, env, t)
 			switch {
 			case err != nil && env.Check && (errors.Is(err, ErrNotFound) || errors.Is(err, ErrConflict)):
@@ -408,16 +432,38 @@ var StartPoolTask = Register(Def[PoolTaskInput, Result]{
 			}
 			t = fix
 			t.Program = system.FindRacksail(ctx, env.System.Files)
+		case "repair":
+			repair, err := repairTask(ctx, env, t)
+			if err != nil {
+				return Result{}, err
+			}
+			t = repair
+			t.Program = system.FindRacksail(ctx, env.System.Files)
+			// The note of the last repair goes, so whoever follows this
+			// one knows it ended once the note is back.
+			note := system.SnapraidNotesDir(t.Pool) + "/" + system.SnapraidRepairNote
+			files := env.System.Files.Beneath(system.ParityStateDir)
+			if _, err := files.Stat(ctx, note); err == nil {
+				effects = append(effects, system.Effect{Type: system.EffectFile, Action: "delete", Target: note})
+			}
+			if !env.Check {
+				if err := makeParityNotes(ctx, env, t.Pool); err != nil {
+					return Result{}, err
+				}
+				if err := files.Remove(ctx, note); err != nil && !errors.Is(err, system.ErrNotFound) {
+					return Result{}, err
+				}
+			}
 		}
 		_, content, err := t.Unit()
 		if err != nil {
 			return Result{}, err
 		}
-		effects, err := writeAgentUnits(ctx, env, map[string][]byte{name: content})
+		written, err := writeAgentUnits(ctx, env, map[string][]byte{name: content})
 		if err != nil {
 			return Result{}, err
 		}
-		effects = append(effects, system.Effect{Type: system.EffectService, Action: "start", Target: name})
+		effects = append(append(effects, written...), system.Effect{Type: system.EffectService, Action: "start", Target: name})
 		if env.Check {
 			return Changed(effects...), nil
 		}
@@ -430,7 +476,7 @@ var StartPoolTask = Register(Def[PoolTaskInput, Result]{
 func poolUnits(ctx context.Context, env *Env, pool string) ([]string, error) {
 	names := []string{
 		system.ScrubTimerUnit(pool), system.PoolTaskUnit(pool, "scrub", ""), system.PoolTaskUnit(pool, "balance", ""), system.PoolTaskUnit(pool, "remove", ""),
-		system.MoverUnitName(pool, "timer"), system.MoverUnitName(pool, "service"),
+		system.PoolTaskUnit(pool, "repair", ""), system.MoverUnitName(pool, "timer"), system.MoverUnitName(pool, "service"),
 	}
 	names = append(names, parityTimers(pool)...)
 	names = append(names, system.SnapraidUnitName(pool, "sync", "service"), system.SnapraidUnitName(pool, "scrub", "service"))
@@ -447,12 +493,13 @@ func poolUnits(ctx context.Context, env *Env, pool string) ([]string, error) {
 }
 
 // RemovePoolServices removes every service, timer and configuration the
-// agent rendered for a pool: its scrub, balance, parity, rebuilds and mover.
+// agent rendered for a pool: its scrub, balance, parity, rebuilds, repairs
+// and mover.
 var RemovePoolServices = Register(Def[PoolNameInput, Result]{
 	Name:    "RemovePoolServices",
 	Summary: "Remove a pool's services",
-	Description: "Stops and removes the services and timers that scrub, balance, sync and rebuild a pool and move its cache, and its SnapRAID configuration. " +
-		"What is on its disks stays.",
+	Description: "Stops and removes the services and timers that scrub, balance, sync, rebuild and repair a pool and move its cache, its SnapRAID configuration " +
+		"and what its runs noted. What is on its disks stays.",
 	Effects: func(in PoolNameInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectService, Action: "remove", Target: "racksail-*-" + in.Pool + "*"}}
 	},
@@ -475,6 +522,11 @@ var RemovePoolServices = Register(Def[PoolNameInput, Result]{
 			return Result{}, err
 		}
 		effects = append(effects, dropped...)
+		notes, err := forgetParityNotes(ctx, env, in.Pool)
+		if err != nil {
+			return Result{}, err
+		}
+		effects = append(effects, notes...)
 		if len(effects) == 0 {
 			return Unchanged(), nil
 		}

@@ -731,7 +731,13 @@ func (s ParitySchedule) Units() (map[string][]byte, error) {
 			command = strings.Join(append([]string{s.Program, "parity-run", "--lock", s.Pool, "--"}, r.args...), " ")
 			env, read = parityRunEnv, append(read, ParityStateDir)
 		}
-		out[SnapraidUnitName(s.Pool, r.run, "service")] = append(confinedService(r.title, s.Mounts, nil, read, command), env...)
+		service := append(confinedService(r.title, s.Mounts, nil, read, command), env...)
+		if s.Program != "" {
+			// What a run marks bad, parity-run checks for the files
+			// that hold it, and notes them for the agent.
+			service = append(service, snapraidNotesBinding(s.Pool)...)
+		}
+		out[SnapraidUnitName(s.Pool, r.run, "service")] = service
 		var timer bytes.Buffer
 		fmt.Fprintf(&timer, "[Unit]\nDescription=%s on schedule\n\n[Timer]\nOnCalendar=%s\nRandomizedDelaySec=10min\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n",
 			r.title, r.sch.OnCalendar())
@@ -964,11 +970,12 @@ const (
 )
 
 // PoolTask is one of a pool's long jobs, run by a oneshot service that a
-// timer or a person starts: a scrub, a Btrfs balance or device removal, or
-// rebuilding a parity pool's data disk from its parity.
+// timer or a person starts: a scrub, a Btrfs balance or device removal,
+// rebuilding a parity pool's data disk from its parity, or repairing the
+// blocks of a parity pool's files a sync or a scrub found damaged.
 type PoolTask struct {
 	Pool string
-	// Kind is scrub, balance, remove or fix.
+	// Kind is scrub, balance, remove, fix or repair.
 	Kind string
 	// Type is the pool's: btrfs, mdadm, zfs or parity.
 	Type string
@@ -991,10 +998,10 @@ type PoolTask struct {
 	// Device is the device a removal takes out of a Btrfs pool, by its
 	// link under /dev/disk, or missing for the devices that are gone.
 	Device string
-	// Mounts are the mount points of the parity pool's disks a fix binds
-	// to and writes, those mounted as it starts, and Missing those of its
-	// disks that aren't there, which it finds empty: SnapRAID rebuilds
-	// without them.
+	// Mounts are the mount points of the parity pool's disks a fix or a
+	// repair binds to and writes, those mounted as it starts, and Missing
+	// those of its disks that aren't there, which a fix finds empty:
+	// SnapRAID rebuilds without them. A repair needs every disk.
 	Mounts  []string
 	Missing []string
 }
@@ -1018,8 +1025,11 @@ func convertArgs(p BtrfsProfiles) ([]string, error) {
 
 // PoolTaskUnit names the service of a pool's task.
 func PoolTaskUnit(pool, kind, disk string) string {
-	if kind == "fix" {
+	switch kind {
+	case "fix":
 		return "racksail-snapraid-" + pool + "-fix-" + disk + ".service"
+	case "repair":
+		return "racksail-snapraid-" + pool + "-repair.service"
 	}
 	return "racksail-" + kind + "-" + pool + ".service"
 }
@@ -1095,6 +1105,17 @@ func (t PoolTask) commands() (taskCommands, error) {
 		if t.Program != "" {
 			args = []string{t.Program, "parity-run", "--lock", t.Pool, "--", "fix", "-d", t.Disk}
 		}
+	case t.Kind == "repair" && t.Type == PoolParity:
+		if t.Program != "" && !slices.Contains(RacksailBinaries, t.Program) {
+			return taskCommands{}, fmt.Errorf("the racksail executable %q: %w", t.Program, ErrInvalid)
+		}
+		title = "Repair the damaged files of the pool " + t.Pool + " from its parity"
+		// SnapRAID's own runs fix, then check again; parity-run checks
+		// what is left too, and notes what it found for the agent.
+		args, post = []string{snapraidCommand(t.Pool, snapraidFixBad...)}, []string{snapraidCommand(t.Pool, snapraidRescrub...)}
+		if t.Program != "" {
+			args, post = []string{t.Program, "parity-run", "--lock", t.Pool, "--", "repair"}, nil
+		}
 	default:
 		return taskCommands{}, fmt.Errorf("a %s pool has no %s task: %w", t.Type, t.Kind, ErrInvalid)
 	}
@@ -1123,9 +1144,22 @@ func (t PoolTask) Unit() (string, []byte, error) {
 				return "", nil, fmt.Errorf("mount point %q is both there and missing: %w", m, ErrInvalid)
 			}
 		}
-		unit := confinedService(cmd.title, t.Mounts, t.Missing, []string{SnapraidConfigPath(t.Pool)}, strings.Join(cmd.args, " "))
+		exec, read := []string{strings.Join(cmd.args, " ")}, []string{SnapraidConfigPath(t.Pool)}
+		if len(cmd.post) > 0 {
+			exec = append(exec, strings.Join(cmd.post, " "))
+		}
+		repair := t.Kind == "repair" && t.Program != ""
+		if repair {
+			// parity-run doesn't repair while one of the pool's disks is
+			// rebuilt, as ParityStateDir notes.
+			read = append(read, ParityStateDir)
+		}
+		unit := confinedService(cmd.title, t.Mounts, t.Missing, read, exec...)
 		if t.Program != "" {
 			unit = append(unit, parityRunEnv...)
+		}
+		if repair {
+			unit = append(unit, snapraidNotesBinding(t.Pool)...)
 		}
 		return name, unit, nil
 	}

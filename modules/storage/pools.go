@@ -947,6 +947,12 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 	}
 	if p := state.Parity; p != nil {
 		r := *p
+		if prev := st.Parity; prev != nil && (r.Sync == "running" || r.Scrub == "running" || r.Repair == "running") {
+			// SnapRAID isn't asked while one of the pool's runs holds its
+			// lock, so the damaged blocks it last counted stay counted
+			// until the run ends.
+			r.Errors = prev.Errors
+		}
 		st.Parity = &r
 		if (r.Synced || r.Built) && r.Sync != "running" {
 			st.ParityBuilt = true
@@ -1184,7 +1190,7 @@ var poolProblems = map[string]string{
 	"sync_failed":      "The last parity sync failed.",
 	"parity_full":      "The parity disks have no room for the parity of all the files, so the last sync failed. Sparse files, such as virtual machines' disk images, count at their full size, and many small files take more parity than they hold. Use larger parity disks, move files off the fullest data disk, or name the folders of files that change all the time, such as disk images, in Left out of parity under Advanced in the pool's settings.",
 	"rebuild_waiting":  "A disk's rebuild from parity hasn't finished and isn't running. Until it has finished, the pool's parity isn't brought up to date. If its job failed, retry it from the job's page.",
-	"parity_errors":    "The parity found errors in the data.",
+	"parity_errors":    "SnapRAID found damaged blocks. The pool's page lists the files they belong to, and Repair damaged files there rewrites them from parity.",
 	"scrub_errors":     "The last scrub found errors.",
 	"scrub_failed":     "The last scrub failed.",
 	"balance_failed":   "The last change of the pool's layout failed, so part of its data keeps the old one.",
@@ -1269,6 +1275,8 @@ func (r *poolReconciler) PlanAction(ctx context.Context, req reconcile.ActionReq
 			return reconcile.ActionPlan{}, ErrBusy.New("pool", s.Name, "reason", "a disk is being rebuilt from parity, and its parity is brought up to date once it is")
 		}
 		return steps(agent.StartPoolRun.Titled("Sync the parity of "+s.Name, agent.PoolRunInput{Pool: s.Name, Run: "sync", Parity: true}))
+	case "repair":
+		return planRepair(obj, ms, rebuilding)
 	case "run_mover":
 		if s.Cache == nil && len(obj.Status.Draining) == 0 {
 			return reconcile.ActionPlan{}, notFor("the pool has no cache")
@@ -1312,6 +1320,50 @@ func (r *poolReconciler) PlanAction(ctx context.Context, req reconcile.ActionReq
 		return withSpec(s)
 	}
 	return reconcile.ActionPlan{}, notFor("there is no action " + req.Action)
+}
+
+// planRepair plans the repair of the blocks a parity pool's sync or scrub
+// found damaged, which a job then follows. SnapRAID needs every disk for
+// it, and parity that was built; while a disk is rebuilt, the repair waits
+// as the pool's syncs do.
+func planRepair(obj *store.Object[PoolSpec, PoolStatus], ms []member, rebuilding bool) (reconcile.ActionPlan, error) {
+	s, p := obj.Spec, obj.Status.Parity
+	switch {
+	case s.Type != TypeParity || !slices.ContainsFunc(ms, func(m member) bool { return m.Role == RoleParity }):
+		return reconcile.ActionPlan{}, ErrNotForType.New("type", s.Type, "reason", "only a parity pool with parity disks repairs damaged blocks from its parity")
+	case s.ReadOnly:
+		return reconcile.ActionPlan{}, ErrPoolReadOnly.New("pool", s.Name)
+	case rebuilding:
+		return reconcile.ActionPlan{}, ErrBusy.New("pool", s.Name, "reason", "a disk is being rebuilt from parity, and damaged blocks are repaired once it is")
+	case p != nil && p.Repair == "running":
+		return reconcile.ActionPlan{}, ErrBusy.New("pool", s.Name, "reason", "a repair runs already")
+	case !obj.Status.ParityBuilt:
+		return reconcile.ActionPlan{}, ErrBusy.New("pool", s.Name, "reason", "its parity isn't built yet, and only built parity repairs anything")
+	}
+	if i := slices.IndexFunc(ms, func(m member) bool { return m.Device == "" }); i >= 0 {
+		return reconcile.ActionPlan{}, ErrBusy.New("pool", s.Name, "reason", "the disk "+ms[i].Serial+" isn't in the server, and a repair needs every disk. Replace it first, which rebuilds its files from parity")
+	}
+	if p == nil || p.Errors == 0 {
+		return reconcile.ActionPlan{}, ErrNoDamage.New("pool", s.Name)
+	}
+	if renamedSinceSync(p) {
+		return reconcile.ActionPlan{}, ErrSyncFirst.New("pool", s.Name)
+	}
+	return steps(agent.StartPoolTask.Titled("Repair the damaged files of "+s.Name+" from its parity", agent.PoolTaskInput{Pool: s.Name, Task: "repair"}))
+}
+
+// renamedSinceSync reports whether the last repair renamed files it
+// couldn't repair, and nothing found damage since. Their blocks stay marked
+// until a sync takes the files for deleted, and a repair before then can
+// give back no more of them: SnapRAID's fix may only make them again from
+// parity under their own names, and rename them over the files it renamed
+// before.
+func renamedSinceSync(p *agent.ParityReport) bool {
+	r := p.Repaired
+	if r == nil || r.Stopped || r.Failed != "" || r.Unrecoverable.Count == 0 {
+		return false
+	}
+	return p.Damaged == nil || !p.Damaged.Checked.After(r.Finished)
 }
 
 func steps(s ...agent.Step) (reconcile.ActionPlan, error) {
@@ -1819,6 +1871,12 @@ func (r *poolReconciler) ApplyAction(ctx context.Context, req reconcile.ActionRe
 			return nil, err
 		}
 		return ReplaceOutput{Job: job}, nil
+	case "repair":
+		job, err := r.m.startRepairJob(ctx, obj)
+		if err != nil {
+			return nil, err
+		}
+		return RepairOutput{Job: job}, nil
 	case "remove_disk":
 		var in RemoveDiskInput
 		if err := decodeInput(req.Input, &in); err != nil {

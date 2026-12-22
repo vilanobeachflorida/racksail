@@ -11,6 +11,7 @@ import {
   ScanSearch,
   Trash2,
   Truck,
+  Wrench,
 } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { useIntl } from "react-intl";
@@ -338,8 +339,162 @@ function BalanceForm({
   );
 }
 
+type Parity = NonNullable<PoolStatus["parity"]>;
+type Repaired = NonNullable<Parity["repaired"]>;
+type SnapraidFiles = Repaired["unrecoverable"];
+
+/** Files SnapRAID named, each with the disk it is on, and how many more there are. */
+function SnapraidFileList({ files, suffix = "" }: { files: SnapraidFiles; suffix?: string }) {
+  const intl = useIntl();
+  const listed = files.files ?? [];
+  const more = files.count - listed.length;
+  return (
+    <>
+      <ul className="flex flex-col gap-1 text-sm">
+        {listed.map((file) => (
+          <li key={`${file.disk}/${file.path}`} className="flex flex-wrap items-baseline gap-x-2">
+            <span className="break-all font-mono">
+              {file.path}
+              {suffix}
+            </span>
+            <span className="text-muted-foreground text-xs">{file.disk}</span>
+          </li>
+        ))}
+      </ul>
+      {more > 0 ? (
+        <p className="text-muted-foreground text-xs">
+          {intl.formatMessage(m("storage.pool.damagedMore"), { count: more })}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Whether the last repair renamed files it couldn't repair and nothing
+ * found damage since, so the server holds a repair back until a sync takes
+ * those files for deleted.
+ */
+function renamedSinceSync(parity: Parity): boolean {
+  const r = parity.repaired;
+  if (!r || r.stopped || r.failed || r.unrecoverable.count === 0) {
+    return false;
+  }
+  return (
+    !parity.damaged || new Date(parity.damaged.checked).getTime() <= new Date(r.finished).getTime()
+  );
+}
+
+/**
+ * The blocks a parity pool's sync or scrub found damaged, by the files
+ * that hold them, and the repair that rewrites them from parity: while it
+ * runs, and how the last one went.
+ */
+function ParityDamage({ parity, onRepair }: { parity: Parity; onRepair?: () => void }) {
+  const intl = useIntl();
+  const f = useFormat();
+  const running = parity.repair === "running";
+  const damaged = parity.damaged;
+  const repaired = parity.repaired;
+  const syncFirst = renamedSinceSync(parity);
+  let found: string | null = null;
+  if (parity.errors > 0 && syncFirst) {
+    found = intl.formatMessage(m("storage.pool.damagedAfterRepair"), { count: parity.errors });
+  } else if (parity.errors > 0 && !damaged) {
+    found = intl.formatMessage(m("storage.pool.damagedUnknown"), { count: parity.errors });
+  } else if (parity.errors > 0 && damaged) {
+    const when = f.relative(new Date(damaged.checked));
+    found =
+      damaged.files.count > 0
+        ? intl.formatMessage(m("storage.pool.damagedFiles"), { count: damaged.files.count, when })
+        : intl.formatMessage(m("storage.pool.damagedNoFiles"), { count: parity.errors, when });
+  }
+  return (
+    <>
+      {running || found ? (
+        <section className="flex flex-col gap-2 border-border border-t pt-3">
+          <h3 className="font-medium text-sm">{intl.formatMessage(m("storage.pool.damaged"))}</h3>
+          {running ? (
+            <p className="text-sm">{intl.formatMessage(m("storage.pool.repairRunning"))}</p>
+          ) : (
+            <>
+              <p className="text-sm">{found}</p>
+              {damaged && damaged.files.count > 0 ? (
+                <SnapraidFileList files={damaged.files} />
+              ) : null}
+              {onRepair && !syncFirst ? (
+                <div>
+                  <Button size="sm" variant="outline" onClick={onRepair}>
+                    <Wrench aria-hidden="true" />
+                    {intl.formatMessage(m("storage.pool.repairNow"))}
+                  </Button>
+                </div>
+              ) : null}
+            </>
+          )}
+        </section>
+      ) : null}
+      {repaired && !running ? <LastRepair repaired={repaired} /> : null}
+    </>
+  );
+}
+
+/** How a parity pool's last repair went, with the files it couldn't give back. */
+function LastRepair({ repaired }: { repaired: Repaired }) {
+  const intl = useIntl();
+  const f = useFormat();
+  const when = f.relative(new Date(repaired.finished));
+  const lost = repaired.unrecoverable.count;
+  let outcome: string;
+  if (repaired.failed) {
+    outcome = intl.formatMessage(m("storage.pool.repairedFailed"), {
+      when,
+      reason: repaired.failed,
+    });
+  } else if (repaired.stopped) {
+    outcome = intl.formatMessage(m("storage.pool.repairedStopped"), { when });
+  } else {
+    outcome = intl.formatMessage(m("storage.pool.repairedSummary"), {
+      when,
+      files: repaired.recovered.count,
+      blocks: repaired.fixed,
+    });
+  }
+  return (
+    <section className="flex flex-col gap-2 border-border border-t pt-3">
+      <h3 className="font-medium text-sm">{intl.formatMessage(m("storage.pool.lastRepair"))}</h3>
+      <p className="text-sm">
+        {outcome}
+        {repaired.left > 0 && !repaired.failed && !repaired.stopped
+          ? ` ${intl.formatMessage(m("storage.pool.repairedLeft"), { count: repaired.left })}`
+          : null}
+      </p>
+      {lost > 0 ? (
+        <Alert
+          tone="warning"
+          title={intl.formatMessage(m("storage.pool.repairedLostTitle"), { count: lost })}
+        >
+          <div className="flex flex-col gap-2">
+            <p>{intl.formatMessage(m("storage.pool.repairedLost"), { count: lost })}</p>
+            <SnapraidFileList files={repaired.unrecoverable} suffix=".unrecoverable" />
+          </div>
+        </Alert>
+      ) : null}
+    </section>
+  );
+}
+
 /** The pool's scrub, and a parity pool's parity. */
-function ScrubCard({ status, type }: { status: PoolStatus | undefined; type: PoolSpec["type"] }) {
+function ScrubCard({
+  status,
+  type,
+  onRepair,
+}: {
+  status: PoolStatus | undefined;
+  type: PoolSpec["type"];
+  /** Starts a repair of the damaged blocks, for whoever may. */
+  onRepair?: () => void;
+}) {
   const intl = useIntl();
   const f = useFormat();
   const scrub = status?.scrub;
@@ -392,6 +547,9 @@ function ScrubCard({ status, type }: { status: PoolStatus | undefined; type: Poo
               {f.number(parity.errors)}
             </Fact>
           </Facts>
+        ) : null}
+        {type === "parity" && parity ? (
+          <ParityDamage parity={parity} {...(onRepair ? { onRepair } : {})} />
         ) : null}
       </CardContent>
     </Card>
@@ -557,6 +715,15 @@ function PoolDetail() {
         />
       ),
     });
+  // A parity pool's repair runs as a job, which the dialog follows to what
+  // it repaired and what it couldn't.
+  const repair = () =>
+    change.launch({
+      title: intl.formatMessage(m("storage.pool.repairTitle"), { pool: name }),
+      description: intl.formatMessage(m("storage.pool.repairHelp")),
+      send: act("repair"),
+      keep: true,
+    });
   const makeWritable = () =>
     change.launch({
       title: intl.formatMessage(m("storage.pool.writableTitle"), { pool: name }),
@@ -628,7 +795,11 @@ function PoolDetail() {
                   simple(
                     "scrub",
                     intl.formatMessage(m("storage.pool.scrubTitle"), { pool: name }),
-                    intl.formatMessage(m("storage.pool.scrubHelp")),
+                    intl.formatMessage(
+                      spec.type === "parity"
+                        ? m("storage.pool.scrubHelpParity")
+                        : m("storage.pool.scrubHelp"),
+                    ),
                   )
                 }
               >
@@ -770,7 +941,11 @@ function PoolDetail() {
             ) : null}
           </CardContent>
         </Card>
-        <ScrubCard status={s} type={spec.type} />
+        <ScrubCard
+          status={s}
+          type={spec.type}
+          {...(canAct && !spec.readOnly && hasParity ? { onRepair: repair } : {})}
+        />
       </div>
       <Section
         title={intl.formatMessage(m("storage.pool.disks"))}

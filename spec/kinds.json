@@ -46088,7 +46088,7 @@
           "name": "scrub",
           "title": "Scrub now",
           "summary": "Check the pool's data now",
-          "description": "Reads the pool's data back and checks it against its checksums or parity, repairing what it can, in the background. Pools are scrubbed on schedule too.",
+          "description": "Reads the pool's data back and checks it, in the background: a Btrfs or ZFS pool against its checksums, repairing what it can from its other copies, an mdadm array its disks against each other, and a parity pool part of its data against its parity. A parity pool's scrub repairs nothing: it marks the blocks it finds damaged, which the pool's page lists with the files they belong to, for you to repair. Pools are scrubbed on schedule too.",
           "risk": "low",
           "event": "storage.pool.scrubbed"
         },
@@ -46099,6 +46099,15 @@
           "description": "Updates a parity pool's parity to cover the files written since the last sync, in the background. It runs on schedule too.",
           "risk": "low",
           "event": "storage.pool.synced"
+        },
+        {
+          "name": "repair",
+          "title": "Repair damaged files",
+          "summary": "Rewrite the blocks a parity pool found damaged from its parity",
+          "description": "Rewrites the blocks a parity pool's sync or scrub found damaged from its parity, then checks them again, in the background. Only files that didn't change since the last sync are repaired. A file whose blocks the parity can't give back is renamed with .unrecoverable added to its name, so restore it from a backup. A job follows the repair and reports what it repaired and what it couldn't. Every disk of the pool must be in the server.",
+          "risk": "medium",
+          "event": "storage.pool.repair_started",
+          "long": true
         },
         {
           "name": "run_mover",
@@ -46183,6 +46192,7 @@
         "storage.pool.drifted",
         "storage.pool.scrubbed",
         "storage.pool.synced",
+        "storage.pool.repair_started",
         "storage.pool.mover_ran",
         "storage.pool.balanced",
         "storage.pool.disk_added",
@@ -46617,6 +46627,10 @@
                 "description": "Whether the parity was worked out in full, but for files that changed while it was",
                 "type": "boolean"
               },
+              "damaged": {
+                "$ref": "#/$defs/SnapraidDamage",
+                "description": "Which files hold the blocks a sync or a scrub found damaged, as the latest check of those blocks found"
+              },
               "errors": {
                 "description": "What SnapRAID found wrong",
                 "format": "int64",
@@ -46640,6 +46654,20 @@
                   "array",
                   "null"
                 ]
+              },
+              "repair": {
+                "description": "Whether a repair of damaged blocks runs, or the last one failed",
+                "enum": [
+                  "idle",
+                  "running",
+                  "failed",
+                  "missing"
+                ],
+                "type": "string"
+              },
+              "repaired": {
+                "$ref": "#/$defs/SnapraidRepair",
+                "description": "How the last repair of damaged blocks went"
               },
               "scrub": {
                 "description": "Whether a scrub runs, or the last one failed",
@@ -46679,6 +46707,122 @@
               "built",
               "scrubbedPercent",
               "oldestScrubDays"
+            ],
+            "type": "object"
+          },
+          "SnapraidDamage": {
+            "additionalProperties": false,
+            "properties": {
+              "blocks": {
+                "description": "How many damaged blocks the check found in the files",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "checked": {
+                "description": "When the blocks marked bad were checked",
+                "format": "date-time",
+                "type": "string"
+              },
+              "files": {
+                "$ref": "#/$defs/SnapraidFiles",
+                "description": "The files that hold damaged blocks"
+              }
+            },
+            "required": [
+              "checked",
+              "blocks",
+              "files"
+            ],
+            "type": "object"
+          },
+          "SnapraidFile": {
+            "additionalProperties": false,
+            "properties": {
+              "disk": {
+                "description": "The data disk the file is on, by its name in the pool, such as disk1",
+                "type": "string"
+              },
+              "path": {
+                "description": "Where the file is on that disk, from the disk's top",
+                "type": "string"
+              }
+            },
+            "required": [
+              "disk",
+              "path"
+            ],
+            "type": "object"
+          },
+          "SnapraidFiles": {
+            "additionalProperties": false,
+            "properties": {
+              "count": {
+                "description": "How many there are in all",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "files": {
+                "description": "The files, the first 100 of them",
+                "items": {
+                  "$ref": "#/$defs/SnapraidFile"
+                },
+                "maxItems": 100,
+                "type": [
+                  "array",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "count"
+            ],
+            "type": "object"
+          },
+          "SnapraidRepair": {
+            "additionalProperties": false,
+            "properties": {
+              "failed": {
+                "description": "What went wrong, when it couldn't come to its end",
+                "type": "string"
+              },
+              "finished": {
+                "description": "When it ended",
+                "format": "date-time",
+                "type": "string"
+              },
+              "fixed": {
+                "description": "How many blocks it rewrote from parity, of files or of the parity itself",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "left": {
+                "description": "How many blocks the check after it still found damaged",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "recovered": {
+                "$ref": "#/$defs/SnapraidFiles",
+                "description": "The files it repaired"
+              },
+              "stopped": {
+                "description": "Whether it was told to stop before its end, as when the server shuts down",
+                "type": "boolean"
+              },
+              "unrecoverable": {
+                "$ref": "#/$defs/SnapraidFiles",
+                "description": "The files whose damaged blocks the parity couldn't give back, which it renamed with .unrecoverable added to their names"
+              }
+            },
+            "required": [
+              "finished",
+              "fixed",
+              "recovered",
+              "unrecoverable",
+              "left"
             ],
             "type": "object"
           },
@@ -47148,6 +47292,20 @@
               "type": "string"
             }
           },
+          "type": "object"
+        },
+        "repair": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "job": {
+              "description": "The job that follows the repair and reports what it repaired and what it couldn't",
+              "type": "string"
+            }
+          },
+          "required": [
+            "job"
+          ],
           "type": "object"
         },
         "replace_disk": {

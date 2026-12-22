@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -26,6 +27,7 @@ const (
 	JobBurnIn  = "storage.burn_in"
 	JobReplace = "storage.replace"
 	JobRemove  = "storage.remove"
+	JobRepair  = "storage.repair"
 )
 
 // pollEvery is how often the jobs look at what they follow.
@@ -59,6 +61,8 @@ func (m *Module) handleJobs(svc *modules.Services) error {
 		{Name: JobReplace, Timeout: 14 * 24 * time.Hour, Resume: true, Run: m.runReplace},
 		// Moving a disk's data onto the others takes as long as reading it.
 		{Name: JobRemove, Timeout: 14 * 24 * time.Hour, Resume: true, Run: m.runRemove},
+		// A repair reads the damaged files whole, on every disk, twice.
+		{Name: JobRepair, Timeout: 7 * 24 * time.Hour, Resume: true, Run: m.runRepair},
 	}
 	for _, t := range types {
 		if err := svc.Jobs.Handle(t); err != nil {
@@ -890,4 +894,220 @@ func (m *Module) publishRebuild(ctx context.Context, args replaceArgs, job store
 	if err := svc.Events.Publish(ctx, e); err != nil && svc.Log != nil {
 		svc.Log.Warn("publishing a rebuild", "pool", args.Pool, "error", err)
 	}
+}
+
+// repairArgs are a repair job's.
+type repairArgs struct {
+	Pool store.ID `json:"pool"`
+}
+
+func (m *Module) startRepairJob(ctx context.Context, obj *store.Object[PoolSpec, PoolStatus]) (store.ID, error) {
+	svc := m.services()
+	if svc == nil {
+		return "", errors.New("storage: the module isn't started")
+	}
+	actor, _ := auth.ActorFrom(ctx)
+	job, err := svc.Jobs.Enqueue(ctx, JobRepair, repairArgs{Pool: obj.ID}, jobs.Options{
+		Title: "Repair the damaged files of the pool " + obj.Spec.Name, Actor: actor, Resource: obj.ID,
+	})
+	if err != nil {
+		return "", err
+	}
+	return job.ID, nil
+}
+
+// runRepair follows a parity pool's repair, which the action started, to
+// its end, and reports how it went as the repair noted it. The note of the
+// last repair goes as the next one starts, so the note this one finds is
+// its own; a repair told to stop starts again a minute later, as a rebuild
+// does.
+func (m *Module) runRepair(ctx context.Context, job *jobs.Job, raw json.RawMessage, r jobs.Reporter) (any, error) {
+	var args repairArgs
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return nil, err
+	}
+	svc := m.services()
+	if svc == nil {
+		return nil, errors.New("storage: the module isn't started")
+	}
+	fail := func(err error) (any, error) {
+		m.publishRepair(ctx, args, job.ID, nil, err)
+		return nil, err
+	}
+	var look repairLook
+	for {
+		obj, err := Pool.Get(ctx, svc.Store, args.Pool)
+		if err != nil {
+			return fail(err)
+		}
+		state, _, err := m.readPool(ctx, svc, obj)
+		if err != nil {
+			return fail(err)
+		}
+		rep, progress, message, err := m.repairStep(ctx, svc, obj, state, &look, r)
+		if err != nil {
+			return fail(err)
+		}
+		r.Progress(int64(progress*10), 1000, message)
+		if rep != nil {
+			logRepair(r, *rep)
+			m.enqueue(args.Pool, "repaired")
+			return m.publishRepair(ctx, args, job.ID, rep, nil), nil
+		}
+		if err := wait(ctx); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// repairLook is what a repair's job knows of its looks at the repair.
+type repairLook struct {
+	// waited counts the looks that found the repair neither running nor
+	// ended, or stopped, since the job last started it, and failed those
+	// that found its service failed without a note of how it went.
+	waited, failed int
+}
+
+// repairStep looks at a repair once, and returns how it went once it
+// ended, or how far it got.
+func (m *Module) repairStep(ctx context.Context, svc *modules.Services, obj *store.Object[PoolSpec, PoolStatus], state agent.PoolState, look *repairLook, r jobs.Reporter) (*system.SnapraidRepair, float64, string, error) {
+	p := state.Parity
+	if p == nil {
+		return nil, 0, "", fmt.Errorf("the pool %s has no parity", obj.Spec.Name)
+	}
+	var unit system.UnitState
+	if i := slices.IndexFunc(state.Units, func(u system.UnitState) bool { return u.Name == system.PoolTaskUnit(obj.Spec.Name, "repair", "") }); i >= 0 {
+		unit = state.Units[i]
+	}
+	start := func(message string) (*system.SnapraidRepair, float64, string, error) {
+		look.waited, look.failed = 0, 0
+		_, err := agent.StartPoolTask.Call(ctx, svc.Agent, agent.PoolTaskInput{Pool: obj.Spec.Name, Task: "repair"}, agent.CallOptions{Owner: obj.ID})
+		return nil, 10, message, err
+	}
+	const repairing = "Repairing the damaged blocks from parity, then checking them again"
+	rep := p.Repaired
+	switch {
+	case unit.Active() || unit.ActiveState == "activating":
+		look.waited, look.failed = 0, 0
+		return nil, 50, repairing, nil
+	case rep != nil && rep.Stopped:
+		// As when the server shuts down: it goes on a minute later, from
+		// the next boot if it was that.
+		if look.waited++; look.waited < stoppedLooks {
+			return nil, 50, "The repair was stopped, and goes on in a minute", nil
+		}
+		return start(repairing)
+	case rep != nil && rep.Failed != "":
+		r.Log(slog.LevelError, rep.Failed)
+		return nil, 0, "", ErrRunFailed.New("run", "The repair")
+	case rep != nil:
+		return rep, 100, repairSummary(*rep), nil
+	case unit.Failed():
+		// One that failed before this one started fails no longer once
+		// this one has.
+		if look.failed++; look.failed >= 2 {
+			return nil, 0, "", ErrRunFailed.New("run", "The repair")
+		}
+	default:
+		// Queued, or never started, as when the server restarted first.
+		if look.waited++; look.waited >= queuedLooks {
+			return start("Starting the repair again")
+		}
+	}
+	return nil, 10, "Waiting for the repair to start", nil
+}
+
+// repairSummary says how a repair went, in a sentence.
+func repairSummary(rep system.SnapraidRepair) string {
+	out := fmt.Sprintf("Repaired %s, rewriting %s from parity", counted(rep.Recovered.Count, "file", "files"), counted(rep.Fixed, "block", "blocks"))
+	if n := rep.Unrecoverable.Count; n > 0 {
+		out += "; " + counted(n, "file", "files") + pick(n, " couldn't be repaired and now ends in .unrecoverable", " couldn't be repaired and now end in .unrecoverable")
+	}
+	if n := rep.Left; n > 0 {
+		out += "; " + counted(n, "block", "blocks") + pick(n, " is still damaged", " are still damaged")
+	}
+	return out
+}
+
+// logRepair puts how a repair went in its job's log, which the dialog that
+// started it shows once it ends, with each file it couldn't repair.
+func logRepair(r jobs.Reporter, rep system.SnapraidRepair) {
+	r.Log(slog.LevelInfo, "repaired "+counted(rep.Recovered.Count, "file", "files")+", rewriting "+counted(rep.Fixed, "block", "blocks")+" from parity")
+	for _, f := range rep.Unrecoverable.Files {
+		r.Log(slog.LevelWarn, f.Path+" on "+f.Disk+" couldn't be repaired, so it was renamed "+f.Path+".unrecoverable; restore it from a backup", "file", f.Path+".unrecoverable", "disk", f.Disk)
+	}
+	if more := rep.Unrecoverable.Count - len(rep.Unrecoverable.Files); more > 0 {
+		r.Log(slog.LevelWarn, counted(more, "more file", "more files")+pick(more, " couldn't be repaired and now ends", " couldn't be repaired and now end")+" in .unrecoverable")
+	}
+	if rep.Left > 0 {
+		r.Log(slog.LevelWarn, counted(rep.Left, "block", "blocks")+pick(rep.Left, " is", " are")+" still damaged; the pool's page lists the files that hold them")
+	}
+}
+
+// counted says how many of something there are, as 1 file or 3 files.
+func counted(n int, one, many string) string {
+	return fmt.Sprintf("%d %s", n, pick(n, one, many))
+}
+
+// pick is one when n is 1, and many otherwise.
+func pick(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+// someFiles names the first files of a list, and says how many more there
+// are.
+func someFiles(f system.SnapraidFiles, suffix string) string {
+	var names []string
+	for _, file := range f.Files {
+		if len(names) == 3 {
+			break
+		}
+		names = append(names, file.Path+suffix+" on "+file.Disk)
+	}
+	out := strings.Join(names, ", ")
+	if more := f.Count - len(names); more > 0 {
+		out += fmt.Sprintf(" and %d more", more)
+	}
+	return out
+}
+
+// publishRepair publishes how a repair went, and returns what its event
+// carries, which is the repair's job's result.
+func (m *Module) publishRepair(ctx context.Context, args repairArgs, job store.ID, rep *system.SnapraidRepair, failure error) RepairEvent {
+	svc := m.services()
+	name := string(args.Pool)
+	if svc != nil {
+		if obj, err := Pool.Get(ctx, svc.Store, args.Pool); err == nil {
+			name = obj.Spec.Name
+		}
+	}
+	ev := RepairEvent{Pool: name, Job: job}
+	if rep != nil {
+		ev.Fixed, ev.Recovered, ev.Unrecoverable, ev.Left = rep.Fixed, rep.Recovered, rep.Unrecoverable, rep.Left
+	}
+	e := events.Event{Subject: args.Pool, Kind: Pool.Name(), Scope: store.ServerScope(), Job: job}
+	switch {
+	case failure != nil:
+		ev.Reason = failure.Error()
+		e.Type, e.Severity, e.Message = EventPoolRepairFailed, events.SeverityError, "Repairing the damaged files of the pool "+name+" failed: "+ev.Reason
+	case ev.Unrecoverable.Count > 0:
+		e.Type, e.Severity, e.Message = EventPoolRepaired, events.SeverityWarning, fmt.Sprintf("The repair of the pool %s repaired %s, but the parity couldn't give back %d: %s. Restore %s from a backup.",
+			name, counted(ev.Recovered.Count, "file", "files"), ev.Unrecoverable.Count, someFiles(ev.Unrecoverable, ".unrecoverable"), pick(ev.Unrecoverable.Count, "it", "those"))
+	case ev.Left > 0:
+		e.Type, e.Severity, e.Message = EventPoolRepaired, events.SeverityWarning, fmt.Sprintf("The repair of the pool %s repaired %s, but %s still damaged. The pool's page lists the files that hold %s.",
+			name, counted(ev.Recovered.Count, "file", "files"), counted(ev.Left, "block", "blocks")+pick(ev.Left, " is", " are"), pick(ev.Left, "it", "them"))
+	default:
+		e.Type, e.Severity, e.Message = EventPoolRepaired, events.SeverityInfo, fmt.Sprintf("The damaged files of the pool %s are repaired: %s, %s rewritten from parity.", name, counted(ev.Recovered.Count, "file", "files"), counted(ev.Fixed, "block", "blocks"))
+	}
+	if svc == nil || svc.Events == nil {
+		return ev
+	}
+	e.Data, _ = json.Marshal(ev)
+	if err := svc.Events.Publish(ctx, e); err != nil && svc.Log != nil {
+		svc.Log.Warn("publishing a repair", "pool", args.Pool, "error", err)
+	}
+	return ev
 }

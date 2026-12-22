@@ -165,6 +165,46 @@ const zfs = {
   ],
 };
 
+/** A parity pool of two data disks and a parity disk, with its parity as given. */
+function parityPool(parity: Record<string, unknown>): Resource {
+  const errors = (parity.errors as number | undefined) ?? 0;
+  return resource(
+    "pool_3",
+    "storage.pool",
+    {
+      name: "array",
+      type: "parity",
+      fileSystem: "xfs",
+      disks: [
+        { serial: "H0003", role: "data", slot: "disk1" },
+        { serial: "H0004", role: "data", slot: "disk2" },
+        { serial: "P0001", role: "parity", slot: "parity1" },
+      ],
+    },
+    {
+      phase: errors > 0 ? "degraded" : "ready",
+      health: errors > 0 ? "degraded" : "healthy",
+      problems: errors > 0 ? ["parity_errors"] : [],
+      mounted: true,
+      mount: "/mnt/racksail/array",
+      redundancy: 1,
+      parityBuilt: true,
+      parity: {
+        sync: "idle",
+        scrub: "idle",
+        repair: "idle",
+        synced: true,
+        built: true,
+        errors: 0,
+        scrubbedPercent: 40,
+        oldestScrubDays: 12,
+        ...parity,
+      },
+      devices: [],
+    },
+  );
+}
+
 type Route = (request: Request) => Response | Promise<Response>;
 
 function api(extra: Record<string, Route> = {}) {
@@ -989,6 +1029,207 @@ describe("the storage screens", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByText("Not yet")).toBeInTheDocument();
+  });
+
+  it("list the files a parity pool's scrub found damaged, and repair them through a preview", async () => {
+    const sent: { dryRun: string | null; body: string }[] = [];
+    let applied = false;
+    const user = userEvent.setup();
+    const damaged = parityPool({
+      errors: 3,
+      damaged: {
+        checked: "2026-12-20T05:00:00Z",
+        blocks: 3,
+        files: {
+          count: 3,
+          files: [
+            { disk: "disk1", path: "films/night.mkv" },
+            { disk: "disk2", path: "photos/2025/beach.jpg" },
+          ],
+        },
+      },
+    });
+    const repair = changeSet({
+      id: "chg_repair",
+      title: "Repair the damaged files of array",
+      changes: [
+        {
+          op: "action",
+          action: "repair",
+          kind: "storage.pool",
+          id: "pool_3",
+          scope: { level: "server" },
+          source: { type: "request" },
+        },
+      ],
+    });
+    renderShell({
+      modules: [storage],
+      messages,
+      path: "/storage/pools/pool_3",
+      api: api({
+        "GET /api/v1/storage/pools": () => json({ items: [damaged] }),
+        "GET /api/v1/storage/pools/pool_3": () => json(damaged),
+        "POST /api/v1/storage/pools/pool_3/actions/repair": async (request) => {
+          sent.push({
+            dryRun: new URL(request.url).searchParams.get("dryRun"),
+            body: await request.text(),
+          });
+          return json(repair);
+        },
+        "POST /api/v1/changesets/chg_repair/apply": () => {
+          applied = true;
+          return json({ ...repair, state: "applying", dryRun: false, job: "job_repair" });
+        },
+        "GET /api/v1/jobs/job_repair": () =>
+          json({
+            id: "job_repair",
+            type: "storage.repair",
+            state: "succeeded",
+            title: "Repair the damaged files of the pool array",
+            progress: { done: 1000, total: 1000, message: "Repaired 1 file, rewriting 2 blocks" },
+          }),
+        "GET /api/v1/jobs/job_repair/logs": () =>
+          json({
+            lines: [
+              {
+                seq: 1,
+                time: "2026-12-21T05:00:00Z",
+                level: "INFO",
+                message: "repaired 1 file, rewriting 2 blocks from parity",
+              },
+              {
+                seq: 2,
+                time: "2026-12-21T05:00:00Z",
+                level: "WARN",
+                message:
+                  "photos/2025/beach.jpg on disk2 couldn't be repaired, so it was renamed photos/2025/beach.jpg.unrecoverable; restore it from a backup",
+              },
+            ],
+          }),
+      }),
+    });
+    expect(await screen.findByText("films/night.mkv")).toBeInTheDocument();
+    expect(screen.getByText("photos/2025/beach.jpg")).toBeInTheDocument();
+    expect(screen.getByText("And one more file")).toBeInTheDocument();
+    expect(
+      screen.getByText(/^SnapRAID found damaged blocks in 3 files when it checked them/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "SnapRAID found damaged blocks. The pool's page lists the files they belong to, and Repair damaged files there rewrites them from parity.",
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Repair damaged files" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Repair the damaged files of array");
+    expect(dialog).toHaveTextContent(
+      "A file the parity can't give back is renamed with .unrecoverable added to its name",
+    );
+    await waitFor(() => expect(sent).toEqual([{ dryRun: "true", body: "" }]));
+    await user.click(
+      await within(await screen.findByRole("dialog")).findByRole("button", { name: "Apply" }),
+    );
+    await waitFor(() => expect(applied).toBe(true));
+    // The dialog follows the repair's job to what it repaired and what it
+    // couldn't.
+    const log = await within(await screen.findByRole("dialog")).findByRole("log");
+    expect(
+      await within(log).findByText("repaired 1 file, rewriting 2 blocks from parity"),
+    ).toBeInTheDocument();
+    expect(within(log).getByText(/photos\/2025\/beach\.jpg\.unrecoverable/)).toBeInTheDocument();
+    expect(sent).toHaveLength(1);
+  });
+
+  it("say how a parity pool's last repair went, and offer no repair while one runs or before a sync", async () => {
+    const renamed = {
+      count: 1,
+      files: [{ disk: "disk2", path: "photos/2025/beach.jpg" }],
+    };
+    const show = (parity: Record<string, unknown>) =>
+      renderShell({
+        modules: [storage],
+        messages,
+        path: "/storage/pools/pool_3",
+        api: api({
+          "GET /api/v1/storage/pools": () => json({ items: [parityPool(parity)] }),
+          "GET /api/v1/storage/pools/pool_3": () => json(parityPool(parity)),
+        }),
+      });
+
+    let page = show({ errors: 3, repair: "running" });
+    expect(await screen.findByText(/^A repair is running/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Repair damaged files" })).toBeNull();
+    page.unmount();
+
+    // The renamed file's block stays marked until a sync takes it for
+    // deleted, and a repair before then is held back.
+    const finished = "2026-12-21T05:00:00Z";
+    page = show({
+      errors: 1,
+      repair: "idle",
+      damaged: { checked: finished, blocks: 0, files: { count: 0 } },
+      repaired: {
+        finished,
+        fixed: 2,
+        recovered: { count: 1, files: [{ disk: "disk1", path: "films/night.mkv" }] },
+        unrecoverable: renamed,
+        left: 0,
+      },
+    });
+    expect(await screen.findByText(/^The last repair finished/)).toHaveTextContent(
+      "It repaired a file, rewriting 2 blocks from parity.",
+    );
+    expect(screen.getByText("A file couldn't be repaired")).toBeInTheDocument();
+    expect(screen.getByText("photos/2025/beach.jpg.unrecoverable")).toBeInTheDocument();
+    expect(
+      screen.getByText(/^SnapRAID still marks a block damaged after the last repair/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Repair damaged files" })).toBeNull();
+    page.unmount();
+
+    // A scrub that found damage since offers the repair again.
+    show({
+      errors: 2,
+      repair: "idle",
+      damaged: {
+        checked: "2026-12-22T05:00:00Z",
+        blocks: 1,
+        files: { count: 1, files: [{ disk: "disk1", path: "films/day.mkv" }] },
+      },
+      repaired: {
+        finished,
+        fixed: 2,
+        recovered: { count: 1 },
+        unrecoverable: renamed,
+        left: 0,
+      },
+    });
+    expect(await screen.findByText("films/day.mkv")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Repair damaged files" })).toBeInTheDocument();
+  });
+
+  it("say what a parity pool's scrub does, which repairs nothing", async () => {
+    const user = userEvent.setup();
+    const ok = parityPool({ errors: 0 });
+    renderShell({
+      modules: [storage],
+      messages,
+      path: "/storage/pools/pool_3",
+      api: api({
+        "GET /api/v1/storage/pools": () => json({ items: [ok] }),
+        "GET /api/v1/storage/pools/pool_3": () => json(ok),
+        "POST /api/v1/storage/pools/pool_3/actions/scrub": () =>
+          json(changeSet({ id: "chg_scrub", title: "Scrub array" })),
+      }),
+    });
+    await user.click(await screen.findByRole("button", { name: "Scrub now" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(
+      "Reads part of the pool's data back and checks it against its parity, in the background. It repairs nothing",
+    );
+    expect(dialog).not.toHaveTextContent("repairing what it can");
+    expect(screen.queryByText("Damaged files")).toBeNull();
   });
 
   it("list the folders at the top of a pool, with what each is shared as, and share one where it is", async () => {

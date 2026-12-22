@@ -16,13 +16,15 @@ import (
 
 // The simulated server runs SnapRAID as this: a sync writes the parity
 // and content files, a status says whether they are there, and a scrub or
-// a fix finds nothing wrong. As SnapRAID does, every run refuses to start
-// while the content files list a data disk the configuration no longer
-// has. A file on a data disk whose name ends in .part is one that is being
-// downloaded: a sync leaves it out, as it does one that changes while it
-// runs. SnapRAID's runs take their pool's lock first, which the simulator,
-// running one program at a time, always finds free, and syncs, scrubs and
-// fixes go through racksail parity-run.
+// a fix finds nothing wrong, but for the blocks a test marks damaged in
+// the content files, as markDamaged does. As SnapRAID does, every run
+// refuses to start while the content files list a data disk the
+// configuration no longer has. A file on a data disk whose name ends in
+// .part is one that is being downloaded: a sync leaves it out, as it does
+// one that changes while it runs. SnapRAID's runs take their pool's lock
+// first, which the simulator, running one program at a time, always finds
+// free, and syncs, scrubs, fixes and repairs go through racksail
+// parity-run.
 func init() {
 	sim.RegisterProgram("/usr/bin/snapraid", simulateSnapraid)
 	sim.RegisterCommand("parity-run", simulateParityRun)
@@ -88,37 +90,85 @@ func simulateFlock(ctx context.Context, m *sim.Machine, cmd system.Command) (sys
 	return m.Backend().Exec.Run(ctx, system.Command{Path: args[1], Args: args[2:]})
 }
 
-// simulateParityRun runs the sync, scrub or fix racksail parity-run was
-// given: its first argument is the command itself, then --lock, the pool's
-// name, two dashes and what SnapRAID is to do. As the real one, it ends a
-// sync or a scrub at once, as told to stop, while the agent notes one of
-// the pool's disks held for a rebuild.
+// simulateParityRun runs the sync, scrub, fix or repair racksail
+// parity-run was given: its first argument is the command itself, then
+// --lock, the pool's name, two dashes and what SnapRAID is to do. As the
+// real one, it ends a sync, a scrub or a repair at once, as told to stop,
+// while the agent notes one of the pool's disks held for a rebuild, checks
+// which files hold the blocks a sync or a scrub marked bad, and notes
+// that and how a repair went where the agent reads it.
 func simulateParityRun(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
 	args := slices.DeleteFunc(slices.Clone(cmd.Args[1:]), func(a string) bool { return a == "--lock" })
 	if len(args) < 3 || args[1] != "--" {
 		return system.Output{}, &system.ExitError{Program: "racksail", ExitCode: 1, Stderr: "racksail: parity-run needs a pool and what to do"}
 	}
-	run, err := system.SnapraidRun(args[0], args[2:])
+	pool, what := args[0], args[2:]
+	repair := len(what) == 1 && what[0] == "repair"
+	first := what
+	if repair {
+		first = []string{"fix", "-e"}
+	}
+	run, err := system.SnapraidRun(pool, first)
 	if err != nil {
 		return system.Output{}, &system.ExitError{Program: "racksail", ExitCode: 1, Stderr: "racksail: " + err.Error()}
 	}
-	if args[2] != "fix" {
-		if raw, err := m.Backend().Files.ReadFile(ctx, system.SnapraidRebuildPath(args[0]), 4096); err == nil && len(system.ParseSnapraidRebuild(raw)) > 0 {
+	if what[0] != "fix" {
+		if raw, err := m.Backend().Files.ReadFile(ctx, system.SnapraidRebuildPath(pool), 4096); err == nil && len(system.ParseSnapraidRebuild(raw)) > 0 {
 			return system.Output{ExitCode: system.SnapraidStopped, Stderr: []byte("Not running: one of the pool's disks is being rebuilt from parity.\n")},
 				&system.ExitError{Program: "racksail", ExitCode: system.SnapraidStopped}
 		}
 	}
-	out, err := m.Backend().Exec.Run(ctx, run)
 	var said bytes.Buffer
+	runner := func(args []string) (system.SnapraidLog, int, error) {
+		c, err := system.SnapraidRun(pool, args)
+		if err != nil {
+			return system.SnapraidLog{}, 0, err
+		}
+		out, err := m.Backend().Exec.Run(ctx, c)
+		var exit *system.ExitError
+		if err != nil && !errors.As(err, &exit) {
+			return system.SnapraidLog{}, 0, err
+		}
+		log, err := system.ReadSnapraidLog(bytes.NewReader(out.Stderr), &said)
+		return log, out.ExitCode, err
+	}
+	if repair {
+		rep, damage, err := system.RepairSnapraid(runner, time.Now)
+		if err != nil {
+			return system.Output{}, err
+		}
+		noteSim(ctx, m, pool, system.SnapraidRepairNote, rep)
+		if damage != nil {
+			noteSim(ctx, m, pool, system.SnapraidDamageNote, *damage)
+		}
+		out := system.Output{ExitCode: rep.Exit(), Stderr: said.Bytes()}
+		if out.ExitCode != 0 {
+			return out, &system.ExitError{Program: "racksail", ExitCode: out.ExitCode}
+		}
+		return out, nil
+	}
+	out, err := m.Backend().Exec.Run(ctx, run)
 	if log, readErr := system.ReadSnapraidLog(bytes.NewReader(out.Stderr), &said); readErr != nil {
 		return out, readErr
-	} else if args[2] == "fix" && log.Stopped {
+	} else if what[0] == "fix" && log.Stopped {
 		out.ExitCode, err = system.SnapraidStopped, &system.ExitError{Program: "racksail", ExitCode: system.SnapraidStopped}
-	} else if log.OnlyChanges() && args[2] != "fix" {
+	} else if log.OnlyChanges() && what[0] != "fix" {
 		out.ExitCode, err = 0, nil
+	} else if what[0] != "fix" && !log.Stopped && log.Bad() > 0 {
+		if damage, checkErr := system.CheckSnapraidDamage(runner, time.Now()); checkErr == nil && damage != nil {
+			noteSim(ctx, m, pool, system.SnapraidDamageNote, *damage)
+		}
 	}
 	out.Stderr = said.Bytes()
 	return out, err
+}
+
+// noteSim writes one of a pool's notes where the agent reads it, as
+// parity-run does, when the agent made the directory for them.
+func noteSim(ctx context.Context, m *sim.Machine, pool, name string, note any) {
+	if data, err := system.FormatSnapraidNote(note); err == nil {
+		_ = m.Backend().Files.WriteFile(ctx, system.SnapraidNotesDir(pool)+"/"+name, data, 0o600, system.Owner{})
+	}
 }
 
 // snapraidFiles are what a configuration names.
@@ -151,6 +201,7 @@ func readSnapraidConfig(ctx context.Context, files system.Files, path string) (s
 
 func simulateSnapraid(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
 	conf, command := "/etc/snapraid.conf", ""
+	var opts []string
 	for i := 0; i < len(cmd.Args); i++ {
 		switch a := cmd.Args[i]; {
 		case a == "--conf" || a == "-c":
@@ -162,6 +213,8 @@ func simulateSnapraid(ctx context.Context, m *sim.Machine, cmd system.Command) (
 			i++
 		case command == "" && !strings.HasPrefix(a, "-"):
 			command = a
+		default:
+			opts = append(opts, a)
 		}
 	}
 	files := m.Backend().Files
@@ -179,11 +232,15 @@ func simulateSnapraid(ctx context.Context, m *sim.Machine, cmd system.Command) (
 			found = true
 		}
 	}
-	var left bool
+	var left, read bool
+	var marks []simMark
 	for _, c := range cfg.content {
 		raw, err := files.ReadFile(ctx, c, 1<<20)
 		if err != nil {
 			continue
+		}
+		if !read {
+			marks, read = parseSimMarks(raw), true
 		}
 		for _, line := range strings.Split(string(raw), "\n") {
 			left = left || line == simLeftOut
@@ -220,6 +277,16 @@ func simulateSnapraid(ctx context.Context, m *sim.Machine, cmd system.Command) (
 		if len(growing) > 0 {
 			stamp = append(stamp, simLeftOut+"\n"...)
 		}
+		// A sync leaves the marks of damaged blocks as they are, but for
+		// those of files that went, as one a repair renamed: the sync
+		// takes them for deleted, so their blocks are no longer any file's.
+		for _, k := range marks {
+			if i := slices.Index(cfg.names, k.disk); i >= 0 {
+				if _, err := files.Stat(ctx, cfg.data[i]+"/"+k.path); err == nil {
+					stamp = append(stamp, k.String()+"\n"...)
+				}
+			}
+		}
 		for _, c := range cfg.content {
 			if err := files.WriteFile(ctx, c, stamp, 0o600, system.Owner{}); err != nil {
 				return system.Output{ExitCode: 1, Stderr: []byte(err.Error() + "\n")}, nil
@@ -241,13 +308,25 @@ func simulateSnapraid(ctx context.Context, m *sim.Machine, cmd system.Command) (
 			// and ends well.
 			return system.Output{Stdout: []byte("Self test...\nNo content file found. Assuming empty.\nSnapRAID status report:\nWARNING! Free space info will be valid after the first sync.\nThe array is empty.\n")}, nil
 		}
-		if left {
-			return system.Output{Stdout: []byte("Loading state from content files...\nWARNING! The array is NOT fully synced.\nYou have a sync in progress at 99%.\nNo error detected.\n")}, nil
+		errs := "No error detected.\n"
+		if len(marks) > 0 {
+			blocks := make([]string, len(marks))
+			for i := range marks {
+				blocks[i] = fmt.Sprint(i)
+			}
+			errs = fmt.Sprintf("DANGER! In the array there are %d errors!\n\nThey are from block 0 to %d, specifically at blocks: %s\n\n"+
+				"To fix them use the command 'snapraid -e fix'.\nThe errors will disappear from the 'status' at the next 'scrub' command.\n", len(marks), len(marks)-1, strings.Join(blocks, " "))
 		}
-		return system.Output{Stdout: []byte("Loading state from content files...\nThe oldest block was scrubbed 0 days ago, the median 0, the newest 0.\nNo sync is in progress.\n0% of the array is not scrubbed.\nNo error detected.\n")}, nil
+		if left {
+			return system.Output{Stdout: []byte("Loading state from content files...\nWARNING! The array is NOT fully synced.\nYou have a sync in progress at 99%.\n" + errs)}, nil
+		}
+		return system.Output{Stdout: []byte("Loading state from content files...\nThe oldest block was scrubbed 0 days ago, the median 0, the newest 0.\nNo sync is in progress.\n0% of the array is not scrubbed.\n" + errs)}, nil
 	case "scrub", "fix", "check":
 		if !found {
 			return system.Output{ExitCode: 1, Stderr: []byte("No content file found. Run a sync first.\n")}, nil
+		}
+		if len(marks) > 0 && (command != "fix" || slices.Contains(opts, "-e")) {
+			return simulateDamage(ctx, files, cfg, command, marks)
 		}
 		return system.Output{Stdout: []byte("Loading state from content files...\nEverything OK\n")}, nil
 	case "diff":
@@ -264,4 +343,161 @@ const simLeftOut = "left out"
 // disk.
 func simDiskUUID(name string) string {
 	return fmt.Sprintf("%08x-0000-4000-8000-000000000000", len(name)*2654435761%(1<<32))
+}
+
+// simMark is a block a test marked damaged in a pool's content files, as
+// SnapRAID marks those a scrub finds damaged: the file it is a block of,
+// by its disk and path, whether the parity can give it back, and whether a
+// fix rewrote it, which the next scrub finds whole and takes the mark off.
+type simMark struct {
+	disk, path  string
+	lost, fixed bool
+}
+
+// String is the mark as the content files keep it.
+func (k simMark) String() string {
+	state, end := "bad", ""
+	if k.fixed {
+		state = "fixed"
+	}
+	if k.lost {
+		end = "\tlost"
+	}
+	return state + "\t" + k.disk + "\t" + k.path + end
+}
+
+func parseSimMarks(raw []byte) []simMark {
+	var out []simMark
+	for _, line := range strings.Split(string(raw), "\n") {
+		f := strings.Split(line, "\t")
+		if len(f) < 3 || f[0] != "bad" && f[0] != "fixed" {
+			continue
+		}
+		out = append(out, simMark{disk: f[1], path: f[2], fixed: f[0] == "fixed", lost: len(f) > 3 && f[3] == "lost"})
+	}
+	return out
+}
+
+// writeSimMarks keeps the marks of damaged blocks in every content file.
+func writeSimMarks(ctx context.Context, files system.Files, cfg snapraidFiles, marks []simMark) error {
+	for _, c := range cfg.content {
+		raw, err := files.ReadFile(ctx, c, 1<<20)
+		if err != nil {
+			continue
+		}
+		var kept []string
+		for _, line := range strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n") {
+			if f := strings.Split(line, "\t"); len(f) < 3 || f[0] != "bad" && f[0] != "fixed" {
+				kept = append(kept, line)
+			}
+		}
+		for _, k := range marks {
+			kept = append(kept, k.String())
+		}
+		if err := files.WriteFile(ctx, c, []byte(strings.Join(kept, "\n")+"\n"), 0o600, system.Owner{}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// simEscape escapes a file's name in SnapRAID's log as SnapRAID does.
+var simEscape = strings.NewReplacer(`\`, `\\`, ":", `\d`)
+
+// simulateDamage runs a scrub, a check or a fix -e over the blocks marked
+// damaged. Every scrub checks them, as SnapRAID's does, and takes the mark
+// off those a fix rewrote; one whose file is gone, as a fix renames one it
+// can't give back, is a file error, and keeps its mark. A check names the
+// files of those not rewritten, and a fix rewrites those the parity can
+// give back and renames the files of the others, adding .unrecoverable.
+func simulateDamage(ctx context.Context, files system.Files, cfg snapraidFiles, command string, marks []simMark) (system.Output, error) {
+	where := func(k simMark) string {
+		if i := slices.Index(cfg.names, k.disk); i >= 0 {
+			return cfg.data[i] + "/" + k.path
+		}
+		return ""
+	}
+	there := func(k simMark) bool {
+		_, err := files.Stat(ctx, where(k))
+		return err == nil
+	}
+	var log strings.Builder
+	code := 0
+	switch command {
+	case "scrub":
+		var kept []simMark
+		data, gone := 0, 0
+		for i, k := range marks {
+			switch {
+			case k.fixed:
+				continue
+			case !there(k):
+				fmt.Fprintf(&log, "error:%d:%s:%s: Open error. No such file or directory\n", i, k.disk, simEscape.Replace(k.path))
+				gone++
+			default:
+				fmt.Fprintf(&log, "error:%d:%s:%s: Data error at position 0, diff bits 64/128\n", i, k.disk, simEscape.Replace(k.path))
+				data++
+			}
+			kept = append(kept, k)
+		}
+		if err := writeSimMarks(ctx, files, cfg, kept); err != nil {
+			return system.Output{ExitCode: 1, Stderr: []byte(err.Error() + "\n")}, nil
+		}
+		exit := "ok"
+		if data+gone > 0 {
+			exit, code = "error", 1
+		}
+		fmt.Fprintf(&log, "summary:error_file:%d\nsummary:error_io:0\nsummary:error_data:%d\nsummary:exit:%s\n", gone, data, exit)
+	case "check":
+		n := 0
+		for i, k := range marks {
+			if k.fixed {
+				continue
+			}
+			if there(k) {
+				fmt.Fprintf(&log, "error:%d:%s:%s: Data error at position 0, diff bits 64/128\n", i, k.disk, simEscape.Replace(k.path))
+			} else {
+				fmt.Fprintf(&log, "error:%d:%s:%s: Open error at position 0\n", i, k.disk, simEscape.Replace(k.path))
+			}
+			fmt.Fprintf(&log, "status:damaged:%s:%s\n", k.disk, simEscape.Replace(k.path))
+			n++
+		}
+		exit := "ok"
+		if n > 0 {
+			exit, code = "error", 1
+		}
+		fmt.Fprintf(&log, "summary:error:%d\nsummary:exit:%s\n", n, exit)
+	case "fix":
+		recovered, lost := 0, 0
+		for i := range marks {
+			k := &marks[i]
+			switch {
+			case k.fixed:
+			case k.lost:
+				if there(*k) {
+					if err := files.Rename(ctx, where(*k), where(*k)+".unrecoverable"); err != nil {
+						return system.Output{ExitCode: 1, Stderr: []byte(err.Error() + "\n")}, nil
+					}
+				}
+				fmt.Fprintf(&log, "unrecoverable:%d:%s:%s: Unrecoverable error at position 0\nstatus:unrecoverable:%s:%s\n", i, k.disk, simEscape.Replace(k.path), k.disk, simEscape.Replace(k.path))
+				lost++
+			default:
+				fmt.Fprintf(&log, "fixed:%d:%s:%s: Fixed data error at position 0\nstatus:recovered:%s:%s\n", i, k.disk, simEscape.Replace(k.path), k.disk, simEscape.Replace(k.path))
+				k.fixed = true
+				recovered++
+			}
+		}
+		if err := writeSimMarks(ctx, files, cfg, marks); err != nil {
+			return system.Output{ExitCode: 1, Stderr: []byte(err.Error() + "\n")}, nil
+		}
+		exit := "ok"
+		switch {
+		case lost > 0:
+			exit, code = "unrecoverable", 1
+		case recovered > 0:
+			exit = "recovered"
+		}
+		fmt.Fprintf(&log, "summary:error:%d\nsummary:error_recovered:%d\nsummary:error_unrecoverable:%d\nsummary:exit:%s\n", recovered+lost, recovered, lost, exit)
+	}
+	return system.Output{ExitCode: code, Stdout: []byte("Loading state from content files...\n"), Stderr: []byte(log.String())}, nil
 }

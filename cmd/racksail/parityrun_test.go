@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -89,7 +92,7 @@ func TestRunSnapraid(t *testing.T) {
 			}
 			run.Path = program
 			var stdout, stderr bytes.Buffer
-			err = runSnapraid(run, c.fix, &stdout, &stderr)
+			_, err = runSnapraid(run, c.fix, &stdout, &stderr)
 			var exit exitError
 			if code := 0; errors.As(err, &exit) {
 				code = exit.code
@@ -178,5 +181,218 @@ func TestReadRebuild(t *testing.T) {
 	}
 	if got, err := readRebuild(file); err != nil || strings.Join(got, ",") != "2-parity,disk2" {
 		t.Fatalf("read %v, %v", got, err)
+	}
+}
+
+// fakeSnapraid writes a stand-in for SnapRAID that says what it was run
+// with, writes the log given for the command it ends with, and ends with
+// the status given for it.
+func fakeSnapraid(t *testing.T, logs map[string]string, exits map[string]int) string {
+	t.Helper()
+	dir := t.TempDir()
+	var script strings.Builder
+	script.WriteString("#!/bin/sh\necho \"$@\"\ncase \"$*\" in\n")
+	for command, log := range logs {
+		file := filepath.Join(dir, strings.ReplaceAll(command, " ", "_")+".log")
+		if err := os.WriteFile(file, []byte(log), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(&script, "*' %s') cat '%s' >&2; exit %d ;;\n", command, file, exits[command])
+	}
+	script.WriteString("esac\necho 'Unknown command' >&2\nexit 3\n")
+	program := filepath.Join(dir, "snapraid")
+	if err := os.WriteFile(program, []byte(script.String()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return program
+}
+
+// readNote reads one of the notes a run wrote, or nil.
+func readNote(t *testing.T, dir, name string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, name))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func names(f system.SnapraidFiles) string {
+	var out []string
+	for _, file := range f.Files {
+		out = append(out, file.Disk+":"+file.Path)
+	}
+	return strings.Join(out, ",")
+}
+
+// A repair rewrites what it can from parity, checks the blocks again and,
+// when some are still damaged, which files hold them, noting all of it
+// for the agent, and ends as a rebuild does. What SnapRAID 12.4 writes is
+// shortened.
+func TestRepairPool(t *testing.T) {
+	const (
+		recovered = "fixed:3:disk1:a.mkv: Fixed data error at position 3\nstatus:recovered:disk1:a.mkv\n"
+		lost      = "unrecoverable:9:disk2:tv/b\\dc.mkv: Unrecoverable error at position 0\nstatus:unrecoverable:disk2:tv/b\\dc.mkv\n"
+		parity    = "parity_fixed:12:parity: Fixed data error\n"
+		whole     = "summary:error_file:0\nsummary:error_io:0\nsummary:error_data:0\nsummary:exit:ok\n"
+		// The renamed file is gone, which a scrub tells as a file that
+		// went, and leaves its blocks marked.
+		renamed = "error:9:disk2:tv/b\\dc.mkv: Open error. No such file or directory\nsummary:error_file:1\nsummary:error_io:0\nsummary:error_data:0\nsummary:exit:error\n"
+		left    = "error:20:disk1:c.mkv: Data error at position 0, diff bits 64/128\nsummary:error_file:0\nsummary:error_io:0\nsummary:error_data:1\nsummary:exit:error\n"
+	)
+	for name, c := range map[string]struct {
+		fix, scrub, check string
+		exits             map[string]int
+		code              int
+		ran               []string
+		recovered, lost   string
+		fixed, left       int
+		damaged           string
+		noDamage, stopped bool
+		failed            bool
+		says              string
+	}{
+		"all repaired": {
+			fix: recovered + parity + "summary:error:2\nsummary:error_recovered:2\nsummary:error_unrecoverable:0\nsummary:exit:recovered\n", scrub: whole,
+			ran: []string{"fix -e", "scrub -p bad"}, recovered: "disk1:a.mkv", fixed: 2, says: "Repaired: a.mkv on disk1\n",
+		},
+		"a file the parity couldn't give back": {
+			fix:   recovered + lost + "msg:fatal: DANGER! Unrecoverable errors detected!\nsummary:error:2\nsummary:error_recovered:1\nsummary:error_unrecoverable:1\nsummary:exit:unrecoverable\n",
+			scrub: renamed, exits: map[string]int{"fix -e": 1, "scrub -p bad": 1}, code: system.SnapraidPartial,
+			ran: []string{"fix -e", "scrub -p bad"}, recovered: "disk1:a.mkv", lost: "disk2:tv/b:c.mkv", fixed: 1,
+			says: "Repaired: a.mkv on disk1\nCouldn't repair, so renamed with .unrecoverable added: tv/b:c.mkv on disk2\n" +
+				"The repair came to its end. It rewrote 1 block from parity and repaired 1 file. 1 file couldn't be repaired, and now end in .unrecoverable. The check after it found 0 blocks still damaged.\n",
+		},
+		// A file that changed since the last sync isn't repaired, and stays
+		// damaged; the check names it.
+		"blocks still damaged": {
+			fix: "summary:error:0\nsummary:error_recovered:0\nsummary:error_unrecoverable:0\nsummary:exit:ok\n", scrub: left,
+			check: "error:20:disk1:c.mkv: Data error at position 0, diff bits 64/128\nstatus:damaged:disk1:c.mkv\nsummary:error:1\nsummary:exit:error\n",
+			exits: map[string]int{"scrub -p bad": 1, "check -e -a": 1}, code: system.SnapraidPartial,
+			ran: []string{"fix -e", "scrub -p bad", "check -e -a"}, left: 1, damaged: "disk1:c.mkv", says: "Damaged: c.mkv on disk1\n",
+		},
+		"told to stop": {
+			fix:  "msg:fatal: Stopping for interruption at block 94\nsigint:94: SIGINT received\n" + recovered + "summary:error:1\nsummary:error_recovered:1\nsummary:error_unrecoverable:0\nsummary:exit:recovered\n",
+			code: system.SnapraidStopped, ran: []string{"fix -e"}, recovered: "disk1:a.mkv", fixed: 1, noDamage: true, stopped: true,
+		},
+		"a fix that couldn't start": {
+			fix: "msg:fatal: Error opening the parity file\nError opening the parity file\n", exits: map[string]int{"fix -e": 1}, code: 1,
+			ran: []string{"fix -e"}, noDamage: true, failed: true, says: "Error opening the parity file\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			logs := map[string]string{"fix -e": c.fix, "scrub -p bad": c.scrub}
+			if c.check != "" {
+				logs["check -e -a"] = c.check
+			}
+			program := fakeSnapraid(t, logs, c.exits)
+			notes := t.TempDir()
+			var stdout, stderr bytes.Buffer
+			err := runParity("media", []string{"repair"}, parityPlaces{snapraid: program, rebuild: filepath.Join(notes, "none"), notes: notes}, &stdout, &stderr)
+			var exit exitError
+			if code := 0; errors.As(err, &exit) {
+				code = exit.code
+				if code != c.code {
+					t.Errorf("ended with %d, want %d", code, c.code)
+				}
+			} else if err != nil || c.code != 0 {
+				t.Errorf("ended with %v, want %d", err, c.code)
+			}
+			var ran []string
+			for _, line := range strings.Split(strings.TrimSpace(stdout.String()), "\n") {
+				ran = append(ran, strings.TrimPrefix(line, "--conf /etc/snapraid/racksail-media.conf --log >&2 "))
+			}
+			if !slices.Equal(ran, c.ran) {
+				t.Errorf("ran snapraid %q, want %q", ran, c.ran)
+			}
+			for _, line := range strings.Split(strings.TrimSpace(c.says), "\n") {
+				if !strings.Contains(stderr.String(), line+"\n") {
+					t.Errorf("said:\n%s\nwant it to say:\n%s", stderr.String(), line)
+				}
+			}
+			rep, err := system.ParseSnapraidRepair(readNote(t, notes, system.SnapraidRepairNote))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if names(rep.Recovered) != c.recovered || names(rep.Unrecoverable) != c.lost || rep.Fixed != c.fixed || rep.Left != c.left ||
+				rep.Stopped != c.stopped || (rep.Failed != "") != c.failed || rep.Finished.IsZero() {
+				t.Errorf("noted %+v", rep)
+			}
+			data := readNote(t, notes, system.SnapraidDamageNote)
+			if c.noDamage {
+				if data != nil {
+					t.Errorf("noted damaged files %s", data)
+				}
+				return
+			}
+			damage, err := system.ParseSnapraidDamage(data)
+			if err != nil || names(damage.Files) != c.damaged || damage.Files.Count != strings.Count(c.damaged, ":") {
+				t.Errorf("noted damaged files %+v, %v", damage, err)
+			}
+		})
+	}
+}
+
+// A scrub or a sync that marks blocks bad checks which files hold them and
+// notes those for the agent; it fails as it did. One that marks nothing
+// checks nothing, and a repair waits for a disk's rebuild as syncs do.
+func TestRunParityNotesDamage(t *testing.T) {
+	scrub := "error:4:disk1:a.mkv: Data error at position 4, diff bits 61/128\nerror:5:disk1:a.mkv: Read EIO error at position 5. Input/output error\n" +
+		"msg:fatal: DANGER! Unexpected data errors! The failing blocks are now marked as bad!\nsummary:error_file:0\nsummary:error_io:1\nsummary:error_data:1\nsummary:exit:error\n"
+	check := "error:4:disk1:a.mkv: Data error at position 4, diff bits 61/128\nstatus:damaged:disk1:a.mkv\nsummary:error:1\nsummary:exit:error\n"
+	program := fakeSnapraid(t, map[string]string{"scrub --plan 8": scrub, "check -e -a": check, "sync": "summary:error_file:0\nsummary:error_io:0\nsummary:error_data:0\nsummary:exit:ok\n"},
+		map[string]int{"scrub --plan 8": 1, "check -e -a": 1})
+	notes := t.TempDir()
+	at := parityPlaces{snapraid: program, rebuild: filepath.Join(notes, "media.rebuild"), notes: notes}
+	var stdout, stderr bytes.Buffer
+	err := runParity("media", []string{"scrub", "--plan", "8"}, at, &stdout, &stderr)
+	if exit := (exitError{}); !errors.As(err, &exit) || exit.code != 1 {
+		t.Errorf("the scrub ended with %v", err)
+	}
+	for _, line := range []string{"SnapRAID marked 2 blocks bad. Checking which files hold them.", "Damaged: a.mkv on disk1", "1 file holds damaged blocks. The pool's page lists them, and repairs them from parity."} {
+		if !strings.Contains(stderr.String(), line+"\n") {
+			t.Errorf("said:\n%s\nwant it to say:\n%s", stderr.String(), line)
+		}
+	}
+	if !strings.Contains(stdout.String(), " check -e -a\n") {
+		t.Errorf("ran %q", stdout.String())
+	}
+	damage, err := system.ParseSnapraidDamage(readNote(t, notes, system.SnapraidDamageNote))
+	if err != nil || names(damage.Files) != "disk1:a.mkv" || damage.Blocks != 1 {
+		t.Errorf("noted %+v, %v", damage, err)
+	}
+
+	stdout.Reset()
+	if err := runParity("media", []string{"sync"}, at, &stdout, &stderr); err != nil || strings.Contains(stdout.String(), "check") {
+		t.Errorf("a sync that marked nothing: %v, ran %q", err, stdout.String())
+	}
+
+	if err := os.WriteFile(at.rebuild, []byte("disk2 -\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	err = runParity("media", []string{"repair"}, at, &stdout, &stderr)
+	if exit := (exitError{}); !errors.As(err, &exit) || exit.code != system.SnapraidStopped || stdout.Len() > 0 {
+		t.Errorf("a repair while a disk is rebuilt: %v, ran %q", err, stdout.String())
+	}
+}
+
+// A note goes where the agent reads it whole or not at all, and a run that
+// can't write it, as one whose service an earlier release wrote, goes on.
+func TestNotesDir(t *testing.T) {
+	dir := t.TempDir()
+	var said bytes.Buffer
+	notes := notesDir{dir: dir, log: &said}
+	notes.write(system.SnapraidDamageNote, system.SnapraidDamage{Blocks: 1, Files: system.SnapraidFiles{Files: []system.SnapraidFile{{Disk: "disk1", Path: "a.mkv"}}, Count: 1}})
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != system.SnapraidDamageNote || said.Len() > 0 {
+		t.Fatalf("wrote %v, %v, said %q", entries, err, said.String())
+	}
+	notesDir{dir: filepath.Join(dir, "gone"), log: &said}.write(system.SnapraidRepairNote, system.SnapraidRepair{})
+	if !strings.HasPrefix(said.String(), "Couldn't note what the run found for the panel: ") {
+		t.Errorf("said %q", said.String())
 	}
 }

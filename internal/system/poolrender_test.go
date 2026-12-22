@@ -92,6 +92,11 @@ func TestPoolRenderGolden(t *testing.T) {
 		// there and finds where the other one was empty.
 		{Pool: "media", Kind: "fix", Type: PoolParity, Disk: "disk2", Mounts: []string{"/mnt/racksail/media.disk2", "/mnt/racksail/media.parity1", "/mnt/racksail/media.parity2"},
 			Missing: []string{"/mnt/racksail/media.disk1"}},
+		// A repair through parity-run reads what the agent notes of
+		// rebuilds and writes its own notes; SnapRAID's own fixes, then
+		// checks again.
+		{Pool: "media", Kind: "repair", Type: PoolParity, Program: InstalledRacksail, Mounts: []string{"/mnt/racksail/media.disk1", "/mnt/racksail/media.disk2", "/mnt/racksail/media.parity1"}},
+		{Pool: "books", Kind: "repair", Type: PoolParity, Mounts: []string{"/mnt/racksail/books.disk1", "/mnt/racksail/books.parity1"}},
 	} {
 		name, content, err := task.Unit()
 		add(name, content, err)

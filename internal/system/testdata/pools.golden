@@ -329,6 +329,45 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 
+### racksail-snapraid-books-repair.service
+[Unit]
+Description=Repair the damaged files of the pool books from its parity
+BindsTo=mnt-racksail-books.disk1.mount mnt-racksail-books.parity1.mount
+After=mnt-racksail-books.disk1.mount mnt-racksail-books.parity1.mount
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/flock /run/racksail-snapraid/books.lock /usr/bin/snapraid --conf /etc/snapraid/racksail-books.conf fix -e
+ExecStart=/usr/bin/flock /run/racksail-snapraid/books.lock /usr/bin/snapraid --conf /etc/snapraid/racksail-books.conf scrub -p bad
+Nice=19
+IOSchedulingClass=idle
+RuntimeDirectory=racksail-snapraid racksail-snapraid/root
+RuntimeDirectoryPreserve=yes
+RootDirectory=/run/racksail-snapraid/root
+MountAPIVFS=yes
+BindReadOnlyPaths=/usr -/bin -/lib -/lib64 /etc/snapraid/racksail-books.conf
+BindPaths=/mnt/racksail/books.disk1 /mnt/racksail/books.parity1
+InaccessiblePaths=+/run/racksail-snapraid/root -+/dev/shm -+/dev/mqueue -+/dev/hugepages
+ReadOnlyPaths=+/dev
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivatePIDs=yes
+ProtectProc=invisible
+ProcSubset=pid
+PrivateNetwork=yes
+DevicePolicy=strict
+DeviceAllow=/dev/null rw
+DeviceAllow=/dev/zero rw
+DeviceAllow=/dev/full rw
+DeviceAllow=/dev/random r
+DeviceAllow=/dev/urandom r
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+
 ### racksail-snapraid-media-fix-disk2.service
 [Unit]
 Description=Rebuild the disk disk2 of the pool media from its parity
@@ -367,6 +406,48 @@ ProtectKernelModules=yes
 ProtectKernelLogs=yes
 ProtectControlGroups=yes
 NoNewPrivileges=yes
+
+### racksail-snapraid-media-repair.service
+[Unit]
+Description=Repair the damaged files of the pool media from its parity
+BindsTo=mnt-racksail-media.disk1.mount mnt-racksail-media.disk2.mount mnt-racksail-media.parity1.mount
+After=mnt-racksail-media.disk1.mount mnt-racksail-media.disk2.mount mnt-racksail-media.parity1.mount
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/racksail parity-run --lock media -- repair
+Nice=19
+IOSchedulingClass=idle
+RuntimeDirectory=racksail-snapraid racksail-snapraid/root
+RuntimeDirectoryPreserve=yes
+RootDirectory=/run/racksail-snapraid/root
+MountAPIVFS=yes
+BindReadOnlyPaths=/usr -/bin -/lib -/lib64 /etc/snapraid/racksail-media.conf /var/lib/racksail-agent/parity
+BindPaths=/mnt/racksail/media.disk1 /mnt/racksail/media.disk2 /mnt/racksail/media.parity1
+InaccessiblePaths=+/run/racksail-snapraid/root -+/dev/shm -+/dev/mqueue -+/dev/hugepages
+ReadOnlyPaths=+/dev
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivatePIDs=yes
+ProtectProc=invisible
+ProcSubset=pid
+PrivateNetwork=yes
+DevicePolicy=strict
+DeviceAllow=/dev/null rw
+DeviceAllow=/dev/zero rw
+DeviceAllow=/dev/full rw
+DeviceAllow=/dev/random r
+DeviceAllow=/dev/urandom r
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+NoNewPrivileges=yes
+Environment=HOME=/root
+SuccessExitStatus=75 65
+TimeoutStopSec=15min
+BindPaths=-/var/lib/racksail-agent/parity/media
 
 ### racksail-snapraid-media-scrub.service
 [Unit]
@@ -408,6 +489,7 @@ NoNewPrivileges=yes
 Environment=HOME=/root
 SuccessExitStatus=75 65
 TimeoutStopSec=15min
+BindPaths=-/var/lib/racksail-agent/parity/media
 
 ### racksail-snapraid-media-scrub.timer
 [Unit]
@@ -461,6 +543,7 @@ NoNewPrivileges=yes
 Environment=HOME=/root
 SuccessExitStatus=75 65
 TimeoutStopSec=15min
+BindPaths=-/var/lib/racksail-agent/parity/media
 
 ### racksail-snapraid-media-sync.timer
 [Unit]

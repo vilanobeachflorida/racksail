@@ -3,6 +3,7 @@ package storage
 import (
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // Events the storage module publishes beyond its kinds' own.
@@ -20,6 +21,8 @@ const (
 	EventPoolRebuildFailed = "storage.pool.rebuild_failed"
 	EventDiskRemoved       = "storage.pool.disk_removed"
 	EventDiskRemovalFailed = "storage.pool.disk_removal_failed"
+	EventPoolRepaired      = "storage.pool.repaired"
+	EventPoolRepairFailed  = "storage.pool.repair_failed"
 )
 
 // DiskHealthEvent is what a disk's health events carry.
@@ -68,6 +71,18 @@ type RebuildEvent struct {
 	Unrecovered bool `json:"unrecovered,omitempty" doc:"Whether the parity couldn't give back some of the disk's files in full, which now end in .unrecoverable"`
 }
 
+// RepairEvent is what the events of a parity pool's repair carry, and
+// what its job ends with.
+type RepairEvent struct {
+	Pool          string               `json:"pool" doc:"The pool's name"`
+	Job           store.ID             `json:"job,omitempty" doc:"The job that followed the repair"`
+	Fixed         int                  `json:"fixed" doc:"How many blocks it rewrote from parity, of files or of the parity itself"`
+	Recovered     system.SnapraidFiles `json:"recovered" doc:"The files it repaired"`
+	Unrecoverable system.SnapraidFiles `json:"unrecoverable" doc:"The files the parity couldn't repair, which now end in .unrecoverable"`
+	Left          int                  `json:"left" doc:"How many blocks the check after the repair still found damaged"`
+	Reason        string               `json:"reason,omitempty" doc:"Why the repair failed"`
+}
+
 // RemovalEvent is what the events of a disk leaving a pool carry.
 type RemovalEvent struct {
 	Pool   string   `json:"pool" doc:"The pool's name"`
@@ -106,5 +121,8 @@ func (m *Module) Events() []events.Type {
 		{Name: EventPoolRebuildFailed, Description: "Rebuilding a pool onto a new disk failed.", Severity: events.SeverityError, Data: RebuildEvent{}, About: rebuildAbout},
 		{Name: EventDiskRemoved, Description: "A disk left a pool: what it held is on the pool's other disks, and it is out of the pool's settings.", Severity: events.SeverityInfo, Data: RemovalEvent{}, Ends: []string{EventDiskRemovalFailed}, About: removalAbout},
 		{Name: EventDiskRemovalFailed, Description: "Taking a disk out of a pool failed; the disk stays in the pool with what it holds.", Severity: events.SeverityError, Data: RemovalEvent{}, About: removalAbout},
+		{Name: EventPoolRepaired, Description: "The repair of a parity pool's damaged files came to its end, with what it repaired and the files the parity couldn't give back.", Severity: events.SeverityInfo, Data: RepairEvent{},
+			Ends: []string{EventPoolRepairFailed}},
+		{Name: EventPoolRepairFailed, Description: "Repairing a parity pool's damaged files failed.", Severity: events.SeverityError, Data: RepairEvent{}},
 	}
 }

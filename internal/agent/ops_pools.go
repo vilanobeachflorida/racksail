@@ -1920,8 +1920,9 @@ var EnsureParity = Register(Def[ParityInput, Result]{
 		}
 		var effects []system.Effect
 		if !env.Check {
-			// The runs bind the directory where rebuilds are noted.
-			if err := makeParityState(ctx, env); err != nil {
+			// The runs bind the directory where rebuilds are noted, and
+			// write what they found in the pool's own below it.
+			if err := makeParityNotes(ctx, env, in.Pool); err != nil {
 				return Result{}, err
 			}
 		}
@@ -2023,13 +2024,13 @@ func removeAgentUnits(ctx context.Context, env *Env, names []string) ([]system.E
 var RemoveParity = Register(Def[PoolNameInput, Result]{
 	Name:    "RemoveParity",
 	Summary: "Remove a parity pool's SnapRAID",
-	Description: "Stops and removes a parity pool's sync and scrub services and timers, its SnapRAID configuration and what the agent notes of its disks' rebuilds. " +
-		"What is on the disks stays.",
+	Description: "Stops and removes a parity pool's sync, scrub and repair services and timers, its SnapRAID configuration, what the agent notes of its disks' rebuilds " +
+		"and what its runs noted of damaged files and of its last repair. What is on the disks stays.",
 	Effects: func(in PoolNameInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "delete", Target: system.SnapraidConfigPath(in.Pool)}}
 	},
 	Run: func(ctx context.Context, env *Env, in PoolNameInput) (Result, error) {
-		names := append(parityTimers(in.Pool), system.SnapraidUnitName(in.Pool, "sync", "service"), system.SnapraidUnitName(in.Pool, "scrub", "service"))
+		names := append(parityTimers(in.Pool), system.SnapraidUnitName(in.Pool, "sync", "service"), system.SnapraidUnitName(in.Pool, "scrub", "service"), system.PoolTaskUnit(in.Pool, "repair", ""))
 		effects, err := removeAgentUnits(ctx, env, names)
 		if err != nil {
 			return Result{}, err
@@ -2039,12 +2040,18 @@ var RemoveParity = Register(Def[PoolNameInput, Result]{
 			return Result{}, err
 		}
 		effects = append(effects, removed...)
-		// Without parity, no disk is rebuilt from it.
+		// Without parity, no disk is rebuilt from it, and nothing is
+		// repaired.
 		dropped, err := forgetRebuilds(ctx, env, in.Pool)
 		if err != nil {
 			return Result{}, err
 		}
 		effects = append(effects, dropped...)
+		notes, err := forgetParityNotes(ctx, env, in.Pool)
+		if err != nil {
+			return Result{}, err
+		}
+		effects = append(effects, notes...)
 		if len(effects) == 0 {
 			return Unchanged(), nil
 		}
@@ -2299,6 +2306,62 @@ func makeParityState(ctx context.Context, env *Env) error {
 	return nil
 }
 
+// makeParityNotes makes the directory where a pool's runs note what they
+// found, which they bind to write there.
+func makeParityNotes(ctx context.Context, env *Env, pool string) error {
+	if err := makeParityState(ctx, env); err != nil {
+		return err
+	}
+	if err := env.System.Files.Beneath(system.ParityStateDir).Mkdir(ctx, system.SnapraidNotesDir(pool), 0o700, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+		return err
+	}
+	return nil
+}
+
+// readParityNotes reads what a pool's runs noted: which files the latest
+// check of its damaged blocks found, and how its last repair went. A note
+// that isn't there, or can't be read, is left out: the next run writes it
+// again.
+func readParityNotes(ctx context.Context, env *Env, pool string) (*system.SnapraidDamage, *system.SnapraidRepair) {
+	files := env.System.Files.Beneath(system.ParityStateDir)
+	read := func(name string) []byte {
+		data, err := files.ReadFile(ctx, system.SnapraidNotesDir(pool)+"/"+name, 1<<20)
+		if err != nil {
+			return nil
+		}
+		return data
+	}
+	var damage *system.SnapraidDamage
+	var repair *system.SnapraidRepair
+	if data := read(system.SnapraidDamageNote); data != nil {
+		if d, err := system.ParseSnapraidDamage(data); err == nil {
+			damage = &d
+		}
+	}
+	if data := read(system.SnapraidRepairNote); data != nil {
+		if r, err := system.ParseSnapraidRepair(data); err == nil {
+			repair = &r
+		}
+	}
+	return damage, repair
+}
+
+// forgetParityNotes takes away what a pool's runs noted.
+func forgetParityNotes(ctx context.Context, env *Env, pool string) ([]system.Effect, error) {
+	files := env.System.Files.Beneath(system.ParityStateDir)
+	dir := system.SnapraidNotesDir(pool)
+	if _, err := files.Stat(ctx, dir); errors.Is(err, system.ErrNotFound) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	effects := []system.Effect{{Type: system.EffectFile, Action: "delete", Target: dir}}
+	if env.Check {
+		return effects, nil
+	}
+	return effects, files.RemoveAll(ctx, dir)
+}
+
 // liftRebuild takes a disk's hold off a pool's syncs, once its rebuild,
 // which the fix service runs, has come to its end since the hold began.
 func liftRebuild(ctx context.Context, env *Env, pool, disk string) ([]system.Effect, error) {
@@ -2378,6 +2441,14 @@ type ParityReport struct {
 	// OldestScrubDays the age of the oldest check.
 	ScrubbedPercent int `json:"scrubbedPercent" doc:"How much of the array was ever checked against parity, in percent"`
 	OldestScrubDays int `json:"oldestScrubDays" doc:"How many days ago the least recently checked block was checked"`
+	// Repair is the state of the service that repairs damaged blocks, as
+	// Sync and Scrub are theirs; missing before the first repair.
+	Repair string `json:"repair,omitempty" enum:"idle,running,failed,missing" doc:"Whether a repair of damaged blocks runs, or the last one failed"`
+	// Damaged is what the latest check of the blocks a sync or a scrub
+	// marked bad found, and Repaired how the last repair went, as the
+	// pool's runs noted them.
+	Damaged  *system.SnapraidDamage `json:"damaged,omitempty" doc:"Which files hold the blocks a sync or a scrub found damaged, as the latest check of those blocks found"`
+	Repaired *system.SnapraidRepair `json:"repaired,omitempty" doc:"How the last repair of damaged blocks went"`
 }
 
 var (
@@ -2428,14 +2499,15 @@ func runState(st system.UnitState) string {
 var ParityStatus = Register(Def[PoolNameInput, ParityReport]{
 	Name:    "ParityStatus",
 	Summary: "Report a parity pool's parity",
-	Description: "Says whether a parity pool's sync or scrub runs or last failed, whether its parity covers every file, how much of it was checked and when, " +
-		"and which of its disks are held for a rebuild from parity.",
+	Description: "Says whether a parity pool's sync, scrub or repair runs or last failed, whether its parity covers every file, how much of it was checked and when, " +
+		"which of its disks are held for a rebuild from parity, which files hold the blocks a sync or a scrub found damaged, and how the last repair of those went.",
 	ReadOnly: true,
 	Run: func(ctx context.Context, env *Env, in PoolNameInput) (ParityReport, error) {
 		r, err := parityStatus(ctx, env, in)
 		if err != nil {
 			return r, err
 		}
+		r.Damaged, r.Repaired = readParityNotes(ctx, env, in.Pool)
 		holds, err := readRebuild(ctx, env, in.Pool)
 		r.Rebuilding = system.SnapraidHeld(holds)
 		return r, err
@@ -2455,9 +2527,13 @@ func parityStatus(ctx context.Context, env *Env, in PoolNameInput) (ParityReport
 	if err != nil {
 		return r, err
 	}
-	syncState, scrubState := runState(sync), runState(scrub)
-	runs := ParityReport{Sync: syncState, Scrub: scrubState, Full: syncState == "failed" && sync.ExitStatus == system.SnapraidNoRoom}
-	if syncState == "missing" || syncState == "running" || scrubState == "running" {
+	repair, err := units.Status(ctx, system.PoolTaskUnit(in.Pool, "repair", ""))
+	if err != nil {
+		return r, err
+	}
+	syncState, scrubState, repairState := runState(sync), runState(scrub), runState(repair)
+	runs := ParityReport{Sync: syncState, Scrub: scrubState, Repair: repairState, Full: syncState == "failed" && sync.ExitStatus == system.SnapraidNoRoom}
+	if syncState == "missing" || syncState == "running" || scrubState == "running" || repairState == "running" {
 		// SnapRAID keeps its lock while it runs, and status would wait.
 		return runs, nil
 	}
@@ -2478,7 +2554,7 @@ func parityStatus(ctx context.Context, env *Env, in PoolNameInput) (ParityReport
 		return runs, nil
 	}
 	r, err = snapraidReport(ctx, env, cfg, mounted, missing)
-	r.Sync, r.Scrub, r.Full = runs.Sync, runs.Scrub, runs.Full
+	r.Sync, r.Scrub, r.Repair, r.Full = runs.Sync, runs.Scrub, runs.Repair, runs.Full
 	if err != nil {
 		return r, err
 	}

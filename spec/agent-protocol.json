@@ -16697,6 +16697,10 @@
             "description": "Whether the parity was worked out in full, but for files that changed while it was",
             "type": "boolean"
           },
+          "damaged": {
+            "$ref": "#/components/schemas/SnapraidDamage",
+            "description": "Which files hold the blocks a sync or a scrub found damaged, as the latest check of those blocks found"
+          },
           "errors": {
             "description": "What SnapRAID found wrong",
             "format": "int64",
@@ -16720,6 +16724,20 @@
               "array",
               "null"
             ]
+          },
+          "repair": {
+            "description": "Whether a repair of damaged blocks runs, or the last one failed",
+            "enum": [
+              "idle",
+              "running",
+              "failed",
+              "missing"
+            ],
+            "type": "string"
+          },
+          "repaired": {
+            "$ref": "#/components/schemas/SnapraidRepair",
+            "description": "How the last repair of damaged blocks went"
           },
           "scrub": {
             "description": "Whether a scrub runs, or the last one failed",
@@ -18000,11 +18018,12 @@
             "description": "What a balance converts the pool to, and the profiles a removal leaves the pool with"
           },
           "task": {
-            "description": "balance converts a Btrfs pool's profiles, remove moves the data off one of its disks and takes it out, fix rebuilds a parity pool's disk from its parity",
+            "description": "balance converts a Btrfs pool's profiles, remove moves the data off one of its disks and takes it out, fix rebuilds a parity pool's disk from its parity, repair rewrites the blocks of a parity pool's files that a sync or a scrub found damaged from its parity",
             "enum": [
               "balance",
               "remove",
-              "fix"
+              "fix",
+              "repair"
             ],
             "type": "string"
           }
@@ -21103,6 +21122,32 @@
         ],
         "type": "object"
       },
+      "SnapraidDamage": {
+        "additionalProperties": false,
+        "properties": {
+          "blocks": {
+            "description": "How many damaged blocks the check found in the files",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "checked": {
+            "description": "When the blocks marked bad were checked",
+            "format": "date-time",
+            "type": "string"
+          },
+          "files": {
+            "$ref": "#/components/schemas/SnapraidFiles",
+            "description": "The files that hold damaged blocks"
+          }
+        },
+        "required": [
+          "checked",
+          "blocks",
+          "files"
+        ],
+        "type": "object"
+      },
       "SnapraidData": {
         "additionalProperties": false,
         "properties": {
@@ -21118,6 +21163,96 @@
         "required": [
           "name",
           "dir"
+        ],
+        "type": "object"
+      },
+      "SnapraidFile": {
+        "additionalProperties": false,
+        "properties": {
+          "disk": {
+            "description": "The data disk the file is on, by its name in the pool, such as disk1",
+            "type": "string"
+          },
+          "path": {
+            "description": "Where the file is on that disk, from the disk's top",
+            "type": "string"
+          }
+        },
+        "required": [
+          "disk",
+          "path"
+        ],
+        "type": "object"
+      },
+      "SnapraidFiles": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "description": "How many there are in all",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "files": {
+            "description": "The files, the first 100 of them",
+            "items": {
+              "$ref": "#/components/schemas/SnapraidFile"
+            },
+            "maxItems": 100,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "type": "object"
+      },
+      "SnapraidRepair": {
+        "additionalProperties": false,
+        "properties": {
+          "failed": {
+            "description": "What went wrong, when it couldn't come to its end",
+            "type": "string"
+          },
+          "finished": {
+            "description": "When it ended",
+            "format": "date-time",
+            "type": "string"
+          },
+          "fixed": {
+            "description": "How many blocks it rewrote from parity, of files or of the parity itself",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "left": {
+            "description": "How many blocks the check after it still found damaged",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "recovered": {
+            "$ref": "#/components/schemas/SnapraidFiles",
+            "description": "The files it repaired"
+          },
+          "stopped": {
+            "description": "Whether it was told to stop before its end, as when the server shuts down",
+            "type": "boolean"
+          },
+          "unrecoverable": {
+            "$ref": "#/components/schemas/SnapraidFiles",
+            "description": "The files whose damaged blocks the parity couldn't give back, which it renamed with .unrecoverable added to their names"
+          }
+        },
+        "required": [
+          "finished",
+          "fixed",
+          "recovered",
+          "unrecoverable",
+          "left"
         ],
         "type": "object"
       },
@@ -36608,7 +36743,7 @@
     },
     "/v1/ops/ParityStatus": {
       "post": {
-        "description": "Says whether a parity pool's sync or scrub runs or last failed, whether its parity covers every file, how much of it was checked and when, and which of its disks are held for a rebuild from parity.",
+        "description": "Says whether a parity pool's sync, scrub or repair runs or last failed, whether its parity covers every file, how much of it was checked and when, which of its disks are held for a rebuild from parity, which files hold the blocks a sync or a scrub found damaged, and how the last repair of those went.",
         "operationId": "ParityStatus",
         "parameters": [
           {
@@ -39534,7 +39669,7 @@
     },
     "/v1/ops/RemoveParity": {
       "post": {
-        "description": "Stops and removes a parity pool's sync and scrub services and timers, its SnapRAID configuration and what the agent notes of its disks' rebuilds. What is on the disks stays.",
+        "description": "Stops and removes a parity pool's sync, scrub and repair services and timers, its SnapRAID configuration, what the agent notes of its disks' rebuilds and what its runs noted of damaged files and of its last repair. What is on the disks stays.",
         "operationId": "RemoveParity",
         "parameters": [
           {
@@ -39873,7 +40008,7 @@
     },
     "/v1/ops/RemovePoolServices": {
       "post": {
-        "description": "Stops and removes the services and timers that scrub, balance, sync and rebuild a pool and move its cache, and its SnapRAID configuration. What is on its disks stays.",
+        "description": "Stops and removes the services and timers that scrub, balance, sync, rebuild and repair a pool and move its cache, its SnapRAID configuration and what its runs noted. What is on its disks stays.",
         "operationId": "RemovePoolServices",
         "parameters": [
           {
@@ -43030,7 +43165,7 @@
     },
     "/v1/ops/StartPoolTask": {
       "post": {
-        "description": "Writes the service of a long task, converting a Btrfs pool to other profiles, moving the data off one of its disks and taking it out, or rebuilding a parity pool's disk from its parity, and starts it in the background. A task that runs already is left to finish. The change that puts the disk in the pool holds the pool's syncs and scrubs with HoldForRebuild first, until the sync after the rebuild lifts that.",
+        "description": "Writes the service of a long task, converting a Btrfs pool to other profiles, moving the data off one of its disks and taking it out, rebuilding a parity pool's disk from its parity, or repairing the blocks of a parity pool's files that a sync or a scrub found damaged, and starts it in the background. A task that runs already is left to finish. The change that puts the disk in the pool holds the pool's syncs and scrubs with HoldForRebuild first, until the sync after the rebuild lifts that. A repair needs every disk of the pool mounted; what the last one noted of how it went goes as the next starts, which notes that anew when it ends.",
         "operationId": "StartPoolTask",
         "parameters": [
           {
@@ -43135,7 +43270,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Start a pool's balance, disk removal or rebuild",
+        "summary": "Start a pool's balance, disk removal, rebuild or repair",
         "tags": [
           "core"
         ]

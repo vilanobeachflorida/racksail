@@ -11,9 +11,11 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 )
 
-// SnapraidRun is the command that syncs or scrubs a parity pool, or
-// rebuilds one of its disks, fix -d and the disk's SnapRAID name, writing
-// the log ReadSnapraidLog reads to its standard error.
+// SnapraidRun is the command that syncs or scrubs a parity pool, rebuilds
+// one of its disks, fix -d and the disk's SnapRAID name, or repairs or
+// checks the blocks a sync or a scrub marked bad, as RepairSnapraid and
+// CheckSnapraidDamage do, writing the log ReadSnapraidLog reads to its
+// standard error.
 func SnapraidRun(pool string, args []string) (Command, error) {
 	if !snapraidNamePattern.MatchString(pool) {
 		return Command{}, fmt.Errorf("pool name %q: %w", pool, ErrInvalid)
@@ -21,8 +23,9 @@ func SnapraidRun(pool string, args []string) (Command, error) {
 	switch {
 	case len(args) > 0 && (args[0] == "sync" || args[0] == "scrub"):
 	case len(args) == 3 && args[0] == "fix" && args[1] == "-d" && SnapraidDiskName(args[2]):
+	case slices.Equal(args, snapraidFixBad) || slices.Equal(args, snapraidCheckBad):
 	default:
-		return Command{}, fmt.Errorf("a parity pool is synced, scrubbed or rebuilt, not %q: %w", strings.Join(args, " "), ErrInvalid)
+		return Command{}, fmt.Errorf("a parity pool is synced, scrubbed, rebuilt or repaired, not %q: %w", strings.Join(args, " "), ErrInvalid)
 	}
 	return Command{Path: "/usr/bin/snapraid", Args: append([]string{"--conf", SnapraidConfigPath(pool), "--log", ">&2"}, args...)}, nil
 }
@@ -52,7 +55,22 @@ type SnapraidLog struct {
 	// of all of them.
 	OutOfParity   int
 	MissingParity int64
+	// IOErrors and DataErrors are the blocks a sync or a scrub couldn't
+	// read and those whose data or parity no longer matched, as its
+	// summary counts them. SnapRAID marks each of them bad.
+	IOErrors, DataErrors int
+	// Found is how many blocks a check or a fix found wrong, as its summary
+	// counts them, and Fixed how many blocks of files or of the parity a
+	// fix rewrote.
+	Found, Fixed int
+	// Recovered are the files a fix repaired, Lost those it couldn't,
+	// which it renamed with .unrecoverable added to their names, and
+	// Damaged those a check that reads no parity found damaged.
+	Recovered, Lost, Damaged SnapraidFiles
 }
+
+// Bad reports how many blocks a sync or a scrub marked bad.
+func (l SnapraidLog) Bad() int { return l.IOErrors + l.DataErrors }
 
 // NoRoom says the parity disks have no room for the parity of all the
 // files, which a sync doesn't go on without.
@@ -136,6 +154,14 @@ func ReadSnapraidLog(r io.Reader, w io.Writer) (SnapraidLog, error) {
 		if strings.HasPrefix(line, "summary:error_io:") || strings.HasPrefix(line, "summary:error_data:") {
 			summed = true
 		}
+		for _, c := range []struct {
+			prefix string
+			n      *int
+		}{{"summary:error_io:", &l.IOErrors}, {"summary:error_data:", &l.DataErrors}, {"summary:error:", &l.Found}} {
+			if v, ok := strings.CutPrefix(line, c.prefix); ok {
+				*c.n, _ = strconv.Atoi(v)
+			}
+		}
 		if m := snapraidMissing.FindStringSubmatch(line); m != nil {
 			l.MissingParity, _ = strconv.ParseInt(m[1], 10, 64)
 		}
@@ -164,6 +190,10 @@ func ReadSnapraidLog(r io.Reader, w io.Writer) (SnapraidLog, error) {
 				fmt.Fprintln(w, "More files than these have no room.")
 			}
 		case strings.HasPrefix(line, "outofparity /"):
+		case tag == "fixed" || tag == "parity_fixed":
+			l.Fixed++
+		case tag == "status":
+			l.fileStatus(rest, w)
 		case tag == "sigint":
 			l.Stopped = true
 		case strings.HasPrefix(line, "summary:exit:"):
@@ -191,6 +221,39 @@ func ReadSnapraidLog(r io.Reader, w io.Writer) (SnapraidLog, error) {
 			fmt.Fprintln(w, line)
 		}
 	}
+}
+
+// fileStatus notes what a check or a fix says became of a file at its end,
+// <state>:<disk>:<file>, and passes on to w what is worth keeping of it: a
+// few of the files it repaired, and more of those it couldn't and of those
+// it found damaged.
+func (l *SnapraidLog) fileStatus(rest string, w io.Writer) {
+	state, where, _ := strings.Cut(rest, ":")
+	disk, file, ok := strings.Cut(where, ":")
+	if !ok || !SnapraidDiskName(disk) || file == "" {
+		return
+	}
+	var list *SnapraidFiles
+	var said, more string
+	named := snapraidErrorsNamed
+	switch state {
+	case "recovered":
+		list, said, more, named = &l.Recovered, "Repaired", "More files than these were repaired.", snapraidFilesNamed
+	case "unrecoverable":
+		list, said, more = &l.Lost, "Couldn't repair, so renamed with .unrecoverable added", "More files than these couldn't be repaired."
+	case "damaged":
+		list, said, more = &l.Damaged, "Damaged", "More files than these are damaged."
+	default:
+		return
+	}
+	f := SnapraidFile{Disk: disk, Path: snapraidPath.Replace(file)}
+	switch {
+	case list.Count < named:
+		fmt.Fprintf(w, "%s: %s on %s\n", said, f.Path, disk)
+	case list.Count == named:
+		fmt.Fprintln(w, more)
+	}
+	list.add(f)
 }
 
 // snapraidChanged reads an error of the log, <block>:<disk>:<file>:

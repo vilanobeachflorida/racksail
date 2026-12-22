@@ -17252,6 +17252,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/storage/pools/{id}/actions/repair": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rewrite the blocks a parity pool found damaged from its parity
+         * @description Rewrites the blocks a parity pool's sync or scrub found damaged from its parity, then checks them again, in the background. Only files that didn't change since the last sync are repaired. A file whose blocks the parity can't give back is renamed with .unrecoverable added to its name, so restore it from a backup. A job follows the repair and reports what it repaired and what it couldn't. Every disk of the pool must be in the server. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["repairStoragePool"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/storage/pools/{id}/actions/replace_disk": {
         parameters: {
             query?: never;
@@ -17303,7 +17323,7 @@ export interface paths {
         put?: never;
         /**
          * Check the pool's data now
-         * @description Reads the pool's data back and checks it against its checksums or parity, repairing what it can, in the background. Pools are scrubbed on schedule too. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         * @description Reads the pool's data back and checks it, in the background: a Btrfs or ZFS pool against its checksums, repairing what it can from its other copies, an mdadm array its disks against each other, and a parity pool part of its data against its parity. A parity pool's scrub repairs nothing: it marks the blocks it finds damaged, which the pool's page lists with the files they belong to, for you to repair. Pools are scrubbed on schedule too. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
          */
         post: operations["scrubStoragePool"];
         delete?: never;
@@ -44794,6 +44814,8 @@ export interface components {
         ParityReport: {
             /** @description Whether the parity was worked out in full, but for files that changed while it was */
             built: boolean;
+            /** @description Which files hold the blocks a sync or a scrub found damaged, as the latest check of those blocks found */
+            damaged?: components["schemas"]["SnapraidDamage"];
             /**
              * Format: int64
              * @description What SnapRAID found wrong
@@ -44808,6 +44830,13 @@ export interface components {
             oldestScrubDays: number;
             /** @description The disks being rebuilt from parity, by their SnapRAID names, until whose rebuild has ended the pool's syncs and scrubs don't run */
             rebuilding?: string[] | null;
+            /**
+             * @description Whether a repair of damaged blocks runs, or the last one failed
+             * @enum {string}
+             */
+            repair?: "idle" | "running" | "failed" | "missing";
+            /** @description How the last repair of damaged blocks went */
+            repaired?: components["schemas"]["SnapraidRepair"];
             /**
              * @description Whether a scrub runs, or the last one failed
              * @enum {string}
@@ -49883,6 +49912,60 @@ export interface components {
             /** @description Why it was left out */
             reason: string;
         };
+        SnapraidDamage: {
+            /**
+             * Format: int64
+             * @description How many damaged blocks the check found in the files
+             */
+            blocks: number;
+            /**
+             * Format: date-time
+             * @description When the blocks marked bad were checked
+             */
+            checked: string;
+            /** @description The files that hold damaged blocks */
+            files: components["schemas"]["SnapraidFiles"];
+        };
+        SnapraidFile: {
+            /** @description The data disk the file is on, by its name in the pool, such as disk1 */
+            disk: string;
+            /** @description Where the file is on that disk, from the disk's top */
+            path: string;
+        };
+        SnapraidFiles: {
+            /**
+             * Format: int64
+             * @description How many there are in all
+             */
+            count: number;
+            /** @description The files, the first 100 of them */
+            files?: components["schemas"]["SnapraidFile"][] | null;
+        };
+        SnapraidRepair: {
+            /** @description What went wrong, when it couldn't come to its end */
+            failed?: string;
+            /**
+             * Format: date-time
+             * @description When it ended
+             */
+            finished: string;
+            /**
+             * Format: int64
+             * @description How many blocks it rewrote from parity, of files or of the parity itself
+             */
+            fixed: number;
+            /**
+             * Format: int64
+             * @description How many blocks the check after it still found damaged
+             */
+            left: number;
+            /** @description The files it repaired */
+            recovered: components["schemas"]["SnapraidFiles"];
+            /** @description Whether it was told to stop before its end, as when the server shuts down */
+            stopped?: boolean;
+            /** @description The files whose damaged blocks the parity couldn't give back, which it renamed with .unrecoverable added to their names */
+            unrecoverable: components["schemas"]["SnapraidFiles"];
+        };
         Snapshot: {
             /** @description Where the snapshot is */
             path: string;
@@ -50856,6 +50939,10 @@ export interface components {
         StorageRemoveOutput: {
             /** @description The job that follows the disk's data onto the pool's other disks and takes it out of the pool's settings once it is empty; none when the pool let it go at once */
             job?: string;
+        };
+        StorageRepairOutput: {
+            /** @description The job that follows the repair and reports what it repaired and what it couldn't */
+            job: string;
         };
         StorageReplaceDiskInput: {
             /** @description The new disk's serial number, typed to confirm that everything on it is destroyed */
@@ -104375,6 +104462,53 @@ export interface operations {
                 "application/json": components["schemas"]["StorageRemoveDiskInput"];
             };
         };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    repairStoragePool: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The pool's ID, which starts with pool_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description The change set without applying it, for a dry run */
             200: {
