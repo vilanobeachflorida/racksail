@@ -265,12 +265,16 @@ pecl mongodb 8.1 2.5.10
 pecl mongodb 8.1 2.5.5
 pecl mongodb 8.2 2.5.10
 pecl mongodb 8.2 2.5.5
+pecl mongodb 8.2 2.6.0
 pecl mongodb 8.3 2.5.10
 pecl mongodb 8.3 2.5.5
+pecl mongodb 8.3 2.6.0
 pecl mongodb 8.4 2.5.10
 pecl mongodb 8.4 2.5.5
+pecl mongodb 8.4 2.6.0
 pecl mongodb 8.5 2.5.10
 pecl mongodb 8.5 2.5.5
+pecl mongodb 8.5 2.6.0
 pecl msgpack 7.0 3.0.1
 pecl msgpack 7.1 3.0.1
 pecl msgpack 7.2 3.0.1

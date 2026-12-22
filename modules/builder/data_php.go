@@ -191,7 +191,12 @@ var phpExtensions = []Extension{
 		peclBuild("7.1", "7.1", pecl("mongodb", "1.11.1", "838a5050de50d51f959026bd8cec7349d8af37058c0fe07295a0bc960a82d7ef", 1351921), []string{"libssl-dev", "libsasl2-dev"}),
 		peclBuild("7.2", "7.3", pecl("mongodb", "1.16.2", "d630cf32a73b6e5e05d2806782d35e06d24b7d5c83cfec08239549e6b6a600b2", 1907341), []string{"libssl-dev", "libsasl2-dev"}),
 		peclBuild("7.4", "8.0", pecl("mongodb", "1.20.1", "614e57594918feb621f525e6516d59ce09b78f5172355ba8afb6c2207c1ce900", 2106641), []string{"libssl-dev", "libsasl2-dev"}),
-		{From: "8.1", Packages: []string{"libssl-dev", "libsasl2-dev"}, PECL: []PECLRelease{
+		{From: "8.1", To: "8.1", Packages: []string{"libssl-dev", "libsasl2-dev"}, PECL: []PECLRelease{
+			pecl("mongodb", "2.5.10", "59a303f897de8cd865f0704ae35cc07ea7dec5b7f59cc674e0e4a2ca79cc4e12", 2288101),
+			pecl("mongodb", "2.5.5", "0eaf84ff709f73183d80597f31ff02937f6aefde01eb895a0aa19334a290cec0", 2277212),
+		}},
+		{From: "8.2", Packages: []string{"libssl-dev", "libsasl2-dev"}, PECL: []PECLRelease{
+			pecl("mongodb", "2.6.0", "9b7bf8089d09014c4a4b25151424f7304a28e4f90975da54d8d1f63cd2653d29", 2315302),
 			pecl("mongodb", "2.5.10", "59a303f897de8cd865f0704ae35cc07ea7dec5b7f59cc674e0e4a2ca79cc4e12", 2288101),
 			pecl("mongodb", "2.5.5", "0eaf84ff709f73183d80597f31ff02937f6aefde01eb895a0aa19334a290cec0", 2277212),
 		}},
