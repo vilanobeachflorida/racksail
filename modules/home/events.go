@@ -91,17 +91,21 @@ type SignInData struct {
 	Username string `json:"username" doc:"Who signed in"`
 }
 
+// sensorAbout says which sensor the sensors' alerts are about, as they all
+// share the sensors' settings for their subject.
+var sensorAbout = []string{"chip", "label"}
+
 // Events implements modules.EventProvider.
 func (m *Module) Events() []events.Type {
 	return []events.Type{
 		{Name: EventOnBattery, Description: "A UPS runs on its battery: the power went out.", Severity: events.SeverityWarning, Data: UPSEventData{}},
-		{Name: EventOnLine, Description: "A UPS runs on line power again.", Severity: events.SeverityNotice, Data: UPSEventData{}},
+		{Name: EventOnLine, Description: "A UPS runs on line power again.", Severity: events.SeverityNotice, Data: UPSEventData{}, Ends: []string{EventOnBattery, EventLowBattery}},
 		{Name: EventLowBattery, Description: "A UPS's battery is low; the server shuts down if the UPS powers it.", Severity: events.SeverityError, Data: UPSEventData{}},
 		{Name: EventForcedShutdown, Description: "A UPS's shutdown was raised, and the machines it powers shut down.", Severity: events.SeverityCritical, Data: UPSEventData{}},
 		{Name: EventShuttingDown, Description: "The server shuts down for a UPS.", Severity: events.SeverityCritical, Data: UPSEventData{}},
 		{Name: EventDeadline, Description: "The power stayed out as long as a UPS's settings allow, so the server shuts down.", Severity: events.SeverityCritical, Data: UPSEventData{}},
 		{Name: EventCommLost, Description: "NUT lost the connection to a UPS.", Severity: events.SeverityWarning, Data: UPSEventData{}},
-		{Name: EventCommRestored, Description: "NUT reaches a UPS again.", Severity: events.SeverityNotice, Data: UPSEventData{}},
+		{Name: EventCommRestored, Description: "NUT reaches a UPS again.", Severity: events.SeverityNotice, Data: UPSEventData{}, Ends: []string{EventCommLost}},
 		{Name: EventReplaceBattery, Description: "A UPS asks for its battery to be replaced.", Severity: events.SeverityWarning, Data: UPSEventData{}},
 		{Name: EventPeerConnected, Description: "A VPN peer connected.", Severity: events.SeverityInfo, Data: PeerData{}},
 		{Name: EventPeerGone, Description: "A VPN peer hasn't been heard from for a while.", Severity: events.SeverityInfo, Data: PeerData{}},
@@ -110,11 +114,11 @@ func (m *Module) Events() []events.Type {
 		{Name: EventMeshKeyExpired, Description: "A mesh user's pre-auth key was expired.", Severity: events.SeverityInfo, Data: MeshKeyData{}},
 		{Name: EventMeshNodeGone, Description: "A device was removed from the mesh network.", Severity: events.SeverityNotice, Data: MeshNodeData{}},
 		{Name: EventMeshRoutes, Description: "The networks a device of the mesh network routes were approved.", Severity: events.SeverityNotice, Data: MeshNodeData{}},
-		{Name: EventAddressChanged, Description: "The address the internet sees this server at changed, and a dynamic DNS name followed it.", Severity: events.SeverityNotice, Data: AddressData{}},
+		{Name: EventAddressChanged, Description: "The address the internet sees this server at changed, and a dynamic DNS name followed it.", Severity: events.SeverityNotice, Data: AddressData{}, Ends: []string{EventUpdateFailed}},
 		{Name: EventUpdateFailed, Description: "A dynamic DNS name couldn't be pointed at the server's new address.", Severity: events.SeverityWarning, Data: AddressData{}},
 		{Name: EventCarrierNAT, Description: "The internet connection is behind the carrier's own NAT, so the internet can't reach the server at its address.", Severity: events.SeverityWarning, Data: AddressData{}},
-		{Name: EventSensorAlert, Description: "A hardware sensor went past a limit.", Severity: events.SeverityWarning, Data: SensorData{}},
-		{Name: EventSensorCleared, Description: "A hardware sensor is back within its limits.", Severity: events.SeverityNotice, Data: SensorData{}},
+		{Name: EventSensorAlert, Description: "A hardware sensor went past a limit.", Severity: events.SeverityWarning, Data: SensorData{}, About: sensorAbout},
+		{Name: EventSensorCleared, Description: "A hardware sensor is back within its limits.", Severity: events.SeverityNotice, Data: SensorData{}, Ends: []string{EventSensorAlert}, About: sensorAbout},
 		{Name: EventAppSignIn, Description: "Someone signed in to an app through OpenID Connect.", Severity: events.SeverityInfo, Data: SignInData{}},
 	}
 }

@@ -790,7 +790,7 @@ func (m *Module) Events() []events.Type {
 		{Name: EventJoined, Severity: events.SeverityNotice, Data: JoinedData{},
 			Description: "A server joined the cluster with its join token; its agent connects to the panel from now on."},
 		{Name: EventOnline, Severity: events.SeverityInfo, Data: ServerData{},
-			Description: "A server of the cluster answers again, or for the first time since it joined."},
+			Description: "A server of the cluster answers again, or for the first time since it joined.", Ends: []string{EventOffline}},
 		{Name: EventOffline, Severity: events.SeverityWarning, Data: ServerData{},
 			Description: "A server of the cluster stopped answering: its agent isn't connected to the panel."},
 		{Name: EventUpgraded, Severity: events.SeverityNotice, Data: UpgradedData{},
@@ -810,7 +810,7 @@ func (m *Module) Events() []events.Type {
 		{Name: EventStandbyFailedOver, Severity: events.SeverityWarning, Data: StandbyData{},
 			Description: "A standby took over from its primary: the primary's accounts and databases run on the standby."},
 		{Name: EventStandbyFailedBack, Severity: events.SeverityNotice, Data: StandbyData{},
-			Description: "A pair's accounts and databases run on their primary again."},
+			Description: "A pair's accounts and databases run on their primary again.", Ends: []string{EventStandbyFailedOver}},
 		{Name: EventStandbyFailed, Severity: events.SeverityError, Data: StandbyData{},
 			Description: "A copy to a standby, a failover or a failback failed."},
 	}

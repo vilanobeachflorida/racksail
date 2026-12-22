@@ -33,7 +33,7 @@ import (
 // Event types of safe mode.
 var (
 	SafeModeEntered = events.Type{Name: "core.safe_mode.entered", Description: "Safe mode turned every add-on off.", Severity: events.SeverityCritical, Data: SafeModeSource{}}
-	SafeModeLeft    = events.Type{Name: "core.safe_mode.left", Description: "Safe mode was turned off, so add-ons run again.", Severity: events.SeverityNotice}
+	SafeModeLeft    = events.Type{Name: "core.safe_mode.left", Description: "Safe mode was turned off, so add-ons run again.", Severity: events.SeverityNotice, Ends: []string{SafeModeEntered.Name}}
 )
 
 func init() {

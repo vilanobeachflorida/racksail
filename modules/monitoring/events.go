@@ -77,20 +77,30 @@ type ExportData struct {
 	Error    string `json:"error,omitempty" doc:"Why sending failed"`
 }
 
+// Besides their subject, the events of services say which module's
+// service and which of its health checks they are about, as a module's own
+// services have no subject and a service may have several checks, and
+// those of early warnings say which warning, as one subject may have
+// several.
+var (
+	serviceAbout = []string{"module", "service", "check"}
+	warningAbout = []string{"id"}
+)
+
 // Events implements modules.EventProvider.
 func (m *Module) Events() []events.Type {
 	return []events.Type{
 		{Name: EventAlertFired, Description: "An alert rule's condition held, and its alert fired.", Severity: events.SeverityWarning, Data: AlertData{}},
-		{Name: EventAlertResolved, Description: "An alert that fired stopped firing.", Severity: events.SeverityInfo, Data: AlertData{}},
+		{Name: EventAlertResolved, Description: "An alert that fired stopped firing.", Severity: events.SeverityInfo, Data: AlertData{}, Ends: []string{EventAlertFired}},
 		{Name: EventCheckDown, Description: "A check failed as many times in a row as it allows.", Severity: events.SeverityError, Data: CheckData{}},
-		{Name: EventCheckUp, Description: "A check that was down passed again.", Severity: events.SeverityInfo, Data: CheckData{}},
-		{Name: EventServiceDown, Description: "A health check of a service a module runs failed twice in a row.", Severity: events.SeverityError, Data: ServiceData{}},
-		{Name: EventServiceUp, Description: "A service that was down passed its health check again.", Severity: events.SeverityInfo, Data: ServiceData{}},
-		{Name: EventWarningRaised, Description: "An early warning: a disk filling up, memory creeping up, a restart loop, a spike of errors, an attack on sign-ins or a sudden rise of outgoing mail.", Severity: events.SeverityWarning, Data: Warning{}},
-		{Name: EventWarningCleared, Description: "What an early warning was about stopped.", Severity: events.SeverityInfo, Data: Warning{}},
+		{Name: EventCheckUp, Description: "A check that was down passed again.", Severity: events.SeverityInfo, Data: CheckData{}, Ends: []string{EventCheckDown}},
+		{Name: EventServiceDown, Description: "A health check of a service a module runs failed twice in a row.", Severity: events.SeverityError, Data: ServiceData{}, About: serviceAbout},
+		{Name: EventServiceUp, Description: "A service that was down passed its health check again.", Severity: events.SeverityInfo, Data: ServiceData{}, About: serviceAbout, Ends: []string{EventServiceDown}},
+		{Name: EventWarningRaised, Description: "An early warning: a disk filling up, memory creeping up, a restart loop, a spike of errors, an attack on sign-ins or a sudden rise of outgoing mail.", Severity: events.SeverityWarning, Data: Warning{}, About: warningAbout},
+		{Name: EventWarningCleared, Description: "What an early warning was about stopped.", Severity: events.SeverityInfo, Data: Warning{}, About: warningAbout, Ends: []string{EventWarningRaised}},
 		{Name: EventUpdatesFound, Description: "Debian's security updates are waiting to be installed that weren't before.", Severity: events.SeverityNotice, Data: UpdatesData{}},
 		{Name: EventVulnerability, Description: "osv.dev knows a vulnerability in a runtime sites use that wasn't known before.", Severity: events.SeverityNotice, Data: VulnerabilityData{}},
 		{Name: EventExportFailed, Description: "Metrics couldn't be sent to the OpenTelemetry collector.", Severity: events.SeverityWarning, Data: ExportData{}},
-		{Name: EventExportRecovered, Description: "Metrics reach the OpenTelemetry collector again.", Severity: events.SeverityInfo, Data: ExportData{}},
+		{Name: EventExportRecovered, Description: "Metrics reach the OpenTelemetry collector again.", Severity: events.SeverityInfo, Data: ExportData{}, Ends: []string{EventExportFailed}},
 	}
 }

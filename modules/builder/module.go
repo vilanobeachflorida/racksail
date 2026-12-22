@@ -354,9 +354,9 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 func (m *Module) Events() []events.Type {
 	return []events.Type{
 		{Name: "builder.recipe.build_started", Description: "A build of a recipe started on this server.", Severity: events.SeverityInfo, Data: BuildEvent{}},
-		{Name: "builder.recipe.built", Description: "A recipe was built on this server.", Severity: events.SeverityInfo, Data: BuildEvent{}},
+		{Name: "builder.recipe.built", Description: "A recipe was built on this server.", Severity: events.SeverityInfo, Data: BuildEvent{}, Ends: []string{"builder.recipe.build_failed"}},
 		{Name: "builder.recipe.build_failed", Description: "A build of a recipe failed; its job's log says why.", Severity: events.SeverityError, Data: BuildEvent{}},
-		{Name: "builder.recipe.switched", Description: "What runs on a recipe switched to a new build.", Severity: events.SeverityInfo, Data: SwitchEvent{}},
+		{Name: "builder.recipe.switched", Description: "What runs on a recipe switched to a new build.", Severity: events.SeverityInfo, Data: SwitchEvent{}, Ends: []string{"builder.recipe.switch_failed", "builder.recipe.switched_back"}},
 		{Name: "builder.recipe.switched_back", Description: "A new build didn't work, as when a service didn't start on it or it didn't pass its checks, so the build in use before is back.", Severity: events.SeverityWarning, Data: SwitchEvent{}},
 		{Name: "builder.recipe.switch_failed", Description: "A new build didn't work, and there was no build before it to go back to, or going back failed too.", Severity: events.SeverityError, Data: SwitchEvent{}},
 		{Name: "builder.cache.pruned", Description: "The build cache removed builds and build roots nothing used any more.", Severity: events.SeverityInfo, Data: CleanOutput{}},

@@ -54,7 +54,7 @@ func (m *Module) Events() []events.Type {
 		{Name: EventPasswordRotated, Description: "A database user's password changed.", Severity: events.SeverityInfo, Data: PasswordRotated{}},
 		{Name: EventQuotaWarning, Description: "A database is close to its quota.", Severity: events.SeverityWarning, Data: QuotaData{}},
 		{Name: EventWriteLocked, Description: "A database went over its quota, and writes to it were locked.", Severity: events.SeverityError, Data: QuotaData{}},
-		{Name: EventWriteUnlocked, Description: "A database is under its quota again, and writes to it are unlocked.", Severity: events.SeverityNotice, Data: QuotaData{}},
+		{Name: EventWriteUnlocked, Description: "A database is under its quota again, and writes to it are unlocked.", Severity: events.SeverityNotice, Data: QuotaData{}, Ends: []string{EventWriteLocked}},
 		{Name: EventSlowQueries, Description: "A database server ran kinds of query slowly for the first time.", Severity: events.SeverityNotice, Data: SlowQueriesFound{}},
 		{Name: EventAdminerOpened, Description: "Someone opened a database in Adminer.", Severity: events.SeverityInfo, Data: AdminerOpened{}},
 	}

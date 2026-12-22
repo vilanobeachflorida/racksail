@@ -66,7 +66,7 @@ type QuotaReached struct {
 // Events implements modules.EventProvider.
 func (m *Module) Events() []events.Type {
 	return []events.Type{
-		{Name: EventSnapshotTaken, Description: "A share's schedule took a snapshot of it.", Severity: events.SeverityInfo, Data: SnapshotTaken{}},
+		{Name: EventSnapshotTaken, Description: "A share's schedule took a snapshot of it.", Severity: events.SeverityInfo, Data: SnapshotTaken{}, Ends: []string{EventSnapshotFailed}},
 		{Name: EventSnapshotFailed, Description: "A share's scheduled snapshot couldn't be taken.", Severity: events.SeverityWarning, Data: SnapshotFailed{}},
 		{Name: EventRecycleCleaned, Description: "A share's recycle bin removed files it had kept as long as it keeps them.", Severity: events.SeverityInfo, Data: RecycleCleaned{}},
 		{Name: EventQuotaReached, Description: "A share takes most of its quota.", Severity: events.SeverityWarning, Data: QuotaReached{}},

@@ -326,12 +326,12 @@ func validate(ctx context.Context, obj, old *store.Object[SettingsSpec, Settings
 // Events the updater publishes.
 var (
 	EventFound      = events.Type{Name: "core.update.found", Description: "A check found a newer Racksail release on the server's channel.", Severity: events.SeverityNotice, Data: Available{}}
-	EventInstalled  = events.Type{Name: "core.update.installed", Description: "Racksail was updated, and the new release confirmed it works.", Severity: events.SeverityNotice, Data: UpdateState{}}
+	EventInstalled  = events.Type{Name: "core.update.installed", Description: "Racksail was updated, and the new release confirmed it works.", Severity: events.SeverityNotice, Data: UpdateState{}, Ends: []string{EventRolledBack.Name}}
 	EventRolledBack = events.Type{Name: "core.update.rolled_back", Description: "A Racksail update was rolled back to the release before it.", Severity: events.SeverityError, Data: UpdateState{}}
-	EventOSUpgraded = events.Type{Name: "core.os_upgrade.finished", Description: "Debian was upgraded to its next major release; the server needs a reboot.", Severity: events.SeverityWarning, Data: UpgradeOSOutput{}}
+	EventOSUpgraded = events.Type{Name: "core.os_upgrade.finished", Description: "Debian was upgraded to its next major release; the server needs a reboot.", Severity: events.SeverityWarning, Data: UpgradeOSOutput{}, Ends: []string{EventOSFailed.Name}}
 	EventOSFailed   = events.Type{Name: "core.os_upgrade.failed", Description: "Upgrading Debian failed; apt was pointed back at the release before.", Severity: events.SeverityCritical}
 
-	EventPackagesUpgraded = events.Type{Name: "core.packages.upgraded", Description: "The server's packages were upgraded.", Severity: events.SeverityInfo, Data: PackagesStatus{}}
+	EventPackagesUpgraded = events.Type{Name: "core.packages.upgraded", Description: "The server's packages were upgraded.", Severity: events.SeverityInfo, Data: PackagesStatus{}, Ends: []string{EventPackagesFailed.Name}}
 	EventPackagesFailed   = events.Type{Name: "core.packages.failed", Description: "Upgrading the server's packages failed; the snapshots taken first are there to restore.", Severity: events.SeverityError, Data: PackagesStatus{}}
 	EventRebootScheduled  = events.Type{Name: "core.reboot.scheduled", Description: "An update needs a reboot, and the server will reboot by itself at the reboot time.", Severity: events.SeverityWarning, Data: OSStatus{}}
 )

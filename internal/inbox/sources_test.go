@@ -307,6 +307,89 @@ func TestDriftPutRightIsNoAlert(t *testing.T) {
 	}
 }
 
+// An alert is over once a later event ends it, as a disk that is healthy
+// again ends its failing, while the same alert about something else stays,
+// and one raised again after it ended shows from then on.
+func TestAlertsEndWhenWhatTheySaidIsOver(t *testing.T) {
+	log := events.NewMemory(100)
+	ctx := t.Context()
+	disk, other := store.NewID("disk"), store.NewID("disk")
+	service := []string{"service", "check"}
+	types := []events.Type{
+		{Name: "storage.disk.health_failed", Severity: events.SeverityCritical},
+		{Name: "storage.disk.health_recovered", Severity: events.SeverityInfo, Ends: []string{"storage.disk.health_failed"}},
+		{Name: "monitoring.service.down", Severity: events.SeverityError, About: service},
+		{Name: "monitoring.service.up", Severity: events.SeverityInfo, About: service, Ends: []string{"monitoring.service.down"}},
+	}
+	publish := func(typ string, sev events.Severity, subject store.ID, message string, data map[string]string) {
+		t.Helper()
+		raw, _ := json.Marshal(data)
+		if err := log.Publish(ctx, events.Event{Type: typ, Severity: sev, Subject: subject, Scope: store.ServerScope(), Message: message, Data: raw}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src := Alerts{Events: log, Types: func() []events.Type { return types }}
+	alerts := func() []string {
+		t.Helper()
+		items, err := src.Items(ctx, Query{All: true, Now: time.Now()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, it := range items {
+			out = append(out, fmt.Sprintf("%s (%d)", it.Title, it.Count))
+		}
+		slices.Sort(out)
+		return out
+	}
+
+	publish("storage.disk.health_failed", events.SeverityCritical, disk, "The disk WD-1 is failing.", nil)
+	publish("storage.disk.health_failed", events.SeverityCritical, other, "The disk WD-2 is failing.", nil)
+	publish("monitoring.service.down", events.SeverityError, "", "Local model service is down.", map[string]string{"service": "Local model service", "check": "socket"})
+	publish("monitoring.service.down", events.SeverityError, "", "SSH is down.", map[string]string{"service": "SSH", "check": "ssh"})
+	if got, want := alerts(), []string{"Local model service is down. (1)", "SSH is down. (1)", "The disk WD-1 is failing. (1)", "The disk WD-2 is failing. (1)"}; !slices.Equal(got, want) {
+		t.Fatalf("before anything ended = %q, want %q", got, want)
+	}
+
+	// The first disk recovers and the local model service works again; the
+	// other disk and SSH, which share a subject with them or have none, are
+	// still as they were.
+	publish("storage.disk.health_recovered", events.SeverityInfo, disk, "The disk WD-1 is healthy again.", nil)
+	publish("monitoring.service.up", events.SeverityInfo, "", "Local model service works again.", map[string]string{"service": "Local model service", "check": "socket"})
+	if got, want := alerts(), []string{"SSH is down. (1)", "The disk WD-2 is failing. (1)"}; !slices.Equal(got, want) {
+		t.Errorf("once two ended = %q, want %q", got, want)
+	}
+
+	// Failing again, the disk shows again, counted from when it recovered.
+	publish("storage.disk.health_failed", events.SeverityCritical, disk, "The disk WD-1 is failing again.", nil)
+	if got, want := alerts(), []string{"SSH is down. (1)", "The disk WD-1 is failing again. (1)", "The disk WD-2 is failing. (1)"}; !slices.Equal(got, want) {
+		t.Errorf("raised again = %q, want %q", got, want)
+	}
+
+	// A service's other check is something else, with an item of its own.
+	publish("monitoring.service.down", events.SeverityError, "", "Local model service is down: its api check fails.", map[string]string{"service": "Local model service", "check": "api"})
+	items, err := src.Items(ctx, Query{All: true, Now: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var down []string
+	for _, it := range items {
+		if it.Event.Type == "monitoring.service.down" {
+			down = append(down, it.ID)
+		}
+	}
+	if len(down) != 2 || down[0] == down[1] || !strings.HasPrefix(down[0], "alert:monitoring.service.down:") {
+		t.Errorf("the services' items = %q", down)
+	}
+
+	// Without the types, nothing ends anything, and the services' events,
+	// which have no subject, are one alert.
+	src.Types = nil
+	if got, want := alerts(), []string{"Local model service is down: its api check fails. (3)", "The disk WD-1 is failing again. (2)", "The disk WD-2 is failing. (1)"}; !slices.Equal(got, want) {
+		t.Errorf("without the types = %q, want %q", got, want)
+	}
+}
+
 func TestUpdates(t *testing.T) {
 	m := sim.New(sim.Options{})
 	client := agent.NewLocal(m.Backend(), quiet)

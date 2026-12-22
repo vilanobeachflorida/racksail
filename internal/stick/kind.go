@@ -198,12 +198,12 @@ var Kind = store.Define[USBStickSpec, USBStickStatus](store.KindInfo{
 // Events.
 var (
 	EventMissing = events.Type{Name: "core.usb_stick.missing", Description: "The USB stick the server runs from was pulled out. The server goes on, and needs the stick to start again.", Severity: events.SeverityWarning, Data: USBStickStatus{}}
-	EventBack    = events.Type{Name: "core.usb_stick.back", Description: "The USB stick the server runs from was plugged in again.", Severity: events.SeverityInfo, Data: USBStickStatus{}}
-	EventMoved   = events.Type{Name: "core.usb_stick.data_moved", Description: "The server's own data moved to a pool.", Severity: events.SeverityNotice, Data: USBStickStatus{}}
+	EventBack    = events.Type{Name: "core.usb_stick.back", Description: "The USB stick the server runs from was plugged in again.", Severity: events.SeverityInfo, Data: USBStickStatus{}, Ends: []string{EventMissing.Name}}
+	EventMoved   = events.Type{Name: "core.usb_stick.data_moved", Description: "The server's own data moved to a pool.", Severity: events.SeverityNotice, Data: USBStickStatus{}, Ends: []string{EventStayed.Name}}
 	EventStayed  = events.Type{Name: "core.usb_stick.move_failed", Description: "The server's own data couldn't be moved to a pool, and stayed where it was.", Severity: events.SeverityError, Data: USBStickStatus{}}
 	EventFound   = events.Type{Name: "core.usb_stick.image_found", Description: "A check found a newer system image for a server that runs from a USB stick.", Severity: events.SeverityNotice, Data: USBStickStatus{}}
 	EventReady   = events.Type{Name: "core.usb_stick.image_ready", Description: "A newer system image is on the USB stick the server runs from, and the next start tries it.", Severity: events.SeverityNotice, Data: USBStickStatus{}}
-	EventWorks   = events.Type{Name: "core.usb_stick.image_works", Description: "A server that runs from a USB stick started a new system image, and it works.", Severity: events.SeverityNotice, Data: USBStickStatus{}}
+	EventWorks   = events.Type{Name: "core.usb_stick.image_works", Description: "A server that runs from a USB stick started a new system image, and it works.", Severity: events.SeverityNotice, Data: USBStickStatus{}, Ends: []string{EventFailed.Name}}
 	EventFailed  = events.Type{Name: "core.usb_stick.image_failed", Description: "A new system image didn't work, so the server went back to the one before.", Severity: events.SeverityError, Data: USBStickStatus{}}
 )
 

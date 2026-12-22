@@ -337,12 +337,20 @@ var inboxReasons = []string{"checked", "event", "resource", "dismissal"}
 
 // followInbox tells a client when its inbox may have changed: when the
 // sources the inbox keeps found something new, when the timeline has an
-// event the inbox shows, when a resource the client can see starts or
-// stops failing, and when the person dismissed or brought back an item,
-// elsewhere as much as here.
+// event the inbox shows or one that ends an alert, when a resource the
+// client can see starts or stops failing, and when the person dismissed or
+// brought back an item, elsewhere as much as here.
 func (s *Server) followInbox(ctx context.Context, svc *inbox.Service, q inbox.Query, out send, ready func() error) error {
 	checked, dismissed, stop := svc.Changes(inbox.Person(q.Actor))
 	defer stop()
+	// What ends an alert, such as a service that works again, is often no
+	// warning, yet it takes an item away.
+	ends := map[string]bool{}
+	for _, t := range s.eventTypes() {
+		if len(t.Ends) > 0 {
+			ends[t.Name] = true
+		}
+	}
 	var timeline <-chan events.Event
 	if log := s.opts.Timeline; log != nil {
 		filter := events.Filter{}
@@ -416,7 +424,7 @@ func (s *Server) followInbox(ctx context.Context, svc *inbox.Service, q inbox.Qu
 				timeline = nil
 				continue
 			}
-			if inboxWorthy(e) && allowed(ctx, s.authorizer(), PermEventRead, auth.Target{Scope: e.Scope}) == nil {
+			if (inboxWorthy(e) || ends[e.Type]) && allowed(ctx, s.authorizer(), PermEventRead, auth.Target{Scope: e.Scope}) == nil {
 				mark("event")
 			}
 		case n, ok := <-notices:

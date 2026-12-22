@@ -10,8 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
+
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -233,6 +237,43 @@ func TestInboxStream(t *testing.T) {
 	})
 	if len(reasons) == 0 || !strings.Contains(reasons[0], `"reason"`) {
 		t.Errorf("changes = %v", reasons)
+	}
+}
+
+// eventsModule is a module that declares event types of its own.
+type eventsModule struct {
+	*opsModule
+	types []events.Type
+}
+
+func (m *eventsModule) Events() []events.Type { return m.types }
+
+// An event that ends alerts, such as a service that works again, is no
+// warning, yet it takes an item away, so the inbox's streams hear of it.
+func TestInboxStreamHearsWhatEndsAnAlert(t *testing.T) {
+	mods := modules.NewRegistry()
+	m := &eventsModule{opsModule: newOpsModule(t, "ends", func(huma.API, *modules.Services) {}), types: []events.Type{
+		{Name: "ends.thing.broke", Description: "A thing broke.", Severity: events.SeverityError},
+		{Name: "ends.thing.mended", Description: "A thing that broke works again.", Severity: events.SeverityInfo, Ends: []string{"ends.thing.broke"}},
+	}}
+	if err := mods.Add(m, nil); err != nil {
+		t.Fatal(err)
+	}
+	s := newStackWith(t, RateLimit{}, mods)
+	changes := inboxChanges(t, s, "admin")
+	if err := s.log.Publish(t.Context(), events.Event{Type: "ends.thing.mended", Severity: events.SeverityInfo, Scope: store.ServerScope(), Message: "The thing works again."}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case data := <-changes:
+			if strings.Contains(data, `"event"`) {
+				return
+			}
+		case <-deadline:
+			t.Fatal("the stream didn't tell of the event that ended an alert")
+		}
 	}
 }
 

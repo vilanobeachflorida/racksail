@@ -41,7 +41,7 @@ func newInbox(ctx context.Context, db *store.DB, svc *modules.Services, timeline
 	sources := []inbox.Registration{
 		{Name: "jobs", Source: inbox.FailedJobs{Queue: svc.Jobs, ChangeSets: svc.Pipeline.Get}},
 		{Name: "resources", Source: inbox.Resources{Store: svc.Store, Kinds: svc.Kinds}},
-		{Name: "alerts", Source: inbox.Alerts{Events: timeline}},
+		{Name: "alerts", Source: inbox.Alerts{Events: timeline, Types: eventTypes(reg)}},
 		{Name: "updates", Source: inbox.Updates{Agent: svc.Agent}, Keep: inboxUpdatesKeep},
 		{Name: "certificates", Source: certs, Keep: inboxCertificatesKeep},
 		{Name: "usb_stick", Source: svc.Stick},
@@ -66,6 +66,20 @@ func newInbox(ctx context.Context, db *store.DB, svc *modules.Services, timeline
 		}
 	}
 	return inbox.New(ctx, inbox.Options{Sources: sources, Dismissals: dismissals, Log: log}), nil
+}
+
+// eventTypes lists the event types of the core and the modules, which say
+// which events end which, for the inbox's alerts.
+func eventTypes(reg *modules.Registry) func() []events.Type {
+	return func() []events.Type {
+		var declared [][]events.Type
+		for _, m := range reg.All() {
+			if p, ok := m.(modules.EventProvider); ok {
+				declared = append(declared, p.Events())
+			}
+		}
+		return events.Catalog(nil, declared...)
+	}
 }
 
 // moduleStates lists every module with its state, for the inbox's

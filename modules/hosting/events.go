@@ -49,12 +49,16 @@ type AccountRemoved struct {
 	Billing BillingRef `json:"billing,omitzero" doc:"Where its billing system kept it"`
 }
 
+// usageAbout says which limit the usage events of an account's customer
+// record are about, as the account can be over more than one.
+var usageAbout = []string{"meter"}
+
 // Events implements modules.EventProvider.
 func (m *Module) Events() []events.Type {
 	return []events.Type{
 		{Name: EventUsageWarning, Description: "An account is close to one of its plan's limits.", Severity: events.SeverityNotice, Data: UsageEvent{}},
-		{Name: EventUsageExceeded, Description: "An account went over one of its plan's limits.", Severity: events.SeverityWarning, Data: UsageEvent{}},
-		{Name: EventUsageRecovered, Description: "An account is back within one of its plan's limits.", Severity: events.SeverityInfo, Data: UsageEvent{}},
+		{Name: EventUsageExceeded, Description: "An account went over one of its plan's limits.", Severity: events.SeverityWarning, Data: UsageEvent{}, About: usageAbout},
+		{Name: EventUsageRecovered, Description: "An account is back within one of its plan's limits.", Severity: events.SeverityInfo, Data: UsageEvent{}, Ends: []string{EventUsageExceeded}, About: usageAbout},
 		{Name: EventUsageMonthly, Description: "An account's usage of the month that ended, for billing by usage.", Severity: events.SeverityInfo, Data: MonthlyUsage{}},
 		{Name: EventAccountRemoved, Description: "A terminated account's data retention ended, and the account was removed for good.", Severity: events.SeverityNotice, Data: AccountRemoved{}},
 	}

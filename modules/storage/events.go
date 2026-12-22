@@ -76,21 +76,35 @@ type RemovalEvent struct {
 	Reason string   `json:"reason,omitempty" doc:"Why the disk couldn't leave"`
 }
 
+// Besides their pool, the events of rebuilds say which disk was replaced
+// by which, and those of removals which disk left, as a pool can rebuild
+// and lose more than one disk at a time.
+var (
+	rebuildAbout = []string{"serial", "with"}
+	removalAbout = []string{"serial"}
+)
+
 // Events implements modules.EventProvider.
 func (m *Module) Events() []events.Type {
 	return []events.Type{
-		{Name: EventDiskFailing, Description: "A disk started to fail: SMART, a self-test, its sectors or its temperature say so.", Severity: events.SeverityCritical, Data: DiskHealthEvent{}},
-		{Name: EventDiskWarning, Description: "A disk needs attention: it moved sectors, couldn't read some, wears out or runs hot.", Severity: events.SeverityWarning, Data: DiskHealthEvent{}},
-		{Name: EventDiskHealthy, Description: "A disk that needed attention is healthy again.", Severity: events.SeverityInfo, Data: DiskHealthEvent{}},
+		{Name: EventDiskFailing, Description: "A disk started to fail: SMART, a self-test, its sectors or its temperature say so.", Severity: events.SeverityCritical, Data: DiskHealthEvent{},
+			Ends: []string{EventDiskWarning, EventDiskMissing}},
+		{Name: EventDiskWarning, Description: "A disk needs attention: it moved sectors, couldn't read some, wears out or runs hot.", Severity: events.SeverityWarning, Data: DiskHealthEvent{},
+			Ends: []string{EventDiskFailing, EventDiskMissing}},
+		{Name: EventDiskHealthy, Description: "A disk that needed attention is healthy again.", Severity: events.SeverityInfo, Data: DiskHealthEvent{},
+			Ends: []string{EventDiskFailing, EventDiskWarning, EventDiskMissing}},
 		{Name: EventDiskMissing, Description: "A disk Racksail watches is gone from the server.", Severity: events.SeverityError, Data: DiskHealthEvent{}},
-		{Name: EventBurnInPassed, Description: "A disk passed its burn-in test.", Severity: events.SeverityInfo, Data: BurnInEvent{}},
+		{Name: EventBurnInPassed, Description: "A disk passed its burn-in test.", Severity: events.SeverityInfo, Data: BurnInEvent{}, Ends: []string{EventBurnInFailed}},
 		{Name: EventBurnInFailed, Description: "A disk failed its burn-in test.", Severity: events.SeverityError, Data: BurnInEvent{}},
-		{Name: EventPoolFailing, Description: "A pool can't keep its data: it isn't mounted or lost more disks than its redundancy covers.", Severity: events.SeverityCritical, Data: PoolHealthEvent{}},
-		{Name: EventPoolDegraded, Description: "A pool runs without all its redundancy, or found errors in its data.", Severity: events.SeverityError, Data: PoolHealthEvent{}},
-		{Name: EventPoolHealthy, Description: "A pool that was degraded is healthy again.", Severity: events.SeverityInfo, Data: PoolHealthEvent{}},
-		{Name: EventPoolRebuilt, Description: "A pool finished rebuilding onto a new disk.", Severity: events.SeverityInfo, Data: RebuildEvent{}},
-		{Name: EventPoolRebuildFailed, Description: "Rebuilding a pool onto a new disk failed.", Severity: events.SeverityError, Data: RebuildEvent{}},
-		{Name: EventDiskRemoved, Description: "A disk left a pool: what it held is on the pool's other disks, and it is out of the pool's settings.", Severity: events.SeverityInfo, Data: RemovalEvent{}},
-		{Name: EventDiskRemovalFailed, Description: "Taking a disk out of a pool failed; the disk stays in the pool with what it holds.", Severity: events.SeverityError, Data: RemovalEvent{}},
+		{Name: EventPoolFailing, Description: "A pool can't keep its data: it isn't mounted or lost more disks than its redundancy covers.", Severity: events.SeverityCritical, Data: PoolHealthEvent{},
+			Ends: []string{EventPoolDegraded}},
+		{Name: EventPoolDegraded, Description: "A pool runs without all its redundancy, or found errors in its data.", Severity: events.SeverityError, Data: PoolHealthEvent{},
+			Ends: []string{EventPoolFailing}},
+		{Name: EventPoolHealthy, Description: "A pool that was degraded is healthy again.", Severity: events.SeverityInfo, Data: PoolHealthEvent{},
+			Ends: []string{EventPoolFailing, EventPoolDegraded}},
+		{Name: EventPoolRebuilt, Description: "A pool finished rebuilding onto a new disk.", Severity: events.SeverityInfo, Data: RebuildEvent{}, Ends: []string{EventPoolRebuildFailed}, About: rebuildAbout},
+		{Name: EventPoolRebuildFailed, Description: "Rebuilding a pool onto a new disk failed.", Severity: events.SeverityError, Data: RebuildEvent{}, About: rebuildAbout},
+		{Name: EventDiskRemoved, Description: "A disk left a pool: what it held is on the pool's other disks, and it is out of the pool's settings.", Severity: events.SeverityInfo, Data: RemovalEvent{}, Ends: []string{EventDiskRemovalFailed}, About: removalAbout},
+		{Name: EventDiskRemovalFailed, Description: "Taking a disk out of a pool failed; the disk stays in the pool with what it holds.", Severity: events.SeverityError, Data: RemovalEvent{}, About: removalAbout},
 	}
 }

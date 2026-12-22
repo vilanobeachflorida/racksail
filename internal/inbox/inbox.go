@@ -113,7 +113,8 @@ type Item struct {
 	MessageCode   i18n.Code      `json:"messageCode,omitempty"`
 	MessageParams map[string]any `json:"messageParams,omitempty"`
 	Time          time.Time      `json:"time"`
-	// Count is how often an alert happened in the time the inbox looks at.
+	// Count is how often an alert happened in the time the inbox looks at,
+	// since something last ended it.
 	Count     int         `json:"count,omitempty"`
 	Subject   store.ID    `json:"subject,omitempty"`
 	Kind      string      `json:"kind,omitempty"`

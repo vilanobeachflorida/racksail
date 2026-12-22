@@ -3,6 +3,7 @@ package events
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"sync"
 
@@ -55,6 +56,8 @@ func RegisterType(t Type) {
 		registry.errs = append(registry.errs, fmt.Errorf("events: %s has no description", t.Name))
 	case registry.types[t.Name].Name != "":
 		registry.errs = append(registry.errs, fmt.Errorf("events: %s is registered twice", t.Name))
+	case slices.ContainsFunc(t.Ends, func(name string) bool { return !ValidType(name) || name == t.Name }):
+		registry.errs = append(registry.errs, fmt.Errorf("events: %s ends a type that isn't another valid one: %v", t.Name, t.Ends))
 	default:
 		registry.types[t.Name] = t
 	}

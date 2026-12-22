@@ -87,6 +87,17 @@ type Type struct {
 	Severity    Severity
 	// Data is a zero value of the event's data, or nil.
 	Data any
+	// Ends are the types of events that one of this type ends when it
+	// follows them about the same thing: what they said no longer holds,
+	// as a disk that is healthy again is no longer failing. The attention
+	// inbox drops their alerts then.
+	Ends []string
+	// About names the fields of the data that tell apart, with the
+	// subject, what events of the type are about, when one subject can
+	// have several such things at once, such as the health checks of a
+	// service. An event ends only those about the same thing, so the
+	// types it ends name the same fields.
+	About []string
 }
 
 // KindTypes returns the event types every kind has: created, updated,

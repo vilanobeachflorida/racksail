@@ -209,10 +209,17 @@ type EventLog interface {
 }
 
 // Alerts finds recent events that are warnings or worse, one item for each
-// type and subject. Failures of resources and change sets are left to the
-// sources that know whether they still matter.
+// type and what they are about: their subject, and what tells apart the
+// things one subject has when their type says so. An alert stays until a
+// later event ends it, as a disk that is healthy again ends its failing.
+// Failures of resources and change sets are left to the sources that know
+// whether they still matter.
 type Alerts struct {
 	Events EventLog
+	// Types lists the event types, which say what their events are about
+	// and which others they end; nil has every event about its subject
+	// alone and none end another.
+	Types func() []events.Type
 	// Window is how far back to look; three days when zero.
 	Window time.Duration
 }
@@ -234,23 +241,44 @@ func (a Alerts) Items(ctx context.Context, q Query) ([]Item, error) {
 	if err != nil {
 		return nil, err
 	}
+	known := typesOf(a.Types)
+	// What ends an alert is often no warning itself, such as a service
+	// that works again, so it is read apart.
+	if enders := known.enders(); len(enders) > 0 {
+		query.MinSeverity, query.Types = "", enders
+		later, _, err := a.Events.QueryEvents(ctx, query)
+		if err != nil {
+			return nil, err
+		}
+		list = newestFirst(list, later)
+	}
 	byKey := map[string]*Item{}
 	var order []string
 	// What the agent saw change on a resource before Racksail last put its
 	// settings back was put right with them, so only drift since counts.
 	putBack := map[store.ID]bool{}
+	// ended holds what later events ended: a type, and what its event was
+	// about.
+	ended := map[string]bool{}
 	for i := range list {
 		e := list[i]
+		about := known.about(e)
+		for _, t := range known.ends[e.Type] {
+			ended[t+"\x00"+about] = true
+		}
 		if d, ok := driftOf(e); ok && e.Subject != "" && (putBack[e.Subject] || d.Corrected) {
 			putBack[e.Subject] = true
 			continue
 		}
-		if !alertWorthy(e) {
+		if !e.Severity.AtLeast(events.SeverityWarning) || ended[e.Type+"\x00"+about] || !alertWorthy(e) {
 			continue
 		}
 		key := "alert:" + e.Type
 		if e.Subject != "" {
 			key += ":" + string(e.Subject)
+		}
+		if len(known.fields[e.Type]) > 0 {
+			key += ":" + version(about)
 		}
 		it, ok := byKey[key]
 		if !ok {
@@ -285,6 +313,90 @@ func (a Alerts) Items(ctx context.Context, q Query) ([]Item, error) {
 		out = append(out, *byKey[key])
 	}
 	return out, nil
+}
+
+// eventTypes is what the event types say of how events end each other.
+type eventTypes struct {
+	// fields are the fields of the data that tell apart what events of a
+	// type are about, beyond their subject.
+	fields map[string][]string
+	// ends are the types events of a type end.
+	ends map[string][]string
+}
+
+func typesOf(list func() []events.Type) eventTypes {
+	known := eventTypes{fields: map[string][]string{}, ends: map[string][]string{}}
+	if list == nil {
+		return known
+	}
+	for _, t := range list() {
+		if len(t.About) > 0 {
+			known.fields[t.Name] = t.About
+		}
+		if len(t.Ends) > 0 {
+			known.ends[t.Name] = t.Ends
+		}
+	}
+	return known
+}
+
+// enders lists the types that end others.
+func (k eventTypes) enders() []string {
+	out := make([]string, 0, len(k.ends))
+	for t := range k.ends {
+		out = append(out, t)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// about says what an event is about: its subject, and the fields of its
+// data its type names, as JSON.
+func (k eventTypes) about(e events.Event) string {
+	fields := k.fields[e.Type]
+	if len(fields) == 0 {
+		return string(e.Subject)
+	}
+	var data map[string]any
+	_ = json.Unmarshal(e.Data, &data)
+	parts := make([]string, 0, len(fields)+1)
+	parts = append(parts, string(e.Subject))
+	for _, f := range fields {
+		raw, _ := json.Marshal(data[f])
+		parts = append(parts, string(raw))
+	}
+	return strings.Join(parts, "\x00")
+}
+
+// newestFirst merges two lists of events that are each newest first into
+// one, without the events both have.
+func newestFirst(a, b []events.Event) []events.Event {
+	out := make([]events.Event, 0, len(a)+len(b))
+	seen := make(map[store.ID]bool, len(a)+len(b))
+	add := func(e events.Event) {
+		if e.ID == "" || !seen[e.ID] {
+			seen[e.ID] = true
+			out = append(out, e)
+		}
+	}
+	for len(a) > 0 || len(b) > 0 {
+		if len(b) == 0 || (len(a) > 0 && newer(a[0], b[0])) {
+			add(a[0])
+			a = a[1:]
+			continue
+		}
+		add(b[0])
+		b = b[1:]
+	}
+	return out
+}
+
+// newer reports whether a came after b, as the timeline stored them.
+func newer(a, b events.Event) bool {
+	if a.Seq != 0 && b.Seq != 0 {
+		return a.Seq > b.Seq
+	}
+	return a.Time.After(b.Time)
 }
 
 // alertWorthy leaves out the events other sources cover: failures of

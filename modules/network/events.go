@@ -71,7 +71,7 @@ func (m *Module) Events() []events.Type {
 		{Name: EventAddressListed, Severity: events.SeverityWarning, Data: ListedData{},
 			Description: "One of the server's addresses is on a DNS blocklist, so mail from it may be refused."},
 		{Name: EventAddressDelisted, Severity: events.SeverityInfo, Data: ListedData{},
-			Description: "One of the server's addresses is no longer on any DNS blocklist."},
+			Description: "One of the server's addresses is no longer on any DNS blocklist.", Ends: []string{EventAddressListed}},
 		{Name: EventMailBlocked, Severity: events.SeverityWarning, Data: MailCheck{},
 			Description: "Mail can't leave the server on port 25, which many providers block until asked."},
 		{Name: EventCountriesRefreshed, Severity: events.SeverityInfo, Data: CountriesData{},
