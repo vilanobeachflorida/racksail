@@ -131,30 +131,45 @@ jobs:
           retention-days: 30
 
   # Renovate merges a new version of what Racksail is built from once its
-  # checks pass. Nobody looks at those that failed by chance, so they run
-  # again, three times in all. What fails then, too, stays open.
+  # checks pass. Nobody looks at those that failed. What failed may have been
+  # main's fault and fixed since, but a job that runs again takes main as it
+  # was. So once main has moved on, Renovate is asked, with the box it puts in
+  # its pull requests, to make the branch again on today's. Until then the
+  # jobs run again, three times in all, in case they failed by chance.
   retry:
     name: Updates that failed
     if: github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     permissions:
       actions: write
-      pull-requests: read
+      contents: read
+      pull-requests: write
     steps:
-      - name: Run their failed jobs again
+      - name: Try them again
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh pr list --app renovate --limit 100 --json headRefOid --jq '.[].headRefOid' >commits
-          while read -r commit; do
+          gh pr list --app renovate --limit 100 --json number,headRefOid --jq '.[] | "\(.number) \(.headRefOid)"' >updates
+          while read -r number commit; do
             gh run list --commit "$commit" --json databaseId,attempt,conclusion,workflowName \
-              --jq '.[] | select(.conclusion == "failure" and .attempt < 3) | "\(.databaseId) \(.workflowName)"'
-          done <commits >runs
-          while read -r run workflow; do
-            echo "Running the failed jobs of $workflow again: $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$run"
-            gh run rerun "$run" --failed || echo "::warning::GitHub doesn't run $workflow again."
-          done <runs
+              --jq '.[] | select(.conclusion == "failure") | "\(.databaseId) \(.attempt) \(.workflowName)"' >failed
+            [ -s failed ] || continue
+            behind=$(gh api "repos/$GH_REPO/compare/main...$commit" --jq .behind_by)
+            if [ "$behind" -gt 0 ]; then
+              echo "Asking for pull request $number again on today's main, which is $behind commits further"
+              gh pr view "$number" --json body --jq .body >description
+              sed 's/\[ \] <!-- rebase-check -->/[x] <!-- rebase-check -->/' description >ticked
+              grep -qF '[x] <!-- rebase-check -->' ticked || { echo "::warning::Pull request $number has no box to ask with."; continue; }
+              gh api --silent --method PATCH "repos/$GH_REPO/pulls/$number" --field body=@ticked
+              continue
+            fi
+            while read -r run attempt workflow; do
+              [ "$attempt" -lt 3 ] || continue
+              echo "Running the failed jobs of $workflow again: $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$run"
+              gh run rerun "$run" --failed || echo "::warning::GitHub doesn't run $workflow again."
+            done <failed
+          done <updates
 
   generated:
     name: Generated files match the code
