@@ -274,8 +274,9 @@ func (c *SendmailClient) open(ctx context.Context, req sendRequest) (*transfer, 
 	}
 	_ = conn.SetWriteDeadline(time.Now().Add(replyWithin))
 	if _, err := conn.Write(append(data, '\n')); err != nil {
+		r := t.lost(err)
 		t.close()
-		return nil, sendReply{Exit: exitTempFail, Error: "the mail service went away: " + err.Error()}
+		return nil, r
 	}
 	r := t.reply(replyWithin)
 	if r.Exit != exitOK {
@@ -311,8 +312,9 @@ func (t *transfer) read(within time.Duration) (sendReply, error) {
 	return r, nil
 }
 
-// lost is the answer when the service stopped taking the message, as it
-// does once it refused it: the reason it gave, when it gave one.
+// lost is the answer when the service stopped taking the request or the
+// message, as it does once it refused it: the reason it gave, when it gave
+// one.
 func (t *transfer) lost(err error) sendReply {
 	if r, rerr := t.read(5 * time.Second); rerr == nil && r.Exit != exitOK {
 		return r

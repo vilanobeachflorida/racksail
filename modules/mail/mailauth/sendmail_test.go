@@ -15,6 +15,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -389,6 +390,48 @@ func TestSendmailFailsFast(t *testing.T) {
 	l.Close()
 	if code, _, stderr := runSendmail(t, filepath.Join(dir, "gone.sock"), msg, "-t", "-i"); code != exitTempFail || !strings.Contains(stderr, "the mail service isn't running") {
 		t.Errorf("with the service stopped: got %d %q", code, stderr)
+	}
+}
+
+// writer is a function that takes what is written.
+type writer func(p []byte) (int, error)
+
+func (w writer) Write(p []byte) (int, error) { return w(p) }
+
+// The service may hang up once it has the end of a message, so sendmail
+// writes nothing after it: a write that failed would say that a message
+// which went out didn't, and the site would send it again.
+func TestNothingFollowsTheEndOfAMessage(t *testing.T) {
+	for _, body := range []string{"", "Subject: x\n\nbody\n", strings.Repeat("a line\n", 20<<10)} {
+		var sent bytes.Buffer
+		msg := &chunks{r: bufio.NewReader(&sent), max: maxSiteMessage}
+		w := &chunkWriter{w: writer(func(p []byte) (int, error) {
+			if bytes.HasSuffix(sent.Bytes(), make([]byte, 4)) {
+				return 0, syscall.EPIPE
+			}
+			return sent.Write(p)
+		})}
+		_, _ = io.WriteString(w, body)
+		if err := w.close(); err != nil {
+			t.Errorf("a message of %d bytes: %v", len(body), err)
+		}
+		if got, err := io.ReadAll(msg); err != nil || string(got) != body {
+			t.Errorf("a message of %d bytes came as %d, %v", len(body), len(got), err)
+		}
+	}
+}
+
+// A service that refuses at once hangs up without reading the request.
+// sendmail gives its reason, whether or not it was still writing.
+func TestSendmailRefusedAtOnce(t *testing.T) {
+	sock := siteGateway(t, newFakePostfix("site-token"), func(g *Sendmail) {
+		g.PeerUID = func(net.Conn) (uint32, error) { return 33, nil }
+	})
+	for range 200 {
+		code, _, stderr := runSendmail(t, sock, "Subject: x\n\nbody\n", "ann@example.org")
+		if code != exitNoPerm || !strings.Contains(stderr, "only the users of the server's accounts") {
+			t.Fatalf("got %d %q", code, stderr)
+		}
 	}
 }
 

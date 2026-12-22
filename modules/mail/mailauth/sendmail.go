@@ -424,14 +424,13 @@ func writeReply(w io.Writer, r sendReply) {
 	_, _ = w.Write(append(data, '\n'))
 }
 
-// writeChunk writes a chunk of the message; an empty one ends it.
+// writeChunk writes a chunk of the message; an empty one ends it. It writes
+// once: the service may have taken the message and hung up as soon as it
+// has the empty chunk, and a write after that would fail, as if the message
+// hadn't been sent.
 func writeChunk(w io.Writer, p []byte) error {
-	var n [4]byte
-	binary.BigEndian.PutUint32(n[:], uint32(len(p)))
-	if _, err := w.Write(n[:]); err != nil {
-		return err
-	}
-	_, err := w.Write(p)
+	b := binary.BigEndian.AppendUint32(make([]byte, 0, 4+len(p)), uint32(len(p)))
+	_, err := w.Write(append(b, p...))
 	return err
 }
 
