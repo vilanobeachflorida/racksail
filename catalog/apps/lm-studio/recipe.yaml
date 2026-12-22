@@ -3,7 +3,7 @@ kind: app
 id: lm-studio
 name: LM Studio
 # renovate: datasource=docker depName=ghcr.io/linuxserver/lm-studio versioning=regex:^(?<major>\d{4})-(?<minor>\d{2})-(?<patch>\d{2})-ls(?<build>\d+)$
-version: "2026-12-04-ls59"
+version: "2026-12-21-ls65"
 summary: Find, download and chat with language models on your own server, from a desktop in your browser. Proprietary.
 description: >-
   LM Studio finds, downloads and runs open language models, with nothing you type leaving the server, and
@@ -56,8 +56,8 @@ resources:
       name: lm-studio
       description: LM Studio on a desktop in the browser
       # renovate: datasource=docker depName=ghcr.io/linuxserver/lm-studio versioning=regex:^(?<major>\d{4})-(?<minor>\d{2})-(?<patch>\d{2})-ls(?<build>\d+)$
-      image: ghcr.io/linuxserver/lm-studio:2026-12-04-ls59
-      digest: sha256:22f3d184767105651f53c368835800669cf23ad4bdcc7a3f52f59476701a7483
+      image: ghcr.io/linuxserver/lm-studio:2026-12-21-ls65
+      digest: sha256:64b70b4b2a7e4d5d59d358c7a36b39da1e62139349c466312242875b33da4179
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       gpu: "${inputs.gpu}"
