@@ -1250,6 +1250,43 @@ func TestDiskHealthAlerts(t *testing.T) {
 	e.RequireUnit(t, "smartmontools.service", "inactive")
 }
 
+// A disk that is gone from the server says so, and says so again once it
+// is back, which ends what the first said.
+func TestADiskThatComesBack(t *testing.T) {
+	e, _ := newModule(t)
+	spare := hdd("sdc", "M0003", 4)
+	addDisks(t, e.Machine, spare)
+	disk := createDisk(t, DiskSpec{Serial: "M0003", Label: "Bay 3"})
+	e.MustApply(t, changeset.Request{Title: "Watch", Changes: []changeset.Change{disk}})
+	if d := getDisk(t, e, disk.ID); !d.Status.Present || d.Status.Health != HealthHealthy {
+		t.Fatalf("watched: %+v", d.Status)
+	}
+	if err := e.Machine.RemoveDisk("sdc"); err != nil {
+		t.Fatal(err)
+	}
+	resync(t, e, disk.ID)
+	resync(t, e, disk.ID)
+	if d := getDisk(t, e, disk.ID); d.Status.Present || d.Status.Phase != store.PhaseDegraded {
+		t.Fatalf("gone: %+v", d.Status)
+	}
+	if n := len(eventsOf(t, e, EventDiskMissing)); n != 1 {
+		t.Errorf("told %d times that the disk is gone", n)
+	}
+	if n := len(eventsOf(t, e, EventDiskBack)); n != 0 {
+		t.Errorf("a disk that is gone is back %d times", n)
+	}
+	addDisks(t, e.Machine, spare)
+	resync(t, e, disk.ID)
+	resync(t, e, disk.ID)
+	if d := getDisk(t, e, disk.ID); !d.Status.Present || d.Status.Health != HealthHealthy || d.Status.Phase == store.PhaseDegraded {
+		t.Fatalf("back: %+v", d.Status)
+	}
+	back := eventsOf(t, e, EventDiskBack)
+	if len(back) != 1 || !strings.Contains(back[0].Message, "Bay 3") {
+		t.Fatalf("back: %+v", back)
+	}
+}
+
 // healthCheck finds one of the module's health checks by name.
 func healthCheck(t *testing.T, m *Module, name string) func(context.Context, *modules.Services) error {
 	t.Helper()

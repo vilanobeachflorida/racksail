@@ -82,6 +82,23 @@ func TestHousekeeping(t *testing.T) {
 	if s = te.share(t, docs); reached != 1 || !s.Status.QuotaWarned || s.Status.UsedBytes != 95 {
 		t.Errorf("quota warnings: %d, status %+v", reached, s.Status)
 	}
+
+	// Room again: told once too.
+	te.storage.SetUsed(docs, 40)
+	for _, at := range []time.Duration{33 * time.Minute, 44 * time.Minute} {
+		if err := te.m.housekeepOnce(ctx, now.Add(at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cleared := 0
+	for _, e := range te.events(t, docs) {
+		if e == EventQuotaCleared {
+			cleared++
+		}
+	}
+	if s = te.share(t, docs); cleared != 1 || s.Status.QuotaWarned || s.Status.UsedBytes != 40 {
+		t.Errorf("told %d times that the share has room again, status %+v", cleared, s.Status)
+	}
 }
 
 // What the housekeeping records of a share while the share is reconciled

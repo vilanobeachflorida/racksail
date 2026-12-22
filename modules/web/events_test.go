@@ -162,11 +162,25 @@ func TestSiteUnreachable(t *testing.T) {
 		t.Errorf("the uptime doesn't count the outage: %+v", last)
 	}
 
+	if got := e.published(t, eventReachable.Name); len(got) != 0 {
+		t.Errorf("a site that doesn't run says it runs again: %d events", len(got))
+	}
+
 	e.Runner.Agent = healthy
+	e.reconcile(t, s.ID)
 	e.reconcile(t, s.ID)
 	s = e.site(t, s.ID)
 	if s.Status.Phase != store.PhaseReady || s.Status.Unreachable {
 		t.Errorf("the site running again is %s, unreachable %v", s.Status.Phase, s.Status.Unreachable)
+	}
+	// It says so once, which ends the alert.
+	back := e.published(t, eventReachable.Name)
+	if len(back) != 1 {
+		t.Fatalf("%d events for running again", len(back))
+	}
+	var up SiteUp
+	if err := json.Unmarshal(back[0].Data, &up); err != nil || up.Unit != unit {
+		t.Errorf("the event says %+v (%v)", up, err)
 	}
 }
 

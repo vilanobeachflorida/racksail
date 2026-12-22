@@ -156,11 +156,15 @@ func (r *diskReconciler) Apply(ctx context.Context, obj *store.Object[DiskSpec, 
 	if runErr == nil && (st.Health == HealthFailing || st.Health == HealthWarning || !st.Present) {
 		st.Phase, st.Message = store.PhaseDegraded, problemsMessage(st)
 	}
-	if before != st.Health {
+	if before != st.Health || cameBack(obj.Status, st) {
 		r.m.diskHealthChanged(ctx, obj, before, st)
 	}
 	return st, runErr
 }
+
+// cameBack says whether a disk that was gone from the server, after it
+// had been seen there, is back.
+func cameBack(was, now DiskStatus) bool { return !was.Present && was.Name != "" && now.Present }
 
 // thresholds are the temperatures that are a warning and critical.
 func (r *diskReconciler) thresholds(ctx context.Context) SettingsSpec {
@@ -297,6 +301,8 @@ func (m *Module) diskHealthChanged(ctx context.Context, obj *store.Object[DiskSp
 		ev.Type, ev.Severity, ev.Message = EventDiskFailing, events.SeverityCritical, "The disk "+name+" is failing: "+problemsMessage(st)
 	case st.Health == HealthWarning:
 		ev.Type, ev.Severity, ev.Message = EventDiskWarning, events.SeverityWarning, "The disk "+name+" needs attention: "+problemsMessage(st)
+	case cameBack(obj.Status, st):
+		ev.Type, ev.Severity, ev.Message = EventDiskBack, events.SeverityNotice, "The disk "+name+" is back in the server."
 	case st.Health == HealthHealthy && (before == HealthWarning || before == HealthFailing):
 		ev.Type, ev.Severity, ev.Message = EventDiskHealthy, events.SeverityInfo, "The disk "+name+" is healthy again."
 	default:

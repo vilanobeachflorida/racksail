@@ -304,6 +304,9 @@ func (m *Module) InboxSources(svc *modules.Services) []inbox.Registration {
 	m.bind(svc)
 	return []inbox.Registration{{
 		Name: "mail", Owner: "mail",
+		// Its item about a backlog lasts as long as the backlog, and stands
+		// for the event that told of it.
+		Covers: []string{EventQueueBacklog},
 		Source: inbox.SourceFunc(func(ctx context.Context, q inbox.Query) ([]inbox.Item, error) {
 			data, checked := m.watch.get()
 			if checked.IsZero() || time.Since(checked) > time.Hour {

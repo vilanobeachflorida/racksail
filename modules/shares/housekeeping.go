@@ -172,7 +172,7 @@ func (m *Module) cleanIfDue(ctx context.Context, svc *modules.Services, s *store
 }
 
 // measureIfDue reads again what a share takes and holds, and tells people
-// once when it takes most of its quota.
+// once when it takes most of its quota, and once when it has room again.
 func (m *Module) measureIfDue(ctx context.Context, svc *modules.Services, storage capabilities.StorageAllocation, s *store.Object[ShareSpec, ShareStatus], now time.Time) {
 	if now.Sub(s.Status.MeasuredAt) < measureEvery {
 		return
@@ -204,6 +204,11 @@ func (m *Module) measureIfDue(ctx context.Context, svc *modules.Services, storag
 		publish(ctx, svc, events.Event{Type: EventQuotaReached, Severity: events.SeverityWarning, Subject: s.ID, Kind: Share.Name(), Scope: s.Scope,
 			Message: s.Spec.Name + " takes most of its quota. Raise the quota, or make room in the share."},
 			QuotaReached{Share: s.Spec.Name, UsedBytes: used, QuotaBytes: s.Spec.QuotaBytes, Percent: percent})
+	}
+	if !warn && s.Status.QuotaWarned {
+		publish(ctx, svc, events.Event{Type: EventQuotaCleared, Severity: events.SeverityNotice, Subject: s.ID, Kind: Share.Name(), Scope: s.Scope,
+			Message: s.Spec.Name + " has room in its quota again."},
+			QuotaCleared{Share: s.Spec.Name, UsedBytes: used, QuotaBytes: s.Spec.QuotaBytes, Percent: percent})
 	}
 }
 

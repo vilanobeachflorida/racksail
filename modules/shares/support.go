@@ -20,6 +20,7 @@ const (
 	EventSnapshotFailed = "shares.share.snapshot_failed"
 	EventRecycleCleaned = "shares.share.recycle_bin_cleaned"
 	EventQuotaReached   = "shares.share.quota_reached"
+	EventQuotaCleared   = "shares.share.quota_cleared"
 	EventUserLockedOut  = "shares.user.locked_out"
 )
 
@@ -63,6 +64,15 @@ type QuotaReached struct {
 	Percent    int    `json:"percent" doc:"How much of its quota it takes, in percent"`
 }
 
+// QuotaCleared says a share that took most of its quota takes less of it
+// again.
+type QuotaCleared struct {
+	Share      string `json:"share" doc:"The share's name"`
+	UsedBytes  int64  `json:"usedBytes" doc:"What the share takes, in bytes"`
+	QuotaBytes int64  `json:"quotaBytes" doc:"Its quota, in bytes, or 0 when it has none any more"`
+	Percent    int    `json:"percent" doc:"How much of its quota it takes, in percent"`
+}
+
 // Events implements modules.EventProvider.
 func (m *Module) Events() []events.Type {
 	return []events.Type{
@@ -70,6 +80,7 @@ func (m *Module) Events() []events.Type {
 		{Name: EventSnapshotFailed, Description: "A share's scheduled snapshot couldn't be taken.", Severity: events.SeverityWarning, Data: SnapshotFailed{}},
 		{Name: EventRecycleCleaned, Description: "A share's recycle bin removed files it had kept as long as it keeps them.", Severity: events.SeverityInfo, Data: RecycleCleaned{}},
 		{Name: EventQuotaReached, Description: "A share takes most of its quota.", Severity: events.SeverityWarning, Data: QuotaReached{}},
+		{Name: EventQuotaCleared, Description: "A share that took most of its quota takes less of it again.", Severity: events.SeverityNotice, Data: QuotaCleared{}, Ends: []string{EventQuotaReached}},
 		{Name: EventUserLockedOut, Description: "A share user gave too many wrong passwords over WebDAV and can't sign in for a while.", Severity: events.SeverityWarning, Data: UserLockedOut{}},
 	}
 }

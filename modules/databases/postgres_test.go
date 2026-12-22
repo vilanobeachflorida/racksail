@@ -11,6 +11,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/inbox"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -149,6 +150,33 @@ func TestPostgresServerFlow(t *testing.T) {
 	}
 	if !published(t, te, EventQuotaWarning, db) {
 		t.Error("the warning wasn't published")
+	}
+	// The home screen says it once, by the module's own item.
+	alerts := inbox.Registration{Name: "alerts", Source: inbox.Alerts{Events: te.Events, Types: te.m.Events, Store: te.Store}}
+	res, err := inbox.New(ctx, inbox.Options{Sources: append([]inbox.Registration{alerts}, te.m.InboxSources(te.Services)...)}).List(ctx, inbox.Query{All: true}, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shown []string
+	for _, it := range res.Items {
+		if it.Subject == db {
+			shown = append(shown, it.ID)
+		}
+	}
+	if want := []string{"databases.quota_warning." + string(db)}; !slices.Equal(shown, want) {
+		t.Errorf("on the home screen = %v, want %v", shown, want)
+	}
+	// Room again: said once.
+	spec.QuotaBytes = 1 << 30
+	te.apply(t, "Raise the quota again", changeset.Change{Op: changeset.OpUpdate, Kind: Database.Name(), ID: db, Spec: modulestest.JSON(t, spec)})
+	if err := te.m.measureAll(ctx, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if d := te.dbObj(t, db); d.Status.Warning || d.Status.WriteLocked {
+		t.Errorf("far from its quota, the database: %+v", d.Status)
+	}
+	if !published(t, te, EventQuotaCleared, db) {
+		t.Error("the end of the warning wasn't published")
 	}
 
 	// Remote access: the server listens everywhere, over TLS with a

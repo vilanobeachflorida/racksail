@@ -31,6 +31,7 @@ const (
 const (
 	EventReportReceived = "mail.report.received"
 	EventQueueBacklog   = "mail.queue.backlog"
+	EventQueueCleared   = "mail.queue.cleared"
 	EventQuarantined    = "mail.quarantine.held"
 	EventImportFinished = "mail.import.finished"
 	EventImportFailed   = "mail.import.failed"
@@ -64,6 +65,7 @@ func (m *Module) Events() []events.Type {
 	return []events.Type{
 		{Name: EventReportReceived, Description: "A DMARC or TLS report about a mail domain arrived.", Severity: events.SeverityInfo, Data: ReportReceivedData{}},
 		{Name: EventQueueBacklog, Description: "Many messages wait in the mail queue.", Severity: events.SeverityWarning, Data: QueueData{}},
+		{Name: EventQueueCleared, Description: "Few messages wait in the mail queue again, after many did.", Severity: events.SeverityNotice, Data: QueueData{}, Ends: []string{EventQueueBacklog}},
 		{Name: EventQuarantined, Description: "The spam filter held messages in quarantine for someone to release or delete.", Severity: events.SeverityNotice, Data: QueueData{}},
 		{Name: EventImportFinished, Description: "Mail was copied into a mailbox.", Severity: events.SeverityInfo, Data: ImportFinishedData{}},
 		{Name: EventImportFailed, Description: "Copying mail into a mailbox failed.", Severity: events.SeverityError},
@@ -175,10 +177,15 @@ func (m *Module) checkQueue(ctx context.Context) {
 		_ = svc.Events.Publish(ctx, events.Event{Type: EventQueueBacklog, Severity: events.SeverityWarning, Scope: store.ServerScope(),
 			Message: fmt.Sprintf("%d messages wait to be sent again; the message trace says why.", data.Deferred), Data: eventData(data)})
 	} else {
+		cleared := data.Deferred < backlog && prev.Deferred >= backlog
 		if data.Deferred < backlog {
 			m.watch.reported.Deferred = 0
 		}
 		m.watch.mu.Unlock()
+		if cleared {
+			_ = svc.Events.Publish(ctx, events.Event{Type: EventQueueCleared, Severity: events.SeverityNotice, Scope: store.ServerScope(),
+				Message: fmt.Sprintf("The backlog in the mail queue is gone: %d messages wait to be sent again.", data.Deferred), Data: eventData(data)})
+		}
 	}
 	m.watch.mu.Lock()
 	newlyHeld := data.Held > m.watch.reported.Held

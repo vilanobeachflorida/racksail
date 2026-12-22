@@ -15,6 +15,8 @@ var (
 		Description: "A site's domain was verified: its zone is served here, its TXT record or file is in place, or it points here."}
 	eventUnreachable = events.Type{Name: "web.site.unreachable", Severity: events.SeverityError, Data: SiteDown{},
 		Description: "A site stopped running: the unit that answers its visitors isn't active."}
+	eventReachable = events.Type{Name: "web.site.reachable", Severity: events.SeverityNotice, Data: SiteUp{},
+		Description: "A site that had stopped runs again: the unit that answers its visitors is active.", Ends: []string{eventUnreachable.Name}}
 	eventPreviewExpired = events.Type{Name: "web.preview.expired", Severity: events.SeverityInfo, Data: PreviewExpired{},
 		Description: "A preview nobody pushed to for a while was removed."}
 	eventRuntimeUpdated = events.Type{Name: "web.runtime.updated", Severity: events.SeverityNotice, Data: RuntimeUpdated{},
@@ -31,6 +33,11 @@ type DomainVerified struct {
 type SiteDown struct {
 	Unit  string `json:"unit" doc:"The unit that isn't running" example:"racksail-site-acme-shop.service"`
 	State string `json:"state" doc:"What systemd says of it, such as failed" example:"failed"`
+}
+
+// SiteUp is the data of web.site.reachable.
+type SiteUp struct {
+	Unit string `json:"unit" doc:"The unit that answers the site's visitors" example:"racksail-site-acme-shop.service"`
 }
 
 // PreviewExpired is the data of web.preview.expired.
@@ -51,7 +58,7 @@ type RuntimeUpdated struct {
 
 // eventTypes are the module's own event types.
 func eventTypes() []events.Type {
-	return []events.Type{eventDomainVerified, eventUnreachable, eventPreviewExpired, eventRuntimeUpdated}
+	return []events.Type{eventDomainVerified, eventUnreachable, eventReachable, eventPreviewExpired, eventRuntimeUpdated}
 }
 
 // publish publishes an event of one of the module's types, when the panel

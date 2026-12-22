@@ -127,7 +127,7 @@ Domains ask receivers for DMARC reports and other servers for TLS reports, sent 
 
 ## Queue and message trace
 
-**Mail queue** lists the messages waiting to go out and why each waits. Retry them all now, or hold, release or delete those you choose. When many messages wait, or the filter holds some in quarantine, the panel's inbox says so.
+**Mail queue** lists the messages waiting to go out and why each waits. Retry them all now, or hold, release or delete those you choose. When many messages wait, or the filter holds some in quarantine, the panel's inbox says so for as long as it lasts. The events `mail.queue.backlog` and `mail.queue.cleared` say when many start and stop waiting.
 
 **Message trace** answers "where did my email go?". Search by address, domain, queue ID or message ID over a time you choose, and each message shows every step the server's logs recorded: when it arrived and from where, what the spam filter made of it, and for each recipient whether it was delivered, waits to be tried again, bounced or was refused, with what the other server said. A domain's people see their own recipients of the mail sent to them, never the rest.
 

@@ -243,6 +243,9 @@ func (m *Module) checkQuota(ctx context.Context, db *store.Object[DatabaseSpec, 
 	case warning && !was.Warning:
 		evt.Type, evt.Severity, evt.Message = EventQuotaWarning, events.SeverityWarning, db.Spec.Name+" takes "+strconv.Itoa(percent)+"% of its quota."
 		publish(ctx, svc, evt, data)
+	case was.Warning && !warning && !lock:
+		evt.Type, evt.Severity, evt.Message = EventQuotaCleared, events.SeverityNotice, db.Spec.Name+" is no longer close to its quota: it takes "+strconv.Itoa(percent)+"% of it."
+		publish(ctx, svc, evt, data)
 	}
 	return nil
 }

@@ -124,7 +124,7 @@ Certificates come over in an account's archive, and from other panels: a migrati
 
 ![A site's screen: its state and main domain, its tabs, what it uses right now, its uptime and where it lives](../../../assets/screenshots/site.png)
 
-The **Overview** tab shows what the site uses while you look: its memory and CPU next to its limits or its account's, its requests a minute, how many of its processes run and how many sleep until the next visit, and what its files take, with how each went over the last minutes. The uptime strip below has a bar a day for the last 30 days. A site that sleeps until visited counts as up while it sleeps. When what answers its visitors stops running, the site needs attention, says which unit stopped, and the timeline says `web.site.unreachable`.
+The **Overview** tab shows what the site uses while you look: its memory and CPU next to its limits or its account's, its requests a minute, how many of its processes run and how many sleep until the next visit, and what its files take, with how each went over the last minutes. The uptime strip below has a bar a day for the last 30 days. A site that sleeps until visited counts as up while it sleeps. When what answers its visitors stops running, the site needs attention, says which unit stopped, and the timeline says `web.site.unreachable`, then `web.site.reachable` once it runs again.
 
 An account's own screen has a **Sites** tab with its sites side by side, next to what the whole account uses and may use.
 
@@ -189,5 +189,5 @@ With the [Multi-server](../cluster/) module, a site runs on the server its accou
 - Two system hook points let add-ons patch what the module generates: `system.phpfpm.pool`, a site's PHP-FPM pool, and `system.caddy.config`, each route the edge serves a site with. Patches can't change the pool's sockets and error log, or a route's names and certificates, and a patched document has to load.
 - The module adds the `web.site`, `web.runtime`, `web.preview` and `web.certificate` kinds, with the usual permissions for each operation and action.
 - An uploaded certificate is installed in `/etc/racksail/certs/<certificate>`, as `fullchain.pem` and `privkey.pem`, which only root and the edge can read.
-- Besides the events of those kinds and their actions, it publishes `web.site.domain_verified`, `web.site.unreachable`, `web.preview.expired` and `web.runtime.updated`, which webhooks and automations can follow.
+- Besides the events of those kinds and their actions, it publishes `web.site.domain_verified`, `web.site.unreachable`, `web.site.reachable`, `web.preview.expired` and `web.runtime.updated`, which webhooks and automations can follow.
 - Other modules' web interfaces, published through the edge, and the certificates of services that aren't websites, such as mail, come from the panel itself, so they work whether or not web hosting is on.

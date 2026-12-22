@@ -140,7 +140,9 @@ func (m *Module) Hints() []modules.Hint {
 func (m *Module) InboxSources(svc *modules.Services) []inbox.Registration {
 	m.use(svc)
 	return []inbox.Registration{
-		{Name: "databases.quotas", Owner: "databases", Source: inbox.SourceFunc(func(ctx context.Context, q inbox.Query) ([]inbox.Item, error) {
+		// A database close to or over its quota is one item for as long as
+		// it lasts, which stands for the events that said so.
+		{Name: "databases.quotas", Owner: "databases", Covers: []string{EventQuotaWarning, EventWriteLocked}, Source: inbox.SourceFunc(func(ctx context.Context, q inbox.Query) ([]inbox.Item, error) {
 			return quotaItems(ctx, svc, q)
 		})},
 		{Name: "databases.slow_queries", Owner: "databases", Source: inbox.SourceFunc(func(ctx context.Context, q inbox.Query) ([]inbox.Item, error) {

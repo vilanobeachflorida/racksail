@@ -12,6 +12,7 @@ import (
 const (
 	EventPasswordRotated = "databases.user.password_rotated"
 	EventQuotaWarning    = "databases.database.quota_warning"
+	EventQuotaCleared    = "databases.database.quota_cleared"
 	EventWriteLocked     = "databases.database.write_locked"
 	EventWriteUnlocked   = "databases.database.write_unlocked"
 	EventSlowQueries     = "databases.server.slow_queries_found"
@@ -53,6 +54,7 @@ func (m *Module) Events() []events.Type {
 	return []events.Type{
 		{Name: EventPasswordRotated, Description: "A database user's password changed.", Severity: events.SeverityInfo, Data: PasswordRotated{}},
 		{Name: EventQuotaWarning, Description: "A database is close to its quota.", Severity: events.SeverityWarning, Data: QuotaData{}},
+		{Name: EventQuotaCleared, Description: "A database that was close to its quota takes less of it again.", Severity: events.SeverityNotice, Data: QuotaData{}, Ends: []string{EventQuotaWarning}},
 		{Name: EventWriteLocked, Description: "A database went over its quota, and writes to it were locked.", Severity: events.SeverityError, Data: QuotaData{}},
 		{Name: EventWriteUnlocked, Description: "A database is under its quota again, and writes to it are unlocked.", Severity: events.SeverityNotice, Data: QuotaData{}, Ends: []string{EventWriteLocked}},
 		{Name: EventSlowQueries, Description: "A database server ran kinds of query slowly for the first time.", Severity: events.SeverityNotice, Data: SlowQueriesFound{}},

@@ -902,8 +902,33 @@ func (r *siteReconciler) Apply(ctx context.Context, req reconcile.Request, plan 
 		r.m.publish(ctx, eventUnreachable, events.Event{Subject: obj.ID, Kind: Site.Name(), Scope: obj.Scope,
 			Message: siteTitle(obj.Spec) + " isn't running: " + down.Unit + " is " + down.State + "."}, down)
 	}
+	if unit := runningUnit(results); wasDown && down == nil && runErr == nil && unit != "" {
+		r.m.publish(ctx, eventReachable, events.Event{Subject: obj.ID, Kind: Site.Name(), Scope: obj.Scope,
+			Message: siteTitle(obj.Spec) + " runs again: " + unit + " is active."}, SiteUp{Unit: unit})
+	}
 	return st, err
 }
+
+// runningUnit is the unit that answers the site's visitors when the plan
+// read it and found it up, and "" otherwise.
+func runningUnit(results []agent.StepResult) string {
+	for _, res := range results {
+		var u system.UnitState
+		if res.Step.Op != agent.UnitStatus.Name() || json.Unmarshal(res.Output, &u) != nil || !unitUp(u) {
+			continue
+		}
+		var in agent.UnitStatusInput
+		if b, err := json.Marshal(res.Step.Input); err == nil && json.Unmarshal(b, &in) == nil && in.Name != "" {
+			return in.Name
+		}
+	}
+	return ""
+}
+
+// unitUp says whether a unit that answers a site's visitors counts as up.
+// One that is starting up again does: a sleeping site's service wakes
+// that way, and restarts pass through it.
+func unitUp(u system.UnitState) bool { return u.Active() || u.ActiveState == "activating" }
 
 // ErrNothingDeployed is what a site says before its first deploy.
 var ErrNothingDeployed = i18n.Define("web.nothing_deployed", 409, "Nothing has been deployed yet. Deploy the site to put it online.")
@@ -945,9 +970,7 @@ func (r *siteReconciler) observe(st *SiteStatus, results []agent.StepResult, now
 		case agent.UnitStatus.Name():
 			var u system.UnitState
 			if json.Unmarshal(res.Output, &u) == nil {
-				// A unit that is starting up again counts as up: a sleeping
-				// site's service wakes that way, and restarts pass through it.
-				up := u.Active() || u.ActiveState == "activating"
+				up := unitUp(u)
 				st.Uptime = addUptime(st.Uptime, now, up)
 				if !up {
 					var in agent.UnitStatusInput

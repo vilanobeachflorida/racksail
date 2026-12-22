@@ -12,6 +12,7 @@ const (
 	EventDiskWarning       = "storage.disk.health_warned"
 	EventDiskHealthy       = "storage.disk.health_recovered"
 	EventDiskMissing       = "storage.disk.disappeared"
+	EventDiskBack          = "storage.disk.returned"
 	EventBurnInPassed      = "storage.disk.burn_in_passed"
 	EventBurnInFailed      = "storage.disk.burn_in_failed"
 	EventPoolFailing       = "storage.pool.faulted"
@@ -109,6 +110,7 @@ func (m *Module) Events() []events.Type {
 		{Name: EventDiskHealthy, Description: "A disk that needed attention is healthy again.", Severity: events.SeverityInfo, Data: DiskHealthEvent{},
 			Ends: []string{EventDiskFailing, EventDiskWarning, EventDiskMissing}},
 		{Name: EventDiskMissing, Description: "A disk Racksail watches is gone from the server.", Severity: events.SeverityError, Data: DiskHealthEvent{}},
+		{Name: EventDiskBack, Description: "A disk that was gone is back in the server.", Severity: events.SeverityNotice, Data: DiskHealthEvent{}, Ends: []string{EventDiskMissing}},
 		{Name: EventBurnInPassed, Description: "A disk passed its burn-in test.", Severity: events.SeverityInfo, Data: BurnInEvent{}, Ends: []string{EventBurnInFailed}},
 		{Name: EventBurnInFailed, Description: "A disk failed its burn-in test.", Severity: events.SeverityError, Data: BurnInEvent{}},
 		{Name: EventPoolFailing, Description: "A pool can't keep its data: it isn't mounted or lost more disks than its redundancy covers.", Severity: events.SeverityCritical, Data: PoolHealthEvent{},
