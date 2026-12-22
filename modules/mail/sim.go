@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 	"github.com/vilanobeachflorida/racksail/modules/mail/mailauth"
@@ -48,6 +49,7 @@ func init() {
 	sim.RegisterProgram(postcat, simPostcat)
 	sim.RegisterProgram(sendmail, simSendmail)
 	sim.RegisterProgram(rspamc, simRspamc)
+	sim.RegisterProgram(rspamadm, simRspamadm)
 	sim.RegisterProgram(posttls, simProbe)
 	sim.RegisterProgram(sqlite3, simSQLite)
 }
@@ -58,7 +60,7 @@ const simQueueFile = "/var/spool/postfix/racksail-sim-queue.json"
 // The units the simulation logs Postfix and Rspamd under.
 const (
 	simPostfixUnit = "postfix@-.service"
-	simRspamdUnit  = "rspamd.service"
+	simRspamdUnit  = rspamdUnit
 )
 
 type simQueued struct {
@@ -712,6 +714,35 @@ func simRspamc(ctx context.Context, m *sim.Machine, cmd system.Command) (system.
 	}
 	m.Log(simRspamdUnit, 6, fmt.Sprintf("rspamd_controller_learn_fin_task: <%s>: learned message as %s", simMessageID(cmd.Stdin), strings.TrimPrefix(verb, "learn_")))
 	return system.Output{Stdout: []byte("Results for file: stdin (0.012 seconds)\nsuccess = true;\n")}, nil
+}
+
+// simQuotedTime is a worker's time written as a string.
+var simQuotedTime = lazyregexp.New(`(?m)^\s*timeout\s*=\s*"`)
+
+// simRspamadm tests Rspamd's configuration, which Rspamd refuses as a
+// whole over a worker's time that is a string.
+func simRspamadm(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+	if !slices.Equal(cmd.Args, []string{"configtest"}) {
+		return system.Output{ExitCode: 1, Stderr: []byte("rspamadm: unknown command\n")}, nil
+	}
+	files := m.Backend().Files
+	entries, err := files.ReadDir(ctx, render.RspamdLocal)
+	if err != nil && !errors.Is(err, system.ErrNotFound) {
+		return system.Output{}, err
+	}
+	for _, f := range entries {
+		if !strings.HasPrefix(path.Base(f.Path), "worker-") {
+			continue
+		}
+		data, err := files.ReadFile(ctx, f.Path, 1<<20)
+		if err != nil {
+			return system.Output{}, err
+		}
+		if simQuotedTime.Match(data) {
+			return system.Output{ExitCode: 1, Stdout: []byte("syntax BAD\n"), Stderr: []byte("cannot parse " + path.Base(f.Path) + ": timeout isn't a time\n")}, nil
+		}
+	}
+	return system.Output{Stdout: []byte("syntax OK\n")}, nil
 }
 
 // simProbe answers as a mail server reached on port 25 would.

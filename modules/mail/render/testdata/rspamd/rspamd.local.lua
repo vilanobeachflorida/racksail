@@ -87,6 +87,14 @@ local function login_of(uid)
   return nil
 end
 
+-- Whether an address is the server's own loopback, which Postfix gives
+-- what the sendmail command sends. Rspamd calls every private address
+-- local, among them other machines on the server's network.
+local function is_loopback(ip)
+  local text = ip:to_string()
+  return text == "::1" or string.match(text, "^127%.") ~= nil
+end
+
 -- Who ran a sendmail command, by the user the message's first header
 -- names.
 local function ran_sendmail(task)
@@ -158,7 +166,7 @@ local function classify(task)
   -- sign-ins alone, so what comes from here unsigned is the sendmail
   -- command's.
   local ip = task:get_from_ip()
-  if ip and ip:is_valid() and not ip:is_local() then
+  if ip and ip:is_valid() and not is_loopback(ip) then
     return { kind = "inbound" }
   end
   return ran_sendmail(task)

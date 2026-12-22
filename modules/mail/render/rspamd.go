@@ -81,7 +81,7 @@ func RspamdDoc(s Server) Patched {
 	}
 	arc := Patched{
 		"enabled": true, "sign_authenticated": false, "sign_local": false, "sign_inbound": true, "use_domain": "recipient",
-		"use_redis": false, "try_fallback": false, "allow_username_mismatch": true,
+		"use_redis": false, "try_fallback": false, "allow_username_mismatch": true, "use_esld": false,
 		"path": DKIMDir + "/$domain.$selector.key", "selector_map": DKIMSelectors,
 	}
 	multimap := Patched{}
@@ -97,10 +97,12 @@ func RspamdDoc(s Server) Patched {
 		}
 	}
 	return Patched{
-		"options.inc": Patched{"local_addrs": []any{"127.0.0.0/8", "::1"}},
-		"redis.conf":  Patched{"servers": s.Valkey, "timeout": "5s"},
+		// Times are seconds: a string with a unit is a time only without
+		// quotes, and Rspamd refuses its whole configuration over a quoted
+		// one.
+		"redis.conf": Patched{"servers": s.Valkey, "timeout": 5},
 		"worker-proxy.inc": Patched{
-			"bind_socket": milterBind, "milter": true, "timeout": "120s", "count": 2,
+			"bind_socket": milterBind, "milter": true, "timeout": 120, "count": 2,
 			"discard_on_reject": false, "quarantine_on_reject": false, "reject_message": "Spam message rejected",
 			"upstream": Patched{"local": Patched{"default": true, "self_scan": true}},
 		},
@@ -127,8 +129,9 @@ func RspamdDoc(s Server) Patched {
 	}
 }
 
-// milterBind is where Rspamd's milter listens: Postfix's alone.
-const milterBind = RspamdMilterSocket + " mode=0660 owner=_rspamd group=postfix"
+// milterBind is where Rspamd's milter listens: for whoever reaches it,
+// which its directory leaves to Postfix.
+const milterBind = RspamdMilterSocket + " mode=0666"
 
 var (
 	rspamdFilePattern = lazyregexp.New(`^[a-z][a-z0-9_-]{0,60}\.(conf|inc)$`)
@@ -452,6 +455,14 @@ local function login_of(uid)
   return nil
 end
 
+-- Whether an address is the server's own loopback, which Postfix gives
+-- what the sendmail command sends. Rspamd calls every private address
+-- local, among them other machines on the server's network.
+local function is_loopback(ip)
+  local text = ip:to_string()
+  return text == "::1" or string.match(text, "^127%.") ~= nil
+end
+
 -- Who ran a sendmail command, by the user the message's first header
 -- names.
 local function ran_sendmail(task)
@@ -523,7 +534,7 @@ local function classify(task)
   -- sign-ins alone, so what comes from here unsigned is the sendmail
   -- command's.
   local ip = task:get_from_ip()
-  if ip and ip:is_valid() and not ip:is_local() then
+  if ip and ip:is_valid() and not is_loopback(ip) then
     return { kind = "inbound" }
   end
   return ran_sendmail(task)

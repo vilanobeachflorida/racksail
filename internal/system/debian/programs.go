@@ -40,6 +40,7 @@ var Programs = map[string][]string{
 	"/usr/bin/psql":               {"postgresql-*"},
 	"/usr/bin/python3":            {"python3"},
 	"/usr/bin/qemu-img":           {"qemu-utils"},
+	"/usr/bin/rspamadm":           {"rspamd"},
 	"/usr/bin/rspamc":             {"rspamd"},
 	"/usr/bin/rsync":              {"rsync"},
 	"/usr/bin/ruby3.3":            {"ruby3.3"},

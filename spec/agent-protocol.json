@@ -67560,7 +67560,7 @@
     },
     "/v1/ops/mail.WriteConfig": {
       "post": {
-        "description": "Writes configuration files of the mail services, then reloads or restarts the units named when any file changed and the unit runs. Nothing happens when every file is as asked.",
+        "description": "Writes configuration files of the mail services, then reloads or restarts the units named when any file changed and the unit runs. Rspamd's own test has to pass first; when it doesn't, the files go back to what they were. Nothing happens when every file is as asked.",
         "operationId": "mail.WriteConfig",
         "parameters": [
           {

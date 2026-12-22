@@ -46,7 +46,7 @@ submissions inet  n       -       n       -       -       smtpd
   -o cleanup_service_name=cleanup
   -o milter_macro_daemon_name=ORIGINATING
   -o smtpd_client_restrictions=permit_sasl_authenticated,reject
-  -o smtpd_milters={unix:/run/rspamd/racksail-milter.sock,default_action=tempfail}
+  -o smtpd_milters={unix:/var/spool/racksail-mail/milter/rspamd.sock,default_action=tempfail}
   -o smtpd_relay_restrictions=permit_sasl_authenticated,reject
   -o smtpd_sasl_auth_enable=yes
   -o smtpd_sasl_path=sites

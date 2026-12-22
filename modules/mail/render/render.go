@@ -39,12 +39,15 @@ const (
 	CyrusMeta  = "/var/lib/cyrus"
 	// SieveDir keeps the mailboxes' Sieve scripts.
 	SieveDir = "/var/spool/sieve"
-	// SpoolDir holds the socket Postfix delivers to Cyrus through, in a
-	// directory only Cyrus and Postfix reach, so the server's accounts
-	// can't hand mail to mailboxes past the spam filter.
+	// SpoolDir holds the sockets Postfix hands mail to Cyrus and to Rspamd
+	// through, each in a directory only its two ends reach: through the one
+	// in LMTPDir, the server's accounts could hand mail to mailboxes past
+	// the spam filter, and through the one in MilterDir, have Rspamd sign
+	// what they say a mailbox sent.
 	SpoolDir  = "/var/spool/racksail-mail"
 	LMTPDir   = SpoolDir + "/lmtp"
 	CyrusLMTP = LMTPDir + "/cyrus.sock"
+	MilterDir = SpoolDir + "/milter"
 	// SnakeoilChain and SnakeoilKey are the server's self-signed
 	// certificate, used until the edge provides a trusted one.
 	SnakeoilChain = "/etc/ssl/certs/ssl-cert-snakeoil.pem"
@@ -52,10 +55,10 @@ const (
 	// RspamdController is where Rspamd's controller listens for learning,
 	// for root and Rspamd alone.
 	RspamdController = "/run/rspamd/racksail-controller.sock"
-	// RspamdMilterSocket is where Postfix asks Rspamd about each message:
-	// a socket for Postfix alone, since whoever reaches the milter could
-	// have Rspamd sign what it says a mailbox sent.
-	RspamdMilterSocket = "/run/rspamd/racksail-milter.sock"
+	// RspamdMilterSocket is where Postfix asks Rspamd about each message.
+	// Debian runs Rspamd as its own user from the start, so it can't give
+	// its socket to Postfix's group: MilterDir keeps everyone else out.
+	RspamdMilterSocket = MilterDir + "/rspamd.sock"
 	// RspamdMilter is RspamdMilterSocket as Postfix names a milter.
 	RspamdMilter = "unix:" + RspamdMilterSocket
 )

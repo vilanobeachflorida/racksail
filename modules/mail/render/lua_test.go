@@ -55,7 +55,7 @@ function make_task(t)
   local task = { cache = {}, results = {} }
   function task:get_user() return t.user end
   function task:get_from_ip()
-    return { is_valid = function() return true end, is_local = function() return not t.remote end }
+    return { is_valid = function() return true end, to_string = function() return t.ip end }
   end
   function task:get_headers() return t.headers or {} end
   function task:get_header_full(name)
@@ -138,11 +138,12 @@ func setMaps(t *testing.T, L *lua.LState, maps map[string]map[string]string) {
 }
 
 // message is what Rspamd knows of a message: who signed in, whether it
-// came from another server, its headers as milters see them, first to
-// last, its envelope sender and its From addresses.
+// came from another server and from which address, its headers as milters
+// see them, first to last, its envelope sender and its From addresses.
 type message struct {
 	user    string
 	remote  bool
+	ip      string
 	headers []string
 	smtp    []string
 	from    []string
@@ -154,9 +155,15 @@ func (m message) lua() string {
 	if m.user != "" {
 		b.WriteString("user = " + luaString(m.user) + ", ")
 	}
-	if m.remote {
-		b.WriteString("remote = true, ")
+	ip := m.ip
+	switch {
+	case ip != "":
+	case m.remote:
+		ip = "192.0.2.66"
+	default:
+		ip = "127.0.0.1"
 	}
+	b.WriteString("ip = " + luaString(ip) + ", ")
 	b.WriteString("headers = {")
 	for _, h := range m.headers {
 		name, value, _ := strings.Cut(h, ": ")
@@ -298,6 +305,13 @@ func TestRspamdKnowsWhoSent(t *testing.T) {
 		// panel's addresses.
 		{"inbound", message{remote: true, headers: []string{"X-Racksail-Uid: 20001"}, smtp: []string{"ceo@beta.example"}, from: []string{"ceo@beta.example"}}, verdict{}},
 		{"inbound as the panel", message{remote: true, smtp: []string{"racksail@mail.example.net"}, from: []string{"racksail@mail.example.net"}}, verdict{action: "reject"}},
+		// Another machine on the server's own network is elsewhere too,
+		// which Rspamd by itself calls local.
+		{"a printer at home", message{ip: "192.168.1.20", smtp: []string{"scans@printer.example"}, from: []string{"scans@printer.example"}}, verdict{}},
+		{"a machine on a private IPv6 network", message{ip: "fd12:3456::20", smtp: []string{"jo@shop.example"}, from: []string{"jo@shop.example"}}, verdict{}},
+		{"a machine at home as the panel", message{ip: "10.0.0.7", smtp: []string{"racksail@mail.example.net"}, from: []string{"racksail@mail.example.net"}}, verdict{action: "reject"}},
+		{"a machine at home naming a user", message{ip: "172.16.4.4", headers: site("20001"), smtp: []string{"info@example.com"}, from: []string{"info@example.com"}}, verdict{}},
+		{"site over IPv6's loopback", message{ip: "::1", headers: site("20001"), smtp: []string{"acme@mail.example.net"}, from: []string{"info@example.com"}}, verdict{account: "acme", rated: "acme", sign: key("example.com", "rs1")}},
 	} {
 		if got := runMessage(t, L, tc.m); got != tc.want {
 			t.Errorf("%s: got %+v, want %+v", tc.name, got, tc.want)

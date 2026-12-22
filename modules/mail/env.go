@@ -36,7 +36,7 @@ const (
 var (
 	ownerDB      = system.Owner{Group: mailauth.ServiceUser}
 	ownerService = system.Owner{User: mailauth.ServiceUser, Group: mailauth.ServiceUser}
-	ownerRspamd  = system.Owner{Group: "_rspamd"}
+	ownerRspamd  = system.Owner{Group: rspamdUser}
 	ownerWebmail = system.Owner{Group: render.WebmailUser}
 )
 
@@ -589,6 +589,8 @@ func (p *planEnv) baseSteps(need parts) ([]agent.Step, error) {
 			files = append(files, file(name, maps[name], 0o644, system.Owner{}))
 		}
 		steps = append(steps,
+			dir(render.SpoolDir, 0o755, system.Owner{}),
+			dir(render.MilterDir, 0o750, system.Owner{User: rspamdUser, Group: "postfix"}),
 			dir(render.RspamdLocal, 0o755, system.Owner{}),
 			dir(render.RspamdMapDir, 0o755, system.Owner{}),
 			dir(render.DomainOwnersDir, 0o755, system.Owner{}),

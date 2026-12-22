@@ -22,14 +22,15 @@ import (
 )
 
 // What the agent may touch for the mail module: Rspamd's configuration,
-// the mail service's state and the directory Postfix hands mail to Cyrus
-// through, and the units of the software. Rspamd runs as _rspamd from the
-// start, so its configuration can make nothing run as root. Postfix's
-// master runs as root, and Cyrus's does until it has bound its services,
-// so Postfix's configuration is ConfigurePostfix's alone to write and
-// Cyrus's ConfigureCyrus's. Roundcube's package runs Roundcube's update
-// script as root when it is upgraded, which loads config.inc.php and the
-// plugins it turns on, so those are ConfigureWebmail's alone to write.
+// the mail service's state and the directories Postfix hands mail to Cyrus
+// and Rspamd through, and the units of the software. Rspamd runs as
+// _rspamd from the start, so its configuration can make nothing run as
+// root. Postfix's master runs as root, and Cyrus's does until it has bound
+// its services, so Postfix's configuration is ConfigurePostfix's alone to
+// write and Cyrus's ConfigureCyrus's. Roundcube's package runs Roundcube's
+// update script as root when it is upgraded, which loads config.inc.php
+// and the plugins it turns on, so those are ConfigureWebmail's alone to
+// write.
 func init() {
 	for _, root := range []string{
 		path.Dir(render.RspamdLocal),
@@ -51,6 +52,7 @@ const (
 	postcat      = "/usr/sbin/postcat"
 	sendmail     = "/usr/sbin/sendmail"
 	rspamc       = "/usr/bin/rspamc"
+	rspamadm     = "/usr/bin/rspamadm"
 	posttls      = "/usr/sbin/posttls-finger"
 	sqlite3      = "/usr/bin/sqlite3"
 	toolTimeout  = 10 * time.Minute
@@ -119,7 +121,8 @@ var WriteConfig = agent.Register(agent.Def[WriteConfigInput, agent.Result]{
 	Name:    "mail.WriteConfig",
 	Summary: "Write mail configuration",
 	Description: "Writes configuration files of the mail services, then reloads or restarts the units named when any file changed " +
-		"and the unit runs. Nothing happens when every file is as asked.",
+		"and the unit runs. Rspamd's own test has to pass first; when it doesn't, the files go back to what they were. " +
+		"Nothing happens when every file is as asked.",
 	Effects: func(in WriteConfigInput) []system.Effect {
 		var out []system.Effect
 		for _, f := range in.Files {
@@ -128,19 +131,37 @@ var WriteConfig = agent.Register(agent.Def[WriteConfigInput, agent.Result]{
 		return out
 	},
 	Run: func(ctx context.Context, env *agent.Env, in WriteConfigInput) (agent.Result, error) {
+		tested := !env.Check && slices.Contains(in.Reload, rspamdUnit)
 		var res agent.Result
+		var undo []func() error
 		for _, f := range in.Files {
+			var back func() error
+			if tested {
+				var err error
+				if back, err = putBack(ctx, env, f.Path); err != nil {
+					return res, err
+				}
+			}
 			r, err := invoke[agent.Result](ctx, env, agent.WriteFile, f.input())
 			if err != nil {
 				return res, err
 			}
 			if r.Changed {
+				undo = append(undo, back)
 				res.Changed = true
 				res.Effects = append(res.Effects, r.Effects...)
 			}
 		}
 		if !res.Changed {
 			return res, nil
+		}
+		if tested {
+			if err := testRspamd(ctx, env); err != nil {
+				for _, back := range undo {
+					err = errors.Join(err, back())
+				}
+				return agent.Result{}, err
+			}
 		}
 		for _, units := range []struct {
 			names []string
@@ -161,6 +182,56 @@ var WriteConfig = agent.Register(agent.Def[WriteConfigInput, agent.Result]{
 		return res, nil
 	},
 })
+
+// putBack returns what puts a file back the way it is now, which is gone
+// when it isn't there.
+func putBack(ctx context.Context, env *agent.Env, p string) (func() error, error) {
+	files, err := agent.Beneath(env, p, false)
+	if err != nil {
+		return nil, err
+	}
+	info, err := files.Stat(ctx, p)
+	if missing(err) {
+		return func() error {
+			_, err := invoke[agent.Result](ctx, env, agent.RemovePath, agent.RemovePathInput{Path: p})
+			return err
+		}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	content, err := files.ReadFile(ctx, p, maxConfigRead)
+	if err != nil {
+		return nil, err
+	}
+	was := ConfigFile{Path: p, Content: content, Mode: agent.Mode(info.Perm()), Owner: system.Owner{User: info.Owner, Group: info.Group}}
+	return func() error {
+		_, err := invoke[agent.Result](ctx, env, agent.WriteFile, was.input())
+		return err
+	}, nil
+}
+
+// Rspamd's unit, and the user it and its test run as.
+const (
+	rspamdUnit = "rspamd.service"
+	rspamdUser = "_rspamd"
+)
+
+// testRspamd has Rspamd test its configuration. A running Rspamd that is
+// reloaded with one it refuses keeps the one it has and says so only in its
+// log, so nobody would notice until it next started, and didn't. The test
+// runs the configuration's Lua, so it runs as Rspamd does.
+func testRspamd(ctx context.Context, env *agent.Env) error {
+	out, err := env.System.Exec.Run(ctx, system.Command{Path: rspamadm, Args: []string{"configtest"}, User: rspamdUser, Timeout: time.Minute})
+	if err == nil {
+		return nil
+	}
+	reason := oneLine(string(out.Stderr))
+	if reason == "" {
+		reason = err.Error()
+	}
+	return fmt.Errorf("these settings don't pass Rspamd's own test: %s: %w", reason, system.ErrInvalid)
+}
 
 // quietUnits are the services packages the mail server installs start on
 // their own that it doesn't run, by the package that ships each: Rspamd
