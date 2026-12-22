@@ -201,7 +201,7 @@ func (r *localReconciler) Plan(ctx context.Context, obj *store.Object[LocalSpec,
 		agent.EnableUnits.Step(agent.UnitsInput{Names: []string{socket}}),
 		agent.StartUnit.Titled("Listen for the assistant's questions", agent.UnitInput{Name: socket}),
 	)
-	return reconcile.Plan{Steps: steps, Checks: []reconcile.HealthCheck{{Name: "The local model service listens", Type: reconcile.CheckUnit, Target: socket}}}, nil
+	return reconcile.Plan{Steps: steps, Checks: []reconcile.HealthCheck{{Name: "socket", Type: reconcile.CheckUnit, Target: socket}}}, nil
 }
 
 func (r *localReconciler) Apply(ctx context.Context, obj *store.Object[LocalSpec, LocalStatus], plan reconcile.Plan, ex reconcile.Executor) (LocalStatus, error) {

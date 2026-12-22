@@ -27,7 +27,7 @@ func (mo *monitor) Targets(ctx context.Context, rd store.Reader) ([]capabilities
 	return []capabilities.MonitoringTarget{{
 		Name: "Local model service", Resource: local.ID, Kind: Local.Name(), Scope: store.ServerScope(),
 		Units:     llamaUnits,
-		Checks:    []reconcile.HealthCheck{{Name: "The local model service listens", Type: reconcile.CheckUnit, Target: llamaUnits[0]}},
+		Checks:    []reconcile.HealthCheck{{Name: "socket", Type: reconcile.CheckUnit, Target: llamaUnits[0]}},
 		DependsOn: []store.ID{local.Spec.Model},
 	}}, nil
 }
