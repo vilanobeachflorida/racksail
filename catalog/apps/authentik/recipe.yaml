@@ -3,7 +3,7 @@ kind: app
 id: authentik
 name: authentik
 # renovate: datasource=docker depName=ghcr.io/goauthentik/server
-version: "2026.11.0"
+version: "2026.11.1"
 summary: One sign-in for all your apps, with two-step sign-in, passkeys, OpenID Connect, SAML and LDAP.
 description: >-
   authentik signs people in to your other apps: they have one account, with a second step or a passkey if
@@ -90,8 +90,8 @@ resources:
       name: authentik
       description: authentik sign-in
       # renovate: datasource=docker depName=ghcr.io/goauthentik/server
-      image: ghcr.io/goauthentik/server:2026.11.0
-      digest: sha256:2621c13c611ef730d1c8bbc807bd4d7e2e786738347352f1c9cc05dcbd005398
+      image: ghcr.io/goauthentik/server:2026.11.1
+      digest: sha256:14657b22a2a406c7f33bf4884c6bef5ae69ac328fd9e8df183adccd9b28f1c9d
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       # The app's volumes are root's when made, and the image runs authentik
