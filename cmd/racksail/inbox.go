@@ -41,7 +41,7 @@ func newInbox(ctx context.Context, db *store.DB, svc *modules.Services, timeline
 	sources := []inbox.Registration{
 		{Name: "jobs", Source: inbox.FailedJobs{Queue: svc.Jobs, ChangeSets: svc.Pipeline.Get}},
 		{Name: "resources", Source: inbox.Resources{Store: svc.Store, Kinds: svc.Kinds}},
-		{Name: "alerts", Source: inbox.Alerts{Events: timeline, Types: eventTypes(reg)}},
+		{Name: "alerts", Source: inbox.Alerts{Events: timeline, Types: eventTypes(reg), Store: svc.Store}},
 		{Name: "updates", Source: inbox.Updates{Agent: svc.Agent}, Keep: inboxUpdatesKeep},
 		{Name: "certificates", Source: certs, Keep: inboxCertificatesKeep},
 		{Name: "usb_stick", Source: svc.Stick},

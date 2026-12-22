@@ -272,6 +272,11 @@ func (m *Module) InboxSources(svc *modules.Services) []inbox.Registration {
 		Source: inbox.SourceFunc(func(ctx context.Context, q inbox.Query) ([]inbox.Item, error) {
 			return m.inboxItems(ctx, svc)
 		}),
+		// The items say what ails a disk or a pool for as long as it
+		// lasts, so neither the events that said so nor the disks' and
+		// pools' own items as resources say it again.
+		Covers:   []string{EventDiskFailing, EventDiskWarning, EventDiskMissing, EventPoolFailing, EventPoolDegraded},
+		Degraded: []string{Disk.Name(), Pool.Name()},
 	}}
 }
 

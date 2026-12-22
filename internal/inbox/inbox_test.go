@@ -185,6 +185,43 @@ func TestAlertsShowWhileTheirSourceCantBeRead(t *testing.T) {
 	}
 }
 
+// A resource of a kind another source speaks for when it works only in
+// part shows once, by that source's item, while that source can be read.
+// One that fails still has its own item.
+func TestDegradedResourcesShowOnce(t *testing.T) {
+	now := time.Date(2026, 10, 15, 12, 0, 0, 0, time.UTC)
+	resources := &fixed{items: []Item{
+		{ID: "resource:pool1", Category: CategoryResource, Code: codeResourceDegraded, Kind: "storage.pool", Subject: "pool1", Severity: events.SeverityWarning, Time: now, Version: "1"},
+		{ID: "resource:pool2", Category: CategoryResource, Code: codeResourceFailed, Kind: "storage.pool", Subject: "pool2", Severity: events.SeverityError, Time: now, Version: "1"},
+		{ID: "resource:site", Category: CategoryResource, Code: codeResourceDegraded, Kind: "web.site", Subject: "site", Severity: events.SeverityWarning, Time: now, Version: "1"},
+	}}
+	storage := &fixed{items: []Item{
+		{ID: "storage-pool-pool1-health", Category: CategoryResource, Code: "pool_degraded", Kind: "storage.pool", Subject: "pool1", Severity: events.SeverityError, Time: now, Version: "1"},
+	}}
+	s := New(t.Context(), Options{Sources: []Registration{
+		{Name: "resources", Source: resources},
+		{Name: "storage", Source: storage, Owner: "storage", Degraded: []string{"storage.pool"}},
+	}, Now: func() time.Time { return now }, Log: quiet})
+	list := func() []string {
+		t.Helper()
+		res, err := s.List(t.Context(), Query{Actor: alice, All: true}, nil, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ids(res.Items)
+	}
+	if got, want := list(), []string{"resource:pool2", "storage-pool-pool1-health", "resource:site"}; !slices.Equal(got, want) {
+		t.Errorf("with the storage source read = %v, want %v", got, want)
+	}
+	// While it can't be read, the resource's own item says it.
+	storage.mu.Lock()
+	storage.err = errors.New("the database is locked")
+	storage.mu.Unlock()
+	if got, want := list(), []string{"resource:pool2", "resource:pool1", "resource:site"}; !slices.Equal(got, want) {
+		t.Errorf("with the storage source unreadable = %v, want %v", got, want)
+	}
+}
+
 func TestDismissals(t *testing.T) {
 	for name, make := range map[string]func(t *testing.T) Dismissals{
 		"memory": func(*testing.T) Dismissals { return NewMemory() },

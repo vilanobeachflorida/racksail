@@ -182,6 +182,13 @@ type Registration struct {
 	// A source that covers events lists every one it stands for, or an
 	// item for those it doesn't list one by one.
 	Covers []string
+	// Degraded are the kinds whose resources the source's own items speak
+	// for when they work only in part, as the storage module's say what
+	// ails a disk or a pool: while the source applies and its items could
+	// be read, the resources source's items about those are left out, so
+	// the same thing doesn't show twice. A resource that fails still shows
+	// by its own item, as what failed is something else.
+	Degraded []string
 }
 
 // SourceProblem says why a source couldn't be read.
@@ -302,10 +309,11 @@ func (s *Service) List(ctx context.Context, q Query, visible func(Item) bool, wi
 		items []Item
 	}
 	var reads []read
-	// A source covers alerts only once its own items were read: while it
-	// can't be read, or is still being checked, the alerts stand for what
-	// it would show.
+	// A source covers alerts, and resources that work only in part, only
+	// once its own items were read: while it can't be read, or is still
+	// being checked, they stand for what it would show.
 	covered := map[string]*shared{}
+	degraded := map[string]*shared{}
 	for _, src := range s.sources {
 		if !src.active() {
 			continue
@@ -334,6 +342,9 @@ func (s *Service) List(ctx context.Context, q Query, visible func(Item) bool, wi
 		for _, t := range src.reg.Covers {
 			covered[t] = src
 		}
+		for _, k := range src.reg.Degraded {
+			degraded[k] = src
+		}
 	}
 	seen := map[string]bool{}
 	for _, r := range reads {
@@ -343,6 +354,9 @@ func (s *Service) List(ctx context.Context, q Query, visible func(Item) bool, wi
 				continue
 			}
 			if it.Event != nil && covered[it.Event.Type] != nil && covered[it.Event.Type] != src {
+				continue
+			}
+			if it.Category == CategoryResource && it.Code == codeResourceDegraded && degraded[it.Kind] != nil && degraded[it.Kind] != src {
 				continue
 			}
 			seen[it.ID] = true

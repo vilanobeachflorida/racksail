@@ -24,6 +24,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
@@ -387,6 +388,47 @@ func TestAlertsEndWhenWhatTheySaidIsOver(t *testing.T) {
 	src.Types = nil
 	if got, want := alerts(), []string{"Local model service is down: its api check fails. (3)", "The disk WD-1 is failing again. (2)", "The disk WD-2 is failing. (1)"}; !slices.Equal(got, want) {
 		t.Errorf("without the types = %q, want %q", got, want)
+	}
+}
+
+// Drift is over once a reconcile clears the resource's mark, even when it
+// had nothing to put back, as when what the agent saw was a unit of the
+// resource's that failed, which the resource's own status then says.
+func TestDriftEndsWithTheResourcesMark(t *testing.T) {
+	kinds := kindsForTest(t)
+	st := store.NewMemory(kinds)
+	acct := store.AccountScope(store.NewID("acct"))
+	mark := func(id store.ID, drifted store.ConditionStatus) {
+		t.Helper()
+		status := store.Status{Phase: store.PhaseReady, ObservedGeneration: 1}
+		status.SetCondition(store.Condition{Type: reconcile.ConditionDrifted, Status: drifted}, time.Now())
+		if err := store.SetStatus(t.Context(), st, id, status); err != nil {
+			t.Fatal(err)
+		}
+	}
+	still := putNote(t, st, acct, "still", store.PhaseReady, "")
+	mark(still, store.ConditionTrue)
+	cleared := putNote(t, st, acct, "cleared", store.PhaseReady, "")
+	mark(cleared, store.ConditionFalse)
+	gone := store.NewID("itnote")
+	log := events.NewMemory(100)
+	open, _ := json.Marshal(events.Drift{Source: "agent"})
+	for _, id := range []store.ID{still, cleared, gone} {
+		if err := log.Publish(t.Context(), events.Event{Type: noteKind.Name() + ".drifted", Severity: events.SeverityWarning, Subject: id, Kind: noteKind.Name(),
+			Scope: acct, Message: "Changed on the server: racksail-note.service failed.", Data: open}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items, err := Alerts{Events: log, Store: st}.Items(t.Context(), Query{All: true, Now: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := ids(items), []string{"alert:" + noteKind.Name() + ".drifted:" + string(still)}; !slices.Equal(got, want) {
+		t.Errorf("drift = %v, want %v", got, want)
+	}
+	// Without the store, drift stays until Racksail says it put it back.
+	if items, _ := (Alerts{Events: log}).Items(t.Context(), Query{All: true, Now: time.Now()}); len(items) != 3 {
+		t.Errorf("drift without the store = %v", ids(items))
 	}
 }
 

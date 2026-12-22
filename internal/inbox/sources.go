@@ -19,6 +19,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -177,20 +178,26 @@ func (r Resources) Items(ctx context.Context, q Query) ([]Item, error) {
 	return out, nil
 }
 
+// The codes of the items about resources that fail or work only in part.
+const (
+	codeResourceFailed   = "resource_failed"
+	codeResourceDegraded = "resource_degraded"
+)
+
 // resourceItem describes a resource that needs attention.
 func resourceItem(info *store.KindInfo, res *store.Resource) Item {
 	st, _ := res.CommonStatus()
 	name := info.TitleOf(res.ID, res.Spec)
 	it := Item{
 		ID: "resource:" + string(res.ID), Category: CategoryResource, Severity: events.SeverityError,
-		Code: "resource_failed", Params: map[string]string{"kind": info.Title, "name": name, "message": st.Message},
+		Code: codeResourceFailed, Params: map[string]string{"kind": info.Title, "name": name, "message": st.Message},
 		Title: info.Title + " " + name + " isn't working", Message: st.Message, MessageCode: st.Code, MessageParams: st.Params, Time: res.UpdatedAt,
 		Subject: res.ID, Kind: res.Kind, Scope: res.Scope,
 		Version: version(string(st.Phase), string(st.Code), st.Message, strconv.FormatInt(st.ObservedGeneration, 10)),
 		Access:  Access{Resource: &res.Meta},
 	}
 	if st.Phase == store.PhaseDegraded {
-		it.Severity, it.Code, it.Title = events.SeverityWarning, "resource_degraded", info.Title+" "+name+" works only in part"
+		it.Severity, it.Code, it.Title = events.SeverityWarning, codeResourceDegraded, info.Title+" "+name+" works only in part"
 	}
 	// The time it stopped working is when its Ready condition last changed.
 	if c, ok := st.Condition("Ready"); ok && !c.LastTransitionTime.IsZero() {
@@ -220,6 +227,11 @@ type Alerts struct {
 	// and which others they end; nil has every event about its subject
 	// alone and none end another.
 	Types func() []events.Type
+	// Store reads the resources drift was reported on, so the drift drops
+	// out once a reconcile finds the server as the resource has it again,
+	// whether or not it had to put anything back; nil keeps drift until
+	// Racksail says it put the settings back.
+	Store store.Reader
 	// Window is how far back to look; three days when zero.
 	Window time.Duration
 }
@@ -310,9 +322,36 @@ func (a Alerts) Items(ctx context.Context, q Query) ([]Item, error) {
 	}
 	out := make([]Item, 0, len(order))
 	for _, key := range order {
-		out = append(out, *byKey[key])
+		it := byKey[key]
+		if _, drift := driftOf(*it.Event); drift && !a.stillDrifted(ctx, it.Subject) {
+			continue
+		}
+		out = append(out, *it)
 	}
 	return out, nil
+}
+
+// stillDrifted reports whether a resource drift was reported on is still
+// marked drifted. A reconcile that finds the server as the resource has
+// it clears the mark, even when it had nothing to put back, as when what
+// drifted was a unit of the resource's that failed, which the resource's
+// own status then says. One that is gone has nothing left to put back. A
+// resource that can't be read keeps its drift.
+func (a Alerts) stillDrifted(ctx context.Context, id store.ID) bool {
+	if a.Store == nil {
+		return true
+	}
+	res, err := a.Store.Get(ctx, id)
+	switch {
+	case store.ErrNotFound.Is(err):
+		return false
+	case err != nil:
+		return true
+	case res.Deleted():
+		return false
+	}
+	st, err := res.CommonStatus()
+	return err != nil || st.IsTrue(reconcile.ConditionDrifted)
 }
 
 // eventTypes is what the event types say of how events end each other.
