@@ -46,12 +46,20 @@ type checker struct {
 	mu      sync.Mutex
 	states  map[string]*checkState
 	running map[string]bool
-	sem     chan struct{}
-	wg      sync.WaitGroup
+	// down are the services' checks that are down and since when, as the
+	// module's tables keep them across restarts.
+	down map[string]time.Time
+	sem  chan struct{}
+	wg   sync.WaitGroup
+
+	// loadMu is held while down is read from the tables, which happens
+	// once, the first time a service's check runs.
+	loadMu sync.Mutex
+	loaded bool
 }
 
 func newChecker(m *Module) *checker {
-	return &checker{m: m, states: map[string]*checkState{}, running: map[string]bool{}, sem: make(chan struct{}, checkWorkers)}
+	return &checker{m: m, states: map[string]*checkState{}, running: map[string]bool{}, down: map[string]time.Time{}, sem: make(chan struct{}, checkWorkers)}
 }
 
 // run runs due checks until ctx ends, and waits for those under way.
@@ -201,14 +209,25 @@ func (c *checker) runOne(ctx context.Context, d dueCheck) {
 func (c *checker) record(ctx context.Context, d dueCheck, res CheckResult) {
 	m := c.m
 	now := res.At
+	if d.service != nil {
+		c.loadDown(ctx)
+	}
 	c.mu.Lock()
 	st, ok := c.states[d.id]
 	if !ok {
 		st = &checkState{ID: d.id, State: StateUnknown}
-		if d.check != nil && d.check.Status.State != "" {
+		switch {
+		case d.check != nil && d.check.Status.State != "":
 			st.State = d.check.Status.State
 			if d.check.Status.Since != nil {
 				st.Since = *d.check.Status.Since
+			}
+		case d.service != nil:
+			// A service's check that was down when the panel stopped is
+			// down until it passes, which then says the service works
+			// again.
+			if since, down := c.down[d.id]; down {
+				st.State, st.Since = StateDown, since
 			}
 		}
 		c.states[d.id] = st
@@ -253,6 +272,9 @@ func (c *checker) record(ctx context.Context, d dueCheck, res CheckResult) {
 		})
 	}
 	if changed && (snapshot.State == StateDown || from == StateDown) {
+		if d.service != nil {
+			c.keepDown(ctx, d.id, snapshot)
+		}
 		c.announce(ctx, d, snapshot, res, since)
 		m.pulse.beat(now)
 	}
@@ -294,6 +316,85 @@ func (c *checker) announce(ctx context.Context, d dueCheck, st checkState, res C
 		e.Message = fmt.Sprintf("%s works again.", t.Name)
 	}
 	c.m.publish(ctx, e)
+}
+
+// loadDown reads which services' checks were down when the panel
+// stopped, the first time it is called. What can't be read is logged and
+// left out: those checks start again as checks that never ran do.
+func (c *checker) loadDown(ctx context.Context) {
+	c.loadMu.Lock()
+	defer c.loadMu.Unlock()
+	if c.loaded {
+		return
+	}
+	ds, err := c.m.store(ctx)
+	if err != nil {
+		return
+	}
+	c.loaded = true
+	down, err := downChecks(ctx, ds.db)
+	if err != nil {
+		c.m.logWarn("reading which services were down", err)
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for id, since := range down {
+		if _, known := c.down[id]; !known {
+			c.down[id] = since
+		}
+	}
+}
+
+// keepDown records that a service's check went down, or passes again, so
+// a restart in between doesn't forget it. The tables are written only
+// then, never on the rounds in between.
+func (c *checker) keepDown(ctx context.Context, id string, st checkState) {
+	c.mu.Lock()
+	if st.State == StateDown {
+		c.down[id] = st.Since
+	} else {
+		delete(c.down, id)
+	}
+	c.mu.Unlock()
+	ds, err := c.m.store(ctx)
+	if err == nil {
+		if st.State == StateDown {
+			_, err = ds.db.Exec(ctx, `INSERT INTO monitoring_down (id, since) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET since = excluded.since`,
+				id, store.FormatTime(st.Since))
+		} else {
+			_, err = ds.db.Exec(ctx, `DELETE FROM monitoring_down WHERE id = ?`, id)
+		}
+	}
+	if err != nil && ctx.Err() == nil {
+		c.m.logWarn("keeping which services are down", err)
+	}
+}
+
+// clearDown forgets which services' checks are down, as when the module
+// drops everything it recorded.
+func (c *checker) clearDown() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	clear(c.down)
+}
+
+// downChecks reads the services' checks that are down, and since when.
+func downChecks(ctx context.Context, db *store.DB) (map[string]time.Time, error) {
+	rows, err := db.Reader().QueryContext(ctx, `SELECT id, since FROM monitoring_down`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]time.Time{}
+	for rows.Next() {
+		var id, since string
+		if err := rows.Scan(&id, &since); err != nil {
+			return nil, err
+		}
+		out[id], _ = store.ParseTime(since)
+	}
+	return out, rows.Err()
 }
 
 // writeStatus writes a check resource's status from where it stands.

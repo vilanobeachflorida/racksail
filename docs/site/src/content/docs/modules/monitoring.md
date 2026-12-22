@@ -38,7 +38,7 @@ Values are kept per minute for 2 days, rolled up per hour for 90 days and per da
 
 **Monitoring → Services** lists everything that runs: Racksail's own panel, agent and edge, and what every module that is on runs, each with the state of its systemd units, how its health checks go, the CPU and memory it uses, and the resources it needs, such as a site's database. A service is working, partly failing, down, stopped, or asleep until a request wakes it. **Only those with problems** hides the rest.
 
-Each module says how to check what it runs, such as a site answering on its domain, and monitoring runs those checks every minute. A service whose check fails twice in a row is down, which publishes `monitoring.service.down`; it is up again with its first pass.
+Each module says how to check what it runs, such as a site answering on its domain, and monitoring runs those checks every minute. A service whose check fails twice in a row is down, which publishes `monitoring.service.down`; it is up again with its first pass, which publishes `monitoring.service.up`, even when the panel restarted in between, and takes the alert off the home screen.
 
 **Checks** are your own: **New check** asks what to check and how often.
 

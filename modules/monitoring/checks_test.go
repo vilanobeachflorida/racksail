@@ -11,9 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -97,6 +99,88 @@ func TestChecksGoDownAndComeBack(t *testing.T) {
 	e.MustApply(t, changeset.Request{Title: "Pause", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Check.Name(), ID: id, Spec: modulestest.JSON(t, spec)}}})
 	if st := e.checkStatus(t, id); st.State != StatePaused {
 		t.Errorf("a paused check is %q", st.State)
+	}
+}
+
+// A service's check that was down when the panel stopped says the service
+// works again once it passes after the panel started again. The module's
+// tables keep it for that only while it is down, written when it goes down
+// and comes back, not on the rounds in between.
+func TestAServiceDownBeforeARestartComesBack(t *testing.T) {
+	e := newTestEnv(t)
+	ctx := context.Background()
+	unit := "racksail-ai-llama.socket"
+	e.startUnit(t, unit)
+	e.targets.SetTargets(capabilities.MonitoringTarget{
+		Name: "Local model service", Scope: store.ServerScope(), Units: []string{unit},
+		Checks: []reconcile.HealthCheck{{Name: "socket", Type: reconcile.CheckUnit, Target: unit}},
+	})
+	e.minutes(t, 1)
+	ds, err := e.m.store(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := func() map[string]time.Time {
+		t.Helper()
+		down, err := downChecks(ctx, ds.db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return down
+	}
+	rounds := func(n int) {
+		t.Helper()
+		for range n {
+			e.advance(time.Minute)
+			e.m.checks.tick(ctx, e.clock(), false)
+		}
+	}
+	rounds(1)
+	if got := kept(); len(got) != 0 {
+		t.Fatalf("a service that works is kept as down: %v", got)
+	}
+	e.stopUnit(t, unit)
+	rounds(2)
+	if got := e.eventsOf(t, EventServiceDown); len(got) != 1 {
+		t.Fatalf("down events = %+v", got)
+	}
+	down := kept()
+	if len(down) != 1 {
+		t.Fatalf("kept as down = %v", down)
+	}
+
+	// The rounds while it stays down write nothing: what is taken out of
+	// the tables behind the checker's back stays out.
+	if _, err := ds.db.Exec(ctx, `DELETE FROM monitoring_down`); err != nil {
+		t.Fatal(err)
+	}
+	rounds(3)
+	if got := kept(); len(got) != 0 {
+		t.Fatalf("the rounds in between wrote %v", got)
+	}
+	for id, since := range down {
+		if _, err := ds.db.Exec(ctx, `INSERT INTO monitoring_down (id, since) VALUES (?, ?)`, id, store.FormatTime(since)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The panel restarts while the service is down, and it works again
+	// after.
+	e.m.checks = newChecker(e.m)
+	e.startUnit(t, unit)
+	rounds(1)
+	up := e.eventsOf(t, EventServiceUp)
+	if len(up) != 1 || !strings.Contains(string(up[0].Data), `"check":"socket"`) || up[0].Message != "Local model service works again." {
+		t.Fatalf("up events after the restart = %+v", up)
+	}
+	if got := kept(); len(got) != 0 {
+		t.Errorf("still kept as down once it works = %v", got)
+	}
+	// Restarted again, a service that works says nothing.
+	e.m.checks = newChecker(e.m)
+	rounds(2)
+	if got := e.eventsOf(t, EventServiceUp); len(got) != 1 {
+		t.Errorf("up events after another restart = %+v", got)
 	}
 }
 
