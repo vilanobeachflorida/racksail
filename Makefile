@@ -225,13 +225,13 @@ clean:
 # Tools are run with go run at pinned versions, which Renovate keeps current.
 
 # renovate: datasource=go depName=golang.org/x/vuln
-GOVULNCHECK_VERSION := v1.8.0
+GOVULNCHECK_VERSION := v1.11.0
 # renovate: datasource=go depName=github.com/google/osv-scanner/v2
-OSV_SCANNER_VERSION := v2.6.0
+OSV_SCANNER_VERSION := v2.8.0
 # renovate: datasource=go depName=github.com/goreleaser/nfpm/v2
-NFPM_VERSION        := v2.47.0
+NFPM_VERSION        := v2.49.2
 # renovate: datasource=go depName=github.com/anchore/syft
-SYFT_VERSION        := v1.52.0
+SYFT_VERSION        := v1.58.0
 # renovate: datasource=go depName=github.com/rhysd/actionlint
 ACTIONLINT_VERSION  := v1.7.12
 GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION)
