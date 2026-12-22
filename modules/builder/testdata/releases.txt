@@ -7,6 +7,7 @@ node 24.22.0
 node 24.24.0
 node 26.12.0
 node 26.15.0
+node 26.15.1
 pecl amqp 5.4 1.9.4
 pecl amqp 5.5 1.9.4
 pecl amqp 5.6 1.11.0

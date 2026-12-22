@@ -84,7 +84,7 @@ var (
 		{Version: "20", Patch: "20.20.2", EOL: "2026-04-30"},
 		{Version: "22", Patch: "22.24.0", EOL: "2027-04-30"},
 		{Version: "24", Patch: "24.24.0", EOL: "2028-04-30", Default: true},
-		{Version: "26", Patch: "26.15.0", EOL: "2029-04-30"},
+		{Version: "26", Patch: "26.15.1", EOL: "2029-04-30"},
 	}
 	phpLines = []Line{
 		{Version: "5.6", EOL: "2018-12-31"}, {Version: "7.0", EOL: "2019-01-10"}, {Version: "7.1", EOL: "2019-12-01"},
