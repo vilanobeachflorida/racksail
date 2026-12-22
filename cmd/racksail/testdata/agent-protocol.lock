@@ -1,6 +1,6 @@
 # The agent protocol as a panel calls it, recorded at its version by
 # go test ./cmd/racksail -run TestAgentProtocolVersion -update
-version 4.8.0
+version 4.9.0
 GET /v1/events in
 GET /v1/events out by drift drift.kind! drift.owner drift.reason! drift.target! fingerprint message time! token type! undone
 GET /v1/health in
@@ -699,7 +699,7 @@ POST /v1/ops/hosting.MeasureAccount in ?Racksail-Owner ?check slug!
 POST /v1/ops/hosting.MeasureAccount out at! cpuUsage! diskBytes! frozen ioReadBytes! ioWriteBytes! memoryBytes! partial subvolume tasks!
 POST /v1/ops/mail.AssembleMap in ?Racksail-Owner ?check dir! out!
 POST /v1/ops/mail.AssembleMap out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
-POST /v1/ops/mail.ConfigureCyrus in ?Racksail-Owner ?check daemon daemon{}.cmd! daemon{}.options events events{}.cmd! events{}.options jmapPassword! services! services{}.cmd! services{}.options settings! sievePassword! start start{}.cmd! start{}.options
+POST /v1/ops/mail.ConfigureCyrus in ?Racksail-Owner ?check certificateUntil daemon daemon{}.cmd! daemon{}.options events events{}.cmd! events{}.options jmapPassword! services! services{}.cmd! services{}.options settings! sievePassword! start start{}.cmd! start{}.options
 POST /v1/ops/mail.ConfigureCyrus out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/mail.ConfigurePostfix in ?Racksail-Owner ?check main! ownAddresses services! services{}.chroot! services{}.command! services{}.maxproc! services{}.options services{}.private! services{}.unpriv! services{}.wakeup!
 POST /v1/ops/mail.ConfigurePostfix out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
@@ -715,6 +715,8 @@ POST /v1/ops/mail.EmptyDir in ?Racksail-Owner ?check dir!
 POST /v1/ops/mail.EmptyDir out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/mail.EnsureMailbox in ?Racksail-Owner ?check address! quotaKB renameFrom
 POST /v1/ops/mail.EnsureMailbox out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
+POST /v1/ops/mail.EnsureOwnCertificate in ?Racksail-Owner ?check hostname!
+POST /v1/ops/mail.EnsureOwnCertificate out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/mail.EnsureUnits in ?Racksail-Owner ?check remove set!
 POST /v1/ops/mail.EnsureUnits out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/mail.ExportMaildir in ?Racksail-Owner ?check address! dir!

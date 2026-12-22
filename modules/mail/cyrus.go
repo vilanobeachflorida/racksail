@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
@@ -47,6 +48,10 @@ type CyrusInput struct {
 	// the agent adds to imapd.conf once it has checked the rest.
 	SievePassword string `json:"sievePassword" doc:"The password Cyrus sends its mailboxes' mail with"`
 	JMAPPassword  string `json:"jmapPassword" doc:"The password Cyrus sends what mail apps submit over JMAP with"`
+	// CertificateUntil is when the certificate the settings name ends. A
+	// renewed one is installed in the same files, so its end is all that
+	// changes here.
+	CertificateUntil time.Time `json:"certificateUntil,omitzero" doc:"When the certificate the settings name ends, which imapd.conf says in a comment, so that Cyrus is told of a renewed one"`
 }
 
 // Validate implements agent.Input.
@@ -114,9 +119,12 @@ type cyrusFile struct {
 // holds the passwords Cyrus signs in with, for root and the mail group
 // alone, and cyrus.conf.
 func (in CyrusInput) files() []cyrusFile {
-	imapd := render.WithCyrusSenders(render.IMAPDOf(in.Settings), in.SievePassword, in.JMAPPassword)
+	imapd := render.WriteIMAPD(render.WithCyrusSenders(render.IMAPDOf(in.Settings), in.SievePassword, in.JMAPPassword))
+	if !in.CertificateUntil.IsZero() {
+		imapd = append(imapd, "# The certificate ends on "+in.CertificateUntil.UTC().Format(time.DateTime)+" UTC.\n"...)
+	}
 	return []cyrusFile{
-		{render.IMAPDConf, render.WriteIMAPD(imapd), 0o640, "mail"},
+		{render.IMAPDConf, imapd, 0o640, mailGroup},
 		{render.CyrusConf, render.WriteCyrus(in.cyrus()), 0o644, "root"},
 	}
 }

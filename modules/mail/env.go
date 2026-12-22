@@ -162,8 +162,8 @@ func (p *planEnv) certificate() ServerCertificate {
 }
 
 // chooseCertificate is the certificate the mail server chooses: the
-// edge's, once it has one installed for the mail hostname, or the server's
-// self-signed one until then.
+// edge's, once it has one installed for the mail hostname, or the
+// self-signed one the server makes until then.
 func (p *planEnv) chooseCertificate() ServerCertificate {
 	svc := p.m.services()
 	if svc != nil && p.server != nil {
@@ -175,13 +175,13 @@ func (p *planEnv) chooseCertificate() ServerCertificate {
 						return ServerCertificate{Chain: c.Chain, Key: c.Key, Trusted: true, NotAfter: c.NotAfter, Error: c.Error}
 					}
 					if c.Name == certName && c.Error != "" {
-						return ServerCertificate{Chain: render.SnakeoilChain, Key: render.SnakeoilKey, Error: c.Error}
+						return ServerCertificate{Chain: render.OwnChain, Key: render.OwnKey, Error: c.Error}
 					}
 				}
 			}
 		}
 	}
-	return ServerCertificate{Chain: render.SnakeoilChain, Key: render.SnakeoilKey}
+	return ServerCertificate{Chain: render.OwnChain, Key: render.OwnKey}
 }
 
 // transportName names the Postfix transport of an outgoing address.
@@ -562,6 +562,7 @@ func (p *planEnv) baseSteps(need parts) ([]agent.Step, error) {
 		EnsureUnits.Titled("Install the mail service", EnsureUnitsInput{Set: UnitsAuth}),
 		agent.EnableUnits.Titled("Start the mail service at boot", agent.UnitsInput{Names: render.AuthUnitNames(need.cyrus)}),
 		StartService.Titled("Start the mail service", NoInput{}),
+		EnsureOwnCertificate.Titled("Make the mail server's own certificate", OwnCertificateInput{Hostname: p.hostname}),
 	)
 
 	in := p.renderServer()
@@ -636,10 +637,12 @@ func (p *planEnv) baseSteps(need parts) ([]agent.Step, error) {
 		if err != nil {
 			return nil, err
 		}
+		configure := cyrusInput(imapd, cyrusDoc, sieve, jmap)
+		configure.CertificateUntil = p.certificate().NotAfter
 		steps = append(steps,
 			dir(render.SpoolDir, 0o755, system.Owner{}),
 			dir(render.LMTPDir, 0o750, system.Owner{User: render.CyrusUser, Group: "postfix"}),
-			ConfigureCyrus.Titled("Configure Cyrus IMAP", cyrusInput(imapd, cyrusDoc, sieve, jmap)),
+			ConfigureCyrus.Titled("Configure Cyrus IMAP", configure),
 		)
 	}
 	var units []string

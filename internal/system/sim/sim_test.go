@@ -216,6 +216,42 @@ func TestUsers(t *testing.T) {
 	}
 }
 
+// systemd reloads services that say how, and mounts; anything else it
+// refuses, running or not.
+func TestReloadTakesAUnitThatCan(t *testing.T) {
+	ctx := context.Background()
+	_, b := newMachine(t)
+	if err := b.Packages.Install(ctx, system.PackageRequest{Name: "cyrus-imapd"}, system.PackageRequest{Name: "postfix"}); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{
+		"racksail-reloads.service":  "[Service]\nExecStart=/usr/bin/true\nExecReload=/bin/kill -HUP $MAINPID\n",
+		"racksail-notifies.service": "[Service]\nType=notify-reload\nExecStart=/usr/bin/true\n",
+		"racksail-cant.service":     "[Service]\nExecStart=/usr/bin/true\n",
+		"racksail-wakes.service":    "[Service]\nExecStart=/usr/bin/true\nExecReload=/bin/kill -HUP $MAINPID\n",
+		"racksail-wakes.socket":     "[Socket]\nListenStream=/run/racksail-wakes.sock\n",
+	} {
+		if err := b.Files.WriteFile(ctx, unitPath(name), []byte(content), 0o644, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, can := range map[string]bool{
+		"racksail-reloads.service": true, "racksail-notifies.service": true, "postfix.service": true,
+		"racksail-wakes.socket": false, "racksail-cant.service": false, "cyrus-imapd.service": false,
+	} {
+		if err := b.Units.Start(ctx, name); err != nil {
+			t.Fatalf("starting %s: %v", name, err)
+		}
+		err := b.Units.Reload(ctx, name)
+		if can != (err == nil) || !can && !strings.Contains(err.Error(), "Job type reload is not applicable for unit "+name) {
+			t.Errorf("reloading %s: %v", name, err)
+		}
+		if st, _ := b.Units.Status(ctx, name); !st.Active() {
+			t.Errorf("reloading %s stopped it", name)
+		}
+	}
+}
+
 func TestUnitsAndPackages(t *testing.T) {
 	ctx := context.Background()
 	m, b := newMachine(t)

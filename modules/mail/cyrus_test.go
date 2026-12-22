@@ -41,7 +41,7 @@ func cyrusSim(t *testing.T) (context.Context, *sim.Machine, *agent.Local) {
 
 // testCyrus is Cyrus's configuration as the module renders it.
 func testCyrus() CyrusInput {
-	srv := render.Server{Hostname: "mail.example.net", Chain: render.SnakeoilChain, Key: render.SnakeoilKey, POP3: true, JMAP: true}
+	srv := render.Server{Hostname: "mail.example.net", Chain: render.OwnChain, Key: render.OwnKey, POP3: true, JMAP: true}
 	return cyrusInput(render.IMAPDDoc(srv), render.CyrusDoc(srv), "sieve-secret", "jmap-secret")
 }
 

@@ -558,6 +558,25 @@ func (u simUnits) Restart(ctx context.Context, name string) error {
 	return m.startUnit(name)
 }
 
+// unreloadable are the services Debian ships without an ExecReload=,
+// among those Racksail runs.
+var unreloadable = map[string]bool{"cyrus-imapd.service": true}
+
+// reloadable reports whether systemd would reload a unit, which it does
+// for mounts and for services that say how. The caller holds m.mu.
+func (m *Machine) reloadable(name string) bool {
+	content, own := m.unitFile(name)
+	switch {
+	case path.Ext(name) == ".mount":
+		return true
+	case path.Ext(name) != ".service":
+		return false
+	case own:
+		return unitDirective(content, "ExecReload") != "" || unitDirective(content, "Type") == "notify-reload"
+	}
+	return !unreloadable[name]
+}
+
 func (u simUnits) Reload(ctx context.Context, name string) error {
 	m := u.m
 	m.delay(ctx, opReload, 0)
@@ -571,6 +590,9 @@ func (u simUnits) Reload(ctx context.Context, name string) error {
 	rt, ok := m.units[name]
 	if !ok || rt.active != "active" {
 		return invalid("unit %s is not active, so it can't be reloaded", name)
+	}
+	if !m.reloadable(name) {
+		return invalid("Job type reload is not applicable for unit %s.", name)
 	}
 	m.logSystemd(name, system.PriorityInfo, "Reloading %s...", m.describe(name))
 	m.logSystemd(name, system.PriorityInfo, "Reloaded %s.", m.describe(name))

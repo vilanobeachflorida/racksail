@@ -474,9 +474,11 @@ func (m *Module) serverContributions(ctx context.Context, rd store.Reader, cs *c
 	owner := capabilities.Owner{ID: srv.ID, Kind: kindServer, Scope: store.ServerScope()}
 	hostname := hostnameOf(effectiveServer(srv.Spec), m.cachedFacts(ctx))
 	if certs, err := capabilities.Certificates.Get(svc.Capabilities); err == nil {
+		// Debian's unit of Cyrus can't be reloaded. The server's own plan,
+		// which every new certificate brings about, has Cyrus read it.
 		plan, err := certs.Request(ctx, rd, capabilities.CertificateRequest{
-			Owner: owner, Name: certName, Hosts: []string{hostname}, Group: "mail",
-			Reload: []string{"postfix.service", "cyrus-imapd.service"},
+			Owner: owner, Name: certName, Hosts: []string{hostname}, Group: mailGroup,
+			Reload: []string{postfixUnit},
 		})
 		if err != nil {
 			return err

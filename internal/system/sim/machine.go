@@ -376,6 +376,7 @@ func (m *Machine) seed(opts Options) {
 	for _, g := range []system.Group{
 		{Name: "root", GID: 0, System: true},
 		{Name: "adm", GID: 4, System: true},
+		{Name: "mail", GID: 8, System: true},
 		{Name: "sudo", GID: 27, System: true},
 		{Name: "users", GID: 100, System: true},
 		{Name: "systemd-journal", GID: 999, System: true},
@@ -409,6 +410,7 @@ func (m *Machine) seed(opts Options) {
 		{"/etc/systemd", 0o755, "root"}, {system.UnitDir, 0o755, "root"}, {system.NetworkdDir, 0o755, "root"},
 		{"/etc/udev", 0o755, "root"}, {system.UdevRulesDir, 0o755, "root"},
 		{"/etc/sysctl.d", 0o755, "root"}, {system.ConfigDir, 0o755, "root"}, {system.GeneratedDir, 0o755, "root"},
+		{system.CertsDir, 0o755, "root"},
 		{"/home", 0o755, "root"}, {"/mnt", 0o755, "root"}, {system.DataDisksDir, 0o755, "root"},
 		{"/opt", 0o755, "root"}, {"/opt/racksail", 0o755, "root"}, {system.RuntimesDir, 0o755, "root"},
 		{system.ModulesDir, 0o755, "root"}, {"/root", 0o700, "root"}, {"/run", 0o755, "root"},

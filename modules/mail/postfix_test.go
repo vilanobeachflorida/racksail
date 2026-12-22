@@ -40,7 +40,7 @@ func postfixSim(t *testing.T) (context.Context, *sim.Machine, *agent.Local) {
 // testPostfix is Postfix's configuration as the module renders it.
 func testPostfix() PostfixInput {
 	srv := render.Server{
-		Hostname: "mail.example.net", MessageSizeBytes: 50 << 20, Chain: render.SnakeoilChain, Key: render.SnakeoilKey,
+		Hostname: "mail.example.net", MessageSizeBytes: 50 << 20, Chain: render.OwnChain, Key: render.OwnKey,
 		Transports: []render.Transport{{Name: "smtp-mail1", Address: "203.0.113.25", HELO: "mx1.example.net"}},
 	}
 	return postfixInput(render.MainDoc(srv), render.MasterDoc(srv), []string{"203.0.113.25", "fe80::1%eth0", "2001:db8::25"})

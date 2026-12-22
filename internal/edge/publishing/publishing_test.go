@@ -30,7 +30,6 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
-	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/theme/themes"
 )
 
@@ -597,14 +596,11 @@ func TestCertificatesForServices(t *testing.T) {
 	ctx := context.Background()
 	b := te.Machine.Backend()
 	unit := "racksail-mailtest.service"
-	if err := b.Units.WriteUnit(ctx, unit, []byte("[Service]\nExecStart=/usr/bin/sleep infinity\n")); err != nil {
+	if err := b.Units.WriteUnit(ctx, unit, []byte("[Service]\nExecStart=/usr/bin/sleep infinity\nExecReload=/bin/kill -HUP $MAINPID\n")); err != nil {
 		t.Fatal(err)
 	}
 	b.Units.DaemonReload(ctx)
 	if err := b.Units.Start(ctx, unit); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.Users.CreateGroup(ctx, system.Group{Name: "mail", System: true}); err != nil {
 		t.Fatal(err)
 	}
 	scope := store.ServerScope()

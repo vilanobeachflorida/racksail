@@ -48,10 +48,12 @@ const (
 	LMTPDir   = SpoolDir + "/lmtp"
 	CyrusLMTP = LMTPDir + "/cyrus.sock"
 	MilterDir = SpoolDir + "/milter"
-	// SnakeoilChain and SnakeoilKey are the server's self-signed
-	// certificate, used until the edge provides a trusted one.
-	SnakeoilChain = "/etc/ssl/certs/ssl-cert-snakeoil.pem"
-	SnakeoilKey   = "/etc/ssl/private/ssl-cert-snakeoil.key"
+	// OwnCertificate is the self-signed certificate the mail server makes,
+	// used until the edge provides a trusted one, and OwnChain and OwnKey
+	// are where it is installed.
+	OwnCertificate = "mail-self-signed"
+	OwnChain       = "/etc/racksail/certs/" + OwnCertificate + "/fullchain.pem"
+	OwnKey         = "/etc/racksail/certs/" + OwnCertificate + "/privkey.pem"
 	// RspamdController is where Rspamd's controller listens for learning,
 	// for root and Rspamd alone.
 	RspamdController = "/run/rspamd/racksail-controller.sock"
