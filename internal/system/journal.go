@@ -24,9 +24,13 @@ type JournalQuery struct {
 	Units []string `json:"units,omitempty" doc:"Units whose entries to return"`
 	// Namespace reads an account's own journal namespace instead of the
 	// system journal.
-	Namespace string    `json:"namespace,omitempty" doc:"Journal namespace, such as an account's"`
-	Since     time.Time `json:"since,omitzero" doc:"Entries at or after this time"`
-	Until     time.Time `json:"until,omitzero" doc:"Entries before this time"`
+	Namespace string `json:"namespace,omitempty" doc:"Journal namespace, such as an account's"`
+	// Kernel keeps what the kernel logged, as journald read it from the
+	// kernel's own log, so a program logging under the name kernel
+	// doesn't pass for it. It reads every boot the journal kept.
+	Kernel bool      `json:"kernel,omitempty" doc:"Only what the kernel logged, from every boot the journal kept; not with units or a namespace"`
+	Since  time.Time `json:"since,omitzero" doc:"Entries at or after this time"`
+	Until  time.Time `json:"until,omitzero" doc:"Entries before this time"`
 	// Priority keeps entries of this priority or more severe: 0 is
 	// emergency, 3 error, 4 warning, 6 info and 7 debug.
 	Priority *int `json:"priority,omitempty" doc:"Most verbose priority to include, from 0 (emergency) to 7 (debug)"`
@@ -78,6 +82,9 @@ func (q JournalQuery) Validate() error {
 	}
 	if q.Namespace != "" && !namespacePattern.MatchString(q.Namespace) {
 		return fmt.Errorf("journal namespace %q: %w", q.Namespace, ErrInvalid)
+	}
+	if q.Kernel && (len(q.Units) > 0 || q.Namespace != "") {
+		return fmt.Errorf("the kernel logs to the system journal, not to units or namespaces: %w", ErrInvalid)
 	}
 	if q.Priority != nil && (*q.Priority < 0 || *q.Priority > 7) {
 		return fmt.Errorf("journal priority %d: %w", *q.Priority, ErrInvalid)

@@ -215,6 +215,17 @@ func TestJournalAdapter(t *testing.T) {
 		!slices.Contains(args, "--namespace=blog") || !slices.Contains(args, "--reverse") {
 		t.Errorf("paging args = %v", args)
 	}
+	// What the kernel logged is matched on the transport journald sets,
+	// over every boot: --dmesg would hold it to the current one.
+	got := strings.Join(journalArgs(system.JournalQuery{Kernel: true, Since: time.Unix(1759999999, 0), Priority: &warning, Newest: true, Limit: 50}), " ")
+	if want := "--output=json --no-pager --quiet --since=@1759999999.000000 --priority=4 _TRANSPORT=kernel --reverse --lines=50"; got != want {
+		t.Errorf("kernel args = %s\nwant %s", got, want)
+	}
+	for _, q := range []system.JournalQuery{{Kernel: true, Units: []string{"ssh.service"}}, {Kernel: true, Namespace: "blog"}} {
+		if _, err := b.Journal.Read(ctx, q); !errors.Is(err, system.ErrInvalid) {
+			t.Errorf("the kernel's lines of %+v: %v", q, err)
+		}
+	}
 	none, _, _, _ := newTestBackend(t, func(cmd system.Command) (system.Output, error) {
 		return system.Output{ExitCode: 1}, &system.ExitError{Program: cmd.Path, ExitCode: 1}
 	})

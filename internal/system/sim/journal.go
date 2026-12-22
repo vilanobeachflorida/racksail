@@ -19,7 +19,10 @@ const journalCap = 20000
 type logEntry struct {
 	system.JournalEntry
 	Namespace string `json:"namespace,omitempty"`
-	Seq       uint64 `json:"seq"`
+	// Kernel marks what the kernel logged, as journald's kernel
+	// transport does.
+	Kernel bool   `json:"kernel,omitempty"`
+	Seq    uint64 `json:"seq"`
 }
 
 // Log writes a journal entry as unit's main process would. Programs
@@ -33,6 +36,26 @@ func (m *Machine) Log(unit string, priority int, message string) {
 		pid = rt.pid
 	}
 	m.logLocked(unit, identifierOf(unit), pid, priority, message)
+	m.changed()
+}
+
+// LogKernel writes a line as the kernel would log it, which journald
+// reads from the kernel's own log under the identifier kernel. Tests use
+// it for the kernel's errors.
+func (m *Machine) LogKernel(priority int, message string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.generateActivity()
+	m.nextLog++
+	m.journal = append(m.journal, logEntry{
+		JournalEntry: system.JournalEntry{
+			Time: m.now(), Identifier: "kernel", Priority: priority, Message: message,
+			Cursor: "s=" + strconv.FormatUint(m.nextLog, 10),
+		},
+		Kernel: true,
+		Seq:    m.nextLog,
+	})
+	m.trimJournal()
 	m.changed()
 }
 
@@ -57,6 +80,12 @@ func (m *Machine) logLocked(unit, identifier string, pid, priority int, message 
 		Namespace: ns,
 		Seq:       m.nextLog,
 	})
+	m.trimJournal()
+}
+
+// trimJournal drops the oldest entries beyond journalCap. The caller holds
+// m.mu.
+func (m *Machine) trimJournal() {
 	if len(m.journal) > journalCap+journalCap/10 {
 		m.journal = append([]logEntry(nil), m.journal[len(m.journal)-journalCap:]...)
 	}
@@ -148,7 +177,7 @@ func (j simJournal) Read(ctx context.Context, q system.JournalQuery) (system.Jou
 	}
 	var matching []logEntry
 	for _, e := range m.journal {
-		if e.Seq <= after || e.Namespace != q.Namespace || !q.Matches(e.JournalEntry) {
+		if e.Seq <= after || e.Namespace != q.Namespace || (q.Kernel && !e.Kernel) || !q.Matches(e.JournalEntry) {
 			continue
 		}
 		matching = append(matching, e)

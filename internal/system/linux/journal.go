@@ -45,6 +45,12 @@ func journalArgs(q system.JournalQuery) []string {
 		// journalctl takes a regular expression; the query is plain text.
 		args = append(args, "--grep="+regexp.QuoteMeta(q.Grep), "--case-sensitive=false")
 	}
+	if q.Kernel {
+		// journald sets _TRANSPORT itself, so no program can claim it,
+		// unlike the kernel identifier; and unlike --dmesg, the match
+		// isn't held to the current boot.
+		args = append(args, "_TRANSPORT=kernel")
+	}
 	switch {
 	case q.After != "":
 		args = append(args, "--after-cursor="+q.After)
