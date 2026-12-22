@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -15,7 +16,7 @@ import (
 // queueAgent answers that so many messages wait in the deferred queue.
 type queueAgent struct {
 	agent.Client
-	deferred int
+	deferred atomic.Int64
 }
 
 func (q *queueAgent) Call(ctx context.Context, op string, input json.RawMessage, opts agent.CallOptions) (json.RawMessage, error) {
@@ -23,8 +24,8 @@ func (q *queueAgent) Call(ctx context.Context, op string, input json.RawMessage,
 		return q.Client.Call(ctx, op, input, opts)
 	}
 	var out Queue
-	for i := range q.deferred {
-		out.Messages = append(out.Messages, QueuedMessage{ID: strconv.Itoa(i), Queue: "deferred"})
+	for i := range q.deferred.Load() {
+		out.Messages = append(out.Messages, QueuedMessage{ID: strconv.FormatInt(i, 10), Queue: "deferred"})
 	}
 	return json.Marshal(out)
 }
@@ -34,10 +35,20 @@ func (q *queueAgent) Call(ctx context.Context, op string, input json.RawMessage,
 func TestQueueBacklog(t *testing.T) {
 	e := newMailEnv(t)
 	ctx := context.Background()
+	// The module asks a queue of the test's, through services of its own.
 	svc := e.mod.services()
-	fake := &queueAgent{Client: svc.Agent, deferred: backlog + 5}
-	svc.Agent = fake
-	t.Cleanup(func() { svc.Agent = fake.Client })
+	fake := &queueAgent{Client: svc.Agent}
+	fake.deferred.Store(backlog + 5)
+	asks := *svc
+	asks.Agent = fake
+	e.mod.mu.Lock()
+	e.mod.svc = &asks
+	e.mod.mu.Unlock()
+	t.Cleanup(func() {
+		e.mod.mu.Lock()
+		e.mod.svc = svc
+		e.mod.mu.Unlock()
+	})
 	told := func(typ string) int {
 		t.Helper()
 		got, _, err := e.Events.QueryEvents(ctx, events.Query{Types: []string{typ}, Limit: 10})
@@ -72,7 +83,7 @@ func TestQueueBacklog(t *testing.T) {
 		t.Errorf("on the home screen: %v", got)
 	}
 
-	fake.deferred = 3
+	fake.deferred.Store(3)
 	e.mod.checkQueue(ctx)
 	e.mod.checkQueue(ctx)
 	if n := told(EventQueueCleared); n != 1 {
