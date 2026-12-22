@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,9 +29,9 @@ const output = `{"config": {"protocol_version": "v1.0.0", "scanner_name": "govul
 `
 
 var aside = []Ignore{{
-	ID:          "GHSA-aaaa-bbbb-cccc",
-	IgnoreUntil: time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC),
-	Reason:      "Racksail only parses tokens it signed itself.",
+	ID:             "GHSA-aaaa-bbbb-cccc",
+	EffectiveUntil: time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC),
+	Reason:         "Racksail only parses tokens it signed itself.",
 }}
 
 func TestCheck(t *testing.T) {
@@ -108,16 +109,24 @@ func TestRepositoryIgnores(t *testing.T) {
 }
 
 func TestIgnoresNeedAReasonAndADate(t *testing.T) {
-	for _, entry := range []string{
-		"id = \"GO-2026-0001\"\nignoreUntil = 2027-03-01\n",
-		"id = \"GO-2026-0001\"\nreason = \"It doesn't apply.\"\n",
-	} {
+	advisory := []string{`id = "GO-2026-0001"`, `effectiveUntil = 2027-03-01`, `reason = "It doesn't apply."`}
+	pkg := []string{`name = "left-pad"`, `version = "1.3.0"`, `ecosystem = "npm"`, `effectiveUntil = 2027-03-01`, `reason = "It never runs."`}
+	read := func(table string, lines []string) error {
 		file := filepath.Join(t.TempDir(), "osv-scanner.toml")
-		if err := os.WriteFile(file, []byte("[[IgnoredVulns]]\n"+entry), 0o644); err != nil {
+		if err := os.WriteFile(file, []byte(table+"\n"+strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := readIgnores(file); err == nil {
-			t.Errorf("readIgnores accepted %q", entry)
+		_, err := readIgnores(file)
+		return err
+	}
+	for table, lines := range map[string][]string{"[[IgnoredVulns]]": advisory, "[[PackageOverrides]]": pkg} {
+		if err := read(table, lines); err != nil {
+			t.Errorf("%s with everything it needs: %v", table, err)
+		}
+		for i, line := range lines {
+			if err := read(table, slices.Delete(slices.Clone(lines), i, i+1)); err == nil {
+				t.Errorf("readIgnores accepted a %s entry without %s", table, line)
+			}
 		}
 	}
 }

@@ -86,30 +86,44 @@ func scan(ctx context.Context, govulncheck, dir string) ([]byte, error) {
 
 // Ignore is an advisory osv-scanner's configuration sets aside.
 type Ignore struct {
-	ID          string    `toml:"id"`
-	IgnoreUntil time.Time `toml:"ignoreUntil"`
-	Reason      string    `toml:"reason"`
+	ID             string    `toml:"id"`
+	EffectiveUntil time.Time `toml:"effectiveUntil"`
+	Reason         string    `toml:"reason"`
 }
 
 // appliesOn reports whether the entry still sets its advisory aside on a
-// day. As in osv-scanner, it stops at the start of its ignoreUntil date.
+// day. As in osv-scanner, it stops at the start of its effectiveUntil date.
 func (ig Ignore) appliesOn(day time.Time) bool {
-	y, m, d := ig.IgnoreUntil.Date()
+	y, m, d := ig.EffectiveUntil.Date()
 	return day.Before(time.Date(y, m, d, 0, 0, 0, 0, time.UTC))
 }
 
 // readIgnores reads the advisories a configuration sets aside, each of
-// which has to say why and when it lapses.
+// which has to say why and when it lapses. So does each package it sets
+// aside whole, which only osv-scanner goes by, and at one version: govulncheck
+// knows by itself whether a module's code is called.
 func readIgnores(file string) ([]Ignore, error) {
 	var c struct {
-		IgnoredVulns []Ignore `toml:"IgnoredVulns"`
+		IgnoredVulns     []Ignore `toml:"IgnoredVulns"`
+		PackageOverrides []struct {
+			Name           string    `toml:"name"`
+			Version        string    `toml:"version"`
+			Ecosystem      string    `toml:"ecosystem"`
+			EffectiveUntil time.Time `toml:"effectiveUntil"`
+			Reason         string    `toml:"reason"`
+		} `toml:"PackageOverrides"`
 	}
 	if _, err := toml.DecodeFile(file, &c); err != nil {
 		return nil, err
 	}
 	for _, ig := range c.IgnoredVulns {
-		if ig.ID == "" || ig.IgnoreUntil.IsZero() || strings.TrimSpace(ig.Reason) == "" {
-			return nil, fmt.Errorf("%s: each ignored advisory needs an id, a reason and an ignoreUntil date, and %q doesn't have them all", file, ig.ID)
+		if ig.ID == "" || ig.EffectiveUntil.IsZero() || strings.TrimSpace(ig.Reason) == "" {
+			return nil, fmt.Errorf("%s: each ignored advisory needs an id, a reason and an effectiveUntil date, and %q doesn't have them all", file, ig.ID)
+		}
+	}
+	for _, p := range c.PackageOverrides {
+		if p.Name == "" || p.Version == "" || p.Ecosystem == "" || p.EffectiveUntil.IsZero() || strings.TrimSpace(p.Reason) == "" {
+			return nil, fmt.Errorf("%s: each package set aside needs a name, a version, an ecosystem, a reason and an effectiveUntil date, and %q doesn't have them all", file, p.Name)
 		}
 	}
 	return c.IgnoredVulns, nil
@@ -269,7 +283,7 @@ func report(w io.Writer, dir, config string, advisories []Advisory) int {
 		}
 		fmt.Fprintf(w, "    %s\n", a.Trace)
 		if a.Lapsed {
-			fmt.Fprintf(w, "    %s set it aside until %s, which has come\n", config, a.Ignore.IgnoreUntil.Format(time.DateOnly))
+			fmt.Fprintf(w, "    %s set it aside until %s, which has come\n", config, a.Ignore.EffectiveUntil.Format(time.DateOnly))
 		}
 	}
 	fmt.Fprintf(w, "govulncheck in %s: %d advisories affect code it calls", dir, affected)
