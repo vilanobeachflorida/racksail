@@ -3,11 +3,16 @@ import { Search } from "lucide-react";
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
-/** A filterable list of commands, the base of the command bar. */
+/**
+ * A filterable list of commands, the base of the command bar. Its arrow
+ * keys move through it; cmdk's vi-style ones are off, as they would keep
+ * Ctrl+K and Ctrl+J, the panel's own shortcuts where there is no ⌘.
+ */
 export function Command({ className, ...props }: ComponentProps<typeof CommandPrimitive>) {
   return (
     <CommandPrimitive
       data-slot="command"
+      vimBindings={false}
       className={cn(
         "flex size-full flex-col overflow-hidden rounded-lg bg-popover text-popover-foreground",
         className,

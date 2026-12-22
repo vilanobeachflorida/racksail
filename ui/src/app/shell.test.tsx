@@ -186,6 +186,15 @@ describe("the command bar", () => {
     });
   });
 
+  it("closes with the shortcut that opens it", async () => {
+    const user = userEvent.setup();
+    await shell();
+    await user.keyboard("{Control>}k{/Control}");
+    await waitFor(() => expect(screen.getByRole("combobox")).toHaveFocus());
+    await user.keyboard("{Control>}k{/Control}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
   it("says when nothing matches", async () => {
     const user = userEvent.setup();
     await shell();
