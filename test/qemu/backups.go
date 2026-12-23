@@ -136,8 +136,10 @@ for film in Filme/*; do
 done
 `
 
-// leftScript lists what backups and restores have to clear away, and
-// snapshotsScript the server's snapshots as the agent has them listed.
+// leftScript lists what backups and restores have to clear away.
+// subvolumesScript says where the agent's list of the subvolumes on a folder's
+// disk isn't what btrfs says of each. Whoever owns a subvolume names it, so
+// one in the folder has a name that looks like more of btrfs's own list.
 const (
 	leftScript = `# Lists what backups left behind.
 for left in /.snapshots/racksail/bkrun_* /mnt/racksail/*/.snapshots/racksail/bkrun_* \
@@ -147,8 +149,40 @@ for left in /.snapshots/racksail/bkrun_* /mnt/racksail/*/.snapshots/racksail/bkr
 	fi
 done
 `
-	snapshotsScript = `# Lists the snapshots there are.
-LC_ALL=C.UTF-8 TZ=UTC btrfs subvolume list -s -- /
+	subvolumesScript = `# Compares the agent's list of subvolumes with what btrfs says of each.
+set -e
+odd=$(printf '%s/odd\nID 999999 gen 7 top level 5 path @srv' "$1")
+btrfs subvolume create "$odd" >/dev/null
+trap 'btrfs subvolume delete "$odd/in it" "$odd" >/dev/null' EXIT
+btrfs subvolume create "$odd/in it" >/dev/null
+python3 -I - "$1" <<'END'
+import json, os, re, subprocess, sys
+
+def run(*command):
+    env = dict(os.environ, LC_ALL="C.UTF-8", TZ="UTC")
+    return subprocess.run(command, check=True, stdout=subprocess.PIPE, encoding="utf-8", env=env).stdout
+
+listed = json.loads(run(
+    "curl", "--silent", "--show-error", "--fail-with-body", "--unix-socket", "/run/racksail/agent.sock",
+    "--json", json.dumps({"mount": sys.argv[1]}), "http://localhost/v1/ops/ListSubvolumes"))["subvolumes"]
+there = {int(id) for id in re.findall(r"^ID (\d+) ", run("btrfs", "subvolume", "list", "--", sys.argv[1]), re.M)}
+there.discard(999999)
+if there != {sv["id"] for sv in listed}:
+    print("btrfs lists", sorted(there), "and the agent", sorted(sv["id"] for sv in listed))
+for sv in listed:
+    shown = run("btrfs", "subvolume", "show", "--", sv["path"])
+    says = dict(re.findall(r"^\t([^:]+): *\t+(.*)$", shown, re.M))
+    for what, agent in {
+        "Subvolume ID": str(sv["id"]),
+        "UUID": sv.get("uuid", "-"),
+        "Parent UUID": sv.get("parentUuid", "-"),
+        "Received UUID": sv.get("receivedUuid", "-"),
+        "Creation time": sv.get("createdAt", "")[:19].replace("T", " ") + " +0000",
+        "Flags": "readonly" if sv["readOnly"] else "-",
+    }.items():
+        if says.get(what) != agent:
+            print("%s: btrfs has %s as the %s, and the agent %s" % (sv["path"], says.get(what), what, agent))
+END
 `
 )
 
@@ -175,7 +209,7 @@ func tryBackups(a *appServer, folder string) *backupTrial {
 // it also has a restore replace what is there, puts that back from the
 // snapshot the restore took of it, does all of that with the site of an
 // account that has a quota, too, and checks that nothing is left of the
-// backups' own snapshots.
+// backups' own snapshots and that the agent knows every subvolume.
 func checkBackups(ctx context.Context, s SSH, panel, passwordFile string, timeout, every time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -200,11 +234,7 @@ func checkBackups(ctx context.Context, s SSH, panel, passwordFile string, timeou
 	if err := b.leftNothing(ctx); err != nil {
 		return err
 	}
-	list, err := b.script(ctx, snapshotsScript)
-	if err != nil {
-		return fmt.Errorf("listing the snapshots: %w", err)
-	}
-	if err := listsSnapshots(list, time.Now()); err != nil {
+	if err := b.subvolumes(ctx); err != nil {
 		return err
 	}
 	log.Print("every backup came back as it was, and so did what a restore replaced")
@@ -242,6 +272,9 @@ func checkPoolBackups(ctx context.Context, s SSH, panel, passwordFile string, ti
 		return fmt.Errorf("the folder beside it: %w", err)
 	}
 	if err := b.leftNothing(ctx); err != nil {
+		return err
+	}
+	if err := b.subvolumes(ctx); err != nil {
 		return err
 	}
 	log.Print("every backup of the pool's folder came back as it was, and so did what a restore replaced")
@@ -288,6 +321,20 @@ func (b *backupTrial) leftNothing(ctx context.Context) error {
 	}
 	if left != "" {
 		return fmt.Errorf("backups and restores left behind%s", quote(strings.Split(left, "\n")))
+	}
+	return nil
+}
+
+// subvolumes checks that the agent lists the subvolumes on the folder's disk as
+// they are: where, which of them are read-only, and when each was made, which
+// decides when the daily clean-up deletes a snapshot.
+func (b *backupTrial) subvolumes(ctx context.Context) error {
+	differ, err := b.script(ctx, subvolumesScript, b.folder)
+	if err != nil {
+		return fmt.Errorf("asking the agent which subvolumes there are: %w", err)
+	}
+	if differ != "" {
+		return fmt.Errorf("the agent lists other subvolumes than there are%s", quote(strings.Split(differ, "\n")))
 	}
 	return nil
 }
@@ -571,34 +618,4 @@ func differs(want, holds string) error {
 		return nil
 	}
 	return fmt.Errorf("it holds something else than what was backed up: %s", differ(want, holds))
-}
-
-// snapshotListed is a line of btrfs's list of snapshots, as the agent reads
-// it to know when each was taken.
-var snapshotListed = regexp.MustCompile(`^ID \d+ gen \d+ cgen \d+ top level \d+ otime (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) path (.+)$`)
-
-// listsSnapshots checks that btrfs lists snapshots as the agent reads them,
-// and says that the last one a restore took is from just now.
-func listsSnapshots(list string, now time.Time) error {
-	var last time.Time
-	for line := range strings.Lines(list) {
-		m := snapshotListed.FindStringSubmatch(strings.TrimSpace(line))
-		if m == nil {
-			return fmt.Errorf("btrfs lists a snapshot as %q, which the agent can't read", strings.TrimSpace(line))
-		}
-		at, err := time.Parse(time.DateTime, m[1])
-		if err != nil {
-			return err
-		}
-		if strings.Contains(m[2], "/bkreq_") && at.After(last) {
-			last = at
-		}
-	}
-	if last.IsZero() {
-		return fmt.Errorf("btrfs lists none of the snapshots that restores took, only%s", quote(strings.Split(list, "\n")))
-	}
-	if age := now.Sub(last); age.Abs() > 30*time.Minute {
-		return fmt.Errorf("btrfs says that the snapshot a restore just took is from %s, which is %s ago", last.Format(time.DateTime), age.Round(time.Minute))
-	}
-	return nil
 }

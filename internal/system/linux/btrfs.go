@@ -2,6 +2,7 @@ package linux
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -14,12 +15,10 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
-type btrfs struct{ h *host }
-
-var subvolLine = lazyregexp.New(`^ID (\d+) gen \d+ top level (\d+) parent_uuid (\S+)\s+(?:received_uuid (\S+)\s+)?uuid (\S+) path (.+)$`)
-
-// snapshotLine is a snapshot with when it was taken, as btrfs lists them.
-var snapshotLine = lazyregexp.New(`^ID (\d+) gen \d+ cgen \d+ top level \d+ otime (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) `)
+type btrfs struct {
+	h      *host
+	kernel subvolumeCalls
+}
 
 func (b *btrfs) mountinfo() ([]mountEntry, error) {
 	data, err := os.ReadFile(b.h.path("/proc/self/mountinfo"))
@@ -29,7 +28,8 @@ func (b *btrfs) mountinfo() ([]mountEntry, error) {
 	return parseMountinfo(data), nil
 }
 
-func (b *btrfs) Subvolumes(ctx context.Context, mount string) ([]system.Subvolume, error) {
+// Subvolumes lists those that can be reached through a mount.
+func (b *btrfs) Subvolumes(_ context.Context, mount string) ([]system.Subvolume, error) {
 	if err := checkPath(mount); err != nil {
 		return nil, err
 	}
@@ -38,42 +38,66 @@ func (b *btrfs) Subvolumes(ctx context.Context, mount string) ([]system.Subvolum
 		return nil, err
 	}
 	m, ok := holdingMount(mounts, mount)
-	switch {
-	case !ok || m.FSType != "btrfs":
+	if !ok || m.FSType != "btrfs" {
 		return nil, fmt.Errorf("%s is not on a Btrfs filesystem: %w", mount, system.ErrInvalid)
-	case m.Subvolume == 0 || m.SubvolumeRoot == "":
-		return nil, fmt.Errorf("the kernel doesn't say which subvolume is mounted at %s", m.Target)
 	}
-	// Whichever mount of the filesystem btrfs is asked about, it lists all of
-	// them. This one's subvolume is known.
-	all, err := b.h.exec(ctx, progBtrfs, "subvolume", "list", "-q", "-R", "-u", "--", m.Target)
+	dir, err := b.open(m.Target)
 	if err != nil {
-		return nil, fmt.Errorf("listing subvolumes of %s: %w", mount, err)
+		return nil, wrap("listing subvolumes of "+mount, err)
 	}
-	ro, err := b.h.exec(ctx, progBtrfs, "subvolume", "list", "-r", "-q", "-u", "--", m.Target)
+	defer dir.close()
+	all, err := b.kernel.all(dir)
 	if err != nil {
-		return nil, fmt.Errorf("listing read-only subvolumes of %s: %w", mount, err)
+		return nil, fmt.Errorf("asking the kernel for the subvolumes of %s: %w", mount, err)
 	}
-	// btrfs tells the time in the time zone it is given.
-	snaps, err := b.h.run.Run(ctx, system.Command{Path: progBtrfs, Args: []string{"subvolume", "list", "-s", "--", m.Target}, Env: []string{"TZ=UTC"}})
+	from := fromTop(all)
+	var out []system.Subvolume
+	for _, sv := range all {
+		if full, ok := from[sv.ID]; ok {
+			if sv.Path, ok = livePath(mounts, m.Source, full); ok {
+				out = append(out, sv.Subvolume)
+			}
+		}
+	}
+	return out, nil
+}
+
+// open opens the directory at p, following no symbolic link on the way.
+func (b *btrfs) open(p string) (*fdDir, error) {
+	view := &beneath{f: &files{b.h}, root: "/", limit: "/"}
+	parts, err := view.locate(p)
 	if err != nil {
-		return nil, fmt.Errorf("listing snapshots of %s: %w", mount, err)
+		return nil, err
 	}
-	taken := parseSnapshotTimes(snaps.Stdout)
-	readOnly := map[uint64]bool{}
-	for _, sv := range parseSubvolumeList(ro) {
-		readOnly[sv.ID] = true
+	root, err := view.openRoot()
+	if err != nil {
+		return nil, err
 	}
-	listed := parseSubvolumeList(all)
-	fromTop(listed, m.Subvolume, m.SubvolumeRoot)
-	svs := make([]system.Subvolume, 0, len(listed))
-	for _, sv := range listed {
-		sv.ReadOnly = readOnly[sv.ID]
-		sv.CreatedAt = taken[sv.ID]
-		sv.Path = livePath(mounts, m.Source, sv.Path)
-		svs = append(svs, sv.Subvolume)
+	defer root.close()
+	return root.dir(parts)
+}
+
+// livePath turns a path from the top of a Btrfs filesystem, such as
+// "/@srv/accounts/blog", into one where the same can be reached, such as
+// "/srv/racksail/accounts/blog", if a mount shows it: the one that shows the
+// least around it. Where the start of a server on a USB stick has its data
+// pool counts only for what can't be reached anywhere else.
+func livePath(mounts []mountEntry, device, full string) (string, bool) {
+	best, bestLen, bestOwn := "", -1, false
+	for _, m := range mounts {
+		if m.FSType != "btrfs" || m.Source != device || !isUnderPath(full, m.Root) {
+			continue
+		}
+		p := path.Join(m.Target, strings.TrimPrefix(full, m.Root))
+		if on, _ := holdingMount(mounts, p); on.Target != m.Target || on.Source != device || on.Root != m.Root || len(p) > maxPath {
+			continue // another mount hides it
+		}
+		own := isUnderPath(m.Target, path.Dir(system.StickStateFile))
+		if bestLen < 0 || bestOwn && !own || bestOwn == own && len(m.Root) > bestLen {
+			best, bestLen, bestOwn = p, len(m.Root), own
+		}
 	}
-	return svs, nil
+	return best, bestLen >= 0
 }
 
 // TopLevel asks the kernel which folder of the filesystem is mounted: a bind
@@ -85,95 +109,6 @@ func (b *btrfs) TopLevel(_ context.Context, mount string) (bool, error) {
 	}
 	m, ok := holdingMount(mounts, mount)
 	return ok && m.Target == mount && m.FSType == "btrfs" && m.Root == "/", nil
-}
-
-// listedSubvolume is a subvolume as btrfs lists it, and the ID of the one it
-// is in.
-type listedSubvolume struct {
-	system.Subvolume
-	in uint64
-}
-
-// fromTop gives subvolumes that btrfs listed the paths they have from the top
-// of their filesystem. Those in the one it was asked about, however deep, it
-// lists by their paths from there, and all the rest by their paths from the
-// top. root is where the one it was asked about is.
-func fromTop(svs []listedSubvolume, asked uint64, root string) {
-	in := make(map[uint64]uint64, len(svs))
-	for _, sv := range svs {
-		in[sv.ID] = sv.in
-	}
-	for i := range svs {
-		// A name with a line break in it can make the list say anything, but
-		// none is deeper than there are others.
-		id := svs[i].in
-		for n := 0; id != 0 && n < len(svs); n++ {
-			if id == asked {
-				svs[i].Path = path.Join(root, svs[i].Path)
-				break
-			}
-			id = in[id]
-		}
-	}
-}
-
-func parseSubvolumeList(out []byte) []listedSubvolume {
-	var svs []listedSubvolume
-	eachLine(out, func(line string) {
-		m := subvolLine.FindStringSubmatch(line)
-		if m == nil {
-			return
-		}
-		id, _ := strconv.ParseUint(m[1], 10, 64)
-		in, _ := strconv.ParseUint(m[2], 10, 64)
-		sv := system.Subvolume{ID: id, UUID: m[5], Path: m[6]}
-		if m[3] != "-" {
-			sv.ParentUUID = m[3]
-		}
-		if m[4] != "" && m[4] != "-" {
-			sv.ReceivedUUID = m[4]
-		}
-		svs = append(svs, listedSubvolume{Subvolume: sv, in: in})
-	})
-	return svs
-}
-
-// parseSnapshotTimes reads when each snapshot was taken, by its ID.
-func parseSnapshotTimes(out []byte) map[uint64]time.Time {
-	taken := map[uint64]time.Time{}
-	eachLine(out, func(line string) {
-		if m := snapshotLine.FindStringSubmatch(line); m != nil {
-			id, _ := strconv.ParseUint(m[1], 10, 64)
-			if at, err := time.Parse(time.DateTime, m[2]); err == nil {
-				taken[id] = at
-			}
-		}
-	})
-	return taken
-}
-
-// livePath turns a path relative to the top of a Btrfs filesystem, such as
-// "@srv/accounts/blog", into the path where it can be reached, such as
-// "/srv/racksail/accounts/blog", using the mounts of that filesystem. Where
-// the start of a server on a USB stick has its data pool counts only for
-// what can't be reached anywhere else.
-func livePath(mounts []mountEntry, device, rel string) string {
-	full := "/" + strings.TrimPrefix(rel, "/")
-	best, bestLen, bestOwn := "", -1, false
-	for _, m := range mounts {
-		if m.FSType != "btrfs" || m.Source != device || !isUnderPath(full, m.Root) {
-			continue
-		}
-		own := isUnderPath(m.Target, path.Dir(system.StickStateFile))
-		if bestLen < 0 || bestOwn && !own || bestOwn == own && len(m.Root) > bestLen {
-			rest := strings.TrimPrefix(full, m.Root)
-			best, bestLen, bestOwn = path.Join(m.Target, rest), len(m.Root), own
-		}
-	}
-	if bestLen < 0 {
-		return full
-	}
-	return best
 }
 
 func isUnderPath(p, dir string) bool {
@@ -207,8 +142,42 @@ func (b *btrfs) Snapshot(ctx context.Context, source, dest string, readOnly bool
 	if readOnly {
 		args = append(args, "-r")
 	}
-	_, err := b.h.exec(ctx, progBtrfs, append(args, "--", source, dest)...)
-	return wrap("snapshotting "+source, err)
+	of, ok, err := b.subvolume(source)
+	if err != nil {
+		return wrap("snapshotting "+source, err)
+	}
+	if !ok {
+		return fmt.Errorf("no subvolume is at %s: %w", source, system.ErrNotFound)
+	}
+	if _, err := b.h.exec(ctx, progBtrfs, append(args, "--", source, dest)...); err != nil {
+		return wrap("snapshotting "+source, err)
+	}
+	// btrfs follows symbolic links, and whoever owns the directory that source
+	// is in can put one in its place at any time.
+	made, ok, err := b.subvolume(dest)
+	if err == nil && (!ok || made.ParentUUID != of.UUID) {
+		err = fmt.Errorf("something else took its place meanwhile: %w", system.ErrInvalid)
+	}
+	if err != nil {
+		return wrap("snapshotting "+source, errors.Join(err, b.DeleteSubvolume(context.WithoutCancel(ctx), dest)))
+	}
+	return nil
+}
+
+// subvolume returns the subvolume at p, if one is there and no symbolic link
+// is on the way.
+func (b *btrfs) subvolume(p string) (system.Subvolume, bool, error) {
+	dir, err := b.open(p)
+	if errors.Is(err, system.ErrNotFound) || errors.Is(err, system.ErrInvalid) {
+		return system.Subvolume{}, false, nil
+	}
+	if err != nil {
+		return system.Subvolume{}, false, err
+	}
+	defer dir.close()
+	sv, ok, err := b.kernel.at(dir)
+	sv.Path = p
+	return sv, ok, err
 }
 
 // holdingMount returns the mount p is on: the deepest mount point above it,

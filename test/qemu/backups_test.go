@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"net/http/httptest"
@@ -79,6 +80,7 @@ func TestCheckPoolBackups(t *testing.T) {
 		"a restore that stays":     {"btrfs", "leave", "/mnt/racksail/e2e/.racksail-restore", "backups and restores left behind: /mnt/racksail/e2e/.racksail-restore"},
 		"a folder read as it is":   {"btrfs", "log", "x", "backing up: it read the files as they are, not from snapshots"},
 		"a restore that goes awry": {"btrfs", "replace with point", "file 5", "replacing what is there with the backup point4: it holds something else than what was backed up: -file 4 / +file 5"},
+		"a list with a gap":        {"btrfs", "list subvolumes", "btrfs lists [256, 257] and the agent [256]", "the agent lists other subvolumes than there are: btrfs lists [256, 257] and the agent [256]"},
 	} {
 		p := &appPanel{broken: map[string]string{tc.broken + " 0.19.1": tc.why}, toolServer: toolServer{disk: tc.disk}}
 		if err := backedUpOn(t, p, checkPoolBackups); err == nil || err.Error() != tc.want {
@@ -88,21 +90,19 @@ func TestCheckPoolBackups(t *testing.T) {
 }
 
 func TestBackupsThatComeBackWrong(t *testing.T) {
-	const old = "ID 271 gen 58 cgen 58 top level 261 otime 2019-03-01 03:10:00 path @snapshots/racksail/bkreq_1a2b/srv-racksail-3c4d5e6f"
 	for name, tc := range map[string]struct{ broken, why, want string }{
-		"a backup that fails":                     {"back up file 1", "no route to the repository", "backing up: its job failed: no route to the repository"},
-		"a restore that replaces too little":      {"replace with point", "something else", "replacing what is there with the backup point4: it holds something else than what was backed up: -file 4 / +something else"},
-		"a restore without a snapshot":            {"snapshot", "x", "the panel doesn't say where what a restore replaced is"},
-		"a snapshot that lacks something":         {"replace with request:point", "file 4", "putting back what a restore replaced from request:point4: it holds something else than what was backed up: -something else / +file 4"},
-		"an account that isn't held to its quota": {"fit", "fits", "with an account's site: with a plan of 32 MB of disk space, writing 48 MB into its site fits"},
-		"a quota that can't be changed":           {"fit", "doesn't fit", "with an account's site: with a plan of 1024 MB of disk space, writing 48 MB into its site doesn't fit"},
-		"a site elsewhere":                        {"site", "/srv/www/welcome", `with an account's site: the panel says that its site is in "/srv/www/welcome"`},
-		"a site read as it is":                    {"read", "x", "with an account's site: backing it up: it read the files as they are, not from snapshots"},
-		"a site that comes back otherwise":        {"come back as a site", "Hallo", "with an account's site: restoring its site: it holds something else than what was backed up: -Willkommen / +Hallo"},
-		"snapshots that stay":                     {"leave", "/.snapshots/racksail/bkrun_1a2b_server", "backups and restores left behind: /.snapshots/racksail/bkrun_1a2b_server"},
-		"snapshots listed in another way":         {"list snapshots", "271 @snapshots/racksail/bkreq_1a2b", `btrfs lists a snapshot as "271 @snapshots/racksail/bkreq_1a2b", which the agent can't read`},
-		"snapshots with another time":             {"list snapshots", old, "btrfs says that the snapshot a restore just took is from 2019-03-01 03:10:00, which is "},
-		"no snapshots":                            {"list snapshots", strings.Replace(old, "bkreq_", "bksched_", 1), "btrfs lists none of the snapshots that restores took, only: ID 271 "},
+		"a backup that fails":                      {"back up file 1", "no route to the repository", "backing up: its job failed: no route to the repository"},
+		"a restore that replaces too little":       {"replace with point", "something else", "replacing what is there with the backup point4: it holds something else than what was backed up: -file 4 / +something else"},
+		"a restore without a snapshot":             {"snapshot", "x", "the panel doesn't say where what a restore replaced is"},
+		"a snapshot that lacks something":          {"replace with request:point", "file 4", "putting back what a restore replaced from request:point4: it holds something else than what was backed up: -something else / +file 4"},
+		"an account that isn't held to its quota":  {"fit", "fits", "with an account's site: with a plan of 32 MB of disk space, writing 48 MB into its site fits"},
+		"a quota that can't be changed":            {"fit", "doesn't fit", "with an account's site: with a plan of 1024 MB of disk space, writing 48 MB into its site doesn't fit"},
+		"a site elsewhere":                         {"site", "/srv/www/welcome", `with an account's site: the panel says that its site is in "/srv/www/welcome"`},
+		"a site read as it is":                     {"read", "x", "with an account's site: backing it up: it read the files as they are, not from snapshots"},
+		"a site that comes back otherwise":         {"come back as a site", "Hallo", "with an account's site: restoring its site: it holds something else than what was backed up: -Willkommen / +Hallo"},
+		"snapshots that stay":                      {"leave", "/.snapshots/racksail/bkrun_1a2b_server", "backups and restores left behind: /.snapshots/racksail/bkrun_1a2b_server"},
+		"subvolumes that aren't as the agent says": {"list subvolumes", "/srv/racksail: btrfs has 258 as the Subvolume ID, and the agent 259", "the agent lists other subvolumes than there are: /srv/racksail: btrfs has 258 "},
+		"an agent that doesn't answer":             {"ask for subvolumes", "exit status 7", "asking the agent which subvolumes there are: exit status 22: exit status 7"},
 	} {
 		p := &appPanel{broken: map[string]string{tc.broken + " 0.19.1": tc.why}, toolServer: toolServer{disk: "btrfs"}}
 		if err := backedUpOn(t, p, checkBackups); err == nil || !strings.HasPrefix(err.Error(), tc.want) {
@@ -283,6 +283,86 @@ func TestTheSiteThatIsBackedUp(t *testing.T) {
 	run(pageScript, "acme", site, "Bis bald")
 	if differs(first, run(holdsScript, site)) == nil {
 		t.Error("the site is the same after its pages changed")
+	}
+}
+
+// The agent's list of subvolumes is compared with btrfs's, in which one may
+// look like two, and with what btrfs says of each.
+func TestTheSubvolumesTheAgentLists(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("the script needs Python")
+	}
+	folder := t.TempDir()
+	odd := filepath.Join(folder, "odd\nID 999999 gen 7 top level 5 path @srv")
+	t.Setenv("FOLDER", folder)
+	t.Setenv("ODD", odd)
+	installStubs(t, map[string]string{
+		"curl": "#!/bin/sh\n[ \"$5\" = /run/racksail/agent.sock ] && [ \"$7\" = \"{\\\"mount\\\": \\\"$FOLDER\\\"}\" ] && [ \"$8\" = http://localhost/v1/ops/ListSubvolumes ] && printf %s \"$LISTED\"\n",
+		"btrfs": `#!/bin/sh
+says() { printf '%s\n\tName: \t\t\t%s\n\tUUID: \t\t\t%s\n\tParent UUID: \t\t%s\n\tReceived UUID: \t\t-\n\tCreation time: \t\t%s +0000\n\tSubvolume ID: \t\t%s\n\tFlags: \t\t\t%s\n\tSend time: \t\t-\n' "$@"; }
+case "$2 $4" in
+"create "*) mkdir "$3" ;;
+"delete $ODD") rmdir "$3" "$4" ;;
+"list $FOLDER") printf 'ID 256 gen 41 top level 5 path @\nID 270 gen 58 top level 256 path trial/%s\nID 271 gen 58 top level 270 path x\n' "${ODD##*/}" ;;
+"show /") says @ @ 11111111-0000-0000-0000-000000000256 - "2026-12-22 18:00:07" 256 - ;;
+"show $ODD") says "trial/${ODD##*/}" "${ODD##*/}" 11111111-0000-0000-0000-000000000270 - "2026-12-22 19:00:00" 270 - ;;
+"show $ODD/in it") says x "in it" 11111111-0000-0000-0000-000000000271 11111111-0000-0000-0000-000000000256 "2026-12-22 19:00:01" 271 readonly ;;
+*) echo "nothing is at $4" >&2; exit 1 ;;
+esac
+`,
+	})
+	type subvolume struct {
+		ID         int    `json:"id"`
+		Path       string `json:"path"`
+		UUID       string `json:"uuid"`
+		ParentUUID string `json:"parentUuid,omitempty"`
+		ReadOnly   bool   `json:"readOnly"`
+		CreatedAt  string `json:"createdAt"`
+	}
+	compare := func(change func([]subvolume) []subvolume) (string, error) {
+		t.Helper()
+		svs := []subvolume{
+			{ID: 256, Path: "/", UUID: "11111111-0000-0000-0000-000000000256", CreatedAt: "2026-12-22T18:00:07.123456789Z"},
+			{ID: 270, Path: odd, UUID: "11111111-0000-0000-0000-000000000270", CreatedAt: "2026-12-22T19:00:00Z"},
+			{ID: 271, Path: odd + "/in it", UUID: "11111111-0000-0000-0000-000000000271", ParentUUID: "11111111-0000-0000-0000-000000000256", ReadOnly: true, CreatedAt: "2026-12-22T19:00:01.5Z"},
+		}
+		if change != nil {
+			svs = change(svs)
+		}
+		listed, err := json.Marshal(map[string]any{"subvolumes": svs})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("LISTED", string(listed))
+		cmd := exec.Command("sh", "-s", "--", folder)
+		cmd.Stdin = strings.NewReader(subvolumesScript)
+		out, err := cmd.CombinedOutput()
+		if left, lerr := os.ReadDir(folder); lerr != nil || len(left) > 0 {
+			t.Errorf("%v is left of the subvolumes it made, %v", left, lerr)
+		}
+		return strings.TrimSpace(string(out)), err
+	}
+	for name, tc := range map[string]struct {
+		change func([]subvolume) []subvolume
+		want   string
+	}{
+		"as they are": {},
+		"one missing": {func(svs []subvolume) []subvolume { return svs[:2] }, "btrfs lists [256, 270, 271] and the agent [256, 270]"},
+		"one made up": {func(svs []subvolume) []subvolume {
+			return append(svs, subvolume{ID: 999999, Path: "/", UUID: svs[0].UUID, CreatedAt: svs[0].CreatedAt})
+		}, "btrfs lists [256, 270, 271] and the agent [256, 270, 271, 999999]\n/: btrfs has 256 as the Subvolume ID, and the agent 999999"},
+		"otherwise": {func(svs []subvolume) []subvolume {
+			svs[0].ReadOnly, svs[0].ParentUUID, svs[0].CreatedAt = true, svs[1].UUID, "2026-12-22T18:00:08Z"
+			return svs
+		}, "/: btrfs has - as the Parent UUID, and the agent 11111111-0000-0000-0000-000000000270\n" +
+			"/: btrfs has 2026-12-22 18:00:07 +0000 as the Creation time, and the agent 2026-12-22 18:00:08 +0000\n/: btrfs has - as the Flags, and the agent readonly"},
+	} {
+		if said, err := compare(tc.change); err != nil || said != tc.want {
+			t.Errorf("%s: %q, %v, not %q", name, said, err, tc.want)
+		}
+	}
+	if said, err := compare(func(svs []subvolume) []subvolume { svs[0].Path = "/none"; return svs }); err == nil || !strings.Contains(said, "nothing is at /none") {
+		t.Errorf("a path where nothing is: %q, %v", said, err)
 	}
 }
 

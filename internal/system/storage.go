@@ -9,13 +9,16 @@ import (
 // Btrfs manages Btrfs filesystems, subvolumes, snapshots and quotas. Paths
 // are absolute paths inside a mounted Btrfs filesystem.
 type Btrfs interface {
-	// Subvolumes lists the subvolumes of the filesystem mounted at mount.
+	// Subvolumes lists the subvolumes of the filesystem mounted at mount, by
+	// where they can be reached. It leaves out those that no mount shows.
 	Subvolumes(ctx context.Context, mount string) ([]Subvolume, error)
 	// TopLevel reports whether the filesystem is mounted at mount from its
 	// top: the subvolume all the others are in, which Subvolumes leaves out.
 	TopLevel(ctx context.Context, mount string) (bool, error)
 	CreateSubvolume(ctx context.Context, path string) error
 	DeleteSubvolume(ctx context.Context, path string) error
+	// Snapshot takes a snapshot of the subvolume at source. No symbolic link
+	// may be on the way there.
 	Snapshot(ctx context.Context, source, dest string, readOnly bool) error
 	// SetQuota limits the space a subvolume can use. A zero limit removes it.
 	// Quotas are switched on for the filesystem when needed.
@@ -53,7 +56,7 @@ type Subvolume struct {
 	// for a subvolume that arrived by Btrfs receive.
 	ReceivedUUID string    `json:"receivedUuid,omitempty" doc:"The UUID it had where it was sent from, when it was received"`
 	ReadOnly     bool      `json:"readOnly"`
-	CreatedAt    time.Time `json:"createdAt,omitzero" doc:"When it was taken, for a snapshot"`
+	CreatedAt    time.Time `json:"createdAt,omitzero" doc:"When it was made"`
 }
 
 // QuotaUsage is the space a subvolume uses and its limit.

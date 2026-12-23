@@ -185,9 +185,8 @@ func (p *appPanel) script(port, what string, args []string) (string, error) {
 		*p.at(args[0]) = "something else"
 	case title(leftScript):
 		return p.broken["leave "+release], nil
-	case title(snapshotsScript):
-		return cmp.Or(p.broken["list snapshots "+release], "ID 266 gen 41 cgen 41 top level 261 otime 2026-12-01 03:10:00 path @snapshots/racksail/bksched_1a2b/srv-racksail-3c4d5e6f\n"+
-			"ID 271 gen 58 cgen 58 top level 261 otime "+time.Now().UTC().Format(time.DateTime)+" path @snapshots/racksail/bkreq_1a2b/srv-racksail-3c4d5e6f"), nil
+	case title(subvolumesScript):
+		return p.broken["list subvolumes "+release], fails("ask for subvolumes")
 	case title(holdsScript):
 		holds := *p.at(args[0])
 		if holds == "" {
@@ -678,7 +677,7 @@ func TestWhatProgramsFailAt(t *testing.T) {
 // What a trial runs on its servers is at least something that their shell and
 // Python can read.
 func TestTheScriptsOfTrials(t *testing.T) {
-	scripts := []string{updateScript, clusterScript, replicaScript, serviceScript, discoveryScript, fillScript, holdsScript, emptyScript, loseScript, changeScript, leftScript, snapshotsScript, filmsScript, poolHoldsScript, loseFilmsScript, leftOnPoolScript, tailscaleScript, leaveScript, joinScript, talkScript}
+	scripts := []string{updateScript, clusterScript, replicaScript, serviceScript, discoveryScript, fillScript, holdsScript, emptyScript, loseScript, changeScript, leftScript, subvolumesScript, filmsScript, poolHoldsScript, loseFilmsScript, leftOnPoolScript, tailscaleScript, leaveScript, joinScript, talkScript}
 	titles := map[string]bool{}
 	python := 0
 	for _, script := range scripts {
@@ -706,7 +705,7 @@ func TestTheScriptsOfTrials(t *testing.T) {
 			t.Errorf("%s: %v: %s", what, err, out)
 		}
 	}
-	if python != 2 {
+	if python != 3 {
 		t.Errorf("%d scripts have Python in them", python)
 	}
 }

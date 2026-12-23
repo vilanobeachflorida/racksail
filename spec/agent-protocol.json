@@ -21978,7 +21978,7 @@
         "additionalProperties": false,
         "properties": {
           "createdAt": {
-            "description": "When it was taken, for a snapshot",
+            "description": "When it was made",
             "format": "date-time",
             "type": "string"
           },
