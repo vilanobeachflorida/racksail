@@ -195,17 +195,19 @@ func (m *Module) replicate(ctx context.Context, svc *modules.Services, rp *store
 			undo()
 			return 0, nil, err
 		}
-		// Snapshots of the system's own subvolumes can't be sent, so they
-		// go at once rather than pin what the system holds.
-		var sealed []agent.Snapshot
+		// What isn't sent goes at once rather than pin what it holds.
+		var unsent []agent.Snapshot
 		snaps.Snapshots = slices.DeleteFunc(snaps.Snapshots, func(s agent.Snapshot) bool {
-			if agent.CheckRead(s.Path) != nil {
-				sealed = append(sealed, s)
+			if !replicated(s, snaps.Disks, paths[server]) {
+				unsent = append(unsent, s)
 				return true
 			}
 			return false
 		})
-		dropSnapshots(ctx, client, sealed, rp.ID)
+		dropSnapshots(ctx, client, unsent, rp.ID)
+		if left := leftOut(paths[server], snaps); len(left) > 0 {
+			r.Log(slog.LevelWarn, "Leaving out what isn't in a Btrfs subvolume of its own", "server", server, "folders", len(left), "in", strings.Join(left[:min(len(left), 20)], ", "))
+		}
 		if len(snaps.Snapshots) == 0 {
 			continue
 		}

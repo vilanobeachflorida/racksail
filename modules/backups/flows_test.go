@@ -556,6 +556,63 @@ func TestReplication(t *testing.T) {
 	}
 }
 
+// A replication sends subvolumes, so of a folder that lies directly on a
+// pool's disk it would send all that does. It goes without the folder and says
+// so, and leaves no snapshot of the disk behind. All of the pool goes when it
+// is asked for, and so does the server's own data.
+func TestReplicationOfWhatLiesDirectlyOnADisk(t *testing.T) {
+	const pool, photos, volume, own = "/mnt/racksail/tank", "/mnt/racksail/tank/photos", "/mnt/racksail/tank/vol_01", "/srv/racksail/media"
+	te := newEnv(t)
+	te.TurnOn(t, "cluster")
+	te.btrfsPool(t, "sdx", pool, map[string]map[string]string{"photos": {"beach.jpg": "sand"}})
+	te.btrfsPool(t, "sdy", own, map[string]map[string]string{"films": {"film.mkv": "a film"}})
+	te.subvolumes(t, map[string]string{volume + "/disk.img": "a disk"})
+	srv, _ := te.standby(t, "web2")
+	for name, c := range map[string]struct {
+		paths, sent []string
+		left        string
+	}{
+		"a folder and a volume":     {[]string{photos, volume}, []string{volume}, photos},
+		"all of the pool":           {[]string{pool}, []string{pool, volume}, ""},
+		"a folder of the server's":  {[]string{own + "/films"}, []string{own}, ""},
+		"the server's and a folder": {[]string{own, photos}, []string{own}, photos},
+	} {
+		id := store.NewID(Replication.Info().Prefix)
+		te.MustApply(t, changeset.Request{Title: "Replicate " + name, Changes: []changeset.Change{{
+			Op: changeset.OpCreate, Kind: Replication.Name(), ID: id, Scope: store.ServerScope(),
+			Spec: modulestest.JSON(t, ReplicationSpec{Name: "standby", To: srv, Target: Target{Paths: c.paths}}),
+		}}})
+		job := te.actionJob(t, Replication.Name(), "replicate", id)
+		st := statusOf(t, te, Replication, id, "the copy of "+name+" in the replication's status", func(st ReplicationStatus) bool { return !st.Last.IsZero() })
+		var sources, copies []string
+		for _, sv := range st.Subvolumes {
+			sources, copies = append(sources, sv.Source), append(copies, sv.Copy)
+		}
+		if slices.Sort(sources); !slices.Equal(sources, c.sent) {
+			t.Errorf("of %s, the replication sent %v", name, sources)
+		}
+		for _, sv := range slices.Concat(te.snapshotsOn(t, pool), te.snapshotsOn(t, own)) {
+			if !slices.Contains(copies, sv) {
+				t.Errorf("the replication of %s left the snapshot %s", name, sv)
+			}
+		}
+		lines, err := te.Services.Jobs.LogsAfter(ctx, job, 0, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		left := ""
+		for _, l := range lines {
+			if in, ok := l.Attrs["in"].(string); ok {
+				left = in
+			}
+		}
+		if left != c.left {
+			t.Errorf("the log of the replication of %s says that it left out %q, not %q", name, left, c.left)
+		}
+		te.MustApply(t, changeset.Request{Title: "Stop replicating", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Replication.Name(), ID: id}}})
+	}
+}
+
 // Removing the module without its data deletes its replications, and with
 // them the snapshots they keep here and their copies on the standby.
 func TestRemovingTheModuleDeletesReplicas(t *testing.T) {

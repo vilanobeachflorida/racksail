@@ -766,6 +766,9 @@ func (m *Module) sendCopy(ctx context.Context, pair *store.Object[StandbySpec, S
 	if err != nil {
 		return landedCopy{}, err
 	}
+	if svc := m.services(); len(snaps.Unprotected) > 0 && svc != nil && svc.Log != nil {
+		svc.Log.Warn("the copy on a standby goes without what isn't on Btrfs", "pair", id, "paths", snaps.Unprotected)
+	}
 	base := path.Join(DataDir, "standby", string(id))
 	dest := path.Join(base, stamp)
 	if _, err := agent.EnsureDir.Call(ctx, to, agent.EnsureDirInput{Path: dest, Mode: 0o700, Parents: true}, agent.CallOptions{Owner: id}); err != nil {

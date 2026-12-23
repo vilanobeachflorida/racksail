@@ -315,6 +315,22 @@ func (b simBtrfs) Subvolumes(ctx context.Context, mount string) ([]system.Subvol
 	return out, nil
 }
 
+func (b simBtrfs) TopLevel(ctx context.Context, mount string) (bool, error) {
+	if err := b.m.lock(ctx); err != nil {
+		return false, err
+	}
+	defer b.m.mu.Unlock()
+	return b.m.topLevel(mount), nil
+}
+
+// topLevel reports whether a Btrfs filesystem is mounted at p from its top.
+// The caller holds m.mu.
+func (m *Machine) topLevel(p string) bool {
+	mt, ok := m.mountOf(p)
+	return ok && mt.Target == p && mt.FSType == "btrfs" && m.subvols[p] == nil && !m.folders[p] &&
+		!slices.ContainsFunc(mt.Options, func(o string) bool { return strings.HasPrefix(o, "subvol=") })
+}
+
 func (b simBtrfs) CreateSubvolume(ctx context.Context, p string) error {
 	b.m.delay(ctx, opSubvolume, 0)
 	p, err := cleanAbs(p)
@@ -398,8 +414,10 @@ func (b simBtrfs) Snapshot(ctx context.Context, source, dest string, readOnly bo
 	if err := m.record("btrfs", "snapshot", source+" "+dest); err != nil {
 		return err
 	}
-	src, ok := m.subvols[source]
-	if !ok {
+	parent := ""
+	if src, ok := m.subvols[source]; ok {
+		parent = src.UUID
+	} else if !m.topLevel(source) {
 		return notFound("subvolume " + source)
 	}
 	if m.subvolumeFS(source) != m.subvolumeFS(path.Dir(dest)) {
@@ -438,7 +456,7 @@ func (b simBtrfs) Snapshot(ctx context.Context, source, dest string, readOnly bo
 	for fp, n := range copies {
 		m.files[fp] = n
 	}
-	m.addSubvolume(dest, readOnly, src.UUID)
+	m.addSubvolume(dest, readOnly, parent)
 	return nil
 }
 
@@ -953,6 +971,9 @@ func (s simMounts) Mount(ctx context.Context, mt system.Mount) error {
 			return notFound("folder " + mt.Source)
 		}
 		m.mounts = append(m.mounts, system.Mount{Source: from.Source, Target: target, FSType: from.FSType, Options: mountedOptions(mt.Options)})
+		if from.Target != mt.Source || m.folders[mt.Source] {
+			m.folders[target] = true
+		}
 		return nil
 	}
 	if strings.HasPrefix(mt.Source, "/dev/") {
@@ -1017,6 +1038,7 @@ func (s simMounts) Unmount(ctx context.Context, target string) error {
 	for i, mt := range m.mounts {
 		if mt.Target == target {
 			m.mounts = slices.Delete(m.mounts, i, i+1)
+			delete(m.folders, target)
 			for _, o := range mt.Options {
 				if upper, ok := strings.CutPrefix(o, "upperdir="); ok {
 					m.moveBelow(target, upper)

@@ -292,6 +292,7 @@ type snapshot struct {
 	NextSub  uint64                          `json:"nextSubvolume"`
 	BtrfsFS  map[string]btrfsJSON            `json:"btrfs"`
 	Mounts   []system.Mount                  `json:"mounts"`
+	Folders  map[string]bool                 `json:"folders,omitempty"`
 	Disks    []*system.Disk                  `json:"disks"`
 	Discs    []*system.Disk                  `json:"discs,omitempty"`
 	Ruleset  []byte                          `json:"ruleset"`
@@ -367,7 +368,7 @@ func (m *Machine) snapshot() snapshot {
 		Version: snapshotVersion, Facts: m.facts, Files: map[string]fileJSON{}, Users: m.users, Groups: m.groups,
 		Units: map[string]unitJSON{}, Enabled: m.enabled, Builtin: m.builtin, Reloads: m.reloads,
 		Packages: m.packages, Offers: m.offers, OfferOrigins: m.offerOrigins, Sources: m.sources, Archives: m.archives, Subvols: m.subvols,
-		Quotas: m.quotas, NextSub: m.nextSub, BtrfsFS: map[string]btrfsJSON{}, Mounts: m.mounts, Disks: m.disks, Discs: m.discs,
+		Quotas: m.quotas, NextSub: m.nextSub, BtrfsFS: map[string]btrfsJSON{}, Mounts: m.mounts, Folders: m.folders, Disks: m.disks, Discs: m.discs,
 		Ruleset: m.ruleset, Sets: m.sets, Ifaces: m.ifaces, Routes: m.routes, Hostname: m.hostname, Sysctl: m.sysctl,
 		Procs: m.procs, NextPID: m.nextPID, Holds: m.holds, Smart: m.smart, Arrays: m.arrays, ZPools: m.zpools, LUKS: m.luks, Crypts: m.crypts, MOK: m.mok,
 		Journal: m.journal, NextLog: m.nextLog,
@@ -411,7 +412,7 @@ func load(data []byte, opts Options) (*Machine, error) {
 		enabled: orEmpty(s.Enabled), builtin: orEmpty(s.Builtin), reloads: s.Reloads,
 		packages: s.Packages, offers: s.Offers, offerOrigins: s.OfferOrigins, sources: s.Sources, archives: s.Archives,
 		subvols: s.Subvols, quotas: s.Quotas, nextSub: s.NextSub, btrfsFS: map[string]*btrfsFS{},
-		mounts: s.Mounts, disks: s.Disks, discs: s.Discs, ruleset: s.Ruleset, sets: s.Sets, ifaces: s.Ifaces, routes: s.Routes,
+		mounts: s.Mounts, folders: orEmpty(s.Folders), disks: s.Disks, discs: s.Discs, ruleset: s.Ruleset, sets: s.Sets, ifaces: s.Ifaces, routes: s.Routes,
 		hostname: s.Hostname, sysctl: s.Sysctl, procs: s.Procs, nextPID: s.NextPID, holds: orEmpty(s.Holds),
 		smart: s.Smart, arrays: s.Arrays, zpools: s.ZPools, luks: s.LUKS, crypts: s.Crypts, mok: s.MOK, journal: s.Journal, nextLog: s.NextLog,
 		activity: s.Activity, stats: s.Stats,

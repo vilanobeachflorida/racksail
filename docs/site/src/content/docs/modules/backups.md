@@ -79,7 +79,7 @@ Where a plan's backups go is up to the policies that take its accounts. Choose *
 
 ## Snapshot schedules
 
-A snapshot schedule takes read-only Btrfs snapshots of what it targets every few minutes, every hour by default, and keeps 24 hourly and 7 daily ones unless you say otherwise. A snapshot takes no time and only the space of what changed since, so it's the quickest way back from a mistake: a file deleted ten minutes ago comes back from the last snapshot. Subvolumes inside what it targets are taken too, but not the snapshots other programs keep there. Snapshots stay on the server's own disks, so they don't replace backups. Find them under **Backups → More → Snapshot schedules**.
+A snapshot schedule takes read-only Btrfs snapshots of what it targets every few minutes, every hour by default, and keeps 24 hourly and 7 daily ones unless you say otherwise. A snapshot takes no time and only the space of what changed since, so it's the quickest way back from a mistake: a file deleted ten minutes ago comes back from the last snapshot. Subvolumes inside what it targets are taken too, but not the snapshots other programs keep there. Folders that lie directly on a Btrfs pool, such as those on a pool that came from another server, share one snapshot with everything else that lies there, so what you delete from any of them takes up room until the snapshots that hold it are gone. Snapshots stay on the server's own disks, so they don't replace backups. Find them under **Backups → More → Snapshot schedules**.
 
 Racksail also snapshots on its own before risky work: before a change that deletes something, before an app's update, before a restore replaces what is there. These snapshots are restore points too, kept for a week, or as long as the change is kept.
 
@@ -120,7 +120,7 @@ A backup is only as good as its restore. Once a month, at a quiet time of its ow
 
 ## Replication to a standby
 
-With the [multi-server module](../cluster/), a replication copies the subvolumes that hold what it targets to another server of the cluster every 15 minutes, or as often as you say, with Btrfs send and receive over the agents' mutual TLS. Each copy sends only what changed since the last, and the standby keeps the last three of each subvolume, so it can take over with data as fresh as the last copy. Deleting a replication, or removing the backups module without keeping its data, deletes the snapshots it sent from and the copies the standby keeps. Find replications under **Backups → More → Replication to a standby**.
+With the [multi-server module](../cluster/), a replication copies the subvolumes that hold what it targets to another server of the cluster every 15 minutes, or as often as you say, with Btrfs send and receive over the agents' mutual TLS. Each copy sends only what changed since the last, and the standby keeps the last three of each subvolume, so it can take over with data as fresh as the last copy. Folders that lie directly on a pool, in no subvolume of their own, go only with a replication of the whole pool, since one of them can't be sent without the others; the log of the replication's job names what it leaves out. Deleting a replication, or removing the backups module without keeping its data, deletes the snapshots it sent from and the copies the standby keeps. Find replications under **Backups → More → Replication to a standby**.
 
 ## On a cluster
 

@@ -2,6 +2,7 @@ package backups
 
 import (
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -116,9 +117,40 @@ func snapshotLocation(snap agent.Snapshot, original string) (string, bool) {
 	return "", false
 }
 
+// replicated reports whether a replication of paths sends one of the snapshots
+// that hold them. Those of the system's own subvolumes can't be sent. One of
+// all that lies directly on a disk, which disks lists, goes along when that is
+// what the replication is of, or the server's own data; for a folder of a pool
+// it would take the rest of the pool with it.
+func replicated(s agent.Snapshot, disks, paths []string) bool {
+	if agent.CheckRead(s.Path) != nil {
+		return false
+	}
+	return !slices.Contains(disks, s.Path) || slices.Contains(paths, s.Source) || underAny(s.Source, []string{serverData})
+}
+
+// leftOut are the folders among paths, and those below them, that a
+// replication's snapshots go without. The system's own aren't among them,
+// which replications don't take.
+func leftOut(paths []string, snaps agent.SnapshotResult) []string {
+	var out []string
+	for _, p := range dedupe(slices.Concat(paths, snaps.Unprotected)) {
+		held := !slices.Contains(snaps.Unprotected, p) &&
+			slices.ContainsFunc(snaps.Snapshots, func(s agent.Snapshot) bool { _, holds := snapshotLocation(s, p); return holds })
+		if !held && underAny(p, restoreRoots) {
+			out = append(out, p)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// serverData is where the server keeps the data of its accounts and apps.
+const serverData = "/srv/racksail"
+
 // Where data may be restored to, beside its own place: under an account's
 // directory, the accounts' area and the data disks.
-var restoreRoots = []string{"/srv/racksail", system.DataDisksDir}
+var restoreRoots = []string{serverData, system.DataDisksDir}
 
 // underAny reports whether p is one of roots or below one of them.
 func underAny(p string, roots []string) bool {

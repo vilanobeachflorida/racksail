@@ -431,6 +431,50 @@ func TestStandbyCopyFailoverAndFailback(t *testing.T) {
 	}
 }
 
+// The server's data may lie directly on a disk of its own, in no subvolume.
+// A standby has it all the same, each copy sent from the last one's snapshot.
+func TestStandbyCopiesADiskWithoutSubvolumes(t *testing.T) {
+	ctx := t.Context()
+	e, m, web2, machine := clusterOfTwo(t)
+	b := e.Machine.Backend()
+	if err := e.Machine.AddDisk(system.Disk{Name: "sdx", Model: "SIM DISK", Serial: "S-X", SizeBytes: 1 << 40}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Disks.Format(ctx, system.FormatSpec{Type: "btrfs", Devices: []string{"/dev/sdx"}, Profiles: system.BtrfsProfiles{Data: "single", Metadata: "dup"}}); err != nil {
+		t.Fatal(err)
+	}
+	notes := path.Dir(pageDir(""))
+	mkdirs(t, b.Files, notes, system.Owner{})
+	if err := b.Mounts.Mount(ctx, system.Mount{Source: "/dev/sdx", Target: notes, FSType: "btrfs"}); err != nil {
+		t.Fatal(err)
+	}
+	_, page := accountWithPage(t, e, "# v1\n")
+	e.MustApply(t, changeset.Request{Title: "Pair the panel's server with web2", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Standby.Name(), Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, StandbySpec{Name: "panel-standby", Standby: web2, Paused: true}),
+	}}})
+	pairs, _, err := Standby.List(ctx, e.Store, store.Query{Limit: 1})
+	if err != nil || len(pairs) != 1 {
+		t.Fatalf("pairs = %v, %v", pairs, err)
+	}
+	for _, content := range []string{"# v1\n", "# v2\n"} {
+		write(t, b.Files, pageDir(page)+"/home.md", content, 0o644, system.Owner{})
+		if err := m.copyStandby(ctx, pairs[0].ID, nil); err != nil {
+			t.Fatal(err)
+		}
+		pair, err := Standby.Get(ctx, e.Store, pairs[0].ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(pair.Status.Subvolumes) != 1 || pair.Status.Subvolumes[0].Source != notes {
+			t.Fatalf("the standby has %+v", pair.Status.Subvolumes)
+		}
+		if got := read(t, machine.Backend().Files, inCopy(pair.Status.Subvolumes, pageDir(page)+"/home.md")); got != content {
+			t.Errorf("the copy of %q holds %q", content, got)
+		}
+	}
+}
+
 // A move copies an account's page to web2 when it is applied and again
 // when asked, cuts over by running the account and its page there with the
 // last copy in place, and finishing removes the copies it kept there.

@@ -1,6 +1,6 @@
 # The agent protocol as a panel calls it, recorded at its version by
 # go test ./cmd/racksail -run TestAgentProtocolVersion -update
-version 4.12.0
+version 4.13.0
 GET /v1/events in
 GET /v1/events out by drift drift.kind! drift.owner drift.reason! drift.target! fingerprint message time! token type! undone
 GET /v1/health in
@@ -318,7 +318,7 @@ POST /v1/ops/SetUpInstalledSystem out changed! effects effects[].action! effects
 POST /v1/ops/SignalProcess in ?Racksail-Owner ?check pid! signal!
 POST /v1/ops/SignalProcess out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/SnapshotPaths in ?Racksail-Owner ?check label! paths!
-POST /v1/ops/SnapshotPaths out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! left snapshots! snapshots[].path! snapshots[].server snapshots[].source! unprotected
+POST /v1/ops/SnapshotPaths out changed! disks effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! left snapshots! snapshots[].path! snapshots[].server snapshots[].source! unprotected
 POST /v1/ops/SpinDownDisk in ?Racksail-Owner ?check name!
 POST /v1/ops/SpinDownDisk out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/StartBurnIn in ?Racksail-Owner ?check name! passes!

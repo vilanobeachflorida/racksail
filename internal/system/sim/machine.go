@@ -72,6 +72,7 @@ type Machine struct {
 	nextSub   uint64
 	btrfsFS   map[string]*btrfsFS
 	mounts    []system.Mount
+	folders   map[string]bool // where a mount shows one folder of its filesystem
 	disks     []*system.Disk
 	discs     []*system.Disk // in optical drives, which List leaves out
 	ruleset   []byte
@@ -192,6 +193,7 @@ func New(opts Options) *Machine {
 		quotas:    map[string]int64{},
 		nextSub:   256,
 		btrfsFS:   map[string]*btrfsFS{},
+		folders:   map[string]bool{},
 		sets:      map[string]map[string]time.Time{},
 		sysctl:    map[string]string{},
 		procs:     map[int]*system.Process{},

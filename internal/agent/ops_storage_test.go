@@ -122,6 +122,17 @@ func (g ghosts) Subvolumes(ctx context.Context, mount string) ([]system.Subvolum
 	return append(svs, system.Subvolume{ID: 9999, Path: g.path}), err
 }
 
+// onTop is a system whose files lie directly on its disk, as when it was
+// installed without subvolumes.
+type onTop struct{ system.Btrfs }
+
+func (o onTop) Subvolumes(ctx context.Context, mount string) ([]system.Subvolume, error) {
+	svs, err := o.Btrfs.Subvolumes(ctx, mount)
+	return slices.DeleteFunc(svs, func(sv system.Subvolume) bool { return sv.Path == "/" }), err
+}
+
+func (onTop) TopLevel(_ context.Context, mount string) (bool, error) { return mount == "/", nil }
+
 // A subvolume below a path that can't be snapshotted holds back none of the
 // others, while a given one fails the call, which then leaves nothing
 // behind. Where a program keeps hundreds, none of them is taken.
@@ -187,5 +198,104 @@ func TestSnapshotNamesFit(t *testing.T) {
 	a, b := snapshotName(deep+"a"), snapshotName(deep+"b")
 	if a == b || len(a) > 255 || !strings.HasPrefix(a, "srv-racksail-media-Grüße aus Köln-") || strings.ToValidUTF8(a, "?") != a {
 		t.Errorf("the names are %q and %q", a, b)
+	}
+}
+
+// Folders that lie directly on a disk are in none of the subvolumes a
+// filesystem lists, such as those on a pool taken over from another server.
+// One snapshot holds all of them. A mount of a folder, and a disk that is
+// mounted read-only, get none.
+func TestSnapshotsOfWhatLiesDirectlyOnADisk(t *testing.T) {
+	ctx := t.Context()
+	m, c := newLocal(t)
+	b := m.Backend()
+	const tank = "/mnt/racksail/tank"
+	photos, music, volume := tank+"/photos", tank+"/music", tank+"/vol_01"
+	must(t, EnsureFilesystem, c, FilesystemInput{Devices: []string{diskA}, Type: "btrfs", Label: "rstank", Profiles: system.BtrfsProfiles{Data: "single", Metadata: "dup"}})
+	pool := PoolMountInput{Name: "tank", Description: "pool", Source: diskA, FSType: "btrfs"}
+	must(t, EnsurePoolMount, c, pool)
+	mkdirs(t, b.Files, photos, music)
+	if err := b.Btrfs.CreateSubvolume(ctx, volume); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{photos, music, volume} {
+		if err := b.Files.WriteFile(ctx, dir+"/name", []byte(dir), 0o644, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all := func(label string) Snapshot {
+		return Snapshot{Source: tank, Path: tank + "/.snapshots/racksail/" + label + "/" + snapshotName(tank)}
+	}
+	first := all("chg_01first")
+	in := SnapshotPathsInput{Label: "chg_01first", Paths: []string{photos, music + "/name"}}
+	check, err := SnapshotPaths.Call(ctx, c, in, CallOptions{Check: true})
+	if err != nil || !slices.Equal(check.Snapshots, []Snapshot{first}) || !slices.Equal(check.Disks, []string{first.Path}) || len(check.Effects) != 1 {
+		t.Errorf("check = %+v, %v", check, err)
+	}
+	res := must(t, SnapshotPaths, c, in)
+	if !slices.Equal(res.Snapshots, []Snapshot{first}) || !slices.Equal(res.Disks, []string{first.Path}) || res.Unprotected != nil || res.Left != nil {
+		t.Errorf("snapshots = %+v", res)
+	}
+	// Later changes don't reach it, and a volume beside the folders is empty
+	// in it.
+	if err := b.Files.RemoveAll(ctx, photos); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{photos, music} {
+		if data, err := b.Files.ReadFile(ctx, first.Path+strings.TrimPrefix(dir, tank)+"/name", 0); err != nil || string(data) != dir {
+			t.Errorf("the snapshot holds %q of %s, %v", data, dir, err)
+		}
+	}
+	if _, err := b.Files.Stat(ctx, first.Path+"/vol_01/name"); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the snapshot holds the volume's files: %v", err)
+	}
+	if again := must(t, SnapshotPaths, c, in); again.Changed || !slices.Equal(again.Snapshots, res.Snapshots) {
+		t.Errorf("taking it again = %+v", again)
+	}
+
+	// A volume has a snapshot of its own, and all of the disk takes those of
+	// the volumes along, without the snapshots there.
+	in = SnapshotPathsInput{Label: "chg_01second", Paths: []string{volume}}
+	if res := must(t, SnapshotPaths, c, in); len(res.Snapshots) != 1 || res.Snapshots[0].Source != volume || res.Disks != nil {
+		t.Errorf("snapshots of a volume = %+v", res)
+	}
+	ofVolume := tank + "/.snapshots/racksail/chg_01second/" + snapshotName(volume)
+	in = SnapshotPathsInput{Label: "chg_01third", Paths: []string{tank}}
+	third := all("chg_01third")
+	res = must(t, SnapshotPaths, c, in)
+	if len(res.Snapshots) != 2 || res.Snapshots[0] != third || res.Snapshots[1].Source != volume || !slices.Equal(res.Disks, []string{third.Path}) ||
+		!slices.Equal(res.Left, []string{first.Path, ofVolume}) || res.Unprotected != nil {
+		t.Errorf("snapshots of the whole disk = %+v", res)
+	}
+	must(t, DeleteSubvolume, c, SubvolumeInput{Path: third.Path})
+	if err := b.Btrfs.DeleteSubvolume(ctx, first.Path); err != nil {
+		t.Fatal(err)
+	}
+
+	// Another place shows one folder of the disk alone.
+	mkdirs(t, b.Files, "/srv/racksail/shown")
+	if err := b.Mounts.Mount(ctx, system.Mount{Source: music, Target: "/srv/racksail/shown", FSType: "none", Options: []string{"bind"}}); err != nil {
+		t.Fatal(err)
+	}
+	in = SnapshotPathsInput{Label: "chg_01fourth", Paths: []string{"/srv/racksail/shown/name"}}
+	if res := must(t, SnapshotPaths, c, in); len(res.Snapshots) != 0 || !slices.Equal(res.Unprotected, in.Paths) {
+		t.Errorf("snapshots of a mounted folder = %+v", res)
+	}
+
+	if err := b.Mounts.Unmount(ctx, "/srv/racksail/shown"); err != nil {
+		t.Fatal(err)
+	}
+	pool.ReadOnly = true
+	must(t, EnsurePoolMount, c, pool)
+	in = SnapshotPathsInput{Label: "chg_01fifth", Paths: []string{music, volume}}
+	if res := must(t, SnapshotPaths, c, in); res.Changed || len(res.Snapshots) != 0 || !slices.Equal(res.Unprotected, in.Paths) {
+		t.Errorf("snapshots of a disk that is read-only = %+v", res)
+	}
+
+	// The system's own files stay out of what is read.
+	b.Btrfs = onTop{b.Btrfs}
+	in = SnapshotPathsInput{Label: "chg_01sixth", Paths: []string{"/etc/samba/smb.conf"}}
+	if res := must(t, SnapshotPaths, NewLocal(b, nil), in); res.Changed || len(res.Snapshots) != 0 || !slices.Equal(res.Unprotected, in.Paths) {
+		t.Errorf("snapshots of a system that lies directly on its disk = %+v", res)
 	}
 }

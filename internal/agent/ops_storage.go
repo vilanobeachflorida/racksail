@@ -199,6 +199,10 @@ type SnapshotResult struct {
 	// hold more subvolumes than one call takes, and what is below a given
 	// one and can't be snapshotted, such as another filesystem.
 	Unprotected []string `json:"unprotected,omitempty" doc:"Paths no snapshot covers, because they aren't on Btrfs, can't be snapshotted or hold too many subvolumes; also those below the paths given"`
+	// Disks are those of the snapshots that hold what lies directly on a
+	// disk, in none of its subvolumes: all of it, not only what was asked
+	// for.
+	Disks []string `json:"disks,omitempty" doc:"Where those of the snapshots are that hold everything lying directly on a disk, in no subvolume, rather than one subvolume"`
 	// Left are the read-only subvolumes below the paths given. They are
 	// snapshots or copies of others, and a snapshot of what is around them
 	// shows them as empty directories.
@@ -232,7 +236,9 @@ func systemSnapshot(p string) bool {
 var snapshotNamePattern = lazyregexp.New(`^[^/]{1,200}-[0-9a-f]{8}$`)
 
 // SnapshotPaths snapshots the subvolumes that hold the given paths and those
-// below them, once each, so data a change removes can be brought back.
+// below them, once each, so data a change removes can be brought back. What
+// lies directly on a disk is in the one all the others there are in, so its
+// snapshot holds everything else that does as well.
 // Snapshots of the system disk go to /.snapshots/racksail/<label>, or
 // /.snapshots/racksail-system/<label> for the system's own subvolumes, others
 // next to their filesystem. Taking them again does nothing, and a call that
@@ -250,7 +256,7 @@ var SnapshotPaths = Register(Def[SnapshotPathsInput, SnapshotResult]{
 		}
 		t := snapshotTaker{
 			env: env, label: in.Label, mounts: mounts, onSystemDisk: systemDiskOf(mounts),
-			subvolumes: map[string][]system.Subvolume{}, taken: map[string]bool{}, out: SnapshotResult{Snapshots: []Snapshot{}},
+			subvolumes: map[string][]system.Subvolume{}, tops: map[string]bool{}, taken: map[string]bool{}, out: SnapshotResult{Snapshots: []Snapshot{}},
 		}
 		err = t.takeAll(ctx, in.Paths)
 		if err != nil {
@@ -278,7 +284,10 @@ type snapshotTaker struct {
 	// subvolumes are those of each Btrfs filesystem, by what it is mounted
 	// from.
 	subvolumes map[string][]system.Subvolume
-	taken      map[string]bool
+	// tops says of each mount asked about whether its filesystem is mounted
+	// there from its top.
+	tops  map[string]bool
+	taken map[string]bool
 	// made are the snapshots this call made, rather than found.
 	made []string
 	out  SnapshotResult
@@ -330,21 +339,33 @@ func (t *snapshotTaker) take(ctx context.Context, p string) error {
 			source = sv.Path
 		}
 	}
+	onDisk := false
+	if source == "" {
+		if onDisk, err = t.topLevel(ctx, mt); err != nil {
+			return err
+		}
+		if onDisk {
+			source = mt.Target
+		}
+	}
 	// A subvolume Racksail may read in full is snapshotted where
 	// Racksail reads; the system's own, and those that hold a
-	// private directory, are kept from the panel.
+	// private directory, are kept from the panel. A system that lies
+	// directly on its disk has none.
 	systemDisk := t.onSystemDisk(mt)
 	sealed := source != "" && (checkRead(source) != nil || holdsPrivate(source))
 	dir := path.Join(SnapshotDir, t.label)
 	switch {
-	case !systemDisk && sealed:
+	case sealed && (!systemDisk || onDisk):
 		source = ""
 	case !systemDisk:
 		dir = path.Join(mt.Target, ".snapshots", "racksail", t.label)
 	case sealed:
 		dir = path.Join(SystemSnapshotDir, t.label)
 	}
-	if source == "" || (!sealed && checkWrite(dir) != nil) {
+	// Nothing can be made on a disk that is mounted read-only.
+	at, _ := mountOf(t.mounts, dir)
+	if source == "" || (!sealed && checkWrite(dir) != nil) || slices.Contains(at.Options, "ro") {
 		t.out.Unprotected = append(t.out.Unprotected, p)
 		return nil
 	}
@@ -373,7 +394,24 @@ func (t *snapshotTaker) take(ctx context.Context, p string) error {
 		return err
 	}
 	t.out.Snapshots = append(t.out.Snapshots, Snapshot{Source: source, Path: dest})
+	if onDisk {
+		t.out.Disks = append(t.out.Disks, dest)
+	}
 	return nil
+}
+
+// topLevel reports whether a mount shows its filesystem from the top. What
+// lies there is in no subvolume the filesystem lists.
+func (t *snapshotTaker) topLevel(ctx context.Context, mt system.Mount) (bool, error) {
+	top, ok := t.tops[mt.Target]
+	if !ok {
+		var err error
+		if top, err = t.env.System.Btrfs.TopLevel(ctx, mt.Target); err != nil {
+			return false, err
+		}
+		t.tops[mt.Target] = top
+	}
+	return top, nil
 }
 
 // list lists the subvolumes of the Btrfs filesystem of a mount. Every mount

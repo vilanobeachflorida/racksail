@@ -793,6 +793,27 @@ func TestSubvolumesSayWhenSnapshotsWereTaken(t *testing.T) {
 	}
 }
 
+// A mount of all of a Btrfs filesystem shows the subvolume the others are in.
+// One of a subvolume or of a folder, as a bind mount is, doesn't.
+func TestWhereBtrfsIsMountedFromItsTop(t *testing.T) {
+	b, _, _, root := newTestBackend(t, nil)
+	write(t, root, "/proc/self/mountinfo", `22 1 0:21 /@ / rw,noatime shared:1 - btrfs /dev/vda3 rw,subvolid=256,subvol=/@
+23 22 0:40 / /mnt/racksail/tank rw,noatime shared:2 - btrfs /dev/vdb rw,subvolid=5,subvol=/
+24 22 0:40 /photos /srv/racksail/photos rw,noatime shared:2 - btrfs /dev/vdb rw,subvolid=5,subvol=/
+25 22 0:41 / /mnt/racksail/old rw,noatime shared:3 - btrfs /dev/vdc rw,subvolid=5,subvol=/
+26 25 259:1 / /mnt/racksail/old rw,noatime shared:4 - xfs /dev/vdd rw
+27 22 259:2 / /mnt/racksail/films rw,noatime shared:5 - xfs /dev/vde rw
+`)
+	for mount, want := range map[string]bool{
+		"/": false, "/mnt/racksail/tank": true, "/mnt/racksail/tank/photos": false, "/srv/racksail/photos": false,
+		"/mnt/racksail/old": false, "/mnt/racksail/films": false,
+	} {
+		if got, err := b.Btrfs.TopLevel(t.Context(), mount); err != nil || got != want {
+			t.Errorf("%s: %v, %v", mount, got, err)
+		}
+	}
+}
+
 // btrfs lists what is in the subvolume it is asked about by the paths from
 // that one, and everything else by the paths from the top of the filesystem.
 // Whichever mount is asked about, each has the path where it can be reached.

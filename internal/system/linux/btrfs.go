@@ -76,6 +76,17 @@ func (b *btrfs) Subvolumes(ctx context.Context, mount string) ([]system.Subvolum
 	return svs, nil
 }
 
+// TopLevel asks the kernel which folder of the filesystem is mounted: a bind
+// mount shows one of those at its top too.
+func (b *btrfs) TopLevel(_ context.Context, mount string) (bool, error) {
+	mounts, err := b.mountinfo()
+	if err != nil {
+		return false, err
+	}
+	m, ok := holdingMount(mounts, mount)
+	return ok && m.Target == mount && m.FSType == "btrfs" && m.Root == "/", nil
+}
+
 // listedSubvolume is a subvolume as btrfs lists it, and the ID of the one it
 // is in.
 type listedSubvolume struct {

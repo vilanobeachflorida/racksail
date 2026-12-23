@@ -11,6 +11,9 @@ import (
 type Btrfs interface {
 	// Subvolumes lists the subvolumes of the filesystem mounted at mount.
 	Subvolumes(ctx context.Context, mount string) ([]Subvolume, error)
+	// TopLevel reports whether the filesystem is mounted at mount from its
+	// top: the subvolume all the others are in, which Subvolumes leaves out.
+	TopLevel(ctx context.Context, mount string) (bool, error)
 	CreateSubvolume(ctx context.Context, path string) error
 	DeleteSubvolume(ctx context.Context, path string) error
 	Snapshot(ctx context.Context, source, dest string, readOnly bool) error
