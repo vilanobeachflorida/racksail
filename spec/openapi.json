@@ -7793,6 +7793,16 @@
             "description": "The job that restores",
             "type": "string"
           },
+          "lacking": {
+            "description": "What the restore was to put back that its restore point holds nothing of, such as a file made later or what was on a disk no snapshot covers; up to a hundred paths",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "message": {
             "description": "English summary of the current state",
             "type": "string"

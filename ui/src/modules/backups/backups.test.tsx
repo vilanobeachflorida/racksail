@@ -435,6 +435,97 @@ describe("the backups screens", () => {
     expect(await screen.findByRole("dialog")).toHaveTextContent("Restore 2 things");
   });
 
+  it("say what of a restore its restore point holds nothing of", async () => {
+    const done = (id: string, status: Record<string, unknown>) =>
+      resource(
+        id,
+        "backups.restore",
+        { point: point.id, paths: ["/srv/racksail/media"] },
+        { phase: "ready", started: "2026-10-26T12:00:00Z", files: 1, bytes: 9, ...status },
+      );
+    const media = (name: string) => `/srv/racksail/media/${name}`;
+    renderShell({
+      modules: [backups],
+      messages,
+      path: "/backups/restores",
+      api: api({
+        "GET /api/v1/backups/restores": () =>
+          json({
+            items: [
+              done("bkrst_1", { state: "done", lacking: [media("disk")] }),
+              done("bkrst_2", { state: "done", lacking: ["a", "b", "c", "d", "e"].map(media) }),
+              done("bkrst_3", { state: "done" }),
+              done("bkrst_4", {
+                state: "failed",
+                error: "It holds no files in there.",
+                lacking: [media("new")],
+              }),
+            ],
+          }),
+      }),
+    });
+    const table = await screen.findByRole("table", { name: "Restores" });
+    const states = within(table)
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => within(row).getAllByRole("cell")[2]?.textContent);
+    expect(states).toEqual([
+      "DoneThe restore point holds nothing of /srv/racksail/media/disk.",
+      "DoneThe restore point holds nothing of /srv/racksail/media/a, /srv/racksail/media/b, /srv/racksail/media/c and 2 more paths.",
+      "Done",
+      "FailedIt holds no files in there.",
+    ]);
+  });
+
+  it("put back what a restore replaced, from the snapshot taken just before it", async () => {
+    const before = "request:bkreq_1";
+    const paths = ["/srv/racksail/media/photos", "/srv/racksail/media/list.txt"];
+    let body: unknown;
+    const user = userEvent.setup();
+    renderShell({
+      modules: [backups],
+      messages,
+      path: "/backups/restores",
+      api: api({
+        "GET /api/v1/backups/restores": () =>
+          json({
+            items: [
+              resource(
+                "bkrst_1",
+                "backups.restore",
+                { point: point.id, paths, replace: true },
+                { phase: "ready", state: "done", files: 2, bytes: 9, snapshot: before },
+              ),
+            ],
+          }),
+        [`GET /api/v1/backups/points/${encodeURIComponent(before)}`]: () =>
+          json({
+            id: before,
+            source: "request",
+            time: "2026-10-26T12:00:00Z",
+            scope: { level: "server" },
+            reason: "Before restoring from Backup",
+            paths,
+          }),
+        "POST /api/v1/backups/restores": async (request) => {
+          body = await request.json();
+          return json(changeSet({ id: "chg_back", title: "Put it back", risk: "high" }));
+        },
+      }),
+    });
+    await user.click(await screen.findByRole("button", { name: "Put back" }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Put it back");
+    expect(body).toEqual({
+      spec: {
+        point: before,
+        paths,
+        replace: true,
+        description: "Putting back what a restore replaced",
+      },
+      scope: { level: "server" },
+    });
+  });
+
   it("name a database's dump in the time browser by the database, not its ID", async () => {
     const user = userEvent.setup();
     const dumps = "/var/lib/racksail/backups/staging/acct1/dumps/db1";

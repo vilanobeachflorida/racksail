@@ -238,6 +238,46 @@ func TestSnapshotSchedulesHoldSubvolumesBelowAFolder(t *testing.T) {
 	}
 }
 
+// A snapshot shows an empty folder where another disk is. A restore from it
+// brings back what is around the disk and says that it holds nothing of what
+// was on that, and it refuses to restore from there alone, before it changes
+// anything.
+func TestSnapshotsGoWithoutOtherDisksBelowAFolder(t *testing.T) {
+	const media, disk = "/srv/racksail/media", "/srv/racksail/media/disk"
+	te := newEnv(t)
+	te.write(t, media, map[string]string{"list.txt": "all of it"})
+	te.addDisk(t, "sdx", "ext4", disk, 1<<30)
+	te.write(t, disk, map[string]string{"pilot.mkv": "pilot"})
+	id := store.NewID(Schedule.Info().Prefix)
+	te.MustApply(t, changeset.Request{Title: "Snapshot hourly", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Schedule.Name(), ID: id, Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, ScheduleSpec{Name: "hourly", Target: Target{Paths: []string{media}}, Keep: Retention{Last: 2}}),
+	}}})
+	te.actionJob(t, Schedule.Name(), "snapshot", id)
+	p := te.points(t, PointFilter{Source: SourceSnapshot, Origin: id})[0]
+	if !slices.Equal(p.Unprotected, []string{disk}) {
+		t.Fatalf("the restore point goes without %q", p.Unprotected)
+	}
+	te.write(t, media, map[string]string{"list.txt": "broken", "disk/pilot.mkv": "broken"})
+
+	r := te.restore(t, store.ServerScope(), RestoreSpec{Point: p.ID, Paths: []string{media}, Replace: true}, nil)
+	if r.Status.State != StateDone || r.Status.Files != 1 || !slices.Equal(r.Status.Lacking, []string{disk}) {
+		t.Errorf("restoring the folder = %+v", r.Status)
+	}
+	if got := te.read(t, media+"/list.txt") + ", " + te.read(t, disk+"/pilot.mkv"); got != "all of it, broken" {
+		t.Errorf("the restore put back %s", got)
+	}
+	for _, path := range []string{disk, disk + "/pilot.mkv"} {
+		r := te.restore(t, store.ServerScope(), RestoreSpec{Point: p.ID, Paths: []string{media + "/list.txt", path}, Replace: true}, nil)
+		if want := "The restore point " + p.ID + " doesn't hold " + path + "."; r.Status.State != StateFailed || r.Status.Error != want || r.Status.Snapshot != "" {
+			t.Errorf("restoring %s = %+v, not %q", path, r.Status, want)
+		}
+		if _, _, err := te.m.pointFiles(ctx, te.Services, p, path, 10); !ErrNotInPoint.Is(err) {
+			t.Errorf("listing %s = %v", path, err)
+		}
+	}
+}
+
 // testPasses has a destination checked and its newest backup tested, and
 // checks that the test restored some files.
 func (te *testEnv) testPasses(t *testing.T, dest store.ID, files int) {

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -238,22 +239,27 @@ func (m *Module) runRestore(ctx context.Context, job *jobs.Job, raw json.RawMess
 	m.refresh(obj.ID, "its restore started")
 	res, err := m.restore(ctx, svc, obj, r)
 	finished := m.clock()
-	ev := RestoreEvent{Restore: obj.ID, Point: obj.Spec.Point, Files: res.Files, Bytes: res.Bytes}
+	lacking := res.lacking()
+	ev := RestoreEvent{Restore: obj.ID, Point: obj.Spec.Point, Files: res.Files, Bytes: res.Bytes, Lacking: lacking}
 	if err != nil {
 		msg := i18n.From(err).Message
 		ev.Message = msg
 		found(ctx, m, obj.ID, func(f *restoreFacts) {
-			f.State, f.Finished, f.Error, f.Files, f.Bytes, f.Snapshot = StateFailed, finished, msg, res.Files, res.Bytes, res.Snapshot
+			f.State, f.Finished, f.Error, f.Files, f.Bytes, f.Snapshot, f.Lacking = StateFailed, finished, msg, res.Files, res.Bytes, res.Snapshot, lacking
 		})
 		publish(context.WithoutCancel(ctx), svc, events.Event{Type: EventRestoreFailed, Severity: events.SeverityError, Subject: obj.ID, Kind: Restore.Name(),
 			Scope: obj.Scope, Actor: job.Actor, Message: "A restore from " + obj.Spec.Point + " stopped: " + msg}, ev)
 		return nil, err
 	}
 	found(ctx, m, obj.ID, func(f *restoreFacts) {
-		f.State, f.Finished, f.Files, f.Bytes, f.Snapshot = StateDone, finished, res.Files, res.Bytes, res.Snapshot
+		f.State, f.Finished, f.Files, f.Bytes, f.Snapshot, f.Lacking = StateDone, finished, res.Files, res.Bytes, res.Snapshot, lacking
 	})
+	msg := "A restore from " + obj.Spec.Point + " put its data back."
+	if len(lacking) > 0 {
+		msg = "A restore from " + obj.Spec.Point + " put back what that holds, which is nothing of " + someOf(lacking) + "."
+	}
 	publish(ctx, svc, events.Event{Type: EventRestoreCompleted, Severity: events.SeverityNotice, Subject: obj.ID, Kind: Restore.Name(),
-		Scope: obj.Scope, Actor: job.Actor, Message: "A restore from " + obj.Spec.Point + " put its data back."}, ev)
+		Scope: obj.Scope, Actor: job.Actor, Message: msg}, ev)
 	return ev, nil
 }
 
@@ -286,13 +292,35 @@ func (m *Module) restoreEnded(ctx context.Context, job *jobs.Job) {
 }
 
 // restored is what a restore put back. Held counts what the restore point
-// has of what was asked for, and Missing are the paths it holds nothing at.
+// has of what was asked for. Missing are the paths it holds nothing at, and
+// Empty the folders asked for that it holds without a file in them.
 type restored struct {
 	Files    int64
 	Bytes    int64
 	Snapshot string
 	Held     int
 	Missing  []string
+	Empty    []string
+}
+
+// maxLacking is how many paths a restore lists that its restore point holds
+// nothing of. The job's log has all of them.
+const maxLacking = 100
+
+// lacking lists what a restore was asked for that its restore point holds
+// nothing of.
+func (r restored) lacking() []string {
+	out := dedupe(slices.Concat(r.Empty, r.Missing))
+	return out[:min(len(out), maxLacking)]
+}
+
+// someOf names the first of some paths, and how many more there are.
+func someOf(paths []string) string {
+	const named = 3
+	if len(paths) <= named {
+		return strings.Join(paths, ", ")
+	}
+	return strings.Join(paths[:named], ", ") + " and " + strconv.Itoa(len(paths)-named) + " more"
 }
 
 // placement is one path a restore puts back: from where in the point to
@@ -350,6 +378,7 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 		}
 		server, what := m.pathServer(ctx, svc, point, acct, p)
 		w := on(server)
+		w.asked = append(w.asked, p)
 		w.places = append(w.places, placement{From: p, To: restoreTarget(obj, p, home), Owner: owner})
 		w.what = firstNonEmpty(w.what, what)
 	}
@@ -419,9 +448,10 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 				if _, ok := inSnapshot(point, server, pl.From); ok {
 					continue
 				}
-				if at, ok := snapshotServer(point, pl.From); ok {
+				if at, ok := snapshotServer(point, pl.From); ok && at != server {
 					return out, ErrSnapshotAway.New("server", serverName(ctx, svc, at), "what", w.what, "target", serverName(ctx, svc, server))
 				}
+				return out, ErrNotInPoint.New("point", point.ID, "what", pl.From)
 			}
 			if len(w.loads) > 0 && point.Server != server {
 				return out, ErrSnapshotAway.New("server", serverName(ctx, svc, point.Server), "what", w.what, "target", serverName(ctx, svc, server))
@@ -444,13 +474,18 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 		out.Snapshot = firstNonEmpty(out.Snapshot, got.Snapshot)
 		out.Held += got.Held
 		out.Missing = append(out.Missing, got.Missing...)
+		out.Empty = append(out.Empty, got.Empty...)
 		if err != nil {
 			return out, err
 		}
 	}
-	// Whoever asks for a file that isn't in the backup isn't told that it
-	// was restored.
-	if out.Held == 0 && len(out.Missing) > 0 {
+	// Whoever asks for a file that isn't in the backup, or for a folder that
+	// has none there, isn't told that it was restored.
+	switch {
+	case out.Held > 0:
+	case len(out.Empty) > 0:
+		return out, ErrNoFilesIn.New("point", point.ID, "what", out.Empty[0])
+	case len(out.Missing) > 0:
 		return out, ErrNotInPoint.New("point", point.ID, "what", out.Missing[0])
 	}
 	r.Progress(3, 3, "Restored")
@@ -458,9 +493,11 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 }
 
 // serverRestore is what a restore puts back on one server: files, and
-// dumps to load. what names the first of it, for messages.
+// dumps to load. asked are the paths the restore names itself, rather than a
+// resource's. what names the first of it, for messages.
 type serverRestore struct {
 	places []placement
+	asked  []string
 	loads  []load
 	what   string
 }
@@ -529,6 +566,10 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 		}
 		return nil
 	}
+	missing := func(p string) {
+		r.Log(slog.LevelWarn, "The restore point holds nothing at a path", "path", p)
+		out.Missing = append(out.Missing, p)
+	}
 	staging := restoreStaging(obj.ID)
 	defer func() {
 		ctx := context.WithoutCancel(ctx)
@@ -580,6 +621,11 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 				return out, ErrNotInPoint.New("point", point.ID, "what", pl.From)
 			}
 			sources[pl.From] = from
+			for _, p := range point.Unprotected {
+				if point.Server == server && strings.HasPrefix(p, pl.From+"/") {
+					missing(p)
+				}
+			}
 			// What was in subvolumes of its own below the path is in their
 			// snapshots, and comes after what was around it.
 			for _, mt := range snapshotsBelow(point, server, pl.From) {
@@ -594,15 +640,31 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 		}
 	}
 	r.Progress(int64(3*step+1), int64(3*steps), "Putting the data in place"+where)
+	// What the restore point was taken of is as it was, empty or not. A folder
+	// inside that without a file in it may be all it has of a subvolume, whose
+	// files the snapshots and backups of earlier releases went without.
+	var asked []string
+	for _, p := range w.asked {
+		if !slices.Contains(point.AllPaths(), p) {
+			asked = append(asked, p)
+		}
+	}
+	// filled are the paths the restore point holds files at.
+	var filled []string
 	placed := func(from, to string, p PlacedData) {
 		// A path the restore point holds nothing at, such as a directory
 		// made after it was taken, is left as it is.
 		if !p.Held {
-			r.Log(slog.LevelWarn, "The restore point holds nothing at a path", "path", from)
-			out.Missing = append(out.Missing, from)
+			missing(from)
 			return
 		}
-		out.Held++
+		switch {
+		case p.Files+p.Kept+p.Skipped > 0:
+			filled = append(filled, from)
+			out.Held++
+		case !underAny(from, asked):
+			out.Held++
+		}
 		out.Files += p.Files
 		out.Bytes += p.Bytes
 		if p.Kept > 0 {
@@ -638,6 +700,12 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 			return out, err
 		}
 		placed(pl.From, pl.To, PlacedData{Held: true, Files: res.Files, Bytes: res.Bytes, Kept: res.Kept, Skipped: res.Skipped})
+	}
+	for _, p := range asked {
+		if !slices.Contains(out.Missing, p) && !slices.ContainsFunc(filled, func(from string) bool { return underAny(from, []string{p}) }) {
+			r.Log(slog.LevelWarn, "The restore point holds a folder without any files in it", "path", p)
+			out.Empty = append(out.Empty, p)
+		}
 	}
 	out.Held += len(w.loads)
 	r.Progress(int64(3*step+2), int64(3*steps), "Loading the dumps"+where)
@@ -724,7 +792,8 @@ func pointHoldsPath(p Point, want string) bool {
 }
 
 // inSnapshot is where a path is inside one of a point's snapshots on a
-// server.
+// server. What no snapshot covers, such as what was on another disk, isn't in
+// the one around it, which has an empty directory there.
 func inSnapshot(p Point, server store.ID, want string) (string, bool) {
 	best, at := "", ""
 	for _, mt := range p.Mounts {
@@ -734,6 +803,11 @@ func inSnapshot(p Point, server store.ID, want string) (string, bool) {
 		if loc, ok := snapshotLocation(mt, want); ok && len(mt.Source) >= len(best) {
 			best, at = mt.Source, loc
 		}
+	}
+	if p.Server == server && slices.ContainsFunc(p.Unprotected, func(u string) bool {
+		return underAny(want, []string{u}) && !underAny(best, []string{u})
+	}) {
+		return "", false
 	}
 	return at, at != ""
 }

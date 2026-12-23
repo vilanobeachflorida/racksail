@@ -44,6 +44,20 @@ function RestoreState({ restore }: { restore: RestoreJob }) {
   );
 }
 
+/** What a restore that is done was to put back and its restore point lacks. */
+function Lacking({ paths }: { paths: string[] }) {
+  const intl = useIntl();
+  const named = paths.slice(0, 3);
+  return (
+    <span className="break-all text-muted-foreground text-xs">
+      {intl.formatMessage(m("backups.restores.lacking"), {
+        paths: intl.formatList(named, { type: "unit" }),
+        more: paths.length - named.length,
+      })}
+    </span>
+  );
+}
+
 /** What a restore puts back, in words. */
 function restoreWhat(intl: ReturnType<typeof useIntl>, spec: RestoreSpec): string {
   const parts: string[] = [];
@@ -170,6 +184,9 @@ function Restores() {
                       <RestoreState restore={r} />
                       {r.status?.error ? (
                         <span className="text-muted-foreground text-xs">{r.status.error}</span>
+                      ) : null}
+                      {r.status?.state === "done" && list(r.status.lacking).length > 0 ? (
+                        <Lacking paths={list(r.status.lacking)} />
                       ) : null}
                     </span>
                   </TableCell>

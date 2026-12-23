@@ -95,6 +95,9 @@ type Point struct {
 	Paths []string `json:"paths,omitempty" doc:"Further directories it holds"`
 	// Mounts are where a snapshot's subvolumes are on the server.
 	Mounts []agent.Snapshot `json:"mounts,omitempty" doc:"Where the snapshots of each subvolume are"`
+	// Unprotected are what was at or below its paths that no snapshot
+	// covers, such as another disk.
+	Unprotected []string `json:"unprotected,omitempty" doc:"What was at or below its paths that no snapshot covers, such as another disk"`
 	// Manifest says it holds the settings of its account's resources.
 	Manifest bool `json:"manifest,omitempty" doc:"Whether it holds the settings of the account's resources, so deleted ones can be made again"`
 	// Panel says it holds the panel's own state, for restoring the server.
@@ -376,16 +379,18 @@ func (s *sqlRecords) PutPoints(ctx context.Context, points []Point) error {
 
 // pointDetail is what a point holds, as the table keeps it.
 type pointDetailJSON struct {
-	Resources []PointResource  `json:"resources,omitempty"`
-	Paths     []string         `json:"paths,omitempty"`
-	Mounts    []agent.Snapshot `json:"mounts,omitempty"`
-	Manifest  bool             `json:"manifest,omitempty"`
-	Panel     bool             `json:"panel,omitempty"`
-	Server    store.ID         `json:"server,omitempty"`
+	Resources   []PointResource  `json:"resources,omitempty"`
+	Paths       []string         `json:"paths,omitempty"`
+	Mounts      []agent.Snapshot `json:"mounts,omitempty"`
+	Unprotected []string         `json:"unprotected,omitempty"`
+	Manifest    bool             `json:"manifest,omitempty"`
+	Panel       bool             `json:"panel,omitempty"`
+	Server      store.ID         `json:"server,omitempty"`
 }
 
 func pointDetail(p Point) (string, error) {
-	raw, err := json.Marshal(pointDetailJSON{Resources: p.Resources, Paths: p.Paths, Mounts: p.Mounts, Manifest: p.Manifest, Panel: p.Panel, Server: p.Server})
+	raw, err := json.Marshal(pointDetailJSON{Resources: p.Resources, Paths: p.Paths, Mounts: p.Mounts, Unprotected: p.Unprotected,
+		Manifest: p.Manifest, Panel: p.Panel, Server: p.Server})
 	return string(raw), err
 }
 
@@ -421,7 +426,7 @@ func scanPoint(sc interface{ Scan(...any) error }) (Point, error) {
 	if err := json.Unmarshal([]byte(detail), &d); err != nil {
 		return p, err
 	}
-	p.Resources, p.Paths, p.Mounts, p.Manifest, p.Panel, p.Server = d.Resources, d.Paths, d.Mounts, d.Manifest, d.Panel, d.Server
+	p.Resources, p.Paths, p.Mounts, p.Unprotected, p.Manifest, p.Panel, p.Server = d.Resources, d.Paths, d.Mounts, d.Unprotected, d.Manifest, d.Panel, d.Server
 	return p, nil
 }
 

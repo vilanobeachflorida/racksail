@@ -22894,6 +22894,8 @@ export interface components {
             finished?: string;
             /** @description The job that restores */
             job?: string;
+            /** @description What the restore was to put back that its restore point holds nothing of, such as a file made later or what was on a disk no snapshot covers; up to a hundred paths */
+            lacking?: string[] | null;
             /** @description English summary of the current state */
             message?: string;
             /**

@@ -71,6 +71,7 @@ type RestoreEvent struct {
 	Point   string   `json:"point" doc:"The restore point it restored from"`
 	Files   int64    `json:"files,omitempty" doc:"How many files came back"`
 	Bytes   int64    `json:"bytes,omitempty" doc:"How much came back, in bytes"`
+	Lacking []string `json:"lacking,omitempty" doc:"What was to come back that the restore point holds nothing of, up to a hundred paths"`
 	Message string   `json:"message,omitempty" doc:"What went wrong"`
 }
 

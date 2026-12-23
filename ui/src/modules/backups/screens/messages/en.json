@@ -383,6 +383,7 @@
   "backups.restores.failed": "The restores couldn't load",
   "backups.restores.failedState": "Failed",
   "backups.restores.into": "Into",
+  "backups.restores.lacking": "The restore point holds nothing of {paths}{more, plural, =0 {} one { and # more path} other { and # more paths}}.",
   "backups.restores.log": "Log",
   "backups.restores.paths": "{count, plural, one {# file or folder} other {# files and folders}}",
   "backups.restores.pending": "Waiting",

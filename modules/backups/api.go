@@ -86,7 +86,16 @@ type PointView struct {
 func viewOf(ctx context.Context, rd store.Reader, kinds *store.KindRegistry, p Point) PointView {
 	v := PointView{
 		ID: p.ID, Source: p.Source, Time: p.Time, Scope: p.Scope, Reason: pointReason(p), Origin: p.Origin, Destination: p.Destination,
-		SizeBytes: p.SizeBytes, Expires: p.Expires, Resources: p.Resources, Paths: p.Paths, Manifest: p.Manifest, Panel: p.Panel, Server: p.Server,
+		SizeBytes: p.SizeBytes, Expires: p.Expires, Paths: slices.Clone(p.Paths), Manifest: p.Manifest, Panel: p.Panel, Server: p.Server,
+	}
+	for _, r := range p.Resources {
+		// Earlier releases recorded what a restore replaced as a resource's
+		// that has no ID.
+		if r.ID == "" {
+			v.Paths = append(v.Paths, r.Paths...)
+			continue
+		}
+		v.Resources = append(v.Resources, r)
 	}
 	if p.Origin != "" && p.Source != SourceChange {
 		if r, err := rd.Get(ctx, p.Origin); err == nil {

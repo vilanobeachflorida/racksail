@@ -234,6 +234,7 @@
   "backups.kinds.restore.status.files": "Files restored",
   "backups.kinds.restore.status.finished": "Finished",
   "backups.kinds.restore.status.job": "Job",
+  "backups.kinds.restore.status.lacking": "What the restore point held nothing of",
   "backups.kinds.restore.status.snapshot": "Snapshot of what was there",
   "backups.kinds.restore.status.started": "Started",
   "backups.kinds.restore.status.state": "State",

@@ -152,6 +152,17 @@ const serverData = "/srv/racksail"
 // directory, the accounts' area and the data disks.
 var restoreRoots = []string{serverData, system.DataDisksDir}
 
+// around are those of some paths that are at, below or above one of others.
+func around(paths, others []string) []string {
+	var out []string
+	for _, p := range paths {
+		if underAny(p, others) || slices.ContainsFunc(others, func(o string) bool { return underAny(o, []string{p}) }) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // underAny reports whether p is one of roots or below one of them.
 func underAny(p string, roots []string) bool {
 	for _, r := range roots {

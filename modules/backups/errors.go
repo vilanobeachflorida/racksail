@@ -26,6 +26,7 @@ var (
 	ErrRestoreTo     = i18n.Define("backups.restore_target", http.StatusUnprocessableEntity, "The restore can't go there: {reason}.")
 	ErrRestoreWhat   = i18n.Define("backups.restore_nothing", http.StatusUnprocessableEntity, "Say what to restore: files and folders, or resources the restore point holds.")
 	ErrNotInPoint    = i18n.Define("backups.not_in_point", http.StatusUnprocessableEntity, "The restore point {point} doesn't hold {what}.")
+	ErrNoFilesIn     = i18n.Define("backups.no_files_in", http.StatusUnprocessableEntity, "The restore point {point} holds no files in {what}, so nothing came back.")
 	ErrRestic        = i18n.Define("backups.restic_failed", http.StatusBadGateway, "restic couldn't {action} at {destination}: {reason}")
 	ErrWrongKey      = i18n.Define("backups.wrong_key", http.StatusConflict, "The repository at {destination} opens with another key. Give the destination a location of its own, or the key it was made with.")
 	ErrLocked        = i18n.Define("backups.repository_locked", http.StatusConflict, "Something else is using the repository at {destination}. Try again once it is done, or unlock it if nothing is.")

@@ -350,11 +350,17 @@ func (m *Module) syncRequestsOn(ctx context.Context, svc *modules.Services, serv
 		if json.Unmarshal(raw.Content, &pf) != nil || pf.Taken.IsZero() {
 			continue
 		}
-		points = append(points, Point{
+		p := Point{
 			ID: id, Source: SourceRequest, Time: pf.Taken, Scope: pf.Scope, Origin: pf.Resource, Snapshot: label, Expires: pf.Expires, Reason: pf.Reason,
-			Resources: []PointResource{{ID: pf.Resource, Kind: pf.Kind, Title: pf.Title, Paths: pf.Paths, Dumps: pf.Dumps}}, Mounts: onServer(pf.Mounts, server),
-			Server: server,
-		})
+			Mounts: onServer(pf.Mounts, server), Unprotected: pf.Unprotected, Server: server,
+		}
+		if pf.Resource != "" {
+			p.Resources = []PointResource{{ID: pf.Resource, Kind: pf.Kind, Title: pf.Title, Paths: pf.Paths, Dumps: pf.Dumps}}
+		} else {
+			// What a restore replaced is no one resource's.
+			p.Paths = pf.Paths
+		}
+		points = append(points, p)
 	}
 	if len(points) == 0 {
 		return nil
@@ -433,6 +439,7 @@ func (m *Module) runSnapshot(ctx context.Context, job *jobs.Job, raw json.RawMes
 	// reached leaves the others' snapshots be, and the schedule says why
 	// it went without its own.
 	taken := map[store.ID][]agent.Snapshot{}
+	without := map[store.ID][]string{}
 	var unprotected []string
 	var failed []string
 	var firstErr error
@@ -450,7 +457,7 @@ func (m *Module) runSnapshot(ctx context.Context, job *jobs.Job, raw json.RawMes
 			r.Log(slog.LevelError, "Couldn't take the snapshots of a server", "server", serverName(ctx, svc, server), "error", i18n.From(err).Message)
 			continue
 		}
-		taken[server] = onServer(res.Snapshots, server)
+		taken[server], without[server] = onServer(res.Snapshots, server), res.Unprotected
 		ev.Snapshots += len(res.Snapshots)
 		unprotected = append(unprotected, res.Unprotected...)
 	}
@@ -472,6 +479,7 @@ func (m *Module) runSnapshot(ctx context.Context, job *jobs.Job, raw json.RawMes
 			points = append(points, Point{
 				ID: id, Source: SourceSnapshot, Time: now, Scope: w.Scope, Origin: sch.ID,
 				Snapshot: label, Resources: part.points(false), Paths: part.Paths, Mounts: mounts, Server: part.Server,
+				Unprotected: around(without[part.Server], part.allPaths(false)),
 			})
 		}
 	}

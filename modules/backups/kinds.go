@@ -311,7 +311,10 @@ type RestoreStatus struct {
 	Bytes    int64     `json:"bytes,omitempty" doc:"How much came back, in bytes"`
 	// Snapshot is the snapshot taken of what was there first.
 	Snapshot string `json:"snapshot,omitempty" doc:"The restore point of what was there before, which restoring again from puts it back"`
-	Error    string `json:"error,omitempty" doc:"Why the restore failed"`
+	// Lacking are up to a hundred paths the restore was to put back that
+	// its restore point holds nothing of.
+	Lacking []string `json:"lacking,omitempty" doc:"What the restore was to put back that its restore point holds nothing of, such as a file made later or what was on a disk no snapshot covers; up to a hundred paths"`
+	Error   string   `json:"error,omitempty" doc:"Why the restore failed"`
 }
 
 // Restore states.
