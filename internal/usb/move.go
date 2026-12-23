@@ -567,7 +567,7 @@ func dropData(ctx context.Context, sys *system.Backend, p Pool, at dirs) {
 // takes it for the server's, and returns what the name ends in. It can be
 // deleted.
 func setAside(ctx context.Context, sys *system.Backend, p Pool, at dirs) (string, error) {
-	end := "-" + time.Now().UTC().Format("20060102-150405")
+	end := time.Now().UTC().Format(asideEnd)
 	return end, renameData(ctx, sys, p, at, "", end)
 }
 

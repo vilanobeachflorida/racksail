@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/linux"
@@ -199,4 +200,27 @@ func (m *machine) Run(_ context.Context, c system.Command) (system.Output, error
 
 func (m *machine) Stream(context.Context, system.Command, io.Reader, io.Writer) error {
 	return errors.New("nothing here streams")
+}
+
+// What is at the top of a pool under one of these names is a server's data,
+// and everything else that starts alike is not.
+func TestIsData(t *testing.T) {
+	for name, want := range map[string]bool{
+		DataFolder: true, DataFolder + "-20261223-051500": true,
+		"": false, "racksail": false, ".racksai": false, DataFolder + "-": false, DataFolder + "-old": false, DataFolder + "-restore": false,
+		DataFolder + "-staging": false, DataFolder + "-20261223": false, DataFolder + "-20261323-051500": false, DataFolder + "-20261223-051500-2": false,
+	} {
+		if got := IsData(name); got != want {
+			t.Errorf("IsData(%q) = %v", name, got)
+		}
+	}
+	for name, want := range map[string]bool{"racksail": true, "racksail-20261223-051500": true, "": false, ".racksail": false, "racksail-media": false, "racksails": false} {
+		if got := IsDataset(name); got != want {
+			t.Errorf("IsDataset(%q) = %v", name, got)
+		}
+	}
+	// It is how data that is set aside is called.
+	if end := time.Date(2026, 12, 23, 5, 15, 0, 0, time.UTC).Format(asideEnd); !IsData(DataFolder+end) || end != "-20261223-051500" {
+		t.Errorf("data that is set aside is called %s", DataFolder+end)
+	}
 }

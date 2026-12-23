@@ -231,6 +231,7 @@ func TestExportInputValidate(t *testing.T) {
 		"outside":         {Share: share, Path: "/etc", Clients: ok.Clients},
 		"the disks":       {Share: share, Path: "/mnt/racksail", Clients: ok.Clients},
 		"a whole pool":    {Share: share, Path: "/mnt/racksail/tank", Clients: ok.Clients},
+		"server's data":   {Share: share, Path: "/mnt/racksail/tank/.racksail-20261223-051500", Clients: ok.Clients},
 		"unclean":         {Share: share, Path: "/mnt/racksail/tank//a", Clients: ok.Clients},
 		"variables":       {Share: share, Path: "/mnt/racksail/tank/%u", Clients: ok.Clients},
 		"no clients":      {Share: share, Path: ok.Path},
@@ -378,6 +379,7 @@ func TestSambaConfigInputRefusesWhatRacksailDoesNotWrite(t *testing.T) {
 		"old protocol":     "[old]\n   path = /mnt/racksail/tank/old\n   valid users = " + unixUser("alice") + "\n   smb encrypt = off\n",
 		"veto variables":   "[veto]\n   path = /mnt/racksail/tank/v\n   valid users = " + unixUser("alice") + "\n   veto files = /%U/\n",
 		"a whole pool":     "[pool]\n   path = /mnt/racksail/tank\n   valid users = " + unixUser("alice") + "\n",
+		"server's data":    "[pool]\n   path = /mnt/racksail/tank/.racksail/srv-racksail\n   valid users = " + unixUser("alice") + "\n",
 		"another share's snapshots": "[peek]\n   path = /mnt/racksail/tank/shares/p/data\n   valid users = " + unixUser("alice") +
 			"\n   vfs objects = shadow_copy2\n   shadow:mountpoint = /mnt/racksail/tank/shares/p/data\n   shadow:snapdir = /mnt/racksail/tank/shares/q/data.snapshots\n",
 		"snapshots of elsewhere": "[peek]\n   path = /mnt/racksail/tank/shares/p/data\n   valid users = " + unixUser("alice") +

@@ -588,6 +588,16 @@ func (u *USBRun) withData(ctx context.Context, degraded bool) error {
 	}); err != nil {
 		return err
 	}
+	// The pool is there for apps and shares, without what the server keeps.
+	if err := until(ctx, "the server's own data shows on its pool", func() (bool, error) {
+		found, err := u.says(ctx, "sudo find /mnt/racksail/"+u.pool+"/"+usb.DataFolder+" -mindepth 1 2>/dev/null | head -n 5")
+		return found == "", err
+	}); err != nil {
+		return err
+	}
+	if kept, err := u.says(ctx, "sudo ls -A "+usb.DataDir); err != nil || kept == "" {
+		return errors.Join(err, errors.New("the server's own data isn't in "+usb.DataDir))
+	}
 	// Files that are written while a file system goes away are cut short.
 	for _, sign := range []string{"corrupted or uncleanly shut down", "recovery required", "Starting recovery", "log replay", "recover(ing|y) journal"} {
 		if out, err := u.ssh.Run(ctx, "sudo journalctl -b --no-pager -o cat | grep -E '"+sign+"'"); err == nil {

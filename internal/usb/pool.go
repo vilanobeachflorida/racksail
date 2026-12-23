@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -46,6 +47,26 @@ const (
 	DataFolder = ".racksail"
 	zfsData    = "/racksail"
 )
+
+// asideEnd is what the name of data that was set aside ends in: when that
+// was.
+const asideEnd = "-20060102-150405"
+
+// IsData reports whether a folder at the top of a pool is called as one with
+// a server's data, the one in use or one that was set aside.
+func IsData(name string) bool { return named(name, DataFolder) }
+
+// IsDataset is the same for a dataset at the top of a ZFS pool.
+func IsDataset(name string) bool { return named(name, strings.TrimPrefix(zfsData, "/")) }
+
+func named(name, data string) bool {
+	end, ok := strings.CutPrefix(name, data)
+	if !ok || end == "" {
+		return ok
+	}
+	_, err := time.Parse(asideEnd, end)
+	return err == nil
+}
 
 // dirs are where a pool and its data folder are mounted.
 type dirs struct{ pool, data string }

@@ -3,6 +3,7 @@ package backups
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"path"
@@ -14,6 +15,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
 // addDisk puts a disk in the server, whose filesystem is mounted at a
@@ -317,6 +319,79 @@ func TestWhatARestoreBringsBackIsntData(t *testing.T) {
 		if te.read(t, disk+"/media/beach.jpg") != "sand" || te.exists(disk+"/"+system.RestoreDir) {
 			t.Errorf("after restoring from %s, the disk holds %v", point, te.names(t, disk))
 		}
+	}
+}
+
+// A pool that has the own data of a server which runs from a USB stick is
+// backed up without it. A backup from before that was so has it, and nothing
+// of it comes back over what the server uses.
+func TestAPoolIsWithoutTheServersOwnData(t *testing.T) {
+	const pool, logins = "/mnt/racksail/tank", usb.DataFolder + "/accounts"
+	te := newEnv(t)
+	te.addDisk(t, "sdx", "xfs", pool, 1<<40)
+	files := te.Machine.Backend().Files
+	keep := func(p, content string) {
+		t.Helper()
+		if err := files.Mkdir(ctx, path.Dir(p), 0o700, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+			t.Fatal(err)
+		}
+		if err := files.WriteFile(ctx, p, []byte(content), 0o600, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	te.write(t, pool, map[string]string{"media/film.mkv": "a film", "media/" + logins: "a copy"})
+	keep(pool+"/"+logins, "old logins")
+	holds := func(p Point) []string {
+		t.Helper()
+		var out []string
+		for _, dir := range []string{pool, pool + "/media"} {
+			list, _, err := te.m.pointFiles(ctx, te.Services, p, dir, 100)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range list {
+				out = append(out, path.Base(dir)+"/"+f.Name)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	te.key(t)
+	dest := te.destination(t, "offsite")
+	pol := te.policy(t, PolicySpec{Name: "data", Target: Target{Paths: []string{pool}}, Frequency: FrequencyDaily, Destinations: []store.ID{dest.ID}})
+	backUp := func() Point {
+		t.Helper()
+		te.advance(time.Hour)
+		if rec := te.run(t, pol); rec.Outcome != OutcomeSucceeded {
+			t.Fatalf("the backup = %+v", rec)
+		}
+		return slices.MaxFunc(te.points(t, PointFilter{Source: SourceBackup}), func(a, b Point) int { return a.Time.Compare(b.Time) })
+	}
+	all := []string{"media/" + usb.DataFolder, "media/film.mkv", "tank/" + usb.DataFolder, "tank/media"}
+	before := backUp()
+	if got := holds(before); !slices.Equal(got, all) {
+		t.Errorf("a server with a system disk backs up %q", got)
+	}
+	state, err := json.Marshal(usb.State{Phase: usb.PhaseReady, Pool: &usb.Pool{Name: "tank", Type: usb.PoolSingle, UUID: "0c1d2e3f-0000-4000-8000-000000000001", FSType: "xfs"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep(system.StickStateFile, string(state))
+	te.write(t, pool, map[string]string{"media/film.mkv": "cut short", "media/" + logins: "changed"})
+	keep(pool+"/"+logins, "logins")
+	r := te.restore(t, store.ServerScope(), RestoreSpec{Point: before.ID, Paths: []string{pool}, Replace: true}, nil)
+	if r.Status.State != StateDone {
+		t.Fatalf("the restore = %+v", r.Status)
+	}
+	for name, want := range map[string]string{"media/film.mkv": "a film", logins: "logins", "media/" + logins: "a copy"} {
+		if got := te.read(t, pool+"/"+name); got != want {
+			t.Errorf("%s holds %q, not %q", name, got, want)
+		}
+	}
+	if after := backUp(); after.ID == before.ID {
+		t.Error("the second backup is the first one")
+	} else if got := holds(after); !slices.Equal(got, slices.Delete(slices.Clone(all), 2, 3)) {
+		t.Errorf("a server with its data on the pool backs up %q", got)
 	}
 }
 

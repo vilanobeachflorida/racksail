@@ -199,6 +199,9 @@ type placing struct {
 	owner    system.Owner
 	// move takes the files away from where they were brought back to.
 	move bool
+	// leave are directories that stay as they are, whatever was brought back
+	// for them.
+	leave []string
 }
 
 // place puts a file or a directory in its place in dest, a view of the
@@ -226,7 +229,7 @@ func place(ctx context.Context, src brought, dest system.Files, in placing, priv
 			return err
 		}
 	}
-	plan := copyPlan{to: in.to, replace: in.replace, owner: in.owner, move: in.move, skipPrivate: agent.ReachesPrivate(in.to)}
+	plan := copyPlan{to: in.to, replace: in.replace, owner: in.owner, move: in.move, skipPrivate: agent.ReachesPrivate(in.to), leave: in.leave}
 	if !info.IsDir() {
 		if !missing && in.replace && there.IsDir() {
 			return fmt.Errorf("%s is a directory: %w", in.to, system.ErrExists)
@@ -332,13 +335,14 @@ func ensureAbove(ctx context.Context, dest system.Files, src brought, to, from s
 // whether files there are replaced, who owns what it places when not each
 // its own owner, whether files are taken away from the tree they come from,
 // and whether it leaves the private directories out, which go back from what
-// the restore kept aside of them.
+// the restore kept aside of them, and which others.
 type copyPlan struct {
 	to          string
 	replace     bool
 	owner       system.Owner
 	move        bool
 	skipPrivate bool
+	leave       []string
 }
 
 // dirOf is the mode and owner a directory made at p gets, as info has them.
@@ -472,7 +476,7 @@ func copyTree(ctx context.Context, from system.Tree, src string, to system.Tree,
 			return false, err
 		}
 		inner, child := path.Join(src, path.Base(e.Path)), path.Join(name, path.Base(e.Path))
-		if plan.skipPrivate && agent.IsPrivate(path.Join(plan.to, child)) {
+		if place := path.Join(plan.to, child); plan.skipPrivate && agent.IsPrivate(place) || slices.Contains(plan.leave, place) {
 			continue
 		}
 		if path.Base(inner) == system.RestoreDir {

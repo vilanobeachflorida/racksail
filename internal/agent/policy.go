@@ -18,6 +18,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
 // The agent's policy: what file, unit and package operations may touch. The
@@ -294,10 +295,28 @@ func under(p string, roots []string) bool {
 	return false
 }
 
+// ServersData reports whether p is or is inside the folder a pool keeps the
+// data of a server that runs from a USB stick in, one that was set aside, or
+// a snapshot's copy of either. All of it has a place of its own, such as
+// /var/lib/racksail, with rules of its own, which a path through the pool
+// would get around.
+func ServersData(p string) bool {
+	rest, ok := strings.CutPrefix(p, system.DataDisksDir+"/")
+	if !ok {
+		return false
+	}
+	parts := strings.Split(rest, "/")
+	if len(parts) > 5 && parts[1] == ".snapshots" && parts[2] == "racksail" {
+		// A label's directory has a snapshot of all that lies on the pool.
+		parts = parts[4:]
+	}
+	return len(parts) > 1 && usb.IsData(parts[1])
+}
+
 // reserved reports whether p is, is inside or holds one of the agent's own
-// locations.
+// locations, or is or is inside a folder of the server's own data on a pool.
 func reserved(p string) bool {
-	if p == "/" {
+	if p == "/" || ServersData(p) {
 		return true
 	}
 	for _, r := range agentOnly {

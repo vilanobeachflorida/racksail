@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
 type btrfsFS struct {
@@ -973,6 +974,9 @@ func (s simMounts) Mount(ctx context.Context, mt system.Mount) error {
 		m.mounts = append(m.mounts, system.Mount{Source: from.Source, Target: target, FSType: from.FSType, Options: mountedOptions(mt.Options)})
 		if from.Target != mt.Source || m.folders[mt.Source] {
 			m.folders[target] = true
+		}
+		if folder := path.Join(target, usb.DataFolder); mt.Source == usb.PoolDir && m.files[folder] == nil {
+			m.files[folder] = &node{mode: fs.ModeDir | 0o700, modTime: m.now()}
 		}
 		return nil
 	}

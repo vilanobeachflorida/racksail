@@ -73,10 +73,13 @@ func checkShareID(id string) error {
 
 // checkSharePath holds a path to a share's place on the data disks: clean,
 // at least two levels into a pool, so a whole pool or the disks' directory
-// is never shared.
+// is never shared, and out of what a pool keeps of the server itself.
 func checkSharePath(p string) error {
 	if !dataPath(p) || len(strings.Split(strings.TrimPrefix(p, system.DataDisksDir+"/"), "/")) < 2 {
 		return fmt.Errorf("%q isn't a share's directory on the data disks: %w", p, system.ErrInvalid)
+	}
+	if agent.ServersData(p) {
+		return fmt.Errorf("%s has the server's own data: %w", p, system.ErrInvalid)
 	}
 	return nil
 }

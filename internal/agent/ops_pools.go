@@ -1022,6 +1022,9 @@ var EnsureDataset = Register(Def[DatasetInput, Result]{
 			}
 			return Result{}, err
 		}
+		if err := keepServersDataset(ctx, env, "EnsureDataset", in.Name); err != nil {
+			return Result{}, err
+		}
 		if !slices.ContainsFunc(all, func(d system.ZDataset) bool { return d.Name == in.Name }) {
 			if !strings.Contains(in.Name, "/") {
 				return Result{}, ErrNotFound.New("op", "EnsureDataset", "reason", "no pool called "+pool+" is imported")
@@ -1088,6 +1091,9 @@ var DeleteDataset = Register(Def[DatasetNameInput, Result]{
 		if !slices.ContainsFunc(all, func(d system.ZDataset) bool { return d.Name == in.Name }) {
 			return Unchanged(), nil
 		}
+		if err := keepServersDataset(ctx, env, "DeleteDataset", in.Name); err != nil {
+			return Result{}, err
+		}
 		effect := system.Effect{Type: system.EffectStorage, Action: "destroy-dataset", Target: in.Name, Destructive: true}
 		if env.Check {
 			return Changed(effect), nil
@@ -1140,6 +1146,9 @@ var DatasetSnapshot = Register(Def[DatasetSnapshotInput, Result]{
 			if env.Check && errors.Is(err, system.ErrNotFound) {
 				return Changed(effect), nil
 			}
+			return Result{}, err
+		}
+		if err := keepServersDataset(ctx, env, "DatasetSnapshot", in.Dataset); err != nil {
 			return Result{}, err
 		}
 		exists := slices.ContainsFunc(snaps, func(s system.ZSnapshot) bool { return s.Name == in.Snapshot })

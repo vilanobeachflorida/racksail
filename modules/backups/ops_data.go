@@ -208,6 +208,12 @@ var PlaceData = agent.Register(agent.Def[PlaceDataInput, PlaceDataResult]{
 		if err != nil {
 			return out, err
 		}
+		// A backup of a whole pool from before the server's own data was kept
+		// out of sight there has all of it, which is in use now.
+		leave, err := agent.ServersFolders(ctx, env)
+		if err != nil {
+			return out, err
+		}
 		all := stages{env: env, mounts: mounts, name: path.Base(in.Target)}
 		defer all.close()
 		var effects []system.Effect
@@ -238,7 +244,7 @@ var PlaceData = agent.Register(agent.Def[PlaceDataInput, PlaceDataResult]{
 				again := slices.ContainsFunc(in.Places[i+1:], func(o DataPlace) bool {
 					return underAny(o.From, []string{p.From}) || underAny(p.From, []string{o.From})
 				})
-				if err := place(ctx, st.brought, dest, placing{from: from, to: p.To, replace: in.Replace, owner: p.Owner, move: !again}, nil, &placed); err != nil {
+				if err := place(ctx, st.brought, dest, placing{from: from, to: p.To, replace: in.Replace, owner: p.Owner, move: !again, leave: leave}, nil, &placed); err != nil {
 					return out, err
 				}
 			}

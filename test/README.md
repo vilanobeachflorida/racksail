@@ -142,7 +142,7 @@ With `-usb-image` the harness writes the image to a USB stick, gives the stick a
 7. it starts without its pool, waits, and goes on once the pool's disks are back, and starts with a pool that lacks one disk,
 8. the panel's settings come back from a copy onto a new stick and a new disk.
 
-After every start it checks that no service failed, that the server has its name, and that nothing holds the stick, so that it can be pulled out, and writes down the memory in use and how long the start took. `-stick-size` is the stick's size in GB.
+After every start it checks that no service failed, that the server has its name, that its own data doesn't show in the pool's place, and that nothing holds the stick, so that it can be pulled out, and writes down the memory in use and how long the start took. `-stick-size` is the stick's size in GB.
 
 `make usb` builds a whole Debian system, which takes a few minutes. With `USB_FLAGS="--debian dist/racksail-0.0.0-dev-amd64-usb"` it takes that from an image built before and only packs Racksail anew.
 

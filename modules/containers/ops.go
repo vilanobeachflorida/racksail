@@ -887,7 +887,7 @@ func reservedAgentPath(p string) bool {
 			return true
 		}
 	}
-	return false
+	return agent.ServersData(p)
 }
 
 // EnsureContainerInput is a container as it should be.

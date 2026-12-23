@@ -128,10 +128,18 @@ func TestMoveServerData(t *testing.T) {
 	if res := must(t, EnsurePoolMount, c, in); res.Changed {
 		t.Errorf("shown already, and still changed %+v", res.Effects)
 	}
+	hidden := func(when string) {
+		t.Helper()
+		if mt, ok := mountAt(t, m, "/mnt/racksail/tank/.racksail"); !ok || mt.FSType != "tmpfs" || !slices.Contains(mt.Options, "ro") || !slices.Contains(mt.Options, "mode=0700") {
+			t.Errorf("%s, the server's own data shows in the pool's place: %+v", when, mt)
+		}
+	}
+	hidden("once the pool is shown")
 
 	// Read-only holds for that place, and the server's data stays writable.
 	in.ReadOnly = true
 	must(t, EnsurePoolMount, c, in)
+	hidden("with the pool read-only")
 	if err := files.WriteFile(t.Context(), "/mnt/racksail/tank/x", nil, 0o644, system.Owner{}); err == nil {
 		t.Error("wrote to the pool's read-only place")
 	}
@@ -165,6 +173,99 @@ func TestMoveServerData(t *testing.T) {
 		if err := call(); err == nil {
 			t.Errorf("the data pool was %s", name)
 		}
+	}
+}
+
+// The pool with the server's own data shows without it, or not at all.
+func TestTheServersDataIsHidden(t *testing.T) {
+	m, c := newStick(t)
+	in := makePool(t, c)
+	must(t, MoveServerData, c, moveTo("tank"))
+	in.Source = system.DiskByUUIDDir + "/" + state(t, m).Pool.UUID
+	place, folder := "/mnt/racksail/tank", "/mnt/racksail/tank/"+usb.DataFolder
+	m.FailNext("mounts.mount", folder, errors.New("no memory"))
+	if _, err := EnsurePoolMount.Call(t.Context(), c, in, CallOptions{}); err == nil || !strings.Contains(err.Error(), "no memory") {
+		t.Errorf("the folder couldn't be hidden, and the pool is shown: %v", err)
+	}
+	if mt, ok := mountAt(t, m, place); ok {
+		t.Errorf("the pool is shown with the server's data: %+v", mt)
+	}
+	must(t, EnsurePoolMount, c, in)
+
+	// A server that was updated while it ran shows it until it is asked to.
+	if err := m.Backend().Mounts.Unmount(t.Context(), folder); err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range []bool{true, false} {
+		if res, err := EnsurePoolMount.Call(t.Context(), c, in, CallOptions{Check: check}); err != nil || !res.Changed {
+			t.Errorf("hiding it later (check %v) = %+v, %v", check, res, err)
+		}
+		if _, ok := mountAt(t, m, folder); ok == check {
+			t.Errorf("after hiding it (check %v) it is hidden: %v", check, ok)
+		}
+	}
+	if res := must(t, EnsurePoolMount, c, in); res.Changed {
+		t.Errorf("hidden already, and still changed %+v", res.Effects)
+	}
+	// Nothing goes into the pool's place when hiding it fails there, but
+	// what is there stays.
+	if err := m.Backend().Mounts.Unmount(t.Context(), folder); err != nil {
+		t.Fatal(err)
+	}
+	m.FailNext("mounts.mount", folder, errors.New("no memory"))
+	if _, err := EnsurePoolMount.Call(t.Context(), c, in, CallOptions{}); err == nil {
+		t.Error("the folder couldn't be hidden, and nobody said so")
+	}
+	if _, ok := mountAt(t, m, place); !ok {
+		t.Error("the pool went away from those who use it")
+	}
+}
+
+// Whatever the panel asks for, the agent keeps out of the folder: its files
+// have a place of their own, where they are guarded.
+func TestServersData(t *testing.T) {
+	for p, want := range map[string]bool{
+		"/mnt/racksail/tank/.racksail":                                                   true,
+		"/mnt/racksail/tank/.racksail/var-lib/racksail/secrets":                          true,
+		"/mnt/racksail/tank.d1/.racksail/opt":                                            true,
+		"/mnt/racksail/tank/.racksail-20261223-051500/var-lib":                           true,
+		"/mnt/racksail/tank/.snapshots/racksail/chg_01/tank-0a1b2c3d/.racksail":          true,
+		"/mnt/racksail/tank/.snapshots/racksail/chg_01/tank-0a1b2c3d/.racksail/accounts": true,
+		"/mnt/racksail/tank":                            false,
+		"/mnt/racksail/tank/media/.racksail":            false,
+		"/mnt/racksail/tank/.racksail-restore/x":        false,
+		"/mnt/racksail/tank/.racksails":                 false,
+		"/mnt/racksail/tank/.snapshots/racksail/chg_01": false,
+		"/mnt/racksail/tank/.snapshots/racksail/chg_01/tank-0a1b2c3d/media/.racksail/note": false,
+		"/mnt/racksail/.racksail": false,
+		"/mnt/racksail":           false,
+		"/srv/racksail/.racksail": false,
+		"/var/lib/racksail":       false,
+	} {
+		if got := ServersData(p); got != want {
+			t.Errorf("ServersData(%s) = %v", p, got)
+		}
+	}
+	own := "/mnt/racksail/tank/" + usb.DataFolder
+	for name, in := range map[string]Input{
+		"reading a secret":      ReadFileInput{Path: own + "/var-lib-racksail/secrets/one"},
+		"writing a program":     WriteFileInput{Path: own + "/opt/racksail/bin/racksail", Mode: 0o755},
+		"a folder in it":        EnsureDirInput{Path: own + "/home/sam", Mode: 0o755},
+		"the folder itself":     EnsureDirInput{Path: own, Mode: 0o755},
+		"removing it":           RemovePathInput{Path: own, Recursive: true},
+		"removing one aside":    RemovePathInput{Path: own + "-20261223-051500", Recursive: true},
+		"packing it":            CreateArchiveInput{Root: own, Source: ".", Dest: "all.tar", Format: system.FormatTar, Mode: 0o600},
+		"unpacking over it":     ExtractArchiveInput{Root: own, Archive: "all.tar", Dest: ".", Format: system.FormatTar, Merge: true},
+		"a link into it":        EnsureSymlinkInput{Path: own + "/home/sam", Target: "/etc"},
+		"listing what it has":   PathInput{Path: own},
+		"a volume in its place": VolumeInput{Path: own, Mode: 0o755},
+	} {
+		if err := in.Validate(); err == nil {
+			t.Errorf("%s was accepted: %+v", name, in)
+		}
+	}
+	if CheckReadPrivate(own) == nil || CheckWritePrivate(own+"/var-lib") == nil {
+		t.Error("a backup or a restore may reach it by its name")
 	}
 }
 
@@ -400,6 +501,58 @@ func TestDataPoolOnZFS(t *testing.T) {
 	}
 	if _, err := ExportZpool.Call(t.Context(), c, ZpoolNameInput{Name: "tank"}, CallOptions{}); !errors.Is(err, ErrConflict) {
 		t.Errorf("exported the pool with the server's data: %v", err)
+	}
+	// A volume called as the dataset with a server's data is one like any
+	// other where there is no such dataset.
+	quota := map[string]string{"quota": "1073741824"}
+	must(t, EnsureDataset, c, DatasetInput{Name: "tank/racksail"})
+	must(t, EnsureDataset, c, DatasetInput{Name: "tank/racksail", Properties: quota})
+	must(t, DatasetSnapshot, c, DatasetSnapshotInput{Dataset: "tank/racksail", Snapshot: "now", Action: "take"})
+	if res := must(t, DeleteDataset, c, DatasetNameInput{Name: "tank/racksail"}); !res.Changed {
+		t.Error("the volume wasn't deleted")
+	}
+	// Nothing touches one that has a server's data, in use or set aside, which
+	// no mount shows.
+	zpools := m.Backend().ZFS
+	for _, name := range []string{"tank/racksail", "tank/racksail-20261223-051500"} {
+		if err := zpools.CreateDataset(t.Context(), name, map[string]string{"mountpoint": "legacy"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := zpools.Snapshot(t.Context(), name, "before"); err != nil {
+			t.Fatal(err)
+		}
+		for what, call := range map[string]func(CallOptions) error{
+			"shown": func(o CallOptions) error {
+				_, err := EnsureDataset.Call(t.Context(), c, DatasetInput{Name: name, Properties: map[string]string{"mountpoint": "/mnt/racksail/tank/all"}}, o)
+				return err
+			},
+			"given another below it": func(o CallOptions) error {
+				_, err := EnsureDataset.Call(t.Context(), c, DatasetInput{Name: name + "/more"}, o)
+				return err
+			},
+			"destroyed": func(o CallOptions) error {
+				_, err := DeleteDataset.Call(t.Context(), c, DatasetNameInput{Name: name}, o)
+				return err
+			},
+			"rolled back": func(o CallOptions) error {
+				_, err := DatasetSnapshot.Call(t.Context(), c, DatasetSnapshotInput{Dataset: name, Snapshot: "before", Action: "rollback"}, o)
+				return err
+			},
+		} {
+			for _, check := range []bool{true, false} {
+				if err := call(CallOptions{Check: check}); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "own data") {
+					t.Errorf("%s was %s (check %v): %v", name, what, check, err)
+				}
+			}
+		}
+	}
+	for _, name := range []string{"tank/media", "tank/media/racksail", "tank/racksail-media"} {
+		must(t, EnsureDataset, c, DatasetInput{Name: name})
+		must(t, DatasetSnapshot, c, DatasetSnapshotInput{Dataset: name, Snapshot: "now", Action: "take"})
+	}
+	must(t, DeleteDataset, c, DatasetNameInput{Name: "tank/racksail-media"})
+	if _, ok := mountAt(t, m, "/mnt/racksail/tank/"+usb.DataFolder); ok {
+		t.Error("a ZFS pool has a folder hidden, though the server's data isn't in one")
 	}
 	// The next image gets a module for its own kernel before it starts.
 	if err := m.PutImage(t.Context(), "1.1.0+20261222"); err != nil {

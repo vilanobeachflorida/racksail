@@ -1008,10 +1008,14 @@ func (z simZFS) Create(ctx context.Context, spec system.ZPoolCreate) error {
 }
 
 // datasetMountpoint is where a dataset is mounted: its own mountpoint, or
-// its parent's with its name below it.
+// its parent's with its name below it. It is empty when ZFS mounts it
+// nowhere, as one whose mountpoint is legacy.
 func (p *zpool) datasetMountpoint(name string) string {
 	ds := p.Datasets[name]
 	if ds != nil && ds.Props["mountpoint"] != "" {
+		if !path.IsAbs(ds.Props["mountpoint"]) {
+			return ""
+		}
 		return ds.Props["mountpoint"]
 	}
 	parent := path.Dir(name)

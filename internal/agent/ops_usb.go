@@ -46,6 +46,40 @@ func keepDataPool(ctx context.Context, env *Env, op string, is func(usb.Pool) bo
 	return ErrConflict.New("op", op, "reason", "the server keeps its own data on the pool "+p.Name+"; give that another pool first")
 }
 
+// ServersFolders are where the folder with the server's own data would show:
+// in the place of the disk or pool it is on, and in that of a pool which has
+// that disk beside others. Nothing of it shows there, but snapshots of the
+// pool have it, and so may backups. There are none when the data isn't in a
+// folder of a pool, as on a server with a system disk.
+func ServersFolders(ctx context.Context, env *Env) ([]string, error) {
+	p, err := dataPool(ctx, env.System)
+	if err != nil || p == nil || p.Type == usb.PoolZFS {
+		return nil, err
+	}
+	in := func(name string) string { return path.Join(system.DataDisksDir, name, usb.DataFolder) }
+	return slices.Compact([]string{in(p.Name), in(p.MountName())}), nil
+}
+
+// keepServersDataset refuses an operation on a dataset with a server's own
+// data, in use or set aside, and on what is below it. A volume of that name
+// is mounted in its pool's place, and such a dataset isn't.
+func keepServersDataset(ctx context.Context, env *Env, op, dataset string) error {
+	pool, rest, _ := strings.Cut(dataset, "/")
+	name, _, _ := strings.Cut(rest, "/")
+	if !usb.IsDataset(name) {
+		return nil
+	}
+	all, err := env.System.ZFS.Datasets(ctx, pool)
+	if err != nil {
+		return err
+	}
+	own := pool + "/" + name
+	if !slices.ContainsFunc(all, func(d system.ZDataset) bool { return d.Name == own && d.Mountpoint == "" }) {
+		return nil
+	}
+	return ErrConflict.New("op", op, "reason", "the dataset "+own+" has the own data of a server that runs from a USB stick; use another name")
+}
+
 // isDataPool reports whether a device holds the file system with the
 // server's own data.
 func isDataPool(ctx context.Context, sys *system.Backend, p usb.Pool, device string) (bool, error) {
@@ -173,7 +207,9 @@ func shown(ctx context.Context, env *Env, p usb.Pool, effects []system.Effect) (
 }
 
 // bindDataPool mounts what is at from a second time at where, read-only or
-// not, or switches what is mounted there.
+// not, or switches what is mounted there. Nothing of the folder with the
+// server's own data shows there: an app that has the whole pool, a share or
+// a backup of it would get at everything the server keeps.
 func bindDataPool(ctx context.Context, env *Env, from, where string, readOnly bool) ([]system.Effect, error) {
 	mounts, err := env.System.Mounts.List(ctx)
 	if err != nil {
@@ -194,23 +230,44 @@ func bindDataPool(ctx context.Context, env *Env, from, where string, readOnly bo
 	if readOnly {
 		options[4] = "ro"
 	}
-	if now, ok := find(where); ok {
+	now, shown := find(where)
+	if shown {
 		if now.Source != source.Source {
 			return nil, ErrConflict.New("op", "EnsurePoolMount", "reason", where+" is mounted from "+now.Source)
 		}
-		if slices.Contains(now.Options, "ro") == readOnly {
-			return nil, nil
-		}
 		options = append([]string{"remount"}, options...)
 	}
-	effect := system.Effect{Type: system.EffectStorage, Action: "mount", Target: where}
+	as := shown && slices.Contains(now.Options, "ro") == readOnly
+	cover := system.Mount{
+		Source: "racksail-data", Target: path.Join(where, usb.DataFolder), FSType: "tmpfs",
+		Options: []string{"ro", "size=4k", "mode=0700", "nosuid", "nodev", "noexec"},
+	}
+	_, covered := find(cover.Target)
+	if as && covered {
+		return nil, nil
+	}
+	effects := []system.Effect{{Type: system.EffectStorage, Action: "mount", Target: where}}
 	if env.Check {
-		return []system.Effect{effect}, nil
+		return effects, nil
 	}
-	if err := mkdirAll(ctx, env.System.Files, where); err != nil {
-		return nil, err
+	if !as {
+		if err := mkdirAll(ctx, env.System.Files, where); err != nil {
+			return nil, err
+		}
+		if err := env.System.Mounts.Mount(ctx, system.Mount{Source: from, Target: where, FSType: "none", Options: options}); err != nil {
+			return nil, err
+		}
 	}
-	return []system.Effect{effect}, env.System.Mounts.Mount(ctx, system.Mount{Source: from, Target: where, FSType: "none", Options: options})
+	if !covered {
+		if err := env.System.Mounts.Mount(ctx, cover); err != nil {
+			err = fmt.Errorf("covering the server's own data on the pool: %w", err)
+			if !shown {
+				err = errors.Join(err, env.System.Mounts.Unmount(context.WithoutCancel(ctx), where))
+			}
+			return nil, err
+		}
+	}
+	return effects, nil
 }
 
 // describePool reads off the machine what it takes to bring up the pool

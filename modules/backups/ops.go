@@ -584,8 +584,13 @@ var Backup = agent.Register(agent.Def[BackupInput, BackupResult]{
 		}
 		args := []string{"backup", "--quiet", "--host=" + in.Host, "--exclude-caches", "--exclude-if-present=" + repoMarker + ":" + repoMarkerHeader, "--read-concurrency=2"}
 		// The backups' own directories are never backed up, whatever the
-		// paths given hold, nor is what a restore has yet to put in place.
-		for _, own := range []string{LocalRepositories, ReplicasDir, in.Repo.LocalDir(), system.RestoreDir} {
+		// paths given hold, nor is what a restore has yet to put in place,
+		// nor the server's own data where a pool has it.
+		servers, err := agent.ServersFolders(ctx, env)
+		if err != nil {
+			return BackupResult{}, err
+		}
+		for _, own := range append(servers, LocalRepositories, ReplicasDir, in.Repo.LocalDir(), system.RestoreDir) {
 			if own != "" {
 				args = append(args, "--exclude="+patternOf(own))
 			}

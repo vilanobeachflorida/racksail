@@ -60,6 +60,19 @@ func TestServerAppsMountNoAccountsData(t *testing.T) {
 			t.Errorf("the server's engine was let mount %s", src)
 		}
 	}
+	// So is the folder a pool keeps the server's own data in, though not the
+	// pool, which shows it empty.
+	for src, want := range map[string]bool{
+		"/mnt/racksail/tank/.racksail": false, "/mnt/racksail/tank/.racksail/var-lib/racksail": false, "/mnt/racksail/tank/.racksail-20261223-051500": false,
+		"/mnt/racksail/tank": true, "/mnt/racksail/tank/media/.racksail": true,
+	} {
+		if err := mounting(docker, "peek", src).Validate(); (err == nil) != want {
+			t.Errorf("the server's engine mounting %s: %v", src, err)
+		}
+		if err := (MoveDataInput{From: src, To: "/mnt/racksail/tank/apps/notes"}).Validate(); (err == nil) != want {
+			t.Errorf("moving %s into an app's volume: %v", src, err)
+		}
+	}
 	if err := mounting(system.EngineRef{Runtime: system.RuntimePodman, User: acct.Spec.Slug}, "notes", path.Join(home, "public")).Validate(); err != nil {
 		t.Errorf("the account's engine mounting its own directory: %v", err)
 	}

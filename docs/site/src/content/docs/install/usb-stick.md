@@ -69,6 +69,8 @@ Coming from Unraid, you can keep its disks where they are, its cache pool includ
 | The pool, in the folder `.racksail` | Everything else the server keeps: `/var/lib`, `/var/log`, `/srv`, `/home`, `/root`, `/opt` and a few more, and the copies of installed packages |
 | Memory | The running system, and what is written anywhere else |
 
+Apps, shares and backups use the pool like any other, without the server's own folder: `.racksail` is empty in `/mnt/racksail/<pool>`, even for an app that has the whole pool. Back the server's own data up with the [backups module](../../modules/backups/), which knows where each part of it is.
+
 The stick is an ordinary FAT32 disk named `RACKSAILUSB`, which any computer can read. That makes it easy to back up, and it means that whoever has the stick can read the server's keys and the hash of the administrator's password. Keep it as safe as the server itself. The panel's passwords and keys aren't on it, except in the encrypted copy.
 
 Racksail writes every service's configuration again at each start. So a file you change by hand under `/etc`, or a package you install with apt yourself, is gone after a restart, unless it's one of those the stick keeps. Set things up in the panel, where they last.
