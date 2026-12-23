@@ -3,7 +3,7 @@ kind: app
 id: ntfy
 name: ntfy
 # renovate: datasource=docker depName=binwiederhier/ntfy extractVersion=^v(?<version>.+)$
-version: "2.38.4"
+version: "2.39.0"
 summary: Sends notifications to your phone or desktop from any script or app, with a plain web request.
 description: >-
   ntfy turns a web request into a notification on your phone: a script, a backup job or an app sends a line
@@ -61,8 +61,8 @@ resources:
       name: ntfy
       description: ntfy notifications
       # renovate: datasource=docker depName=binwiederhier/ntfy
-      image: binwiederhier/ntfy:v2.38.4
-      digest: sha256:921f9adcb8687d2e72904519b572f7dafdcba51fc37984d0df5466c88ec15559
+      image: binwiederhier/ntfy:v2.39.0
+      digest: sha256:0d9454429e6ae94723076da75068319e9ad6a9a0d1a4cf73004ba9f21a48e16d
       updates: {policy: manual}
       # Nobody can sign in to a new ntfy until someone adds a user in its
       # console, so before its first start it gets the administrator chosen
