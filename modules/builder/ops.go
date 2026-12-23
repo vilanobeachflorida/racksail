@@ -873,13 +873,6 @@ func runBuild(ctx context.Context, env *agent.Env, in BuildInput) (BuildOutput, 
 	_, err = env.System.Exec.Run(ctx, cmd)
 	seconds := int64(time.Since(start).Seconds())
 	if err != nil {
-		if ctx.Err() != nil {
-			// The panel stopped waiting, as when the build's job is canceled:
-			// the unit stops with it rather than build on unwatched.
-			stop, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
-			_ = env.System.Units.Stop(stop, unit)
-			cancel()
-		}
 		cache.RemoveAll(context.WithoutCancel(ctx), work)
 		return BuildOutput{Seconds: seconds}, ErrBuildFailed.Wrap(err, "what", runtimeTitles[p.Recipe.Runtime]+" "+p.Recipe.Version, "reason", buildFailure(err))
 	}

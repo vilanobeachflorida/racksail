@@ -117,6 +117,44 @@ func transientProgram(cmd system.Command) (Program, bool) {
 	return systemdRun, true
 }
 
+// waitFor runs a program. The unit that systemd-run --wait waits for is there
+// for as long as it runs, and stays when systemd-run is ended before it, until
+// it is stopped.
+func (m *Machine) waitFor(ctx context.Context, cmd system.Command, p Program) (system.Output, error) {
+	if cmd.Path != systemdRunPath {
+		return p(ctx, m, cmd)
+	}
+	u, err := ParseSystemdRun(cmd.Args)
+	if err != nil || !u.Wait {
+		return p(ctx, m, cmd)
+	}
+	m.mu.Lock()
+	_, there := m.transient[u.Unit]
+	if !there {
+		m.transient[u.Unit] = u
+	}
+	m.mu.Unlock()
+	if there {
+		return exitWith(1, "Failed to start transient service unit: Unit %s was already loaded or has a fragment file.", u.Unit)
+	}
+	out, err := p(ctx, m, cmd)
+	if ctx.Err() == nil {
+		m.mu.Lock()
+		delete(m.transient, u.Unit)
+		m.mu.Unlock()
+	}
+	return out, err
+}
+
+// state is the unit's while it runs.
+func (u TransientUnit) state() system.UnitState {
+	st := system.UnitState{Name: u.Unit, Description: u.Description, LoadState: "loaded", ActiveState: "active", SubState: "running", Slice: u.Slice}
+	if st.Slice == "" {
+		st.Slice = "system.slice"
+	}
+	return st
+}
+
 // ParseSystemdRun reads systemd-run's arguments: its options, then the
 // command after them or after --.
 func ParseSystemdRun(args []string) (TransientUnit, error) {

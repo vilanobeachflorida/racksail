@@ -54,6 +54,10 @@ func (m *Machine) hasProgram(program string) bool {
 }
 
 func (e simExec) Run(ctx context.Context, cmd system.Command) (system.Output, error) {
+	return system.RunWaiting(ctx, simUnits(e), cmd, e.run)
+}
+
+func (e simExec) run(ctx context.Context, cmd system.Command) (system.Output, error) {
 	if err := cmd.Validate(); err != nil {
 		return system.Output{}, err
 	}
@@ -98,7 +102,7 @@ func (e simExec) Run(ctx context.Context, cmd system.Command) (system.Output, er
 	}
 	ctx, cancel := context.WithTimeout(ctx, cmd.EffectiveTimeout())
 	defer cancel()
-	out, err := p(ctx, m, cmd)
+	out, err := m.waitFor(ctx, cmd, p)
 	if err != nil {
 		return out, err
 	}

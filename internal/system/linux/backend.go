@@ -18,6 +18,18 @@ type Runner interface {
 	Stream(ctx context.Context, cmd system.Command, stdin io.Reader, stdout io.Writer) error
 }
 
+// waitingRunner is a runner that leaves no unit behind that a command it
+// runs waits for.
+type waitingRunner struct {
+	Runner
+	units system.Units
+}
+
+// Run implements system.Exec.
+func (r waitingRunner) Run(ctx context.Context, cmd system.Command) (system.Output, error) {
+	return system.RunWaiting(ctx, r.units, cmd, r.Runner.Run)
+}
+
 // Options are the dependencies of the Linux adapters.
 type Options struct {
 	// Root is where the machine's filesystem is; "/" on a real server.
@@ -81,6 +93,9 @@ func NewWith(opts Options) *system.Backend {
 	h := &host{root: opts.Root, run: opts.Runner, http: opts.HTTP}
 	files := &files{h}
 	unitsAdapter := &units{h: h, systemd: opts.Systemd}
+	if opts.Systemd != nil {
+		h.run = waitingRunner{Runner: opts.Runner, units: unitsAdapter}
+	}
 	probe := newProbe(opts.Resolver)
 	probe.h = h
 	return &system.Backend{
@@ -104,7 +119,7 @@ func NewWith(opts Options) *system.Backend {
 		Certs:     system.NewCertStore(files, system.CertsDir),
 		Journal:   &journal{h},
 		Metrics:   &metrics{h: h, systemd: opts.Systemd},
-		Exec:      opts.Runner,
+		Exec:      h.run,
 		Virt:      newVirt(h),
 		Probe:     probe,
 		// The engines are reached over their own sockets.

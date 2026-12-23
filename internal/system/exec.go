@@ -17,7 +17,8 @@ import (
 type Exec interface {
 	// Run starts the program and waits for it. A non-zero exit status is
 	// returned as an *ExitError together with the output. Without the
-	// program on the server, the error is ErrNotInstalled.
+	// program on the server, the error is ErrNotInstalled. The unit that
+	// systemd-run --wait waits for ends with the program (RunWaiting).
 	Run(ctx context.Context, cmd Command) (Output, error)
 }
 
@@ -51,6 +52,10 @@ type Command struct {
 	User string
 	// Timeout stops the program; zero means DefaultTimeout.
 	Timeout time.Duration
+	// OutputWait is how long something else, such as what the program
+	// started, may keep the program's output open once the program has
+	// ended; no limit when zero.
+	OutputWait time.Duration
 	// MaxOutput caps the bytes kept from stdout and from stderr; zero means
 	// DefaultMaxOutput.
 	MaxOutput int
@@ -118,8 +123,11 @@ func (c Command) Validate() error {
 			return fmt.Errorf("environment entry %q: %w", e, ErrInvalid)
 		}
 	}
-	if c.Timeout < 0 || c.MaxOutput < 0 {
+	if c.Timeout < 0 || c.OutputWait < 0 || c.MaxOutput < 0 {
 		return fmt.Errorf("negative timeout or output limit: %w", ErrInvalid)
+	}
+	if unit, waits := c.waits(); waits && unit == "" {
+		return fmt.Errorf("%s waits for a unit without --unit=, which couldn't be stopped: %w", c.Path, ErrInvalid)
 	}
 	if c.StdinFile != "" && (!path.IsAbs(c.StdinFile) || path.Clean(c.StdinFile) != c.StdinFile || len(c.Stdin) > 0) {
 		return fmt.Errorf("standard input file %q must be absolute and come alone: %w", c.StdinFile, ErrInvalid)

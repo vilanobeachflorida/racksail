@@ -81,6 +81,9 @@ func hasInstallSection(content []byte) bool {
 }
 
 func (m *Machine) unitState(name string) system.UnitState {
+	if u, ok := m.transient[name]; ok {
+		return u.state()
+	}
 	st := system.UnitState{Name: name, LoadState: "not-found", ActiveState: "inactive", SubState: "dead"}
 	if !m.unitExists(name) {
 		return st
@@ -529,6 +532,10 @@ func (u simUnits) Stop(ctx context.Context, name string) error {
 	if err := m.record("units", "stop", name); err != nil {
 		return err
 	}
+	if _, ok := m.transient[name]; ok {
+		delete(m.transient, name)
+		return nil
+	}
 	if !m.unitExists(name) {
 		return notFound("unit " + name)
 	}
@@ -652,6 +659,9 @@ func (u simUnits) List(ctx context.Context, patterns ...string) ([]system.UnitSt
 		names[n] = true
 	}
 	for n := range m.units {
+		names[n] = true
+	}
+	for n := range m.transient {
 		names[n] = true
 	}
 	for p, n := range m.files {

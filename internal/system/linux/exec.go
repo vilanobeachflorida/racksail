@@ -74,6 +74,7 @@ func (r *OSRunner) Run(ctx context.Context, c system.Command) (system.Output, er
 	if c.Stdout != nil {
 		cmd.Stdout = system.Paced(ctx, c.Stdout, c.StdoutRate)
 	}
+	cmd.WaitDelay = c.OutputWait
 	err = cmd.Run()
 	out := system.Output{Stdout: stdout.buf.Bytes(), Stderr: stderr.buf.Bytes()}
 	var exitErr *exec.ExitError

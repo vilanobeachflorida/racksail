@@ -728,6 +728,7 @@ func (m *Machine) rebootLocked() {
 	for name := range m.units {
 		m.stopUnit(name)
 	}
+	clear(m.transient)
 	// Encrypted volumes stay closed until someone opens them again.
 	for name := range m.crypts {
 		m.mounts = slices.DeleteFunc(m.mounts, func(mt system.Mount) bool { return mt.Source == m.crypts[name].Volume.Path })

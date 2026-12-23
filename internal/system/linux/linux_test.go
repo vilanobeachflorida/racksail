@@ -1630,6 +1630,13 @@ func TestOSRunner(t *testing.T) {
 	if !errors.As(err, &exitErr) || exitErr.Signal != syscall.SIGKILL {
 		t.Errorf("the timeout should kill the program: %v", err)
 	}
+	// What a program leaves behind may have its output for ever.
+	left := system.Command{Path: "/bin/sh", Args: []string{"-c", "sleep 60 & echo started; exit 3"}, OutputWait: 50 * time.Millisecond}
+	began := time.Now()
+	out, err = r.Run(ctx, left)
+	if !errors.As(err, &exitErr) || exitErr.ExitCode != 3 || string(out.Stdout) != "started\n" || time.Since(began) > 30*time.Second {
+		t.Errorf("a program that left another behind = %q, %v after %v", out.Stdout, err, time.Since(began))
+	}
 	if _, err := r.Run(ctx, system.Command{Path: "/bin/echo", User: "nobody"}); !errors.Is(err, system.ErrInvalid) {
 		t.Errorf("running as a user without a lookup: %v", err)
 	}
@@ -1883,5 +1890,25 @@ func TestContainersParsing(t *testing.T) {
 		c.Volume.ByID != "/dev/disk/by-id/dm-name-racksail-array-disk1" || c.Volume.FSType != "xfs" || c.Volume.Name != "dm-0" ||
 		len(c.Volume.MountPoints) != 1 {
 		t.Errorf("container = %+v", c)
+	}
+}
+
+// A command that is given up while it waits for a unit takes the unit with
+// it, and one that ends by itself leaves systemd alone.
+func TestUnitsWaitedForAreStopped(t *testing.T) {
+	const unit = "racksail-backup-check-usb-1a2b3c4d.service"
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	b, _, sd, _ := newTestBackend(t, func(system.Command) (system.Output, error) {
+		cancel()
+		return system.Output{}, &system.ExitError{Program: "/usr/bin/systemd-run", ExitCode: -1, Signal: syscall.SIGKILL}
+	})
+	wait := system.Command{Path: "/usr/bin/systemd-run", Args: []string{"--wait", "--pipe", "--unit=" + strings.TrimSuffix(unit, ".service"), "--", "/bin/true"}}
+	if _, err := b.Exec.Run(ctx, wait); err == nil || len(sd.ops) > 0 {
+		t.Errorf("without the unit there: %v, %q", err, sd.ops)
+	}
+	sd.props[unit] = map[string]any{"LoadState": "loaded", "ActiveState": "active", "SubState": "running"}
+	if _, err := b.Exec.Run(ctx, wait); err == nil || !slices.Equal(sd.ops, []string{"stop " + unit}) {
+		t.Errorf("with the unit there: %v, %q", err, sd.ops)
 	}
 }

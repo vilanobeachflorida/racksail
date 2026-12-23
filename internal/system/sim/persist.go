@@ -408,7 +408,7 @@ func load(data []byte, opts Options) (*Machine, error) {
 	}
 	m := &Machine{
 		clock: opts.Clock, realistic: opts.Realistic, facts: s.Facts,
-		files: map[string]*node{}, users: s.Users, groups: s.Groups, units: map[string]*unitRuntime{},
+		files: map[string]*node{}, users: s.Users, groups: s.Groups, units: map[string]*unitRuntime{}, transient: map[string]TransientUnit{},
 		enabled: orEmpty(s.Enabled), builtin: orEmpty(s.Builtin), reloads: s.Reloads,
 		packages: s.Packages, offers: s.Offers, offerOrigins: s.OfferOrigins, sources: s.Sources, archives: s.Archives,
 		subvols: s.Subvols, quotas: s.Quotas, nextSub: s.NextSub, btrfsFS: map[string]*btrfsFS{},

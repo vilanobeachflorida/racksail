@@ -88,7 +88,7 @@ func TestTransientUnits(t *testing.T) {
 	if _, err := run("--wait", "--unit=other", "/usr/bin/nothing-here"); !errors.As(err, &exit) {
 		t.Errorf("a command nobody simulates: %v", err)
 	}
-	if _, err := run("--wait"); !errors.As(err, &exit) {
+	if _, err := run("--wait", "--unit=empty"); !errors.As(err, &exit) {
 		t.Errorf("no command: %v", err)
 	}
 }
@@ -174,5 +174,52 @@ func TestTransientUnitsOutliveAnotherSystemdRun(t *testing.T) {
 	}
 	if got := run("--wait", "--unit=racksail-deploy-1.service", "--", "/bin/true"); got != "replaced\n" {
 		t.Errorf("another unit ran %q", got)
+	}
+}
+
+// A unit that a systemd-run waits for is there while it runs. It outlives one
+// that is ended before it, as the real one does, and is stopped then.
+func TestTransientUnitsThatAreGivenUp(t *testing.T) {
+	m, b := newMachine(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var during []system.UnitState
+	RegisterTransient("racksail-long-", func(ctx context.Context, m *Machine, u TransientUnit) (system.Output, error) {
+		var err error
+		if during, err = m.Backend().Units.List(ctx, "racksail-long-*"); err != nil {
+			t.Error(err)
+		}
+		// The name is taken until it ends.
+		if _, err := b.Exec.Run(ctx, system.Command{Path: "/usr/bin/systemd-run", Args: []string{"--wait", "--unit=" + u.Unit, "/usr/bin/true"}}); err == nil || !strings.Contains(err.Error(), "already loaded") {
+			t.Errorf("a second unit of the same name: %v", err)
+		}
+		if u.Property("Nice") == "" {
+			return system.Output{}, nil
+		}
+		cancel()
+		<-ctx.Done()
+		return system.Output{}, ctx.Err()
+	})
+	defer RegisterTransient("racksail-long-", nil)
+	stopped := func() bool {
+		return slices.ContainsFunc(m.Calls(), func(c Call) bool {
+			return c.Area == "units" && c.Op == "stop" && c.Target == "racksail-long-1.service"
+		})
+	}
+	run := func(args ...string) error {
+		_, err := b.Exec.Run(ctx, system.Command{Path: "/usr/bin/systemd-run", Args: append(append([]string{"--wait", "--unit=racksail-long-1", "--slice=racksail-backups.slice"}, args...), "/usr/bin/true")})
+		return err
+	}
+	if err := run(); err != nil || stopped() {
+		t.Errorf("a unit that ended: %v, stopped %v", err, stopped())
+	}
+	if len(during) != 1 || !during[0].Active() || during[0].Slice != "racksail-backups.slice" {
+		t.Errorf("while it ran: %+v", during)
+	}
+	if err := run("--property=Nice=19"); !errors.Is(err, context.Canceled) || !stopped() {
+		t.Errorf("a unit that was given up: %v, stopped %v", err, stopped())
+	}
+	if left, err := b.Units.List(context.Background(), "racksail-long-*"); err != nil || len(left) > 0 {
+		t.Errorf("left: %+v, %v", left, err)
 	}
 }
