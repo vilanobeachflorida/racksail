@@ -116,12 +116,26 @@ func TestUSBFlags(t *testing.T) {
 	if c, err := parseFlags([]string{"-usb-image", "a.img.xz", "-usb-pool", "zfs", "-memory", "2048"}); err != nil || c.compilesInMemory() {
 		t.Errorf("%+v (%v)", c, err)
 	}
+	// An earlier release's server has disks of its own beside the one with
+	// its data.
+	if c, err := parseFlags([]string{"-usb-image", "a.img.xz", "-usb-older", "-usb-update", "b", "-usb-media"}); err != nil || c.Disks != 4 || c.MemoryMB != 6144 || !c.USBMedia {
+		t.Errorf("%+v (%v)", c, err)
+	}
+	if c, err := parseFlags([]string{"-usb-image", "a.img.xz", "-usb-older", "-usb-release", "dist", "-memory", "8192"}); err != nil || c.Disks != 4 || c.MemoryMB != 8192 {
+		t.Errorf("%+v (%v)", c, err)
+	}
 	for _, args := range [][]string{
 		{"-usb-image", "a.img.xz", "-iso", "a.iso"},
 		{"-usb-image", "a.img.xz", "-deb", "a.deb"},
 		{"-usb-image", "a.img.xz", "-pool"},
 		{"-usb-image", "a.img.xz", "-usb-pool", "ntfs"},
 		{"-iso", "a.iso", "-usb-update", "a"},
+		{"-iso", "a.iso", "-usb-release", "dist"},
+		{"-usb-image", "a.img.xz", "-usb-older"},
+		{"-usb-image", "a.img.xz", "-usb-release", "dist"},
+		{"-usb-image", "a.img.xz", "-usb-older", "-usb-release", "dist", "-usb-update", "b"},
+		{"-usb-image", "a.img.xz", "-usb-older", "-usb-release", "dist", "-usb-media"},
+		{"-usb-image", "a.img.xz", "-usb-update", "b", "-usb-media"},
 	} {
 		if _, err := parseFlags(args); err == nil {
 			t.Errorf("%v should be refused", args)

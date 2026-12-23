@@ -12,8 +12,9 @@ name: End to end
 # error that can mean failing hardware, and the panel has to warn of it
 # until the warning is dismissed. It also runs servers from a USB stick,
 # with each kind of pool for their data, and updates them to another image
-# and back. Upgrades from the previous release are tested before every
-# release, in the release workflow.
+# and back; one of them starts from the newest release's image, with disks
+# that another system left. Upgrades from the previous release are tested
+# before every release, in the release workflow.
 #
 # New versions of the Go modules Racksail is built from are merged without
 # anyone looking at them (.github/renovate.json), so a pull request that
@@ -51,8 +52,9 @@ jobs:
           cache: npm
           cache-dependency-path: ui/package-lock.json
       - run: make cross deb
-      # What servers that run from a USB stick are updated to.
-      - run: make cross VERSION=0.0.1-dev BIN=bin/next PLATFORMS=linux/amd64
+      # What servers that run from a USB stick are updated to. It has to be
+      # newer than any release, which one of them starts from.
+      - run: make cross VERSION=90.0.0-dev BIN=bin/next PLATFORMS=linux/amd64
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-binaries
@@ -217,6 +219,15 @@ jobs:
           - name: firmware image
             variant: -firmware
             flags: -firmware secureboot
+          # What people run now, taken to what main has and back: a home
+          # server that keeps its data on a disk another system left, and
+          # has two more with a parity disk. No file on them may change.
+          # Then a folder of theirs is shared where it is, and a media
+          # server plays what is in it.
+          - name: the newest release, updated, with disks of another system
+            release: true
+            flags: -firmware secureboot -usb-older -usb-media
+            update: true
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -232,10 +243,21 @@ jobs:
           # which has answered 403 and failed the update.
           grep -rlZ packages.microsoft.com /etc/apt/sources.list.d | sudo xargs -0r rm -f || true
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends qemu-utils qemu-system-x86 ovmf dosfstools mtools
+          sudo apt-get install -y -qq --no-install-recommends qemu-utils qemu-system-x86 ovmf dosfstools mtools smbclient
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - if: matrix.release
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Download the newest release's image
+        if: matrix.release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq '.[] | select(.draft | not) | select(any(.assets[]; .name == "racksail-usb-amd64-sources.txt")) | .tag_name' |
+            go run ./packaging/release usb-releases | jq --exit-status --raw-output '.[-1].image')
+          echo "RELEASE_IMAGE=$(test/qemu/release-image.sh "$tag" build/release)" >>"$GITHUB_ENV"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: usb-images
@@ -248,12 +270,12 @@ jobs:
         if: matrix.update
         run: |
           chmod +x bin/next/racksail-linux-amd64
-          iso/in-container.sh --usb --binary bin/next/racksail-linux-amd64 --version 0.0.1-dev \
+          iso/in-container.sh --usb --binary bin/next/racksail-linux-amd64 --version 90.0.0-dev \
             --debian dist/racksail-0.0.0-dev-amd64-usb --out build/next
-          echo "UPDATE=-usb-update build/next/racksail-0.0.1-dev-amd64-usb" >>"$GITHUB_ENV"
+          echo "UPDATE=-usb-update build/next/racksail-90.0.0-dev-amd64-usb" >>"$GITHUB_ENV"
       - name: Run and test
         env:
-          IMAGE: dist/racksail-0.0.0-dev-amd64-usb${{ matrix.variant }}.img.xz
+          IMAGE: ${{ env.RELEASE_IMAGE || format('dist/racksail-0.0.0-dev-amd64-usb{0}.img.xz', matrix.variant) }}
           FLAGS: ${{ matrix.flags }}
         run: |
           # FLAGS and UPDATE hold options and their values, split as words.

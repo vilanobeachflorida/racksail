@@ -677,7 +677,8 @@ func TestWhatProgramsFailAt(t *testing.T) {
 // What a trial runs on its servers is at least something that their shell and
 // Python can read.
 func TestTheScriptsOfTrials(t *testing.T) {
-	scripts := []string{updateScript, clusterScript, replicaScript, serviceScript, discoveryScript, fillScript, holdsScript, emptyScript, loseScript, changeScript, leftScript, subvolumesScript, filmsScript, poolHoldsScript, loseFilmsScript, leftOnPoolScript, tailscaleScript, leaveScript, joinScript, talkScript}
+	scripts := []string{updateScript, clusterScript, replicaScript, serviceScript, discoveryScript, fillScript, holdsScript, emptyScript, loseScript, changeScript, leftScript, subvolumesScript, filmsScript, poolHoldsScript, loseFilmsScript, leftOnPoolScript, tailscaleScript, leaveScript, joinScript, talkScript,
+		theirDisksScript, theirsScript, fmt.Sprintf(trustScript, "a certificate\n"), fmt.Sprintf(execScript, `"ls"`)}
 	titles := map[string]bool{}
 	python := 0
 	for _, script := range scripts {
@@ -705,7 +706,7 @@ func TestTheScriptsOfTrials(t *testing.T) {
 			t.Errorf("%s: %v: %s", what, err, out)
 		}
 	}
-	if python != 3 {
+	if python != 4 {
 		t.Errorf("%d scripts have Python in them", python)
 	}
 }

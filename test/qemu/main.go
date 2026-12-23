@@ -34,6 +34,16 @@
 // -usb-update it is also updated to another image, gets one that doesn't
 // work, and goes back to the first.
 //
+// With -usb-older that image is an earlier release's, and the server gets
+// what people have by the time they update: disks that another system left,
+// its own data on one of them, and two more with a parity disk. It is updated
+// to the image of -usb-update, goes back and is updated again, and the files
+// on the disks have to stay as they were. With -usb-media it then shares a
+// folder of theirs where it is, and a media server plays from the share.
+// With -usb-release in place of -usb-update, a folder with the signed files
+// of a release, the server finds that release on a mirror and installs it by
+// itself, is sent back, installs it again and gets the image for its stick.
+//
 // With -app it tries an item of the catalog instead of running the suites: it
 // adds a catalog that holds the item to the server's panel, makes what the
 // item's install test names, installs the item as -app-from has it, upgrades
@@ -53,6 +63,9 @@
 //	go run ./test/qemu -cloud-image debian-13-genericcloud-amd64.qcow2 -deb dist/racksail_1.3.0_amd64.deb \
 //		-upgrade-from racksail_1.2.4_amd64.deb -version 1.3.0
 //	go run ./test/qemu -usb-image dist/racksail-1.2.3-amd64-usb.img.xz -usb-update dist/racksail-1.3.0-amd64-usb
+//	go run ./test/qemu -usb-image racksail-1.2.4-amd64-usb.img.xz -usb-older -usb-release dist
+//	go run ./test/qemu -usb-image racksail-1.2.4-amd64-usb.img.xz -usb-older -usb-media \
+//		-usb-update dist/racksail-1.3.0-amd64-usb
 //	go run ./test/qemu -cloud-image debian-13-genericcloud-amd64.qcow2 -binary bin/racksail-linux-amd64 \
 //		-app build/updates/new/apps/jellyfin -app-from catalog/apps/jellyfin
 //	go run ./test/qemu -cloud-image debian-13-genericcloud-amd64.qcow2 -binary bin/racksail-linux-amd64 \
@@ -60,7 +73,8 @@
 //		-app build/updates/new/runtimes/restic-trial -app-from build/updates/old/runtimes/restic-trial
 //
 // It needs QEMU, qemu-img, the UEFI firmware (ovmf, qemu-efi-aarch64),
-// dosfstools, mtools and OpenSSH, and runs fastest on Linux with KVM.
+// dosfstools, mtools and OpenSSH, for -usb-media smbclient too, and runs
+// fastest on Linux with KVM.
 package main
 
 import (
@@ -82,6 +96,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/installer"
+	"github.com/vilanobeachflorida/racksail/internal/updates"
 	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
@@ -159,6 +174,17 @@ type Config struct {
 	StickSizeGB int
 	USBPool     string
 
+	// USBOlder says that USBImage is an earlier release's. Its server gets
+	// disks that another system left, whose files have to come through the
+	// update, the way back and the next update as they were. With USBRelease,
+	// the folder with a later release's signed files, the server finds that
+	// one on a mirror and installs it by itself, in place of USBUpdate.
+	// USBMedia has it share a folder of its disks where it is afterwards, and
+	// a media server read it.
+	USBOlder   bool
+	USBRelease string
+	USBMedia   bool
+
 	// Deb is the Debian package the cloud image is set up with, and
 	// UpgradeFrom an earlier release's package installed before it.
 	Deb, UpgradeFrom string
@@ -198,6 +224,9 @@ func parseFlags(args []string) (Config, error) {
 	flags.StringVar(&c.UpgradeFrom, "upgrade-from", "", "an earlier release's Debian package to install first and upgrade to -deb")
 	flags.StringVar(&c.USBImage, "usb-image", "", "image for USB sticks to run the server from, instead of -iso or -cloud-image")
 	flags.StringVar(&c.USBUpdate, "usb-update", "", "folder with the files of another image for USB sticks, to update the server to and to go back from")
+	flags.BoolVar(&c.USBOlder, "usb-older", false, "the -usb-image is an earlier release's: the server gets disks that another system left, and has to keep what is on them when it is updated, goes back and is updated again")
+	flags.StringVar(&c.USBRelease, "usb-release", "", "folder with a later release's signed files, which the server of an earlier release's -usb-image finds on a mirror and installs by itself, instead of -usb-update")
+	flags.BoolVar(&c.USBMedia, "usb-media", false, "with -usb-older, share a folder of the server's disks where it is once it is updated, and have a media server read it; needs smbclient")
 	flags.IntVar(&c.StickSizeGB, "stick-size", 8, "size of the USB stick in GB")
 	flags.StringVar(&c.USBPool, "usb-pool", "btrfs", "the pool a server that runs from a stick keeps its data on: btrfs, mdadm or zfs")
 	flags.StringVar(&c.Answers, "answers", "test/fixtures/answers/install-single.yaml", "answers file for the ISO; the harness puts in its own SSH key and the machine's disks")
@@ -240,8 +269,21 @@ func parseFlags(args []string) (Config, error) {
 		return c, errors.New("-usb-image brings the whole server and makes a pool of its own; it goes with none of -iso, -cloud-image, -binary, -deb, -upgrade-from, -pool, -parity, -site-mail, -backups, -kernel-errors and -app")
 	case c.USBImage != "" && !slices.Contains([]string{"btrfs", "mdadm", "zfs"}, c.USBPool):
 		return c, fmt.Errorf("-usb-pool is btrfs, mdadm or zfs, not %q", c.USBPool)
-	case c.USBUpdate != "" && c.USBImage == "":
-		return c, errors.New("-usb-update needs -usb-image, the image the server runs first")
+	case c.USBImage == "" && (c.USBUpdate != "" || c.USBRelease != "" || c.USBOlder || c.USBMedia):
+		return c, errors.New("-usb-update, -usb-release, -usb-older and -usb-media need -usb-image, the image the server runs first")
+	case c.USBUpdate != "" && c.USBRelease != "":
+		return c, errors.New("-usb-update is an image to update to by hand, and -usb-release a release the server finds itself; give one of them")
+	case c.USBOlder && c.USBUpdate == "" && c.USBRelease == "":
+		return c, errors.New("-usb-older needs -usb-update or -usb-release, which the server is updated to")
+	case c.USBRelease != "" && !c.USBOlder:
+		return c, errors.New("-usb-release goes with -usb-older: only a release looks for later ones")
+	case c.USBMedia && (!c.USBOlder || c.USBUpdate == ""):
+		return c, errors.New("-usb-media goes with -usb-older and -usb-update")
+	case c.USBOlder:
+		// One with the server's data, two with media and one for their
+		// parity. The system is in memory, and so is all that a home server
+		// runs before it has its data.
+		c.Disks, c.MemoryMB = 4, max(c.MemoryMB, 6144)
 	case c.USBImage != "":
 		// A mirror, which can lose a disk, and for ZFS another disk that has
 		// the server's data until then.
@@ -360,6 +402,9 @@ func checkInputs(c Config) error {
 	var errs []error
 	if c.USBUpdate != "" {
 		inputs = append(inputs, struct{ flag, file string }{"-usb-update", filepath.Join(c.USBUpdate, usb.ManifestFile)})
+	}
+	if c.USBRelease != "" {
+		inputs = append(inputs, struct{ flag, file string }{"-usb-release", filepath.Join(c.USBRelease, updates.ManifestFile)})
 	}
 	for _, in := range inputs {
 		if in.file == "" {

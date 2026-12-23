@@ -278,18 +278,8 @@ func prepareApp(ctx context.Context, p *session, on trialServers, catalog *trial
 	if err := p.turnOnAll(ctx, append([]string{"marketplace"}, it.recipe.Requires.Modules...), every); err != nil {
 		return nil, err
 	}
-	if err := catalog.publish(ctx, it); err != nil {
-		return nil, fmt.Errorf("publishing %s: %w", it, err)
-	}
-	var set changeSet
-	if err := p.call(ctx, http.MethodPost, "/core/catalogs", map[string]any{"spec": catalog.spec("Trial")}, &set); err != nil {
-		return nil, fmt.Errorf("adding the catalog: %w", err)
-	}
-	if a.id = set.made("core.catalog"); a.id == "" {
-		return nil, fmt.Errorf("the panel didn't say which catalog it added: %+v", set)
-	}
-	if err := p.applied(ctx, set, every); err != nil {
-		return nil, fmt.Errorf("adding the catalog: %w", err)
+	if err := a.addCatalog(ctx, it); err != nil {
+		return nil, err
 	}
 	if it.forAccount() || it.databaseServer() || len(it.asks()["web.site"]) > 0 {
 		var opened struct{ ChangeSet changeSet }
@@ -322,6 +312,24 @@ func prepareApp(ctx context.Context, p *session, on trialServers, catalog *trial
 		}
 	}
 	return a, nil
+}
+
+// addCatalog adds the harness's catalog to the panel, with an item in it.
+func (a *appServer) addCatalog(ctx context.Context, it *item) error {
+	if err := a.catalog.publish(ctx, it); err != nil {
+		return fmt.Errorf("publishing %s: %w", it, err)
+	}
+	var set changeSet
+	if err := a.call(ctx, http.MethodPost, "/core/catalogs", map[string]any{"spec": a.catalog.spec("Trial")}, &set); err != nil {
+		return fmt.Errorf("adding the catalog: %w", err)
+	}
+	if a.id = set.made("core.catalog"); a.id == "" {
+		return fmt.Errorf("the panel didn't say which catalog it added: %+v", set)
+	}
+	if err := a.applied(ctx, set, a.every); err != nil {
+		return fmt.Errorf("adding the catalog: %w", err)
+	}
+	return nil
 }
 
 // provide makes the resource of a kind that an item's install test names by
@@ -531,17 +539,33 @@ func (c container) trouble() string {
 	return ""
 }
 
+// askEngine asks Docker Engine for something at its socket, in Python: a
+// server has no docker command, and one that Racksail set up no curl.
+const askEngine = `import http.client, json, socket, sys
+
+def ask(method, path, body=None):
+    engine = http.client.HTTPConnection("localhost")
+    engine.sock = socket.socket(socket.AF_UNIX)
+    engine.sock.connect(sys.argv[1])
+    engine.request(method, path, body and json.dumps(body), {"Content-Type": "application/json"} if body else {})
+    answer = engine.getresponse()
+    return answer.status, answer.read().decode(errors="replace")
+`
+
 // containersScript prints the server's containers as Docker Engine describes
-// them, one a line; a server without the engine has none. It asks the
-// engine's socket, since the server has no docker command.
+// them, one a line; a server without the engine has none.
 const containersScript = `[ -S "$1" ] || exit 0
-ask() { curl --fail --silent --show-error --unix-socket "$socket" "http://localhost/$1"; }
-socket=$1
-list=$(ask 'containers/json?all=1') || exit 1
-for id in $(printf %s "$list" | grep -o '"Id":"[0-9a-f]*"' | cut -d '"' -f 4); do
-	# One that was removed since it was listed is gone.
-	if one=$(ask "containers/$id/json" 2>/dev/null); then printf '%s\n' "$one"; fi
-done
+exec python3 -I - "$1" <<'END'
+` + askEngine + `
+status, said = ask("GET", "/containers/json?all=1")
+if status != 200:
+    sys.exit("the engine answered with %d: %s" % (status, said))
+for one in json.loads(said):
+    # One that was removed since it was listed is gone.
+    status, said = ask("GET", "/containers/%s/json" % one["Id"])
+    if status == 200:
+        print(json.dumps(json.loads(said)))
+END
 `
 
 // running waits until all the server's containers run as they should, and

@@ -92,15 +92,15 @@ func (u *USBRun) spareStick(ctx context.Context) error {
 	return u.kept(ctx)
 }
 
-// startNew turns the server off and starts a new one from a stick with the
-// image it ran first, with only some of the disks plugged in. The session
-// it returns is the new panel's.
+// startNew turns the server off and starts a new one from another stick,
+// with only some of the disks plugged in. The session it returns is the new
+// panel's.
 func (u *USBRun) startNew(ctx context.Context, stick string, disks ...int) (*session, error) {
 	if err := u.shutDown(ctx); err != nil {
 		return nil, err
 	}
 	u.stick, u.hostname = filepath.Join(u.c.Work, stick), "racksail-usb"
-	if err := WriteStick(ctx, u.c.USBImage, u.stick, u.c.StickSizeGB, u.pub); err != nil {
+	if err := WriteStick(ctx, u.image, u.stick, u.c.StickSizeGB, u.pub); err != nil {
 		return nil, err
 	}
 	if err := u.on(ctx, disks...); err != nil {
@@ -119,7 +119,12 @@ func (u *USBRun) startNew(ctx context.Context, stick string, disks ...int) (*ses
 // own broke, and brings the server back from its pool.
 func (u *USBRun) newStick(ctx context.Context) error {
 	name := u.hostname
-	admin, err := u.startNew(ctx, "stick-2.img", u.allDisks()[:u.dataDisks()]...)
+	disks := u.allDisks()
+	if u.c.USBPool == "zfs" {
+		// The disk its data was on before has a pool, too.
+		disks = disks[:u.dataDisks()]
+	}
+	admin, err := u.startNew(ctx, "stick-2.img", disks...)
 	if err != nil {
 		return err
 	}
@@ -132,7 +137,12 @@ func (u *USBRun) newStick(ctx context.Context) error {
 		}
 	}
 	started := time.Now()
-	if err := admin.takeIn(ctx, u.pool); err != nil {
+	if u.c.USBOlder {
+		err = admin.adopt(ctx, u.pool, DiskSerial(0))
+	} else {
+		err = admin.takeIn(ctx, u.pool)
+	}
+	if err != nil {
 		return err
 	}
 	log.Printf("  taking in the pool %s took %s", u.pool, time.Since(started).Round(time.Second))

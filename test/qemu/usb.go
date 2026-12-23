@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/updates"
 	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
@@ -46,9 +47,22 @@ type USBRun struct {
 	// find another one.
 	hostname string
 	// first is the image the server starts with, and next the one it is
-	// updated to.
-	first string
-	next  usb.Image
+	// updated to. before is its name when it was, which an older Racksail
+	// has again once the server goes back.
+	first  string
+	next   usb.Image
+	before string
+	// image is what new sticks are written with.
+	image string
+	// theirs is what an older run's disks held before the server got them,
+	// and media the folder on them that it shares.
+	theirs string
+	media  share
+	// release is what the server of an older run finds on the mirror, in
+	// place of next, and older the release it had.
+	release release
+	mirror  *mirror
+	older   string
 }
 
 // USBArgs is the command line for a machine that starts from a USB stick,
@@ -117,6 +131,9 @@ func (u *USBRun) pullOut(ctx context.Context, id string) error {
 // what happens to one: its data moves to a pool, it restarts, its stick is
 // pulled out or breaks, and its pool is missing or lost.
 func runUSB(ctx context.Context, c Config, m Machine, key, pub string) error {
+	if c.USBMedia {
+		m.Forwards = map[int]int{portSMB: 0}
+	}
 	if err := m.findPorts(); err != nil {
 		return err
 	}
@@ -128,9 +145,23 @@ func runUSB(ctx context.Context, c Config, m Machine, key, pub string) error {
 	u := &USBRun{
 		c: c, m: m, stick: filepath.Join(c.Work, "stick.img"), pub: pub, control: filepath.Join(control, "qmp"), logs: filepath.Join(c.Work, "logs"),
 		ssh: SSH{Key: key, Port: m.SSHPort, User: stickUser}, panel: fmt.Sprintf("https://127.0.0.1:%d", m.PanelPort), hostname: "racksail-usb",
+		image: c.USBImage,
 	}
-	log.Printf("writing %s to a stick of %d GB", filepath.Base(c.USBImage), c.StickSizeGB)
-	if err := WriteStick(ctx, c.USBImage, u.stick, c.StickSizeGB, pub); err != nil {
+	if c.USBRelease != "" {
+		if u.release, err = readRelease(c.USBRelease, m.Arch); err != nil {
+			return err
+		}
+		if u.mirror, err = startMirror(c.USBRelease, u.release); err != nil {
+			return err
+		}
+		defer u.mirror.stop()
+	}
+	steps, err := u.steps()
+	if err != nil {
+		return err
+	}
+	log.Printf("writing %s to a stick of %d GB", filepath.Base(u.image), c.StickSizeGB)
+	if err := WriteStick(ctx, u.image, u.stick, c.StickSizeGB, pub); err != nil {
 		return err
 	}
 	for _, d := range m.Disks {
@@ -139,42 +170,6 @@ func runUSB(ctx context.Context, c Config, m Machine, key, pub string) error {
 		}
 	}
 	defer u.off()
-	type step struct {
-		what string
-		do   func(context.Context) error
-	}
-	var steps []step
-	if m.Firmware != "secureboot" {
-		// Secure Boot refuses the memory test, so the menu leaves it out.
-		steps = append(steps, step{"the stick starts its memory test", u.memoryTest})
-	}
-	steps = append(steps,
-		step{"a new server starts from the stick", u.newServer},
-		step{"its data moves to a pool", u.moveData},
-		step{"it keeps its settings across a restart", u.restart},
-		step{"its stick is pulled out and comes back", u.pullStick})
-	if c.USBUpdate != "" {
-		manifest, err := os.ReadFile(filepath.Join(c.USBUpdate, usb.ManifestFile))
-		if err != nil {
-			return err
-		}
-		if u.next, err = usb.ParseImage(manifest); err != nil {
-			return err
-		}
-		steps = append(steps,
-			step{"it is updated to the image " + u.next.Version, u.update},
-			step{"it gets an image that doesn't work", u.brokenUpdate},
-			step{"it goes back to its first image", u.goBack})
-	}
-	steps = append(steps, step{"it starts from a spare stick", u.spareStick})
-	if c.USBPool != "zfs" || c.compilesInMemory() {
-		// A new stick has no ZFS yet.
-		steps = append(steps, step{"it comes back on a new stick", u.newStick})
-	}
-	steps = append(steps,
-		step{"its pool is missing and comes back", u.missingPool},
-		step{"its pool lacks a disk", u.missingDisk},
-		step{"its settings come back from a copy, onto new disks", u.fromCopy})
 	for _, step := range steps {
 		started := time.Now()
 		log.Print(step.what)
@@ -197,6 +192,53 @@ func runUSB(ctx context.Context, c Config, m Machine, key, pub string) error {
 		u.keep(ctx)
 	}
 	return nil
+}
+
+// step is one of the things that happen to a server on a stick.
+type step struct {
+	what string
+	do   func(context.Context) error
+}
+
+// steps are what the run takes the server through.
+func (u *USBRun) steps() ([]step, error) {
+	if u.c.USBUpdate != "" {
+		manifest, err := os.ReadFile(filepath.Join(u.c.USBUpdate, usb.ManifestFile))
+		if err != nil {
+			return nil, err
+		}
+		if u.next, err = usb.ParseImage(manifest); err != nil {
+			return nil, err
+		}
+	}
+	if u.c.USBOlder {
+		return u.olderSteps(), nil
+	}
+	var steps []step
+	if u.m.Firmware != "secureboot" {
+		// Secure Boot refuses the memory test, so the menu leaves it out.
+		steps = append(steps, step{"the stick starts its memory test", u.memoryTest})
+	}
+	steps = append(steps,
+		step{"a new server starts from the stick", u.newServer},
+		step{"its data moves to a pool", u.moveData},
+		step{"it keeps its settings across a restart", u.restart},
+		step{"its stick is pulled out and comes back", u.pullStick})
+	if u.c.USBUpdate != "" {
+		steps = append(steps,
+			step{"it is updated to the image " + u.next.Version, u.update},
+			step{"it gets an image that doesn't work", u.brokenUpdate},
+			step{"it goes back to its first image", u.goBack})
+	}
+	steps = append(steps, step{"it starts from a spare stick", u.spareStick})
+	if u.c.USBPool != "zfs" || u.c.compilesInMemory() {
+		// A new stick has no ZFS yet.
+		steps = append(steps, step{"it comes back on a new stick", u.newStick})
+	}
+	return append(steps,
+		step{"its pool is missing and comes back", u.missingPool},
+		step{"its pool lacks a disk", u.missingDisk},
+		step{"its settings come back from a copy, onto new disks", u.fromCopy}), nil
 }
 
 // keep leaves the machine running for someone to look at.
@@ -515,23 +557,9 @@ func (u *USBRun) makePool(ctx context.Context, name string, spec map[string]any)
 
 // usePool has the server keep its data on a pool.
 func (u *USBRun) usePool(ctx context.Context, name string) error {
-	var pools struct {
-		Items []struct {
-			ID   string
-			Spec struct{ Name string }
-		}
-	}
-	if err := u.admin.call(ctx, http.MethodGet, "/storage/pools", nil, &pools); err != nil {
+	id, err := u.admin.poolID(ctx, name)
+	if err != nil {
 		return err
-	}
-	id := ""
-	for _, p := range pools.Items {
-		if p.Spec.Name == name {
-			id = p.ID
-		}
-	}
-	if id == "" {
-		return fmt.Errorf("the panel has no pool %s: %+v", name, pools.Items)
 	}
 	if err := u.restarts(ctx, "use_pool", map[string]string{"pool": id}); err != nil {
 		return err
@@ -588,11 +616,7 @@ func (u *USBRun) withData(ctx context.Context, degraded bool) error {
 	}); err != nil {
 		return err
 	}
-	// The pool is there for apps and shares, without what the server keeps.
-	if err := until(ctx, "the server's own data shows on its pool", func() (bool, error) {
-		found, err := u.says(ctx, "sudo find /mnt/racksail/"+u.pool+"/"+usb.DataFolder+" -mindepth 1 2>/dev/null | head -n 5")
-		return found == "", err
-	}); err != nil {
+	if err := u.keepsApart(ctx); err != nil {
 		return err
 	}
 	if kept, err := u.says(ctx, "sudo ls -A "+usb.DataDir); err != nil || kept == "" {
@@ -605,6 +629,45 @@ func (u *USBRun) withData(ctx context.Context, degraded bool) error {
 		}
 	}
 	return nil
+}
+
+// showsData is the last release whose servers had their own data on their
+// pool for every app and share of it to read.
+const showsData = "0.2.0-beta.2"
+
+// hidesData reports whether a version of Racksail keeps that from them. What
+// was built from the source, which has no release's version, does.
+func hidesData(version string) (bool, error) {
+	if strings.HasSuffix(version, "-dev") {
+		return true, nil
+	}
+	v, err := updates.ParseVersion(version)
+	if err != nil {
+		return false, err
+	}
+	last, err := updates.ParseVersion(showsData)
+	return v.Compare(last) > 0, err
+}
+
+// keepsApart checks that the pool is there for apps and shares without what
+// the server keeps on it, also where the disks of a parity pool are by
+// themselves.
+func (u *USBRun) keepsApart(ctx context.Context) error {
+	version, err := PanelVersion(ctx, u.panel)
+	if err != nil {
+		return err
+	}
+	if hides, err := hidesData(version); err != nil || !hides {
+		return err
+	}
+	at := "/mnt/racksail/" + u.pool
+	return until(ctx, "the server's own data shows on its pool", func() (bool, error) {
+		found, err := u.says(ctx, "sudo sh -c 'find "+at+"/"+usb.DataFolder+" "+at+".disk*/"+usb.DataFolder+" -mindepth 1 2>/dev/null | head -n 5'")
+		if err == nil && found != "" {
+			err = fmt.Errorf("there is %s", strings.Join(strings.Fields(found), " "))
+		}
+		return err == nil, err
+	})
 }
 
 type networkSettings struct {
@@ -734,10 +797,34 @@ func (u *USBRun) update(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	u.first = st.Image
+	u.first, u.before = st.Image, u.hostname
 	if err := u.ssh.CopyIn(ctx, u.c.USBUpdate, imageDir); err != nil {
 		return err
 	}
+	if err := u.tryNext(ctx); err != nil {
+		return err
+	}
+	if err := u.rename(ctx, "nas-updated"); err != nil {
+		return err
+	}
+	if err := u.kept(ctx); err != nil {
+		return err
+	}
+	if err := u.reboot(ctx); err != nil {
+		return err
+	}
+	if st, err = u.runs(ctx, u.next.Version, u.first); err != nil {
+		return err
+	}
+	if st.Trial || st.Failed != "" {
+		return fmt.Errorf("the server still tries its new image: %+v", st)
+	}
+	return nil
+}
+
+// tryNext puts the image in imageDir on the server's stick, starts it, and
+// waits until it has proved itself.
+func (u *USBRun) tryNext(ctx context.Context) error {
 	if _, err := u.says(ctx, "sudo racksail usb update "+imageDir); err != nil {
 		return err
 	}
@@ -747,6 +834,12 @@ func (u *USBRun) update(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
+	return u.startNext(ctx)
+}
+
+// startNext restarts the server into the image that waits on its stick, and
+// waits until that has proved itself.
+func (u *USBRun) startNext(ctx context.Context) error {
 	// The panel offers the restart that this needs.
 	if err := u.restarts(ctx, "restart", nil); err != nil {
 		return err
@@ -765,21 +858,6 @@ func (u *USBRun) update(ctx context.Context) error {
 		return err
 	}
 	log.Printf("  the image proved itself %s after the panel was ready", time.Since(tried).Round(time.Second))
-	if err := u.rename(ctx, "nas-updated"); err != nil {
-		return err
-	}
-	if err := u.kept(ctx); err != nil {
-		return err
-	}
-	if err := u.reboot(ctx); err != nil {
-		return err
-	}
-	if st, err = u.runs(ctx, u.next.Version, u.first); err != nil {
-		return err
-	}
-	if st.Trial || st.Failed != "" {
-		return fmt.Errorf("the server still tries its new image: %+v", st)
-	}
 	return nil
 }
 
@@ -834,10 +912,16 @@ func (u *USBRun) goBack(ctx context.Context) error {
 	if _, err := u.runs(ctx, u.first, u.next.Version); err != nil {
 		return err
 	}
-	u.hostname = "nas-away"
+	name := u.before
 	if usb.RacksailVersion(u.first) == usb.RacksailVersion(u.next.Version) {
-		u.hostname = "nas-updated"
+		name = "nas-updated"
 	}
+	return u.namedAgain(ctx, name)
+}
+
+// namedAgain checks that the server has the name from its settings of before.
+func (u *USBRun) namedAgain(ctx context.Context, name string) error {
+	u.hostname = name
 	s, err := u.networkSettings(ctx)
 	if err != nil {
 		return err
@@ -857,7 +941,10 @@ func (u *USBRun) goBack(ctx context.Context) error {
 // dataDisks is how many of the machine's disks the pool with the server's
 // data is on, from the first one on.
 func (u *USBRun) dataDisks() int {
-	if u.c.USBPool == "zfs" {
+	switch {
+	case u.c.USBOlder:
+		return 1
+	case u.c.USBPool == "zfs":
 		return len(u.m.Disks) - 1
 	}
 	return len(u.m.Disks)
@@ -901,7 +988,7 @@ func (u *USBRun) missingPool(ctx context.Context) error {
 	}
 	for i := range u.dataDisks() {
 		serial := DiskSerial(i)
-		if end := serial[len(serial)-4:]; !strings.Contains(page, "tank") || !strings.Contains(page, end) {
+		if end := serial[len(serial)-4:]; !strings.Contains(page, u.pool) || !strings.Contains(page, end) {
 			return fmt.Errorf("the page doesn't name the pool or the disk that ends in %s:\n%s", end, page)
 		}
 	}
@@ -909,7 +996,7 @@ func (u *USBRun) missingPool(ctx context.Context) error {
 		return fmt.Errorf("without its data the panel made a new database %s", out)
 	}
 	screen, err := u.says(ctx, "sudo racksail console --once")
-	if err != nil || !strings.Contains(screen, "tank") {
+	if err != nil || !strings.Contains(screen, u.pool) {
 		return errors.Join(err, fmt.Errorf("the server's screen doesn't name the pool:\n%s", screen))
 	}
 	before, err := u.bootID(ctx)

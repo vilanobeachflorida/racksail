@@ -173,9 +173,8 @@ var diagnostics = map[string]string{
 	"disks.txt":        "lsblk -o NAME,SIZE,TYPE,FSTYPE,LABEL,MOUNTPOINTS && findmnt --real",
 	"network.txt":      "ip -br address && ip route",
 	"os-release.txt":   "cat /etc/os-release",
-	// Docker Engine's containers, asked for at its socket: a server has no
-	// docker command.
-	"containers.json": `sudo -n sh -c '[ ! -S /run/docker.sock ] || curl --silent --show-error --unix-socket /run/docker.sock "http://localhost/containers/json?all=1"'`,
+	// Docker Engine's containers, one a line.
+	"containers.json": "sudo -n sh -s -- /run/docker.sock <<'SCRIPT'\n" + containersScript + "SCRIPT",
 	"container-logs.txt": `sudo -n sh -c 'for dir in /var/lib/docker/containers/*/; do
 	[ -e "$dir/config.v2.json" ] || continue
 	echo "== $(grep -o "\"Name\":\"/[^\"]*\"" "$dir/config.v2.json")"

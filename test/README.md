@@ -144,6 +144,20 @@ With `-usb-image` the harness writes the image to a USB stick, gives the stick a
 
 After every start it checks that no service failed, that the server has its name, that its own data doesn't show in the pool's place, and that nothing holds the stick, so that it can be pulled out, and writes down the memory in use and how long the start took. `-stick-size` is the stick's size in GB.
 
+`-usb-older` says that the image is an earlier release's. Its server gets what people have by the time they update, and what they move a NAS for: four disks of another system. The first has odds and ends, the next two have films that are years old and belong to nobody on the server, and the last had the parity of those two. The server turns on what the **Home server** profile has and takes the disks in as the storage page does: the first one, read-only for everything but the server's own data, which moves there, and the two with films as a pool that it then makes writable and gives the last disk for its parity. A bit of SnapRAID's list of their files is flipped, as failing memory does. After every step from then on the disks must hold what the other system left, byte for byte, with its owners, permissions and dates, and a sync must bring their parity up to date. What follows depends on what the server is updated to:
+
+- with `-usb-update DIR`, the files of a newer image, it is updated to that, goes back and is updated again, and has its parity built from scratch. With `-usb-media` it then shares the folder with the films, which is on both disks, where it is: the harness reads every film and writes a file with `smbclient`, as a computer beside the server does, Jellyfin comes from the catalog and must find the same films in the share, and an app that gets the whole pool with the server's own data must find nothing of that data. Last, the server starts from a spare stick, comes back on a new one with the newer image, and loses its disks and gets them back.
+- with `-usb-release DIR`, the files of a newer release as the release workflow signed them, the harness serves these as a [mirror](../docs/site/src/content/docs/install/updates.md) does, and the server finds the release there by itself, checks its signature and installs it while it goes on running. It is sent back with **Roll back** and must stay on the release it had, after a restart too. Asked to, it installs the release again, puts the release's image on its stick by itself, and starts from that.
+
+CI runs the first every night, from the newest release's image to what `main` has, and the release workflow the second before it publishes anything, from the newest images of the releases that `go run ./packaging/release usb-releases -before VERSION` lists. [release-image.sh](qemu/release-image.sh) downloads such an image and checks its signature:
+
+```sh
+make cross VERSION=90.0.0-dev BIN=bin/next PLATFORMS=linux/amd64
+iso/in-container.sh --usb --binary bin/next/racksail-linux-amd64 --version 90.0.0-dev --out build/next
+go run ./test/qemu -usb-image "$(test/qemu/release-image.sh v1.2.4 build/earlier)" -usb-older -usb-media \
+  -usb-update build/next/racksail-90.0.0-dev-amd64-usb
+```
+
 `make usb` builds a whole Debian system, which takes a few minutes. With `USB_FLAGS="--debian dist/racksail-0.0.0-dev-amd64-usb"` it takes that from an image built before and only packs Racksail anew.
 
 ## Servers people already have
@@ -179,7 +193,7 @@ go run ./test/qemu -cloud-image build/cloud/debian-13-genericcloud-amd64.qcow2 \
   -upgrade-from build/earlier/racksail_1.2.4_amd64.deb -deb dist/racksail_1.3.0_amd64.deb -version 1.3.0
 ```
 
-The release workflow runs this before it publishes anything, from the newest earlier release on the new release's channel and from the newest stable release, each downloaded from GitHub Releases and checked against its signature and checksum first; `go run ./packaging/release previous` picks them.
+The release workflow runs this before it publishes anything, from the newest earlier release on the new release's channel and from the newest stable release, each downloaded from GitHub Releases and checked against its signature and checksum first; `go run ./packaging/release previous` picks them. Servers that run from a USB stick have [a test of their own](#running-from-a-usb-stick) there.
 
 ## Trying an app
 
