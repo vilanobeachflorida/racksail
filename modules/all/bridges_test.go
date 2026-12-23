@@ -24,7 +24,9 @@ import (
 )
 
 // running starts the reconcile queue, as the panel does, so what modules
-// ask to have reconciled again is.
+// ask to have reconciled again is. It returns once the queue has begun its
+// first pass, which the next change then waits for: a pass that began later
+// could reconcile, and change, what the test does after that change.
 func running(t *testing.T, e *modulestest.Env) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -37,6 +39,11 @@ func running(t *testing.T, e *modulestest.Env) {
 		cancel()
 		<-done
 	})
+	for deadline := time.Now().Add(30 * time.Second); e.Runner.Stats().Resyncs == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the reconcile queue didn't start")
+		}
+	}
 }
 
 // A machine on the network module's own bridges leaves the bridge of a
