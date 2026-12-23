@@ -65,6 +65,36 @@ type TreeModes interface {
 	SetMode(name string, perm fs.FileMode) error
 }
 
+// TreeMoves is a Tree that takes files from another by renaming them, as a
+// restore puts in place what it brought back beside it. That takes neither
+// time nor room, and keeps what a copy loses: extended attributes, access
+// lists and a file's other names.
+type TreeMoves interface {
+	// MoveFrom moves the regular file at name in from to to, with the mode,
+	// as Create sets it, and the owner given. It takes the place of a file
+	// or a link there, never of a directory. It fails with
+	// ErrOtherFilesystem, and the file stays where it was, when a rename
+	// doesn't lead there, or when copy-on-write is off there, which only a
+	// file that is made there gets.
+	//
+	// Only root reaches from. The other names a file has are in it, too, or
+	// were moved from it, so unlike SetMode this takes such a file.
+	MoveFrom(from Tree, name, to string, perm fs.FileMode, owner Owner) error
+	// Flush has the disks keep what was written in the tree, all at once.
+	// Files moved from a tree after that aren't written out one by one.
+	Flush() error
+}
+
+// TreeAttrs is a Tree that gives a file or directory in it the extended
+// attributes and access lists another tree has for one, never following a
+// link, as a copy needs that keeps what Samba, a Mac or a person put there.
+// Those only root sets, such as a program's capabilities, aren't copied. A
+// file with more than one name is refused with ErrInvalid, as its other
+// names may be outside the tree.
+type TreeAttrs interface {
+	CopyAttrs(from Tree, name, to string) error
+}
+
 // RandomReader reads a file at any offset, as zip archives need.
 type RandomReader interface {
 	io.ReaderAt

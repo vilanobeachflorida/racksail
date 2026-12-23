@@ -1,0 +1,52 @@
+/usr/bin/systemd-run
+  --wait
+  --pipe
+  --collect
+  --quiet
+  --expand-environment=no
+  --service-type=exec
+  --unit=racksail-backup-restore-offsite-0a1b2c3d
+  --description=Restore from offsite
+  --slice=racksail-backups.slice
+  --property=EnvironmentFile=/run/racksail-backups/racksail-backup-restore-offsite-0a1b2c3d/env
+  --property=ProtectSystem=strict
+  --property=PrivateTmp=yes
+  --property=PrivateDevices=yes
+  --property=NoNewPrivileges=yes
+  --property=ProtectHome=read-only
+  --property=ProtectKernelTunables=yes
+  --property=ProtectKernelModules=yes
+  --property=ProtectKernelLogs=yes
+  --property=ProtectControlGroups=yes
+  --property=ProtectClock=yes
+  --property=ProtectHostname=yes
+  --property=RestrictRealtime=yes
+  --property=LockPersonality=yes
+  --property=UMask=0077
+  --property=ReadWritePaths=/var/lib/racksail/backups/cache
+  --property=Nice=10
+  --property=IOSchedulingClass=best-effort
+  --property=IOSchedulingPriority=7
+  --property=CPUWeight=50
+  --property=IOWeight=50
+  --property=RuntimeMaxSec=172800
+  --property=BindPaths=/mnt/racksail/films/.racksail-restore/restore-01:/run/racksail-backups/racksail-backup-restore-offsite-0a1b2c3d/into
+  --
+  /bin/sh
+  -c
+  [ -f "$1/$RACKSAIL_MARK" ] || { echo "$1 isn't the directory it was" >&2; exit 1; }; shift; exec "$@"
+  restic
+  /run/racksail-backups/racksail-backup-restore-offsite-0a1b2c3d/into
+  /opt/racksail/runtimes/restic/RELEASE/restic
+  --cache-dir=/var/lib/racksail/backups/cache
+  --json
+  --limit-upload=5120
+  --compression=max
+  --option=sftp.command=/usr/bin/ssh -F /dev/null -i /run/racksail-backups/racksail-backup-restore-offsite-0a1b2c3d/key -p 2222 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/run/racksail-backups/racksail-backup-restore-offsite-0a1b2c3d/known_hosts -o BatchMode=yes -o ServerAliveInterval=60 racksail@backup.example.com -s sftp
+  restore
+  9f2c4e1a
+  --target=/run/racksail-backups/racksail-backup-restore-offsite-0a1b2c3d/into
+  --verify
+  --retry-lock=6h
+  --include=/mnt/racksail/films/media
+timeout 48h5m0s

@@ -506,7 +506,10 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 	}
 	// What is there now is kept as a restore point first, so the restore
 	// can be put back the same way.
-	if !obj.Spec.NoSnapshot {
+	keep := func() error {
+		if obj.Spec.NoSnapshot {
+			return nil
+		}
 		var targets []string
 		for _, pl := range w.places {
 			targets = append(targets, pl.To)
@@ -518,47 +521,59 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 				Keep: int64(m.settingsOf(ctx).SnapshotKeepDays) * 24 * 3600,
 			}}, agent.CallOptions{Owner: obj.ID})
 			if err != nil {
-				return out, fmt.Errorf("taking a snapshot of what the restore replaces: %w", err)
+				return fmt.Errorf("taking a snapshot of what the restore replaces: %w", err)
 			}
 			if len(res.Point.Mounts) > 0 {
 				out.Snapshot = SourceRequest + ":" + label
 			}
 		}
+		return nil
 	}
 	staging := restoreStaging(obj.ID)
-	// What goes back in a private directory, such as the VPN's keys, is
-	// put back from what the restore keeps aside of it where only the
-	// agent reaches.
-	putBack := slices.ContainsFunc(w.places, func(pl placement) bool { return agent.ReachesPrivate(pl.To) })
 	defer func() {
-		_, _ = agent.RemovePath.Call(context.WithoutCancel(ctx), client, agent.RemovePathInput{Path: staging, Recursive: true}, agent.CallOptions{})
-		if putBack {
-			_, _ = ForgetRestored.Call(context.WithoutCancel(ctx), client, RestoredInput{Target: staging}, agent.CallOptions{})
+		ctx := context.WithoutCancel(ctx)
+		if point.Source == SourceBackup {
+			// What the restore brought back elsewhere is found by its
+			// staging, so that goes last.
+			_, _ = ForgetRestored.Call(ctx, client, RestoredInput{Target: staging}, agent.CallOptions{})
 		}
+		_, _ = agent.RemovePath.Call(ctx, client, agent.RemovePathInput{Path: staging, Recursive: true}, agent.CallOptions{})
 	}()
 	sources := map[string]string{}
+	var data []DataPlace
 	switch point.Source {
 	case SourceBackup:
-		var include []string
-		for _, pl := range w.places {
-			include = append(include, pl.From)
-		}
-		for _, l := range w.loads {
-			include = append(include, l.Dumps)
+		// Bringing the data back can take hours. What changes until then is
+		// kept too when the restore replaces it. When it replaces nothing,
+		// what it brings back and doesn't need would only take room in the
+		// snapshot, so that is taken before.
+		if !obj.Spec.Replace {
+			if err := keep(); err != nil {
+				return out, err
+			}
 		}
 		r.Progress(int64(3*step), int64(3*steps), "Bringing the data back from "+repo.Name+where)
-		res, err := RestoreFiles.Call(ctx, client, RestoreInput{Repo: repo, Snapshot: point.Snapshot, Include: dedupe(include), Target: staging, Verify: true, Foreground: true, PutBack: putBack}, agent.CallOptions{Owner: obj.ID})
+		brought, sum, err := bringBack(ctx, client, obj.ID, repo, point.Snapshot, staging, w)
 		if err != nil {
 			return out, err
 		}
-		r.Log(slog.LevelInfo, "Brought the data back", "files", res.Summary.FilesRestored, "bytes", res.Summary.BytesRestored)
+		data = brought
+		r.Log(slog.LevelInfo, "Brought the data back", "files", sum.FilesRestored, "bytes", sum.BytesRestored)
 		for _, pl := range w.places {
 			sources[pl.From] = staging + pl.From
 		}
 		for _, l := range w.loads {
 			sources[l.Dumps] = staging + l.Dumps
 		}
+		if obj.Spec.Replace {
+			if err := keep(); err != nil {
+				return out, err
+			}
+		}
 	default:
+		if err := keep(); err != nil {
+			return out, err
+		}
 		for _, pl := range slices.Clone(w.places) {
 			from, ok := inSnapshot(point, server, pl.From)
 			if !ok {
@@ -579,31 +594,50 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 		}
 	}
 	r.Progress(int64(3*step+1), int64(3*steps), "Putting the data in place"+where)
-	for _, pl := range w.places {
+	placed := func(from, to string, p PlacedData) {
 		// A path the restore point holds nothing at, such as a directory
 		// made after it was taken, is left as it is.
+		if !p.Held {
+			r.Log(slog.LevelWarn, "The restore point holds nothing at a path", "path", from)
+			out.Missing = append(out.Missing, from)
+			return
+		}
+		out.Held++
+		out.Files += p.Files
+		out.Bytes += p.Bytes
+		if p.Kept > 0 {
+			r.Log(slog.LevelInfo, "Files that were there stayed as they are", "path", to, "files", p.Kept)
+		}
+		if p.Skipped > 0 {
+			r.Log(slog.LevelWarn, "Left out links that lead elsewhere, and what is neither a file, a folder nor a link", "path", to, "count", p.Skipped)
+		}
+	}
+	if len(data) > 0 {
+		res, err := PlaceData.Call(ctx, client, PlaceDataInput{Target: staging, Places: data, Replace: obj.Spec.Replace}, agent.CallOptions{Owner: obj.ID})
+		if err != nil {
+			return out, err
+		}
+		for i, p := range res.Places {
+			placed(data[i].From, data[i].To, p)
+		}
+	}
+	for _, pl := range w.places {
+		if slices.Contains(data, DataPlace(pl)) {
+			continue
+		}
 		st, err := agent.StatPath.Call(ctx, client, agent.PathInput{Path: sources[pl.From]}, agent.CallOptions{})
 		if err != nil && !errors.Is(err, system.ErrNotFound) && !agent.ErrNotFound.Is(err) {
 			return out, err
 		}
 		if err != nil || !st.Exists {
-			r.Log(slog.LevelWarn, "The restore point holds nothing at a path", "path", pl.From)
-			out.Missing = append(out.Missing, pl.From)
+			placed(pl.From, pl.To, PlacedData{})
 			continue
 		}
-		out.Held++
 		res, err := PlaceFiles.Call(ctx, client, PlaceInput{From: sources[pl.From], To: pl.To, Replace: obj.Spec.Replace, Owner: pl.Owner}, agent.CallOptions{Owner: obj.ID})
 		if err != nil {
 			return out, err
 		}
-		out.Files += res.Files
-		out.Bytes += res.Bytes
-		if res.Kept > 0 {
-			r.Log(slog.LevelInfo, "Files that were there stayed as they are", "path", pl.To, "files", res.Kept)
-		}
-		if res.Skipped > 0 {
-			r.Log(slog.LevelWarn, "Left out links that lead elsewhere, and what is neither a file, a folder nor a link", "path", pl.To, "count", res.Skipped)
-		}
+		placed(pl.From, pl.To, PlacedData{Held: true, Files: res.Files, Bytes: res.Bytes, Kept: res.Kept, Skipped: res.Skipped})
 	}
 	out.Held += len(w.loads)
 	r.Progress(int64(3*step+2), int64(3*steps), "Loading the dumps"+where)
@@ -619,6 +653,51 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 		}
 	}
 	return out, nil
+}
+
+// bringBack restores what a restore puts back on one server from a backup:
+// data to the disks it goes to, and the rest to the staging. It returns the
+// data, which PlaceData puts in place.
+func bringBack(ctx context.Context, client agent.Client, restore store.ID, repo Repo, snapshot, staging string, w *serverRestore) ([]DataPlace, RestoreSummary, error) {
+	var sum RestoreSummary
+	var data []DataPlace
+	for _, pl := range w.places {
+		if isData(pl.To) {
+			data = append(data, DataPlace(pl))
+		}
+	}
+	if len(data) > 0 {
+		res, err := RestoreData.Call(ctx, client, DataInput{Repo: repo, Snapshot: snapshot, Target: staging, Places: data}, agent.CallOptions{Owner: restore})
+		switch {
+		case agent.ErrUnknownOperation.Is(err):
+			// The server runs an earlier release, which brings everything
+			// back to the staging.
+			data = nil
+		case err != nil:
+			return nil, sum, err
+		}
+		sum.add(res.Summary)
+	}
+	var include []string
+	// What goes back in a private directory, such as the VPN's keys, is put
+	// back from what the restore keeps aside of it where only the agent
+	// reaches.
+	putBack := false
+	for _, pl := range w.places {
+		if !slices.Contains(data, DataPlace(pl)) {
+			include = append(include, pl.From)
+			putBack = putBack || agent.ReachesPrivate(pl.To)
+		}
+	}
+	for _, l := range w.loads {
+		include = append(include, l.Dumps)
+	}
+	if len(include) == 0 {
+		return data, sum, nil
+	}
+	res, err := RestoreFiles.Call(ctx, client, RestoreInput{Repo: repo, Snapshot: snapshot, Include: dedupe(include), Target: staging, Verify: true, Foreground: true, PutBack: putBack}, agent.CallOptions{Owner: restore})
+	sum.add(res.Summary)
+	return data, sum, err
 }
 
 // existingParents are what a snapshot before a restore takes: the paths

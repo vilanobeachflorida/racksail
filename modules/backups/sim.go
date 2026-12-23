@@ -103,19 +103,34 @@ func simExitCode(code int, format string, args ...any) (system.Output, error) {
 
 // simRestic runs the restic command of a backup unit.
 func simRestic(ctx context.Context, m *sim.Machine, u sim.TransientUnit) (system.Output, error) {
-	if len(u.Command) == 0 || u.Command[0] != resticBinary() {
+	command, into := u.Command, ""
+	if len(command) > 5 && slices.Equal(command[:4], []string{"/bin/sh", "-c", startMarked, "restic"}) {
+		into, command = command[4], command[5:]
+	}
+	if len(command) == 0 || command[0] != resticBinary() {
 		return simExitCode(1, "%s: no such program", strings.Join(u.Command, " "))
 	}
 	files := m.Backend().Files
 	if _, err := files.Stat(ctx, resticDir()); err != nil {
-		return simExitCode(127, "%s: not installed", u.Command[0])
+		return simExitCode(127, "%s: not installed", command[0])
 	}
 	env, err := simEnv(ctx, files, u.Property("EnvironmentFile"))
 	if err != nil {
 		return simExitCode(1, "Failed to load environment files: %v", err)
 	}
+	view := simViewOf(u)
+	if err := view.check(ctx, files); errors.Is(err, system.ErrNotFound) {
+		return simExitCode(exitNamespace, "")
+	} else if err != nil {
+		return system.Output{}, err
+	}
+	if into != "" {
+		if info, err := files.Stat(ctx, view.real(into)+"/"+env["RACKSAIL_MARK"]); err != nil || info.IsDir() {
+			return simExitCode(1, "%s isn't the directory it was", into)
+		}
+	}
 	var flags []string
-	args := u.Command[1:]
+	args := command[1:]
 	for len(args) > 0 && strings.HasPrefix(args[0], "--") {
 		flags = append(flags, args[0])
 		args = args[1:]
@@ -129,12 +144,6 @@ func simRestic(ctx context.Context, m *sim.Machine, u sim.TransientUnit) (system
 	}
 	if out, ok, err := simReach(ctx, files, loc, env, flags); !ok || err != nil {
 		return out, err
-	}
-	view := simViewOf(u)
-	if err := view.check(ctx, files); errors.Is(err, system.ErrNotFound) {
-		return simExitCode(exitNamespace, "")
-	} else if err != nil {
-		return system.Output{}, err
 	}
 	repo := simRepo{m: m, store: m, root: simRoot(loc), loc: loc, view: view}
 	if path.IsAbs(loc) {
@@ -377,6 +386,12 @@ func passwordHash(p string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// simContent is what a backup knows a file's contents by.
+func simContent(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
 func simID() string {
 	var b [32]byte
 	_, _ = rand.Read(b[:])
@@ -608,8 +623,7 @@ func (r simRepo) backup(ctx context.Context, args []string) (system.Output, erro
 				problems = append(problems, p)
 				return nil
 			}
-			h := sha256.Sum256(data)
-			content := hex.EncodeToString(h[:])
+			content := simContent(data)
 			blob := r.root + "/data/" + content
 			if _, err := files.Stat(ctx, blob); errors.Is(err, system.ErrNotFound) {
 				if err := files.WriteFile(ctx, blob, data, 0o600, system.Owner{}); err != nil {
@@ -877,8 +891,12 @@ func (r simRepo) restore(ctx context.Context, args []string) (system.Output, err
 	if !ok {
 		return simExitCode(1, "Fatal: no matching ID found for prefix %q", operands[0])
 	}
+	_, dry := flags["dry-run"]
+	if _, verify := flags["verify"]; dry && verify {
+		return simExitCode(1, "Fatal: --dry-run and --verify are mutually exclusive")
+	}
 	target := flags["target"][0]
-	if !r.view.writes(target) {
+	if !dry && !r.view.writes(target) {
 		return simExitCode(1, "Fatal: mkdir %s: read-only file system", target)
 	}
 	target = r.view.real(target)
@@ -928,6 +946,21 @@ func (r simRepo) restore(ctx context.Context, args []string) (system.Output, err
 			continue
 		}
 		to := path.Join(target, e.Path)
+		if dry {
+			// What is there from a run before isn't written again.
+			switch data, err := files.ReadFile(ctx, to, 0); {
+			case e.Type == "dir":
+			case e.Type == "file" && err == nil && simContent(data) == e.Content:
+				sum.TotalFiles++
+				sum.FilesSkipped++
+			default:
+				sum.TotalFiles++
+				sum.FilesRestored++
+				sum.TotalBytes += e.Size
+				sum.BytesRestored += e.Size
+			}
+			continue
+		}
 		dates[to] = e.MTime
 		owner := system.Owner{User: e.User, Group: e.Group}
 		switch e.Type {

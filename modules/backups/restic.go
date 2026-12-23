@@ -288,17 +288,31 @@ type unitRun struct {
 	Repo        Repo
 	// Args are restic's subcommand and its arguments.
 	Args []string
-	// Dir is the run's own directory, where its credentials are.
-	Dir string
 	// Binds are read-only snapshots shown over the subvolumes they were
 	// taken of, so restic reads data as it was when they were taken while
 	// keeping the paths it has.
 	Binds []agent.Snapshot
 	// Writable are what else the run writes.
 	Writable []string
-	Priority string
-	Timeout  time.Duration
+	// Into is a directory the run restores to, which it finds at into().
+	// Others may be allowed to write where that directory is, and could put
+	// another in its place just before systemd shows it to the run. So
+	// restic only starts once the run finds the file called Mark in it, a
+	// name that only root can know.
+	Into, Mark string
+	Priority   string
+	Timeout    time.Duration
 }
+
+// dir is the run's own directory, where its credentials are.
+func (u unitRun) dir() string { return RunDir + "/" + u.Unit }
+
+// into is where the run finds the directory it restores to.
+func (u unitRun) into() string { return u.dir() + "/into" }
+
+// startMarked is what the shell does for a run that restores into a directory
+// shown to it, before it starts restic.
+const startMarked = `[ -f "$1/$RACKSAIL_MARK" ] || { echo "$1 isn't the directory it was" >&2; exit 1; }; shift; exec "$@"`
 
 // repository is where the run finds its repository. One on the server may be
 // in a subvolume that a snapshot is shown in the place of. The run would see
@@ -306,7 +320,7 @@ type unitRun struct {
 // shown the repository in its own directory instead.
 func (u unitRun) repository() string {
 	if dir := u.Repo.LocalDir(); dir != "" && shownAt(dir, u.Binds) != dir {
-		return u.Dir + "/repository"
+		return u.dir() + "/repository"
 	}
 	return u.Repo.Location
 }
@@ -319,13 +333,19 @@ func (u unitRun) Command() system.Command {
 		// Paths and patterns such as $RECYCLE.BIN reach restic as they are.
 		"--wait", "--pipe", "--collect", "--quiet", "--expand-environment=no", "--service-type=exec",
 		"--unit=" + u.Unit, "--description=" + u.Description, "--slice=" + backupSlice,
-		"--property=EnvironmentFile=" + u.Dir + "/env",
+		"--property=EnvironmentFile=" + u.dir() + "/env",
 	}
 	writable, shown := []string{CacheDir}, []string(nil)
 	if dir := u.Repo.LocalDir(); dir != "" && u.repository() != dir {
 		shown = append(shown, "BindPaths="+dir+":"+u.repository())
 	} else if dir != "" {
 		writable = append(writable, dir)
+	}
+	command := append([]string{resticBinary()}, u.Repo.resticFlags(u.dir())...)
+	command = append(command, u.Args...)
+	if u.Into != "" {
+		shown = append(shown, "BindPaths="+u.Into+":"+u.into())
+		command = append([]string{"/bin/sh", "-c", startMarked, "restic", u.into()}, command...)
 	}
 	props := []string{
 		"ProtectSystem=strict", "PrivateTmp=yes", "PrivateDevices=yes", "NoNewPrivileges=yes", "ProtectHome=read-only",
@@ -348,9 +368,7 @@ func (u unitRun) Command() system.Command {
 	for _, p := range append(props, shown...) {
 		args = append(args, "--property="+p)
 	}
-	args = append(args, "--", resticBinary())
-	args = append(args, u.Repo.resticFlags(u.Dir)...)
-	args = append(args, u.Args...)
+	args = append(append(args, "--"), command...)
 	timeout := u.Timeout
 	if timeout == 0 {
 		timeout = 24 * time.Hour
@@ -499,6 +517,15 @@ type RestoreSummary struct {
 	FilesSkipped  int64 `json:"files_skipped,omitempty" doc:"Files that were there already as they should be"`
 	TotalBytes    int64 `json:"total_bytes" doc:"Bytes in what was restored"`
 	BytesRestored int64 `json:"bytes_restored" doc:"Bytes written"`
+}
+
+// add counts another restore in.
+func (s *RestoreSummary) add(o RestoreSummary) {
+	s.TotalFiles += o.TotalFiles
+	s.FilesRestored += o.FilesRestored
+	s.FilesSkipped += o.FilesSkipped
+	s.TotalBytes += o.TotalBytes
+	s.BytesRestored += o.BytesRestored
 }
 
 // parseRestore reads the summary of restic restore --json.

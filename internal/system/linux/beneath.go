@@ -368,6 +368,33 @@ func (d *fdDir) create(name string, fill func(io.Writer) (int64, error), perm fs
 	return n, nil
 }
 
+// take moves the regular file f, which from has as was, to name, over a file
+// or link there but never a directory. The mode and owner are set, and the
+// file is synced where that is asked, before it moves.
+func (d *fdDir) take(from *fdDir, was string, f *os.File, name string, mode uint32, uid, gid int, sync bool) error {
+	var st unix.Stat_t
+	if err := unix.Fstatat(d.fd, name, &st, unix.AT_SYMLINK_NOFOLLOW); err == nil && uint32(st.Mode)&unix.S_IFMT == unix.S_IFDIR {
+		return fmt.Errorf("%s is a directory: %w", d.full(name), system.ErrExists)
+	}
+	fd := int(f.Fd())
+	if noCOW(d.fd) && !noCOW(fd) {
+		// Only a file made there is written in place, as a virtual machine's
+		// disk has to be.
+		return fmt.Errorf("move %s: copy-on-write is off in %s: %w", d.full(name), d.path, system.ErrOtherFilesystem)
+	}
+	err := own(fd, mode, uid, gid)
+	if err == nil {
+		err = dropCapabilities(fd, uid, gid)
+	}
+	if err == nil && sync {
+		err = f.Sync()
+	}
+	if err == nil {
+		err = unix.Renameat(from.fd, was, d.fd, name)
+	}
+	return mapErr("move", d.full(name), err)
+}
+
 func (d *fdDir) mkdir(name string, perm fs.FileMode, uid, gid int) error {
 	if err := unix.Mkdirat(d.fd, name, 0o700); err != nil {
 		return mapErr("mkdir", d.full(name), err)

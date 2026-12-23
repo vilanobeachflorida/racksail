@@ -408,6 +408,67 @@ func (t *simTree) SetMode(name string, perm fs.FileMode) error {
 	return nil
 }
 
+var _ system.TreeMoves = (*simTree)(nil)
+
+// MoveFrom implements system.TreeMoves. As on Linux, a rename doesn't lead to
+// another mount or subvolume.
+func (t *simTree) MoveFrom(from system.Tree, name, to string, perm fs.FileMode, owner system.Owner) error {
+	src, ok := from.(*simTree)
+	if !ok || src.m != t.m {
+		return invalid("%s comes from a tree of another kind", name)
+	}
+	was, err := src.full(name)
+	if err != nil {
+		return err
+	}
+	full, err := t.full(to)
+	if err != nil {
+		return err
+	}
+	if full == t.dir {
+		return invalid("%s is the tree itself", full)
+	}
+	m := t.m
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, n, err := src.resolve(was)
+	if err != nil {
+		return err
+	}
+	if !n.mode.IsRegular() {
+		return invalid("%s isn't a regular file", was)
+	}
+	if err := t.through(full); err != nil {
+		return err
+	}
+	if err := m.record("files", "rename", was+" "+full); err != nil {
+		return err
+	}
+	if err := m.parentDir(full); err != nil {
+		return err
+	}
+	if err := m.writable(full); err != nil {
+		return err
+	}
+	if there, ok := m.files[full]; ok && there.mode.IsDir() {
+		return fmt.Errorf("%s is a directory: %w", full, system.ErrExists)
+	}
+	if !m.renames(was, full) || m.files[path.Dir(full)].noCOW && !n.noCOW {
+		return fmt.Errorf("move %s: %w", full, system.ErrOtherFilesystem)
+	}
+	uid, gid, err := m.pathOwner(owner)
+	if err != nil {
+		return err
+	}
+	n.mode, n.uid, n.gid, n.touched = perm.Perm(), uid, gid, m.now()
+	delete(m.files, was)
+	m.files[full] = n
+	return nil
+}
+
+// Flush implements system.TreeMoves.
+func (t *simTree) Flush() error { return nil }
+
 func (t *simTree) Remove(name string) error {
 	full, err := t.full(name)
 	if err != nil {

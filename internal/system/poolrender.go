@@ -500,7 +500,7 @@ func (c SnapraidConfig) Render() ([]byte, error) {
 		fmt.Fprintf(&b, "data %s %s/\n", d.Name, d.Dir)
 	}
 	b.WriteString("\n")
-	for _, e := range slices.Concat([]string{"*.unrecoverable", "/lost+found/", "/.snapraid.content", "/.snapraid.content.tmp"}, c.Exclude) {
+	for _, e := range slices.Concat([]string{"*.unrecoverable", "/lost+found/", "/.snapraid.content", "/.snapraid.content.tmp", "/" + RestoreDir + "/"}, c.Exclude) {
 		fmt.Fprintf(&b, "exclude %s\n", e)
 	}
 	block, autosave := c.BlockSizeKiB, c.AutosaveGB
@@ -906,9 +906,10 @@ func (m Mover) Units() (map[string][]byte, error) {
 		return nil, err
 	}
 	// The run's root holds no user database, so files keep their owners
-	// by number, which are the same on both sides.
+	// by number, which are the same on both sides. A restore still writes
+	// what is in its directory.
 	move := func(dir string) string {
-		return fmt.Sprintf("/usr/bin/flock %s /usr/bin/rsync --archive --hard-links --acls --xattrs --numeric-ids --remove-source-files -- %s/ %s/", SnapraidLockPath(m.Pool), dir, m.To)
+		return fmt.Sprintf("/usr/bin/flock %s /usr/bin/rsync --archive --hard-links --acls --xattrs --numeric-ids --remove-source-files --exclude=/%s/ -- %s/ %s/", SnapraidLockPath(m.Pool), RestoreDir, dir, m.To)
 	}
 	var exec []string
 	for _, dir := range m.Retired {

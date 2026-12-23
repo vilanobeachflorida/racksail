@@ -207,6 +207,26 @@ func (m *Machine) mountOf(p string) (system.Mount, bool) {
 	return best, found
 }
 
+// renames reports whether renaming leads from one path to another, as it does
+// within a mount and, on Btrfs, a subvolume. The caller holds m.mu.
+func (m *Machine) renames(from, to string) bool {
+	a, _ := m.mountOf(from)
+	b, _ := m.mountOf(to)
+	return a.Target == b.Target && m.subvolumeOf(from) == m.subvolumeOf(to)
+}
+
+// subvolumeOf is the subvolume p is in, none when it is in none. The caller
+// holds m.mu.
+func (m *Machine) subvolumeOf(p string) string {
+	best := ""
+	for sp := range m.subvols {
+		if isUnder(p, sp) && len(sp) > len(best) {
+			best = sp
+		}
+	}
+	return best
+}
+
 // btrfsOf returns the Btrfs filesystem holding p and the device that names
 // it, whichever of its devices it was mounted from. The caller holds m.mu.
 func (m *Machine) btrfsOf(p string) (*btrfsFS, string, error) {

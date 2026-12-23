@@ -80,11 +80,10 @@ func execRestic(ctx context.Context, env *agent.Env, u unitRun) (system.Output, 
 	if err != nil {
 		return system.Output{}, err
 	}
-	u.Dir = RunDir + "/" + u.Unit
-	if err := files.Mkdir(ctx, u.Dir, 0o700, system.Owner{}); err != nil {
+	if err := files.Mkdir(ctx, u.dir(), 0o700, system.Owner{}); err != nil {
 		return system.Output{}, err
 	}
-	defer files.RemoveAll(context.WithoutCancel(ctx), u.Dir)
+	defer files.RemoveAll(context.WithoutCancel(ctx), u.dir())
 	repo := u.Repo
 	if at := u.repository(); at != repo.Location {
 		if err := files.Mkdir(ctx, at, 0o700, system.Owner{}); err != nil {
@@ -96,15 +95,22 @@ func execRestic(ctx context.Context, env *agent.Env, u unitRun) (system.Output, 
 	if err != nil {
 		return system.Output{}, err
 	}
-	if err := files.WriteFile(ctx, u.Dir+"/env", envFile, 0o600, system.Owner{}); err != nil {
+	if u.Into != "" {
+		if err := files.Mkdir(ctx, u.into(), 0o700, system.Owner{}); err != nil {
+			return system.Output{}, err
+		}
+		// Everyone may read what a unit runs, but not this file.
+		envFile = append(envFile, "RACKSAIL_MARK="+u.Mark+"\n"...)
+	}
+	if err := files.WriteFile(ctx, u.dir()+"/env", envFile, 0o600, system.Owner{}); err != nil {
 		return system.Output{}, err
 	}
 	if s := u.Repo.SSH; s != nil {
 		key := strings.TrimRight(s.PrivateKey, "\n") + "\n"
-		if err := files.WriteFile(ctx, u.Dir+"/key", []byte(key), 0o600, system.Owner{}); err != nil {
+		if err := files.WriteFile(ctx, u.dir()+"/key", []byte(key), 0o600, system.Owner{}); err != nil {
 			return system.Output{}, err
 		}
-		if err := files.WriteFile(ctx, u.Dir+"/known_hosts", []byte(s.knownHosts()), 0o600, system.Owner{}); err != nil {
+		if err := files.WriteFile(ctx, u.dir()+"/known_hosts", []byte(s.knownHosts()), 0o600, system.Owner{}); err != nil {
 			return system.Output{}, err
 		}
 	}
@@ -112,9 +118,12 @@ func execRestic(ctx context.Context, env *agent.Env, u unitRun) (system.Output, 
 		return system.Output{}, err
 	}
 	out, err := env.System.Exec.Run(ctx, u.Command())
+	// People know the repository and what is restored by their own places.
 	if repo.Location != u.Repo.Location {
-		// People know the repository by its own place.
 		out.Stderr = bytes.ReplaceAll(out.Stderr, []byte(repo.Location), []byte(u.Repo.Location))
+	}
+	if u.Into != "" {
+		out.Stderr = bytes.ReplaceAll(out.Stderr, []byte(u.into()), []byte(u.Into))
 	}
 	return out, err
 }
@@ -575,8 +584,8 @@ var Backup = agent.Register(agent.Def[BackupInput, BackupResult]{
 		}
 		args := []string{"backup", "--quiet", "--host=" + in.Host, "--exclude-caches", "--exclude-if-present=" + repoMarker + ":" + repoMarkerHeader, "--read-concurrency=2"}
 		// The backups' own directories are never backed up, whatever the
-		// paths given hold.
-		for _, own := range []string{LocalRepositories, ReplicasDir, in.Repo.LocalDir()} {
+		// paths given hold, nor is what a restore has yet to put in place.
+		for _, own := range []string{LocalRepositories, ReplicasDir, in.Repo.LocalDir(), system.RestoreDir} {
 			if own != "" {
 				args = append(args, "--exclude="+patternOf(own))
 			}
@@ -988,6 +997,43 @@ func (in RestoreInput) Validate() error {
 // lock another run of restic holds on the repository, such as a prune's.
 const restoreLockWait = "6h"
 
+// run is a run of restic that restores what in says, with more options. One
+// with a mark is shown the target in its own directory (unitRun.Into).
+func (in RestoreInput) run(mark string, options ...string) unitRun {
+	u := unitRun{Unit: newUnit("restore", in.Repo.Name), Description: "Restore from " + in.Repo.Name, Repo: in.Repo, Priority: priorityIdle}
+	target := in.Target
+	if mark == "" {
+		u.Writable = []string{in.Target}
+	} else {
+		u.Into, u.Mark = in.Target, mark
+		target = u.into()
+	}
+	u.Args = append([]string{"restore", in.Snapshot, "--target=" + target}, options...)
+	if in.Foreground {
+		// Someone waits for it, so it waits out a prune's exclusive lock
+		// rather than failing at once.
+		u.Priority = priorityRestore
+		u.Args = append(u.Args, "--retry-lock="+restoreLockWait)
+	}
+	for _, p := range in.Include {
+		u.Args = append(u.Args, "--include="+patternOf(p))
+	}
+	return u
+}
+
+// runRestore runs a restore as u says, and returns what restic says of it.
+func runRestore(ctx context.Context, env *agent.Env, u unitRun) (RestoreSummary, error) {
+	out, err := runRestic(ctx, env, u)
+	if err != nil {
+		return RestoreSummary{}, err
+	}
+	sum, err := parseRestore(out.Stdout)
+	if err != nil {
+		return RestoreSummary{}, ErrRestic.New("action", "restore", "destination", u.Repo.Name, "reason", err.Error())
+	}
+	return sum, nil
+}
+
 // RestoreResult is what a restore brought back.
 type RestoreResult struct {
 	agent.Result
@@ -1001,6 +1047,7 @@ var RestoreFiles = agent.Register(agent.Def[RestoreInput, RestoreResult]{
 	Summary: "Restore from a backup into a directory",
 	Description: "Restores paths of a backup, or all of it, into a directory of the backups' own, each below it at the path it had, " +
 		"with its owner and mode, reading every file back when asked. The module puts what it restored in place from there. " +
+		"One someone waits for is refused when it doesn't fit there with what the server keeps free. " +
 		"For a restore put back in place, what the backup holds of the private directories, such as the VPN's keys, is restored a second time " +
 		"into the agent's own state, which no operation reaches by path, and PlaceFiles puts those directories back from there alone.",
 	Sensitive: true,
@@ -1016,34 +1063,32 @@ var RestoreFiles = agent.Register(agent.Def[RestoreInput, RestoreResult]{
 		if err := ensureDir(ctx, files, in.Target, 0o700); err != nil {
 			return RestoreResult{}, err
 		}
-		args := []string{"restore", in.Snapshot, "--target=" + in.Target}
-		if in.Verify {
-			args = append(args, "--verify")
-		}
-		for _, p := range in.Include {
-			args = append(args, "--include="+patternOf(p))
-		}
-		priority := priorityIdle
 		if in.Foreground {
-			// Someone waits for it, so it waits out a prune's exclusive
-			// lock rather than failing at once.
-			priority = priorityRestore
-			args = append(args, "--retry-lock="+restoreLockWait)
+			// A test of a backup restores little of it. Anything else may
+			// not fit.
+			mounts, err := env.System.Mounts.List(ctx)
+			if err != nil {
+				return RestoreResult{}, err
+			}
+			sum, err := runRestore(ctx, env, in.run("", "--dry-run"))
+			if err != nil {
+				return RestoreResult{}, err
+			}
+			at := mountOf(mounts, in.Target)
+			if err := checkRoom(ctx, env, map[string]space{spaceOf(at): {mount: at, path: system.StateDir, bytes: sum.TotalBytes}}); err != nil {
+				return RestoreResult{}, err
+			}
 		}
-		u := unitRun{
-			Unit: newUnit("restore", in.Repo.Name), Description: "Restore from " + in.Repo.Name, Repo: in.Repo,
-			Args: args, Writable: []string{in.Target}, Priority: priority,
+		var options []string
+		if in.Verify {
+			options = append(options, "--verify")
 		}
-		out, err := runRestic(ctx, env, u)
+		sum, err := runRestore(ctx, env, in.run("", options...))
 		if err != nil {
 			return RestoreResult{}, err
 		}
-		sum, err := parseRestore(out.Stdout)
-		if err != nil {
-			return RestoreResult{}, ErrRestic.New("action", "restore", "destination", in.Repo.Name, "reason", err.Error())
-		}
 		if in.PutBack {
-			if err := keepPrivateAside(ctx, env, in, u); err != nil {
+			if err := keepPrivateAside(ctx, env, in, options...); err != nil {
 				return RestoreResult{}, err
 			}
 		}

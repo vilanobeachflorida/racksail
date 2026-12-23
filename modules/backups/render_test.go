@@ -64,7 +64,6 @@ func TestBackupUnit(t *testing.T) {
 	u := unitRun{
 		Unit: "racksail-backup-backup-offsite-0a1b2c3d", Description: "Back up to offsite", Repo: sftpRepo,
 		Args:     []string{"backup", "--quiet", "--host=web1.example.com", "--tag=racksail", "--tag=policy:bkpol_1", "--", "/srv/racksail/accounts/acme"},
-		Dir:      RunDir + "/racksail-backup-backup-offsite-0a1b2c3d",
 		Binds:    []agent.Snapshot{{Source: "/srv/racksail", Path: "/.snapshots/racksail/bkrun_01_acme/srv-0a1b2c3d"}},
 		Priority: priorityIdle,
 	}
@@ -79,7 +78,7 @@ func TestBackupUnitBesideItsRepository(t *testing.T) {
 	const dir = RunDir + "/racksail-backup-backup-disk-0a1b2c3d"
 	u := unitRun{
 		Unit: "racksail-backup-backup-disk-0a1b2c3d", Repo: Repo{Name: "disk", Location: LocalRepositories + "/disk", Password: sftpRepo.Password},
-		Args: []string{"backup", "--", "/srv/racksail/media"}, Dir: dir,
+		Args: []string{"backup", "--", "/srv/racksail/media"},
 		Binds: []agent.Snapshot{
 			{Source: "/srv/racksail/media/films", Path: "/.snapshots/racksail/bkrun_01_server/srv-racksail-media-films-0a1b2c3d"},
 			{Source: "/srv/racksail", Path: "/.snapshots/racksail/bkrun_01_server/srv-racksail-0a1b2c3d"},
@@ -120,10 +119,25 @@ func TestRestoreUnit(t *testing.T) {
 	u := unitRun{
 		Unit: "racksail-backup-restore-usb-0a1b2c3d", Description: "Restore from usb", Repo: local,
 		Args:     []string{"restore", "9f2c4e1a", "--target=" + StagingDir + "/restore-01", "--verify", "--include=/srv/racksail/accounts/acme/sites/shop"},
-		Dir:      RunDir + "/racksail-backup-restore-usb-0a1b2c3d",
 		Writable: []string{StagingDir + "/restore-01"}, Priority: priorityRestore, Timeout: 6 * time.Hour,
 	}
 	golden(t, "restore-unit.golden", command(u.Command()))
+}
+
+// A restore to another disk finds the directory it restores into in its own,
+// and restic starts only once that is seen to be the one that was made for
+// it. What tells it isn't in what the unit runs, which everyone can read.
+func TestRestoreUnitOnAnotherDisk(t *testing.T) {
+	const mark = system.TreeTempPrefix + "0a1b2c3d4e5f60718293a4b5c6d7e8f9"
+	in := RestoreInput{Repo: sftpRepo, Snapshot: "9f2c4e1a", Include: []string{"/mnt/racksail/films/media"}, Target: "/mnt/racksail/films/" + system.RestoreDir + "/restore-01", Foreground: true}
+	u := in.run(mark, "--verify")
+	u.Args[2] = strings.Replace(u.Args[2], u.Unit, "racksail-backup-restore-offsite-0a1b2c3d", 1)
+	u.Unit, u.Timeout = "racksail-backup-restore-offsite-0a1b2c3d", longestJob
+	unit := command(u.Command())
+	golden(t, "restore-data-unit.golden", unit)
+	if strings.Contains(string(unit), mark) {
+		t.Error("the unit says what the directory is known by")
+	}
 }
 
 // The environment restic runs with holds the repository, the key and the

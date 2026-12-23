@@ -90,7 +90,7 @@ var PlaceFiles = agent.Register(agent.Def[PlaceInput, PlaceResult]{
 	Name:    "backups.PlaceFiles",
 	Summary: "Put restored files in place",
 	Description: "Copies files and directories a restore brought back into the backups' staging to where they belong, keeping or replacing what is there, " +
-		"with their modes, the times they last changed and their owners or the owner given. Symbolic links are copied as links, never followed, and those that would point outside are left out. " +
+		"with their modes, extended attributes, access lists, the times they last changed and their owners or the owner given. Symbolic links are copied as links, never followed, and those that would point outside are left out. " +
 		"The private directories, such as the VPN's keys, go back only in their place and only from what the restore kept aside of them in the agent's own state, " +
 		"with the owners and modes the backup holds: what the staging holds there is never put back.",
 	Effects: func(in PlaceInput) []system.Effect {
@@ -98,15 +98,12 @@ var PlaceFiles = agent.Register(agent.Def[PlaceInput, PlaceResult]{
 	},
 	Run: func(ctx context.Context, env *agent.Env, in PlaceInput) (PlaceResult, error) {
 		effect := system.Effect{Type: system.EffectFile, Action: "restore", Target: in.To, Destructive: in.Replace}
-		staging := env.System.Files.Beneath(StagingDir)
-		if fromSnapshot(in.From) {
-			view, err := agent.Beneath(env, in.From, true)
-			if err != nil {
-				return PlaceResult{}, err
-			}
-			staging = view
+		src, err := placedFrom(ctx, env, in.From)
+		if err != nil {
+			return PlaceResult{}, err
 		}
-		info, err := staging.Stat(ctx, in.From)
+		defer src.close()
+		info, err := src.stat(in.From)
 		if err != nil {
 			return PlaceResult{}, err
 		}
@@ -120,101 +117,166 @@ var PlaceFiles = agent.Register(agent.Def[PlaceInput, PlaceResult]{
 		var res PlaceResult
 		// The private directories go back from what the restore kept aside,
 		// after the rest.
-		private := agent.PrivateParts(in.To)
-		if agent.IsPrivate(in.To) {
-			if err := placePrivate(ctx, env, staging, dest, in, in.To, &res); err != nil {
-				return res, err
+		parts := agent.PrivateParts(in.To)
+		private := func() error {
+			for _, p := range parts {
+				if err := placePrivate(ctx, env, src, dest, in, p, &res); err != nil {
+					return err
+				}
 			}
-			effect.DiskBytes = res.Bytes
-			res.Result = agent.Changed(effect)
-			return res, nil
+			return nil
 		}
-		if !info.IsDir() {
-			if info.IsSymlink() || !info.Mode.IsRegular() {
-				return PlaceResult{}, fmt.Errorf("%s isn't a file or a directory: %w", in.From, system.ErrInvalid)
-			}
-			if len(private) > 0 {
-				return PlaceResult{}, fmt.Errorf("%s holds a private directory, which a file doesn't replace: %w", in.To, system.ErrInvalid)
-			}
-			if err := ensureAbove(ctx, dest, staging, in.To, in.From, in.Owner); err != nil {
-				return PlaceResult{}, err
-			}
-			if _, err := dest.Stat(ctx, in.To); err == nil && !in.Replace {
-				res.Kept++
-				return res, nil
-			}
-			src, err := staging.Open(ctx, in.From)
-			if err != nil {
-				return PlaceResult{}, err
-			}
-			defer src.Close()
-			counted := &countingReader{r: src}
-			if err := dest.WriteFrom(ctx, in.To, counted, info.Perm(), ownerOf(info, in.Owner)); err != nil {
-				return PlaceResult{}, err
-			}
-			if err := datedAs(ctx, dest, in.To, info); err != nil {
-				return PlaceResult{}, err
-			}
-			res.Files, res.Bytes = 1, counted.n
-			effect.DiskBytes = counted.n
-			res.Result = agent.Changed(effect)
-			return res, nil
-		}
-		made, empty := false, false
-		switch existing, err := dest.Stat(ctx, in.To); {
-		case err == nil && !existing.IsDir():
-			return PlaceResult{}, fmt.Errorf("%s isn't a directory: %w", in.To, system.ErrExists)
-		case err == nil:
-			// An empty directory has nothing to keep. One is there for each
-			// subvolume, too, which the snapshot around it holds as an empty
-			// directory: what was in it comes after what was around it.
-			entries, err := dest.ReadDir(ctx, in.To)
-			if err != nil {
-				return PlaceResult{}, err
-			}
-			empty = len(entries) == 0
-		case !errors.Is(err, system.ErrNotFound):
-			return PlaceResult{}, err
+		switch {
+		case agent.IsPrivate(in.To):
+			err = private()
+		case !info.IsDir() && len(parts) > 0:
+			err = fmt.Errorf("%s holds a private directory, which a file doesn't replace: %w", in.To, system.ErrInvalid)
 		default:
-			if err := ensureAbove(ctx, dest, staging, in.To, in.From, in.Owner); err != nil {
-				return PlaceResult{}, err
-			}
-			mode, owner := dirOf(in.To, info, in.Owner)
-			if err := dest.Mkdir(ctx, in.To, mode, owner); err != nil {
-				return PlaceResult{}, err
-			}
-			made = true
+			err = place(ctx, src, dest, placing{from: in.From, to: in.To, replace: in.Replace, owner: in.Owner}, private, &res)
 		}
-		from, err := staging.OpenTree(ctx, in.From)
-		if err != nil {
-			return PlaceResult{}, err
-		}
-		defer from.Close()
-		to, err := dest.OpenTree(ctx, in.To)
-		if err != nil {
-			return PlaceResult{}, err
-		}
-		defer to.Close()
-		plan := copyPlan{to: in.To, replace: in.Replace, owner: in.Owner, skipPrivate: len(private) > 0}
-		bare, err := copyTree(ctx, from, to, ".", plan, &res)
-		if err != nil {
+		if err != nil || !info.IsDir() && res.Files == 0 {
 			return res, err
-		}
-		for _, p := range private {
-			if err := placePrivate(ctx, env, staging, dest, in, p, &res); err != nil {
-				return res, err
-			}
-		}
-		if made || empty || in.Replace && !standIn(info, bare) {
-			if err := plan.dirAs(to, ".", info, made); err != nil {
-				return res, err
-			}
 		}
 		effect.DiskBytes = res.Bytes
 		res.Result = agent.Changed(effect)
 		return res, nil
 	},
 })
+
+// brought is what is put in place: what a restore brought back, or what
+// snapshots hold, read through the directory it is in, held open.
+type brought struct {
+	tree system.Tree
+	dir  string
+}
+
+// broughtIn opens the directory dir of files as what is put in place.
+func broughtIn(ctx context.Context, files system.Files, dir string) (brought, error) {
+	tree, err := files.OpenTree(ctx, dir)
+	return brought{tree: tree, dir: dir}, err
+}
+
+// placedFrom opens what PlaceFiles puts in place from: the backups' staging,
+// or the snapshots on the disk the path is on.
+func placedFrom(ctx context.Context, env *agent.Env, from string) (brought, error) {
+	if !fromSnapshot(from) {
+		return broughtIn(ctx, env.System.Files.Beneath(StagingDir), StagingDir)
+	}
+	files, err := agent.Beneath(env, from, true)
+	if err != nil {
+		return brought{}, err
+	}
+	const snapshots = "/.snapshots/racksail"
+	return broughtIn(ctx, files, from[:strings.Index(from, snapshots+"/")]+snapshots)
+}
+
+func (b brought) close() { b.tree.Close() }
+
+// name is what a path is called in the tree.
+func (b brought) name(p string) (string, error) {
+	if p == b.dir {
+		return ".", nil
+	}
+	if name, ok := strings.CutPrefix(p, b.dir+"/"); ok {
+		return name, nil
+	}
+	return "", fmt.Errorf("%s isn't in %s: %w", p, b.dir, system.ErrNotFound)
+}
+
+// stat describes what is at a path, itself when that is a link.
+func (b brought) stat(p string) (system.FileInfo, error) {
+	name, err := b.name(p)
+	if err != nil {
+		return system.FileInfo{}, err
+	}
+	return b.tree.Lstat(name)
+}
+
+// placing is what goes from where to where.
+type placing struct {
+	from, to string
+	replace  bool
+	owner    system.Owner
+	// move takes the files away from where they were brought back to.
+	move bool
+}
+
+// place puts a file or a directory in its place in dest, a view of the
+// server's files. private puts the private directories in it in theirs, once
+// everything else is.
+func place(ctx context.Context, src brought, dest system.Files, in placing, private func() error, res *PlaceResult) error {
+	name, err := src.name(in.from)
+	if err != nil {
+		return err
+	}
+	info, err := src.tree.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() && !info.Mode.IsRegular() {
+		return fmt.Errorf("%s isn't a file or a directory: %w", in.from, system.ErrInvalid)
+	}
+	there, err := dest.Stat(ctx, in.to)
+	missing := errors.Is(err, system.ErrNotFound)
+	if err != nil && !missing {
+		return err
+	}
+	if missing {
+		if err := ensureAbove(ctx, dest, src, in.to, in.from, in.owner); err != nil {
+			return err
+		}
+	}
+	plan := copyPlan{to: in.to, replace: in.replace, owner: in.owner, move: in.move, skipPrivate: agent.ReachesPrivate(in.to)}
+	if !info.IsDir() {
+		if !missing && in.replace && there.IsDir() {
+			return fmt.Errorf("%s is a directory: %w", in.to, system.ErrExists)
+		}
+		plan.to = path.Dir(in.to)
+		to, err := dest.OpenTree(ctx, plan.to)
+		if err != nil {
+			return err
+		}
+		defer to.Close()
+		return plan.file(src.tree, name, to, path.Base(in.to), info, res)
+	}
+	empty := false
+	switch {
+	case missing:
+		mode, owner := dirOf(in.to, info, in.owner)
+		if err := dest.Mkdir(ctx, in.to, mode, owner); err != nil {
+			return err
+		}
+	case !there.IsDir():
+		return fmt.Errorf("%s isn't a directory: %w", in.to, system.ErrExists)
+	default:
+		// An empty directory has nothing to keep. One is there for each
+		// subvolume, too, which the snapshot around it holds as an empty
+		// directory: what was in it comes after what was around it.
+		entries, err := dest.ReadDir(ctx, in.to)
+		if err != nil {
+			return err
+		}
+		empty = len(entries) == 0
+	}
+	to, err := dest.OpenTree(ctx, in.to)
+	if err != nil {
+		return err
+	}
+	defer to.Close()
+	bare, err := copyTree(ctx, src.tree, name, to, ".", plan, res)
+	if err != nil {
+		return err
+	}
+	if private != nil {
+		if err := private(); err != nil {
+			return err
+		}
+	}
+	if missing || empty || in.replace && !standIn(info, bare) {
+		return plan.dirAs(src.tree, name, to, ".", info, missing)
+	}
+	return nil
+}
 
 // fromSnapshot reports whether a path is inside a snapshot Racksail took,
 // on the system disk or a data disk, rather than the system's own.
@@ -235,7 +297,7 @@ func ownerOf(info system.FileInfo, owner system.Owner) system.Owner {
 // holds at from goes. One called as the directory from is in is that one, or
 // its copy, and is made as it was. Any other gets the owner of the directory
 // it is made in. With an owner given, that one owns them all.
-func ensureAbove(ctx context.Context, dest, source system.Files, to, from string, owner system.Owner) error {
+func ensureAbove(ctx context.Context, dest system.Files, src brought, to, from string, owner system.Owner) error {
 	dir := path.Dir(to)
 	if info, err := dest.Stat(ctx, dir); err == nil {
 		if !info.IsDir() {
@@ -249,10 +311,10 @@ func ensureAbove(ctx context.Context, dest, source system.Files, to, from string
 	if path.Base(from) == path.Base(to) {
 		was = path.Dir(from)
 	}
-	if err := ensureAbove(ctx, dest, source, dir, was, owner); err != nil {
+	if err := ensureAbove(ctx, dest, src, dir, was, owner); err != nil {
 		return err
 	}
-	info, err := source.Stat(ctx, was)
+	info, err := src.stat(was)
 	if err != nil || !info.IsDir() || path.Base(was) != path.Base(dir) {
 		if info, err = dest.Stat(ctx, path.Dir(dir)); err != nil {
 			return err
@@ -268,12 +330,14 @@ func ensureAbove(ctx context.Context, dest, source system.Files, to, from string
 
 // copyPlan is how copyTree copies: where the tree it copies into is,
 // whether files there are replaced, who owns what it places when not each
-// its own owner, and whether it leaves the private directories out, which
-// go back from what the restore kept aside of them.
+// its own owner, whether files are taken away from the tree they come from,
+// and whether it leaves the private directories out, which go back from what
+// the restore kept aside of them.
 type copyPlan struct {
 	to          string
 	replace     bool
 	owner       system.Owner
+	move        bool
 	skipPrivate bool
 }
 
@@ -297,16 +361,6 @@ func dirOf(p string, info system.FileInfo, owner system.Owner) (fs.FileMode, sys
 // so p stays root's.
 func holdsPrivate(p string) bool { return agent.ReachesPrivate(p) && !agent.IsPrivate(p) }
 
-// datedAs says of a file that it last changed when info says.
-func datedAs(ctx context.Context, files system.Files, p string, info system.FileInfo) error {
-	dir, err := files.OpenTree(ctx, path.Dir(p))
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	return setTime(dir, path.Base(p), info)
-}
-
 // setTime says of name in a tree that it last changed when info says.
 func setTime(t system.Tree, name string, info system.FileInfo) error {
 	if times, ok := t.(system.TreeTimes); ok && !info.ModTime.IsZero() {
@@ -315,12 +369,64 @@ func setTime(t system.Tree, name string, info system.FileInfo) error {
 	return nil
 }
 
-// dirAs finishes a directory that everything below was copied into: it last
-// changed when the restored one did. One that wasn't made for it gets the
-// restored one's mode, too, and its owner when what is placed keeps each its
-// own.
-func (plan copyPlan) dirAs(to system.Tree, name string, info system.FileInfo, made bool) error {
-	if p := path.Join(plan.to, name); !made && !holdsPrivate(p) {
+// keepAttrs gives name in to the extended attributes and access lists that
+// src in from has, as Samba, a Mac or a person set them.
+func keepAttrs(from system.Tree, src string, to system.Tree, name string) error {
+	if attrs, ok := to.(system.TreeAttrs); ok {
+		return attrs.CopyAttrs(from, src, name)
+	}
+	return nil
+}
+
+// file puts a file in its place, moving it there when the plan says so and a
+// rename leads there. What is there stays unless the plan has it replaced,
+// and a directory always does, as what is in it may be nowhere else.
+func (plan copyPlan) file(from system.Tree, src string, to system.Tree, name string, info system.FileInfo, res *PlaceResult) error {
+	if existing, err := to.Lstat(name); err == nil && (!plan.replace || existing.IsDir()) {
+		res.Kept++
+		return nil
+	}
+	owner := ownerOf(info, plan.owner)
+	if moves, ok := to.(system.TreeMoves); ok && plan.move {
+		err := moves.MoveFrom(from, src, name, info.Perm(), owner)
+		if err == nil {
+			res.Files++
+			res.Bytes += info.Size
+		}
+		if !errors.Is(err, system.ErrOtherFilesystem) {
+			return err
+		}
+	}
+	r, err := from.Open(src)
+	if err != nil {
+		return err
+	}
+	n, err := to.Create(name, r, info.Perm(), owner)
+	r.Close()
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(keepAttrs(from, src, to, name), setTime(to, name, info)); err != nil {
+		return err
+	}
+	if plan.move {
+		// Its copy takes the room it had.
+		if err := from.Remove(src); err != nil {
+			return err
+		}
+	}
+	res.Files++
+	res.Bytes += n
+	return nil
+}
+
+// dirAs finishes a directory that everything below src in from was copied
+// into: it last changed when that one did, and has its attributes. One that
+// wasn't made for it gets the restored one's mode, too, and its owner when
+// what is placed keeps each its own.
+func (plan copyPlan) dirAs(from system.Tree, src string, to system.Tree, name string, info system.FileInfo, made bool) error {
+	p := path.Join(plan.to, name)
+	if !made && !holdsPrivate(p) {
 		if owners, ok := to.(system.TreeOwners); ok && plan.owner.User == "" {
 			if err := owners.SetOwnerIDs(name, info.UID, info.GID); err != nil {
 				return err
@@ -331,6 +437,12 @@ func (plan copyPlan) dirAs(to system.Tree, name string, info system.FileInfo, ma
 			if err := modes.SetMode(name, mode); err != nil {
 				return err
 			}
+		}
+	}
+	if !holdsPrivate(p) {
+		// An access list may let others than root change it.
+		if err := keepAttrs(from, src, to, name); err != nil {
+			return err
 		}
 	}
 	return setTime(to, name, info)
@@ -346,12 +458,12 @@ func standIn(info system.FileInfo, bare bool) bool {
 	return bare && system.SettableMode(info.Mode, true) == 0o755
 }
 
-// copyTree copies the directory name of from into to, keeping what is in
-// to unless the plan says to replace it, and reports whether nothing is in
-// name. A directory is never replaced by a file or a link, as what is in it
-// may be nowhere else.
-func copyTree(ctx context.Context, from, to system.Tree, name string, plan copyPlan, res *PlaceResult) (bare bool, err error) {
-	entries, err := from.ReadDir(name)
+// copyTree copies what is in the directory src of from into the directory
+// name of to, keeping what is there unless the plan says to replace it, and
+// reports whether nothing is in src. A directory is never replaced by a file
+// or a link, as what is in it may be nowhere else.
+func copyTree(ctx context.Context, from system.Tree, src string, to system.Tree, name string, plan copyPlan, res *PlaceResult) (bare bool, err error) {
+	entries, err := from.ReadDir(src)
 	if err != nil {
 		return false, err
 	}
@@ -359,11 +471,14 @@ func copyTree(ctx context.Context, from, to system.Tree, name string, plan copyP
 		if err := ctx.Err(); err != nil {
 			return false, err
 		}
-		child := path.Join(name, path.Base(e.Path))
+		inner, child := path.Join(src, path.Base(e.Path)), path.Join(name, path.Base(e.Path))
 		if plan.skipPrivate && agent.IsPrivate(path.Join(plan.to, child)) {
 			continue
 		}
-		owner := ownerOf(e, plan.owner)
+		if path.Base(inner) == system.RestoreDir {
+			// A snapshot has what a restore was about to put in place.
+			continue
+		}
 		switch {
 		case e.IsDir():
 			// What is in a directory's place and isn't one stays, or goes for
@@ -385,12 +500,12 @@ func copyTree(ctx context.Context, from, to system.Tree, name string, plan copyP
 					return false, err
 				}
 			}
-			bare, err := copyTree(ctx, from, to, child, plan, res)
+			bare, err := copyTree(ctx, from, inner, to, child, plan, res)
 			if err != nil {
 				return false, err
 			}
 			if made || plan.replace && !standIn(e, bare) {
-				if err := plan.dirAs(to, child, e, made); err != nil {
+				if err := plan.dirAs(from, inner, to, child, e, made); err != nil {
 					return false, err
 				}
 			}
@@ -408,7 +523,7 @@ func copyTree(ctx context.Context, from, to system.Tree, name string, plan copyP
 					return false, err
 				}
 			}
-			if err := to.Symlink(e.Target, child, owner); err != nil {
+			if err := to.Symlink(e.Target, child, ownerOf(e, plan.owner)); err != nil {
 				return false, err
 			}
 			if err := setTime(to, child, e); err != nil {
@@ -416,24 +531,9 @@ func copyTree(ctx context.Context, from, to system.Tree, name string, plan copyP
 			}
 			res.Files++
 		case e.Mode.IsRegular():
-			if existing, err := to.Lstat(child); err == nil && (!plan.replace || existing.IsDir()) {
-				res.Kept++
-				continue
-			}
-			r, err := from.Open(child)
-			if err != nil {
+			if err := plan.file(from, inner, to, child, e, res); err != nil {
 				return false, err
 			}
-			n, err := to.Create(child, r, e.Perm(), owner)
-			r.Close()
-			if err != nil {
-				return false, err
-			}
-			if err := setTime(to, child, e); err != nil {
-				return false, err
-			}
-			res.Files++
-			res.Bytes += n
 		default:
 			res.Skipped++
 		}

@@ -51,5 +51,6 @@ var (
 	ErrCopyKey       = i18n.Define("backups.copy_key", http.StatusUnprocessableEntity, "This key doesn't open the copy. Use the backup key of the server the copy is from, as you saved it.")
 	ErrCopyFile      = i18n.Define("backups.copy_file", http.StatusUnprocessableEntity, "This isn't a copy of a panel's settings, or it is damaged.")
 	ErrCopyNewer     = i18n.Define("backups.copy_newer", http.StatusConflict, "The copy is from a newer version of Racksail than this one. Update Racksail first.")
+	ErrNoRoom        = i18n.Define("backups.no_room", http.StatusInsufficientStorage, "What the restore brings back takes {size}, and the disk {path} is on has room for {room} while it keeps {kept} free. Free some space there, or restore less at a time.")
 	ErrImportTooBig  = i18n.Define("backups.import_too_big", http.StatusRequestEntityTooLarge, "The archive unpacks to {over, select, yes {more than {size}} other {{size}}}, and {limit, select, plan {the account's plan leaves room for {room}} other {the server has room for {room}}}.")
 )

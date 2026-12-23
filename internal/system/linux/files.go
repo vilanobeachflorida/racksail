@@ -34,6 +34,8 @@ func mapErr(op, p string, err error) error {
 		return fmt.Errorf("%s %s: %w", op, p, system.ErrNotEmpty)
 	case errors.Is(err, fs.ErrExist):
 		return fmt.Errorf("%s %s: %w", op, p, system.ErrExists)
+	case errors.Is(err, syscall.EXDEV):
+		return fmt.Errorf("%s %s: %w", op, p, system.ErrOtherFilesystem)
 	}
 	return fmt.Errorf("%s %s: %w", op, p, err)
 }

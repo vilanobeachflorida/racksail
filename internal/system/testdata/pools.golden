@@ -23,6 +23,7 @@ exclude *.unrecoverable
 exclude /lost+found/
 exclude /.snapraid.content
 exclude /.snapraid.content.tmp
+exclude /.racksail-restore/
 exclude *.part
 exclude /downloads/incomplete/
 
@@ -148,7 +149,7 @@ After=mnt-racksail-fast.mount mnt-racksail-media.array.mount
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/flock /run/racksail-snapraid/media.lock /usr/bin/rsync --archive --hard-links --acls --xattrs --numeric-ids --remove-source-files -- /mnt/racksail/fast/.cache/media/ /mnt/racksail/media.array/
+ExecStart=/usr/bin/flock /run/racksail-snapraid/media.lock /usr/bin/rsync --archive --hard-links --acls --xattrs --numeric-ids --remove-source-files --exclude=/.racksail-restore/ -- /mnt/racksail/fast/.cache/media/ /mnt/racksail/media.array/
 Nice=19
 IOSchedulingClass=idle
 RuntimeDirectory=racksail-snapraid racksail-snapraid/root
@@ -197,11 +198,11 @@ After=mnt-racksail-fast.mount mnt-racksail-old.mount mnt-racksail-photos.array.m
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/flock /run/racksail-snapraid/photos.lock /usr/bin/rsync --archive --hard-links --acls --xattrs --numeric-ids --remove-source-files -- /mnt/racksail/fast/.cache/photos/ /mnt/racksail/photos.array/
+ExecStart=/usr/bin/flock /run/racksail-snapraid/photos.lock /usr/bin/rsync --archive --hard-links --acls --xattrs --numeric-ids --remove-source-files --exclude=/.racksail-restore/ -- /mnt/racksail/fast/.cache/photos/ /mnt/racksail/photos.array/
 ExecStart=/usr/bin/find /mnt/racksail/fast/.cache/photos -xdev -mindepth 1 -type d -empty -delete
-ExecStart=/usr/bin/flock /run/racksail-snapraid/photos.lock /usr/bin/rsync --archive --hard-links --acls --xattrs --numeric-ids --remove-source-files -- /mnt/racksail/old/.cache/photos/ /mnt/racksail/photos.array/
+ExecStart=/usr/bin/flock /run/racksail-snapraid/photos.lock /usr/bin/rsync --archive --hard-links --acls --xattrs --numeric-ids --remove-source-files --exclude=/.racksail-restore/ -- /mnt/racksail/old/.cache/photos/ /mnt/racksail/photos.array/
 ExecStart=/usr/bin/find /mnt/racksail/old/.cache/photos -xdev -mindepth 1 -type d -empty -delete
-ExecStart=/usr/bin/flock /run/racksail-snapraid/photos.lock /usr/bin/rsync --archive --hard-links --acls --xattrs --numeric-ids --remove-source-files -- /mnt/racksail/quick/.cache/photos/ /mnt/racksail/photos.array/
+ExecStart=/usr/bin/flock /run/racksail-snapraid/photos.lock /usr/bin/rsync --archive --hard-links --acls --xattrs --numeric-ids --remove-source-files --exclude=/.racksail-restore/ -- /mnt/racksail/quick/.cache/photos/ /mnt/racksail/photos.array/
 Nice=19
 IOSchedulingClass=idle
 RuntimeDirectory=racksail-snapraid racksail-snapraid/root

@@ -94,6 +94,8 @@ By default only what is missing comes back and everything else stays as it is; *
 
 Where the data is on Btrfs, every restore first snapshots what it replaces, so it can be put back too: **Backups → Restores** lists every restore with how far it is, and **Put back** on a finished one brings back what it replaced. A restore runs as a job you can follow, above the backups' priority, since someone waits for it, and it never waits for a backup to finish first.
 
+A restore brings everything back and checks it before it puts any of it in place. What goes to a shared folder or a storage pool is brought back on the disk it belongs on, so a folder larger than the system's disk comes back too. That disk needs room for it beside what is there until it is in place. A restore that doesn't fit is refused before it writes anything and says how much room there is: free some space, or restore less at a time.
+
 A backup of an account also offers **Restore the whole account**: everything of the account comes back as the backup has it, what was deleted since is made again from the settings the backup kept, what is still there gets the settings back that its module puts back, such as a zone's records, and every resource's data is put back, in one change you preview first.
 
 Every site, database, mailbox, app and VM has a **Backups** tab listing the moments it can be restored from, and the command bar offers **Restore … from a backup** on its page.

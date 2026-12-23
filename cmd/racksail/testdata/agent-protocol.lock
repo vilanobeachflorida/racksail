@@ -1,6 +1,6 @@
 # The agent protocol as a panel calls it, recorded at its version by
 # go test ./cmd/racksail -run TestAgentProtocolVersion -update
-version 4.11.0
+version 4.12.0
 GET /v1/events in
 GET /v1/events out by drift drift.kind! drift.owner drift.reason! drift.target! fingerprint message time! token type! undone
 GET /v1/health in
@@ -405,6 +405,8 @@ POST /v1/ops/backups.ListFiles in ?Racksail-Owner ?check dir! limit recursive re
 POST /v1/ops/backups.ListFiles out entries! entries[].gid entries[].mode entries[].mtime entries[].name! entries[].path! entries[].size entries[].type! entries[].uid truncated
 POST /v1/ops/backups.ListSnapshots in ?Racksail-Owner ?check repo! repo.compression repo.downloadKiB repo.env repo.location! repo.name! repo.password! repo.ssh repo.ssh.host! repo.ssh.hostKey! repo.ssh.port! repo.ssh.privateKey! repo.ssh.user! repo.uploadKiB tags
 POST /v1/ops/backups.ListSnapshots out snapshots! snapshots[].hostname snapshots[].id! snapshots[].parent snapshots[].paths snapshots[].short_id snapshots[].summary snapshots[].summary.data_added! snapshots[].summary.data_added_packed snapshots[].summary.files_changed! snapshots[].summary.files_new! snapshots[].summary.files_unmodified! snapshots[].summary.snapshot_id snapshots[].summary.total_bytes_processed! snapshots[].summary.total_duration snapshots[].summary.total_files_processed! snapshots[].tags snapshots[].time!
+POST /v1/ops/backups.PlaceData in ?Racksail-Owner ?check places! places[].from! places[].owner places[].owner.group places[].owner.user places[].to! replace target!
+POST /v1/ops/backups.PlaceData out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! places! places[].bytes! places[].files! places[].held! places[].kept places[].skipped
 POST /v1/ops/backups.PlaceFiles in ?Racksail-Owner ?check from! owner owner.group owner.user replace to!
 POST /v1/ops/backups.PlaceFiles out bytes! changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! files! kept skipped
 POST /v1/ops/backups.Prune in ?Racksail-Owner ?check repo! repo.compression repo.downloadKiB repo.env repo.location! repo.name! repo.password! repo.ssh repo.ssh.host! repo.ssh.hostKey! repo.ssh.port! repo.ssh.privateKey! repo.ssh.user! repo.uploadKiB
@@ -415,6 +417,8 @@ POST /v1/ops/backups.RemoveRunFiles in ?Racksail-Owner ?check
 POST /v1/ops/backups.RemoveRunFiles out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/backups.RepositoryStats in ?Racksail-Owner ?check repo! repo.compression repo.downloadKiB repo.env repo.location! repo.name! repo.password! repo.ssh repo.ssh.host! repo.ssh.hostKey! repo.ssh.port! repo.ssh.privateKey! repo.ssh.user! repo.uploadKiB
 POST /v1/ops/backups.RepositoryStats out sizeBytes! snapshots! uncompressedBytes
+POST /v1/ops/backups.RestoreData in ?Racksail-Owner ?check places! places[].from! places[].owner places[].owner.group places[].owner.user places[].to! repo! repo.compression repo.downloadKiB repo.env repo.location! repo.name! repo.password! repo.ssh repo.ssh.host! repo.ssh.hostKey! repo.ssh.port! repo.ssh.privateKey! repo.ssh.user! repo.uploadKiB snapshot! target!
+POST /v1/ops/backups.RestoreData out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! summary! summary.bytes_restored! summary.files_restored! summary.files_skipped summary.total_bytes! summary.total_files!
 POST /v1/ops/backups.RestoreFiles in ?Racksail-Owner ?check foreground include putBack repo! repo.compression repo.downloadKiB repo.env repo.location! repo.name! repo.password! repo.ssh repo.ssh.host! repo.ssh.hostKey! repo.ssh.port! repo.ssh.privateKey! repo.ssh.user! repo.uploadKiB snapshot! target! verify
 POST /v1/ops/backups.RestoreFiles out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! summary! summary.bytes_restored! summary.files_restored! summary.files_skipped summary.total_bytes! summary.total_files!
 POST /v1/ops/backups.RestorePanelState in ?Racksail-Owner ?check archive! marker marker.destination marker.location! marker.server! marker.server.paths marker.server.resources marker.server.resources[].dumps marker.server.resources[].id! marker.server.resources[].kind! marker.server.resources[].paths marker.server.resources[].title marker.snapshot! marker.started! marker.time!

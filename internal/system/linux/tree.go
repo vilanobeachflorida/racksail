@@ -77,6 +77,8 @@ type tree struct {
 	mu     sync.Mutex
 	owners map[system.Owner][2]int
 	db     *accountDB
+	// flushed says that Flush wrote out what is in the tree.
+	flushed bool
 }
 
 // ids resolves an owner once per tree; extracting an archive would
@@ -389,6 +391,114 @@ func modeOpen(fd int, full string, perm fs.FileMode) error {
 		return nil
 	}
 	return mapErr("chmod", full, unix.Fchmod(fd, mode))
+}
+
+var _ system.TreeMoves = (*tree)(nil)
+
+// MoveFrom implements system.TreeMoves. The file gets its mode and owner
+// before it moves, so whoever may change the directory it goes to never
+// finds it there with another's or with rights a program had.
+func (t *tree) MoveFrom(from system.Tree, name, to string, perm fs.FileMode, owner system.Owner) error {
+	src, ok := from.(*tree)
+	if !ok {
+		return fmt.Errorf("%s comes from a tree of another kind: %w", name, system.ErrInvalid)
+	}
+	uid, gid, err := t.ids(owner)
+	if err != nil {
+		return err
+	}
+	srcDir, srcLast, err := src.at(name)
+	if err != nil {
+		return err
+	}
+	defer srcDir.close()
+	f, err := srcDir.openRegular(srcLast)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	dir, last, err := t.at(to)
+	if err != nil {
+		return err
+	}
+	defer dir.close()
+	return dir.take(srcDir, srcLast, f, last, unixMode(perm, false), uid, gid, !src.flushed)
+}
+
+// Flush implements system.TreeMoves.
+func (t *tree) Flush() error {
+	err := flush(t.d.fd)
+	t.flushed = err == nil
+	return mapErr("sync", t.d.path, err)
+}
+
+var _ system.TreeAttrs = (*tree)(nil)
+
+// CopyAttrs implements system.TreeAttrs. Both are opened themselves, so
+// what a name leads to can't change in between.
+func (t *tree) CopyAttrs(from system.Tree, name, to string) error {
+	src, ok := from.(*tree)
+	if !ok {
+		return fmt.Errorf("%s comes from a tree of another kind: %w", name, system.ErrInvalid)
+	}
+	in, err := src.openAny(name)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(in)
+	attrs, err := attrsOf(in)
+	if err != nil {
+		return mapErr("read the attributes of", src.d.full(name), err)
+	}
+	if len(attrs) == 0 {
+		return nil
+	}
+	out, err := t.openAny(to)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(out)
+	full := t.d.full(to)
+	var st unix.Stat_t
+	if err := unix.Fstat(out, &st); err != nil {
+		return mapErr("stat", full, err)
+	}
+	if uint32(st.Mode)&unix.S_IFMT == unix.S_IFREG && st.Nlink > 1 {
+		return fmt.Errorf("%s has other names, which may be outside the tree: %w", full, system.ErrInvalid)
+	}
+	for _, a := range attrs {
+		// What the filesystem has no room or no use for stays behind.
+		if err := unix.Fsetxattr(out, a.name, a.value, 0); err != nil && !errors.Is(err, unix.ENOTSUP) && !errors.Is(err, unix.ENOSPC) && !errors.Is(err, unix.E2BIG) {
+			return mapErr("set the attributes of", full, err)
+		}
+	}
+	return nil
+}
+
+// openAny opens a file or directory in the tree, neither following a link
+// nor waiting for anyone at the other end of a pipe.
+func (t *tree) openAny(name string) (int, error) {
+	parts, err := nameParts(name)
+	if err != nil {
+		return -1, err
+	}
+	if len(parts) == 0 {
+		fd, err := unix.Openat(t.d.fd, ".", dirFlags, 0)
+		return fd, mapErr("open", t.d.path, err)
+	}
+	dir, last, err := t.d.parent(parts)
+	if err != nil {
+		return -1, err
+	}
+	defer dir.close()
+	fd, err := unix.Openat(dir.fd, last, readFlags, 0)
+	if err != nil {
+		if errors.Is(err, unix.ELOOP) || errors.Is(err, unix.EMLINK) {
+			return -1, fmt.Errorf("%s is a symbolic link, which isn't followed here: %w", dir.full(last), system.ErrInvalid)
+		}
+		return -1, mapErr("open", dir.full(last), err)
+	}
+	return fd, nil
 }
 
 func (t *tree) Remove(name string) error {

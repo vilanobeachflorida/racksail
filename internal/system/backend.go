@@ -84,6 +84,9 @@ var (
 	ErrNotEmpty = errors.New("not empty")
 	ErrInvalid  = errors.New("invalid argument")
 	ErrTooLarge = errors.New("too large")
+	// ErrOtherFilesystem says that something can't move by being renamed, as
+	// where it goes is on another filesystem, or in another subvolume.
+	ErrOtherFilesystem = errors.New("on another filesystem")
 	// ErrNotInstalled is what running a program that isn't on the server
 	// fails with.
 	ErrNotInstalled = errors.New("not installed")

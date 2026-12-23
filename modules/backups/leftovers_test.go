@@ -9,6 +9,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // What work that was cut off left behind goes: a backup's snapshots once it
@@ -68,6 +69,15 @@ func TestWhatCutOffWorkLeftIsDeleted(t *testing.T) {
 	te.write(t, restored, map[string]string{"srv/racksail/media/list.txt": "brought back"})
 	te.write(t, StagingDir+"/01jd3v0w3f", map[string]string{"dumps/shop.sql": "of an account"})
 	te.write(t, pointDir(cut), map[string]string{"dumps/shop.sql": "half of it"})
+	const disk = "/mnt/racksail/films"
+	te.addDisk(t, "sdx", "xfs", disk, 1<<40)
+	beside := disk + "/" + system.RestoreDir
+	for _, dir := range []string{beside, beside + "/" + path.Base(restored)} {
+		if err := te.Machine.Backend().Files.Mkdir(ctx, dir, 0o700, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	te.write(t, beside+"/"+path.Base(restored), map[string]string{"mnt/racksail/films/media/film.mkv": "brought back"})
 	aside := keptAside(restored)
 	if err := ensureDir(ctx, te.Machine.Backend().Files.Beneath("/"), aside, 0o700); err != nil {
 		t.Fatal(err)
@@ -93,6 +103,8 @@ func TestWhatCutOffWorkLeftIsDeleted(t *testing.T) {
 		{"a change set's snapshot", snapshot("chg_01jd3v0w3k", media), always},
 		{"an update's snapshot", snapshot("packages_20261002_0400", "/etc"), always},
 		{"what a restore brought back", restored, leftAfter},
+		{"what a restore brought back to another disk", beside + "/" + path.Base(restored), leftAfter},
+		{"where restores bring data back on that disk", beside, leftAfter},
 		{"what a restore kept aside", aside, leftAfter},
 		{"what was put together for a backup", StagingDir + "/01jd3v0w3f", leftAfter},
 		{"the dumps of a snapshot that never came to be", pointDir(cut), leftAfter},

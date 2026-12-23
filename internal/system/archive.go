@@ -123,6 +123,10 @@ const (
 	// TreeTempPrefix starts the names of files trees write before renaming
 	// them into place; packing leaves them out.
 	TreeTempPrefix = ".racksail-"
+	// RestoreDir is the directory at the top of a disk that restores bring
+	// data back to before it goes in its place. Nothing that copies, moves
+	// or protects what is on the disk takes it along.
+	RestoreDir = TreeTempPrefix + "restore"
 )
 
 func (s PackSpec) maxBytes() int64 {
