@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"sort"
 	"sync"
@@ -26,9 +27,12 @@ type storage interface {
 	// retryOf returns the job that retries the one with the ID, or nil.
 	retryOf(ctx context.Context, id store.ID) (*Job, error)
 	list(ctx context.Context, f Filter) ([]*Job, string, error)
-	// runnable returns up to limit queued jobs whose time has come, oldest
-	// first.
-	runnable(ctx context.Context, now time.Time, limit int) ([]*Job, error)
+	// runnableTypes returns the types of the queued jobs whose time has
+	// come.
+	runnableTypes(ctx context.Context, now time.Time) ([]string, error)
+	// runnable returns up to limit queued jobs of a type whose time has
+	// come, oldest first.
+	runnable(ctx context.Context, now time.Time, typ string, limit int) ([]*Job, error)
 	// nextRunAfter returns the earliest time a queued job waits for that is
 	// after now.
 	nextRunAfter(ctx context.Context, now time.Time) (time.Time, bool, error)
@@ -188,11 +192,28 @@ func (m *memoryStorage) list(ctx context.Context, f Filter) ([]*Job, string, err
 	return out, "", nil
 }
 
-func (m *memoryStorage) runnable(ctx context.Context, now time.Time, limit int) ([]*Job, error) {
+// ready reports whether a job is queued and its time has come.
+func (j *Job) ready(now time.Time) bool {
+	return j.State == StateQueued && (j.RunAfter == nil || !j.RunAfter.After(now))
+}
+
+func (m *memoryStorage) runnableTypes(ctx context.Context, now time.Time) ([]string, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	types := map[string]bool{}
+	for _, j := range m.jobs {
+		if j.ready(now) {
+			types[j.Type] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(types)), nil
+}
+
+func (m *memoryStorage) runnable(ctx context.Context, now time.Time, typ string, limit int) ([]*Job, error) {
 	m.mu.RLock()
 	var out []*Job
 	for _, j := range m.jobs {
-		if j.State == StateQueued && (j.RunAfter == nil || !j.RunAfter.After(now)) {
+		if j.Type == typ && j.ready(now) {
 			out = append(out, j.clone())
 		}
 	}

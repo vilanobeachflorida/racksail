@@ -150,7 +150,11 @@ type Type struct {
 	// jobs of this type then do when the panel restarts while they run.
 	// Others are reported as interrupted.
 	Resume bool
-	Run    Handler
+	// Workers is how many jobs of the type run at once; zero means what the
+	// queue gives a type. They count for no other type, so work that takes
+	// days, such as a disk's burn-in, never keeps other work waiting.
+	Workers int
+	Run     Handler
 	// Ended, when set, is told about every job of the type once its end is
 	// recorded, however it ended: also when its handler never ran, as for a
 	// job canceled while it waited or one the panel stopped under that

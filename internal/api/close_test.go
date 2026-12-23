@@ -2,8 +2,6 @@ package api
 
 import (
 	"bufio"
-	"context"
-	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -11,7 +9,6 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
-	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -36,29 +33,14 @@ func (s *stack) openStream(actor, path string) (*http.Response, *bufio.Reader) {
 // so shutting down isn't held up by clients that would stay connected.
 func TestClosingEndsStreamsAndWaits(t *testing.T) {
 	s := newStack(t, RateLimit{})
+	site := s.createSite("owner", "close.test")
 	hold := make(chan struct{})
 	defer close(hold)
-	if err := s.jobs.Handle(jobs.Type{Name: "test.hold", Run: func(ctx context.Context, job *jobs.Job, args json.RawMessage, r jobs.Reporter) (any, error) {
-		select {
-		case <-hold:
-		case <-ctx.Done():
-		}
-		return nil, nil
-	}}); err != nil {
-		t.Fatal(err)
-	}
-	site := s.createSite("owner", "close.test")
+	slowPings.Store(site, hold)
+	defer slowPings.Delete(site)
 
 	_, events := s.openStream("admin", "/api/v1/events/stream")
-	// Every worker is busy, so a short action's job waits, and so does its
-	// request.
-	for range 4 {
-		j, err := s.jobs.Enqueue(context.Background(), "test.hold", nil, jobs.Options{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		s.waitRunning(j.ID)
-	}
+	// A short action's request waits for its job.
 	answered := make(chan int, 1)
 	go func() {
 		req, _ := http.NewRequest("POST", s.http.URL+"/api/v1/test/sites/"+string(site)+"/actions/ping", nil)
@@ -73,7 +55,7 @@ func TestClosingEndsStreamsAndWaits(t *testing.T) {
 	}()
 	select {
 	case code := <-answered:
-		t.Fatalf("the action answered %d before its job ran", code)
+		t.Fatalf("the action answered %d before its job was done", code)
 	case <-time.After(100 * time.Millisecond):
 	}
 
@@ -127,19 +109,4 @@ func (s *stack) createSite(actor, domain string) (id store.ID) {
 		s.t.Fatalf("creating %s = %+v", domain, final)
 	}
 	return cs.Changes[0].ID
-}
-
-// waitRunning waits until a job runs.
-func (s *stack) waitRunning(id store.ID) {
-	s.t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		if j, err := s.jobs.Get(context.Background(), id); err == nil && j.State == jobs.StateRunning {
-			return
-		}
-		if time.Now().After(deadline) {
-			s.t.Fatalf("job %s never started", id)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
 }

@@ -134,8 +134,8 @@ type pausedStorage struct {
 	once              sync.Once
 }
 
-func (p *pausedStorage) runnable(ctx context.Context, now time.Time, limit int) ([]*Job, error) {
-	jobs, err := p.memoryStorage.runnable(ctx, now, limit)
+func (p *pausedStorage) runnable(ctx context.Context, now time.Time, typ string, limit int) ([]*Job, error) {
+	jobs, err := p.memoryStorage.runnable(ctx, now, typ, limit)
 	if len(jobs) > 0 {
 		p.once.Do(func() {
 			close(p.read)
@@ -297,18 +297,41 @@ func follow(t *testing.T, q *Manager, id store.ID, updates <-chan Update, pause 
 	return lines, missed
 }
 
+// gated registers a type whose jobs do what those of another do, but only
+// once the test opens the gate, so it can watch one from its first line on.
+func gated(t *testing.T, q *Manager, like string) (name string, open func()) {
+	t.Helper()
+	typ, ok := q.typeFor(like)
+	if !ok {
+		t.Fatalf("no type %s", like)
+	}
+	gate, run := make(chan struct{}), typ.Run
+	typ.Name += ".gated"
+	typ.Run = func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
+		select {
+		case <-gate:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		return run(ctx, job, args, r)
+	}
+	if err := q.Handle(typ); err != nil {
+		t.Fatal(err)
+	}
+	return typ.Name, func() { close(gate) }
+}
+
 // A watcher that falls behind is told so, and nothing of the log is lost to
 // it: it reads back what it missed.
 func TestWatchersThatFallBehind(t *testing.T) {
 	forEachQueue(t, ManagerOptions{Workers: 1}, func(t *testing.T, q *Manager) {
 		ctx := context.Background()
 		const n = 300
-		gate, _ := q.Enqueue(ctx, "test.block", nil, Options{})
-		started(t, q, gate.ID)
-		job, _ := q.Enqueue(ctx, "test.chatty", n, Options{})
+		typ, open := gated(t, q, "test.chatty")
+		job, _ := q.Enqueue(ctx, typ, n, Options{})
 		updates, stop := q.Watch(ctx, job.ID)
 		defer stop()
-		q.Cancel(ctx, gate.ID)
+		open()
 		lines, missed := follow(t, q, job.ID, updates, 200*time.Microsecond)
 		if missed == 0 {
 			t.Error("a slow watcher is told it fell behind")
@@ -332,12 +355,11 @@ func TestWatchersThatFallBehind(t *testing.T) {
 func TestLogLinesStayInOrder(t *testing.T) {
 	forEachQueue(t, ManagerOptions{Workers: 1}, func(t *testing.T, q *Manager) {
 		ctx := context.Background()
-		gate, _ := q.Enqueue(ctx, "test.block", nil, Options{})
-		started(t, q, gate.ID)
-		job, _ := q.Enqueue(ctx, "test.crowded", nil, Options{})
+		typ, open := gated(t, q, "test.crowded")
+		job, _ := q.Enqueue(ctx, typ, nil, Options{})
 		updates, stop := q.Watch(ctx, job.ID)
 		defer stop()
-		q.Cancel(ctx, gate.ID)
+		open()
 		lines, _ := follow(t, q, job.ID, updates, 0)
 		if len(lines) != 400 {
 			t.Errorf("got %d lines", len(lines))

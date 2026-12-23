@@ -20,11 +20,13 @@ import (
 // jobs that were waiting run, and jobs that were running are run again when
 // their type says that is safe, or reported as interrupted.
 type Manager struct {
-	storage   storage
-	log       *slog.Logger
-	now       func() time.Time
-	base      context.Context
-	stop      context.CancelFunc
+	storage storage
+	log     *slog.Logger
+	now     func() time.Time
+	base    context.Context
+	stop    context.CancelFunc
+	// workers is how many jobs of a type run at once unless it says
+	// otherwise.
 	workers   int
 	retention Retention
 	wake      chan struct{}
@@ -114,7 +116,8 @@ const watchBuffer = 64
 
 // ManagerOptions configure a Manager.
 type ManagerOptions struct {
-	// Workers is how many jobs run at once; the default is four.
+	// Workers is how many jobs of a type run at once unless the type says
+	// otherwise; the default is four.
 	Workers   int
 	Retention Retention
 	Log       *slog.Logger
@@ -353,29 +356,51 @@ func (m *Manager) dispatch() {
 	}
 }
 
-// fill starts runnable jobs while workers are free, and returns how long to
-// wait before looking again when nothing else wakes the dispatcher.
+// fill starts the runnable jobs of each type while it has workers free, and
+// returns how long to wait before looking again when nothing else wakes the
+// dispatcher.
 func (m *Manager) fill() time.Duration {
 	ctx := context.WithoutCancel(m.base)
-	m.mu.Lock()
-	free := m.workers - len(m.running)
-	m.mu.Unlock()
 	now := m.now().UTC()
-	if free > 0 {
-		ready, err := m.storage.runnable(ctx, now, free)
-		if err != nil {
-			m.log.Error("reading the job queue", "error", err)
-			return 5 * time.Second
+	types, err := m.storage.runnableTypes(ctx, now)
+	for _, typ := range types {
+		free := m.free(typ)
+		if free <= 0 {
+			continue
+		}
+		var ready []*Job
+		if ready, err = m.storage.runnable(ctx, now, typ, free); err != nil {
+			break
 		}
 		for _, job := range ready {
 			m.start(job)
 		}
+	}
+	if err != nil {
+		m.log.Error("reading the job queue", "error", err)
+		return 5 * time.Second
 	}
 	next, ok, err := m.storage.nextRunAfter(ctx, now)
 	if err != nil || !ok {
 		return time.Minute
 	}
 	return max(next.Sub(now), 10*time.Millisecond)
+}
+
+// free is how many more jobs of a type may run now.
+func (m *Manager) free(typ string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := m.workers
+	if t := m.handlers[typ]; t.Workers > 0 {
+		n = t.Workers
+	}
+	for _, r := range m.running {
+		if r.job.Type == typ {
+			n--
+		}
+	}
+	return n
 }
 
 // start runs a queued job in the background. The dispatcher read the job a

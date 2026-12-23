@@ -15,6 +15,10 @@
 // its own, linked to the one before. Finished jobs and their logs are kept
 // within a Retention. NewMemory keeps a queue in memory, for tests and tools.
 //
+// Each type has workers of its own, a few unless it says otherwise, so jobs
+// that take days, such as backups and burn-ins, never keep those of another
+// type waiting, such as a change someone makes meanwhile.
+//
 // A handler whose context ends learns why from Stopped: someone canceled the
 // job, it ran out of time, or the panel is stopping. A type's Ended hears how
 // each of its jobs ended, once, even one whose handler never ran, before Wait

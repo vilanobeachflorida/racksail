@@ -57,7 +57,8 @@ func (m *Module) handleJobs(svc *modules.Services) error {
 	types := []jobs.Type{
 		// A burn-in takes days, and a restart of the panel picks it up
 		// where the disk is: each stage looks at the disk before it acts.
-		{Name: JobBurnIn, Timeout: 21 * 24 * time.Hour, Resume: true, Run: m.runBurnIn},
+		// Each keeps to its own disk, so a new server's all go at once.
+		{Name: JobBurnIn, Timeout: 21 * 24 * time.Hour, Workers: 32, Resume: true, Run: m.runBurnIn},
 		{Name: JobReplace, Timeout: 14 * 24 * time.Hour, Resume: true, Run: m.runReplace},
 		// Moving a disk's data onto the others takes as long as reading it.
 		{Name: JobRemove, Timeout: 14 * 24 * time.Hour, Resume: true, Run: m.runRemove},

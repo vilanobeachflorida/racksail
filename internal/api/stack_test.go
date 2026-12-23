@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -73,6 +74,10 @@ const sitesDir = "/srv/racksail/sites"
 
 func sitePath(id store.ID) string { return sitesDir + "/" + string(id) + ".html" }
 
+// slowPings are the sites whose ping takes until the channel kept for them
+// closes, for the tests that wait for one.
+var slowPings sync.Map
+
 type siteReconciler struct{}
 
 func (siteReconciler) Plan(ctx context.Context, obj *store.Object[siteSpec, siteStatus], req reconcile.Request) (reconcile.Plan, error) {
@@ -110,6 +115,13 @@ func (siteReconciler) PlanAction(ctx context.Context, req reconcile.ActionReques
 func (siteReconciler) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
 	if req.Action != "ping" {
 		return nil, nil
+	}
+	if ch, ok := slowPings.Load(req.Resource.ID); ok {
+		select {
+		case <-ch.(chan struct{}):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
 	obj, err := siteKind.Decode(req.Resource)
 	if err != nil {

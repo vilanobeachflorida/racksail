@@ -159,6 +159,26 @@ func running(t *testing.T, q jobs.Queue, id store.ID) {
 	}
 }
 
+// busy keeps every worker that carries out change sets at one of its own, so
+// what is submitted next waits, until the function it returns is called.
+func (e *env) busy(t *testing.T) (free func()) {
+	t.Helper()
+	var opens []func()
+	for _, name := range []string{"busy-1", "busy-2"} {
+		opens = append(opens, gate(t, name))
+		cs, err := e.engine.Submit(context.Background(), Request{Actor: e.owner, Changes: []Change{e.create("test.gate", gateSpec{Name: name})}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		running(t, e.jobs, cs.Job)
+	}
+	return func() {
+		for _, open := range opens {
+			open()
+		}
+	}
+}
+
 // types lists the types of the events a subscription has received so far.
 func types(sub *events.Subscription) []string {
 	var out []string
@@ -219,22 +239,7 @@ func TestCanceledApplyEndsFailed(t *testing.T) {
 func TestCanceledBeforeItStarts(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t, Retention{}, nil)
-	hold := make(chan struct{})
-	defer close(hold)
-	if err := e.jobs.Handle(jobs.Type{Name: "test.hold", Run: func(ctx context.Context, job *jobs.Job, args json.RawMessage, r jobs.Reporter) (any, error) {
-		select {
-		case <-hold:
-		case <-ctx.Done():
-		}
-		return nil, nil
-	}}); err != nil {
-		t.Fatal(err)
-	}
-	// Both workers are busy, so the apply job waits.
-	for range 2 {
-		j, _ := e.jobs.Enqueue(ctx, "test.hold", nil, jobs.Options{})
-		running(t, e.jobs, j.ID)
-	}
+	free := e.busy(t)
 	cs, err := e.engine.Submit(ctx, Request{Actor: e.owner, Changes: []Change{e.createPage(pageSpec{Path: "later.html", Content: "later"})}})
 	if err != nil {
 		t.Fatal(err)
@@ -250,7 +255,7 @@ func TestCanceledBeforeItStarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hold <- struct{}{}
+	free()
 	if done, err := e.jobs.Wait(ctx, retry.ID); err != nil || done.State != jobs.StateSucceeded {
 		t.Fatalf("the retry = %+v, %v", done, err)
 	}
@@ -269,22 +274,7 @@ func TestDeletesTheResyncGotToFirst(t *testing.T) {
 	e := newEnv(t, Retention{}, nil)
 	page := e.submit(t, false, e.createPage(pageSpec{Path: "racing.html", Content: "x"})).Changes[0].ID
 	label := e.submit(t, false, e.create("test.label", labelSpec{Name: "racing"})).Changes[0].ID
-	hold := make(chan struct{})
-	defer close(hold)
-	if err := e.jobs.Handle(jobs.Type{Name: "test.hold", Run: func(ctx context.Context, job *jobs.Job, args json.RawMessage, r jobs.Reporter) (any, error) {
-		select {
-		case <-hold:
-		case <-ctx.Done():
-		}
-		return nil, nil
-	}}); err != nil {
-		t.Fatal(err)
-	}
-	// Both workers are busy, so the delete's job waits.
-	for range 2 {
-		j, _ := e.jobs.Enqueue(ctx, "test.hold", nil, jobs.Options{})
-		running(t, e.jobs, j.ID)
-	}
+	free := e.busy(t)
 	cs, err := e.engine.Submit(ctx, Request{Actor: e.owner, Changes: []Change{
 		{Op: OpDelete, Kind: "test.page", ID: page}, {Op: OpDelete, Kind: "test.label", ID: label},
 	}})
@@ -304,8 +294,7 @@ func TestDeletesTheResyncGotToFirst(t *testing.T) {
 			t.Fatalf("%s should be purged by now: %v", id, err)
 		}
 	}
-	hold <- struct{}{}
-	hold <- struct{}{}
+	free()
 	if final := e.wait(t, cs); final.State != StateApplied || final.Changes[0].State != ChangeDone || final.Changes[1].State != ChangeDone {
 		t.Errorf("the delete = %+v", final)
 	}

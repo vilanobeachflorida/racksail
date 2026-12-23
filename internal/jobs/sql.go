@@ -302,9 +302,26 @@ func listQuery(f Filter) (string, []any, error) {
 	return `SELECT ` + jobColumns + ` FROM jobs` + clause + ` ORDER BY id DESC LIMIT ?`, append(args, f.limit()+1), nil
 }
 
-func (s *sqlStorage) runnable(ctx context.Context, now time.Time, limit int) ([]*Job, error) {
-	return s.query(ctx, `SELECT `+jobColumns+` FROM jobs WHERE state = 'queued' AND (run_after IS NULL OR run_after <= ?) ORDER BY id LIMIT ?`,
-		store.FormatTime(now), limit)
+func (s *sqlStorage) runnableTypes(ctx context.Context, now time.Time) ([]string, error) {
+	rows, err := s.db.Reader().QueryContext(ctx, `SELECT DISTINCT type FROM jobs WHERE state = 'queued' AND (run_after IS NULL OR run_after <= ?) ORDER BY type`, store.FormatTime(now))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var typ string
+		if err := rows.Scan(&typ); err != nil {
+			return nil, err
+		}
+		out = append(out, typ)
+	}
+	return out, rows.Err()
+}
+
+func (s *sqlStorage) runnable(ctx context.Context, now time.Time, typ string, limit int) ([]*Job, error) {
+	return s.query(ctx, `SELECT `+jobColumns+` FROM jobs WHERE state = 'queued' AND type = ? AND (run_after IS NULL OR run_after <= ?) ORDER BY id LIMIT ?`,
+		typ, store.FormatTime(now), limit)
 }
 
 func (s *sqlStorage) nextRunAfter(ctx context.Context, now time.Time) (time.Time, bool, error) {

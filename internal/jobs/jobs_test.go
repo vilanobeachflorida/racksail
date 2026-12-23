@@ -240,6 +240,62 @@ func TestRunToCompletion(t *testing.T) {
 	})
 }
 
+// Each type has workers of its own, as many as it says or else as the queue
+// gives it, so jobs that take days never keep those of another type waiting.
+func TestWorkersOfEachType(t *testing.T) {
+	forEachQueue(t, ManagerOptions{Workers: 2}, func(t *testing.T, q *Manager) {
+		ctx := context.Background()
+		hold := func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		for _, typ := range []Type{{Name: "workers.few", Run: hold}, {Name: "workers.many", Workers: 5, Run: hold}} {
+			if err := q.Handle(typ); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var first, waiting *Job
+		for _, w := range []struct {
+			typ  string
+			runs int
+		}{{"workers.few", 2}, {"workers.many", 5}} {
+			for i := range w.runs + 1 {
+				job, err := q.Enqueue(ctx, w.typ, nil, Options{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if i < w.runs {
+					started(t, q, job.ID)
+				} else {
+					waiting = job
+				}
+				if first == nil {
+					first = job
+				}
+			}
+			counted, err := q.Enqueue(ctx, "test.count", 1, Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if done := wait(t, q, counted.ID); done.State != StateSucceeded {
+				t.Errorf("a job of another type = %+v", done)
+			}
+			if got, _ := q.Get(ctx, waiting.ID); got.State != StateQueued {
+				t.Errorf("one more %s than run at once is %s", w.typ, got.State)
+			}
+		}
+		// The next one starts as soon as one ends.
+		if _, err := q.Cancel(ctx, first.ID); err != nil {
+			t.Fatal(err)
+		}
+		list, _, err := q.List(ctx, Filter{Type: "workers.few"})
+		if err != nil || len(list) != 3 {
+			t.Fatalf("the jobs of a type = %+v, %v", list, err)
+		}
+		started(t, q, list[0].ID)
+	})
+}
+
 func TestFailureAndRetry(t *testing.T) {
 	forEachQueue(t, ManagerOptions{Workers: 1}, func(t *testing.T, q *Manager) {
 		ctx := context.Background()
@@ -311,9 +367,9 @@ func TestCancelAndWatch(t *testing.T) {
 				t.Fatal("the job never started")
 			}
 		}
-		// The only worker is busy, so this one waits, and is canceled
+		// The type's only worker is busy, so this one waits, and is canceled
 		// before it ever runs.
-		queued, _ := q.Enqueue(ctx, "test.count", 1, Options{})
+		queued, _ := q.Enqueue(ctx, "test.block", nil, Options{})
 		if did, err := q.Cancel(ctx, queued.ID); err != nil || !did {
 			t.Fatalf("canceling a queued job = %v, %v", did, err)
 		}
@@ -479,7 +535,7 @@ func TestStats(t *testing.T) {
 		ctx := context.Background()
 		blocking, _ := q.Enqueue(ctx, "test.watched", true, Options{})
 		started(t, q, blocking.ID)
-		q.Enqueue(ctx, "test.count", 1, Options{})
+		q.Enqueue(ctx, "test.watched", true, Options{})
 		q.Enqueue(ctx, "test.count", 1, Options{RunAfter: time.Now().Add(time.Hour)})
 		time.Sleep(20 * time.Millisecond)
 		st, err := q.Stats(ctx)
