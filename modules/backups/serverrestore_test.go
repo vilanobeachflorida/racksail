@@ -6,9 +6,13 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"maps"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +24,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
 // stateArchive is a copy of the panel's state as a backup of the server
@@ -251,6 +256,9 @@ func TestRestorePanelState(t *testing.T) {
 	if got := read(system.StateDir + "/" + setupapi.ProgressFile); got != "the old panel's wizard" {
 		t.Errorf("the wizard's progress in place is %q", got)
 	}
+	if read(system.RestoredStateFile) == "" {
+		t.Error("nothing tells the panel that its state came from a backup")
+	}
 	cred, err := agent.UnsealCredential.Call(ctx, local, agent.CredentialInput{Name: secrets.CredentialName}, agent.CallOptions{})
 	if err != nil || string(cred.Value) != "the old sealed key" {
 		t.Errorf("the key sealed for this machine = %q, %v", cred.Value, err)
@@ -272,6 +280,52 @@ func TestRestorePanelState(t *testing.T) {
 	if aside == "" || read(aside+"/"+stateDatabase) != "the new panel's database" || read(aside+"/"+stateSecrets+"/new/secret") != "new" ||
 		read(aside+"/"+setupapi.ProgressFile) != "the new panel's wizard" {
 		t.Errorf("the replaced state wasn't kept aside: %q", aside)
+	}
+}
+
+// A panel whose restored state can't be put in place, as when the disk is
+// full, starts as it was.
+func TestRestorePanelStateGoesBack(t *testing.T) {
+	restored := map[string]string{
+		stateDatabase: "the old panel's database", stateSecrets + "/bkdst_1/password": "old", stateKeyFile: "the old key", stateCredential: "the old sealed key",
+		setupapi.ProgressFile: "the old panel's wizard",
+	}
+	for name, fails := range map[string][2]string{
+		"placing the database": {"files.write", system.StateDir + "/" + stateDatabase},
+		"placing the key":      {"files.write", system.StateDir + "/" + stateKeyFile},
+		"sealing the key":      {"files.write", system.CredstoreDir + "/" + secrets.CredentialName},
+	} {
+		t.Run(name, func(t *testing.T) {
+			machine := newMachine()
+			local := agent.NewLocal(machine.Backend(), quiet)
+			// The new panel's wizard never ran, so its state has less.
+			was := files{stateDatabase: "the new panel's database", stateDatabase + "-wal": "its log", stateSecrets + "/new/secret": "new", stateKeyFile: "the new key"}
+			put(t, machine, system.StateDir, was)
+			credential := agent.CredentialInput{Name: secrets.CredentialName}
+			if _, err := agent.SealCredential.Call(ctx, local, agent.SealCredentialInput{Name: credential.Name, Value: []byte("the new sealed key")}, agent.CallOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			archive := StagingDir + "/server-restore/state.tar.gz"
+			put(t, machine, path.Dir(archive), files{path.Base(archive): string(stateArchive(t, restored))})
+			machine.FailNext(fails[0], fails[1], errors.New("no space left on device"))
+			if _, err := RestorePanelState.Call(ctx, local, PanelStateInput{Archive: archive, Marker: &ServerRestoreMarker{Snapshot: strings.Repeat("ab", 32), Location: "/backups"}}, agent.CallOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			eventually(t, "the panel started again", func() bool {
+				return slices.ContainsFunc(machine.Calls(), func(c sim.Call) bool { return c.Area == "units" && c.Op == "start" && c.Target == panelUnit })
+			})
+			got := below(t, machine, system.StateDir)
+			maps.DeleteFunc(got, func(name, _ string) bool { return strings.HasPrefix(name, "backups/") })
+			if !maps.Equal(got, was) {
+				t.Errorf("the panel starts with %v", got)
+			}
+			if cred, err := agent.UnsealCredential.Call(ctx, local, credential, agent.CallOptions{}); err != nil || string(cred.Value) != "the new sealed key" {
+				t.Errorf("the key sealed for this machine is %q (%v)", cred.Value, err)
+			}
+			if _, err := machine.Backend().Files.Stat(ctx, markerFile); err == nil {
+				t.Error("the panel would finish a restore that didn't happen")
+			}
+		})
 	}
 }
 

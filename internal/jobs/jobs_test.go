@@ -900,6 +900,58 @@ func TestRestart(t *testing.T) {
 	}
 }
 
+// The jobs a database from a backup holds were another server's: none goes on
+// here, whether it ran or waited and whatever its type says. Those of this
+// server do, also the ones queued before the queue starts.
+func TestJobsOfAnotherServerEnd(t *testing.T) {
+	db := openTestDB(t)
+	ctx, stop := context.WithCancel(context.Background())
+	quiet := slog.New(slog.DiscardHandler)
+	q, err := NewSQL(ctx, db, ManagerOptions{Workers: 2, Log: quiet})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ends atomic.Int32
+	moduleTypes(t, q, make(chan struct{}), &ends)
+	q.Start()
+	resumable, _ := q.Enqueue(ctx, "later.resumable", nil, Options{})
+	fragile, _ := q.Enqueue(ctx, "later.fragile", nil, Options{})
+	waiting, _ := q.Enqueue(ctx, "later.fragile", nil, Options{RunAfter: time.Now().Add(time.Hour)})
+	started(t, q, resumable.ID)
+	started(t, q, fragile.ID)
+	stop()
+	if err := q.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx2, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	q2, err := NewSQL(ctx2, db, ManagerOptions{Workers: 2, Elsewhere: true, Log: quiet})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { q2.Stop(context.Background()) })
+	release := make(chan struct{})
+	close(release)
+	moduleTypes(t, q2, release, &ends)
+	early, err := q2.Enqueue(ctx2, "later.count", nil, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q2.Start()
+	for _, id := range []store.ID{resumable.ID, fragile.ID, waiting.ID} {
+		if got := wait(t, q2, id); got.State != StateFailed || got.Error.Code != ErrInterrupted.Code {
+			t.Errorf("a job of the other server goes on: %+v", got)
+		}
+	}
+	if n := ends.Load(); n != 2 {
+		t.Errorf("the type of the two that say so heard of %d ends", n)
+	}
+	if got := wait(t, q2, early.ID); got.State != StateSucceeded {
+		t.Errorf("a job of this server ended %+v", got)
+	}
+}
+
 // moduleTypes are job types a part of the panel handles on its own queue, as
 // modules do when they start, rather than registers at init.
 func moduleTypes(t *testing.T, q *Manager, release <-chan struct{}, ends *atomic.Int32) {

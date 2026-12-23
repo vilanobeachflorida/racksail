@@ -9,6 +9,10 @@ const (
 	GeneratedDir = "/etc/racksail/generated"
 	CertsDir     = "/etc/racksail/certs"
 	StateDir     = "/var/lib/racksail"
+	// RestoredStateFile says that the panel's state beside it came from a
+	// backup, so the server doesn't have yet what it describes. The panel
+	// deletes it once everything is set up.
+	RestoredStateFile = "/var/lib/racksail/restored-state"
 	// AgentStateDir is the agent's own state: what it applied, what it is
 	// about to roll back and the certificate it joined a cluster with. Only
 	// root reads it.

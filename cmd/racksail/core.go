@@ -146,7 +146,8 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	if err != nil {
 		return nil, err
 	}
-	queue, err := jobs.NewSQL(ctx, db, jobs.ManagerOptions{Workers: 4, Retention: jobs.Retention{Finished: time.Duration(keep.Jobs)}, Log: log})
+	fromBackup, firstSince := stateFromBackup(cfg.Paths.State)
+	queue, err := jobs.NewSQL(ctx, db, jobs.ManagerOptions{Workers: 4, Retention: jobs.Retention{Finished: time.Duration(keep.Jobs)}, Elsewhere: firstSince, Log: log})
 	if err != nil {
 		return nil, err
 	}
@@ -484,10 +485,17 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 		{Name: "console", Check: c.checkConsole},
 	}...)
 	c.health = append(c.health, moduleHealthChecks(reg, manager, svc)...)
-	if onStick {
+	if onStick || fromBackup {
 		if err := setUpAgain(ctx, agentClient, facts, manager, runner, cfg.Paths.State, c.work.Go, log); err != nil {
 			log.Warn("setting the server up again after it started", "error", err)
 		}
+	}
+	ready := make(chan struct{})
+	svc.SetUp = ready
+	if rebuilt := runner.Rebuilt; rebuilt == nil {
+		close(ready)
+	} else {
+		runner.Rebuilt = func() { rebuilt(); close(ready) }
 	}
 	// A module that doesn't start is reported by the health check rather
 	// than keeping the panel down, so it can still be turned off.
@@ -498,6 +506,11 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	// Jobs start once every part has registered its job types; the ones a
 	// previous run left behind are picked up again or marked interrupted.
 	queue.Start()
+	if firstSince {
+		if err := noteStarted(cfg.Paths.State); err != nil {
+			log.Warn("noting that the panel started with its settings from a backup", "error", err)
+		}
+	}
 	// The resync puts back what drifts on the machine and carries out
 	// changes whose apply job never ran.
 	noteVersion(runner, cfg.Paths.State, updates.Build().Version, log)

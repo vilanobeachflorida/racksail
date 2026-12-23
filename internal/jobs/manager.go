@@ -31,6 +31,9 @@ type Manager struct {
 	retention Retention
 	wake      chan struct{}
 	startOnce sync.Once
+	// elsewhere are the unfinished jobs of another server that the database
+	// came with, until Start ends them.
+	elsewhere []*Job
 	// work counts the dispatcher and the jobs running here, which Stop
 	// waits for.
 	work sync.WaitGroup
@@ -120,6 +123,11 @@ type ManagerOptions struct {
 	// otherwise; the default is four.
 	Workers   int
 	Retention Retention
+	// Elsewhere says that the panel's database came from a backup. The jobs
+	// it holds as waiting or running were another server's, or this one's
+	// before it was lost, so none of them goes on: they end as interrupted
+	// once the queue starts.
+	Elsewhere bool
 	Log       *slog.Logger
 	Now       func() time.Time
 }
@@ -277,9 +285,23 @@ func (m *Manager) Start() {
 	})
 }
 
-// recover deals with jobs a previous run left running.
+// interrupt ends a job that the panel stopped under and that doesn't go on.
+func (m *Manager) interrupt(job *Job) {
+	now := m.now().UTC()
+	f := ErrInterrupted.New()
+	was := job.State
+	job.State, job.FinishedAt, job.Error = StateFailed, &now, &Failure{Code: f.Code, Message: f.Message, Params: f.Params}
+	m.end(job, was)
+}
+
+// recover deals with jobs a previous run left running, and with all that
+// another server left.
 func (m *Manager) recover() error {
 	ctx := context.WithoutCancel(m.base)
+	for _, job := range m.elsewhere {
+		m.interrupt(job)
+	}
+	m.elsewhere = nil
 	stale, err := m.storage.interrupted(ctx)
 	if err != nil {
 		return err
@@ -294,10 +316,7 @@ func (m *Manager) recover() error {
 			m.appendLog(ctx, job.ID, slog.LevelWarn, "The panel restarted while this job ran, so it runs again from the start.", nil)
 			continue
 		}
-		now := m.now().UTC()
-		f := ErrInterrupted.New()
-		job.State, job.FinishedAt, job.Error = StateFailed, &now, &Failure{Code: f.Code, Message: f.Message, Params: f.Params}
-		m.end(job, StateRunning)
+		m.interrupt(job)
 	}
 	return nil
 }

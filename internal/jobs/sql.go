@@ -37,7 +37,16 @@ func NewSQL(ctx context.Context, db *store.DB, opts ManagerOptions) (*Manager, e
 	if err := db.Migrate(ctx, MigrationOwner, Migrations()); err != nil {
 		return nil, err
 	}
-	return newManager(ctx, &sqlStorage{db: db}, opts), nil
+	s := &sqlStorage{db: db}
+	m := newManager(ctx, s, opts)
+	if opts.Elsewhere {
+		// Now, before anything of this server queues a job.
+		var err error
+		if m.elsewhere, err = s.query(ctx, `SELECT `+jobColumns+` FROM jobs WHERE state IN ('queued', 'running') ORDER BY id`); err != nil {
+			return nil, err
+		}
+	}
+	return m, nil
 }
 
 type sqlStorage struct {

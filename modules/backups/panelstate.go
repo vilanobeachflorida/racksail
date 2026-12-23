@@ -2,6 +2,7 @@ package backups
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -392,6 +393,7 @@ func panelStateEffects() []system.Effect {
 		{Type: system.EffectFile, Action: "replace", Target: system.StateDir + "/" + stateDatabase, Destructive: true},
 		{Type: system.EffectFile, Action: "replace", Target: system.StateDir + "/" + stateSecrets, Destructive: true},
 		{Type: system.EffectFile, Action: "replace", Target: system.StateDir + "/" + stateSetup},
+		{Type: system.EffectFile, Action: "write", Target: system.RestoredStateFile},
 	}
 }
 
@@ -438,7 +440,7 @@ func swapPanelState(ctx context.Context, env *agent.Env) {
 		log("stopping the panel to restore its state", "error", err)
 	}
 	if err := placePanelState(ctx, env); err != nil {
-		log("putting the restored panel's state in place", "error", err)
+		log("the restored panel's state couldn't be put in place, so the panel starts as it was", "error", err)
 	}
 	if err := units.Start(ctx, panelUnit); err != nil && !errors.Is(err, system.ErrNotFound) {
 		log("starting the restored panel", "error", err)
@@ -446,24 +448,54 @@ func swapPanelState(ctx context.Context, env *agent.Env) {
 }
 
 // placePanelState moves the running state aside and the restored one in.
+// When that fails, the running state goes back.
 func placePanelState(ctx context.Context, env *agent.Env) error {
 	state := env.System.Files.Beneath(system.StateDir)
 	aside := WorkDir + "/replaced-" + time.Now().UTC().Format("20060102T150405")
 	if err := ensureDir(ctx, state, aside, 0o700); err != nil {
 		return err
 	}
+	key := panelKey(ctx, env)
 	// The wizard's progress goes with the database it describes: the
 	// running panel's is kept aside with it, and the restored one, when
 	// the backup holds it, takes its place.
-	for _, name := range []string{stateDatabase, stateDatabase + "-wal", stateDatabase + "-shm", stateSecrets, stateKeyFile, stateSetup} {
-		from := system.StateDir + "/" + name
-		if _, err := state.Stat(ctx, from); errors.Is(err, system.ErrNotFound) {
+	names := []string{stateDatabase, stateDatabase + "-wal", stateDatabase + "-shm", stateSecrets, stateKeyFile, stateSetup, path.Base(system.RestoredStateFile)}
+	var moved []string
+	var err error
+	for _, name := range names {
+		if _, gone := state.Stat(ctx, system.StateDir+"/"+name); errors.Is(gone, system.ErrNotFound) {
 			continue
 		}
-		if err := state.Rename(ctx, from, aside+"/"+name); err != nil {
-			return err
+		if err = state.Rename(ctx, system.StateDir+"/"+name, aside+"/"+name); err != nil {
+			break
+		}
+		moved = append(moved, name)
+	}
+	if err == nil {
+		if err = placeRestored(ctx, env, state); err == nil {
+			return nil
+		}
+		// What is there of the restored state would be in the way.
+		for _, name := range names {
+			_ = state.RemoveAll(ctx, system.StateDir+"/"+name)
 		}
 	}
+	problems := []error{err}
+	for _, name := range moved {
+		problems = append(problems, state.Rename(ctx, aside+"/"+name, system.StateDir+"/"+name))
+	}
+	if len(key) > 0 && !bytes.Equal(panelKey(ctx, env), key) {
+		problems = append(problems, sealPanelKey(ctx, env, key))
+	}
+	if err := state.Remove(ctx, markerFile); !errors.Is(err, system.ErrNotFound) {
+		problems = append(problems, err)
+	}
+	return errors.Join(problems...)
+}
+
+// placeRestored puts the restored state where the panel's is, once that is
+// out of the way.
+func placeRestored(ctx context.Context, env *agent.Env, state system.Files) error {
 	owner := system.Owner{User: panelUser, Group: panelUser}
 	if _, err := env.System.Users.LookupUser(ctx, panelUser); err != nil {
 		owner = system.Owner{}
@@ -523,21 +555,45 @@ func placePanelState(ctx context.Context, env *agent.Env) error {
 			}
 		}
 	}
-	if cred, err := restored.ReadFile(ctx, restoredState+"/"+stateCredential, 64<<10); err == nil && len(cred) > 0 {
-		name := secrets.CredentialName
-		remove, _ := json.Marshal(agent.CredentialInput{Name: name})
-		if _, err := agent.RemoveCredential.Invoke(ctx, env, remove); err != nil {
-			return err
-		}
-		seal, _ := json.Marshal(agent.SealCredentialInput{Name: name, Value: cred})
-		if _, err := agent.SealCredential.Invoke(ctx, env, seal); err != nil {
-			return err
-		}
-	}
-	if err := placeStickSettings(ctx, env, restored); err != nil {
+	// The panel sets up what this state describes, and doesn't go on with
+	// what the panel it is from was doing.
+	if err := state.WriteFile(ctx, system.RestoredStateFile, []byte("restored\n"), 0o600, owner); err != nil {
 		return err
 	}
-	return restored.RemoveAll(ctx, restoredState)
+	if key, err := restored.ReadFile(ctx, restoredState+"/"+stateCredential, 64<<10); err == nil && len(key) > 0 {
+		if err := sealPanelKey(ctx, env, key); err != nil {
+			return err
+		}
+	}
+	// The panel can start as the restored one now, whatever comes of these.
+	if err := errors.Join(placeStickSettings(ctx, env, restored), restored.RemoveAll(ctx, restoredState)); err != nil && env.Log != nil {
+		env.Log.Warn("the restored panel's state is in place, but not all that goes with it", "error", err)
+	}
+	return nil
+}
+
+// panelKey is the key of the panel's secrets as it is sealed for this
+// machine, or nil when there is none that opens.
+func panelKey(ctx context.Context, env *agent.Env) []byte {
+	in, _ := json.Marshal(agent.CredentialInput{Name: secrets.CredentialName})
+	raw, err := agent.UnsealCredential.Invoke(ctx, env, in)
+	var out agent.CredentialValue
+	if err != nil || json.Unmarshal(raw, &out) != nil {
+		return nil
+	}
+	return out.Value
+}
+
+// sealPanelKey seals a key of the panel's secrets for this machine, in the
+// place of the one there was.
+func sealPanelKey(ctx context.Context, env *agent.Env, key []byte) error {
+	remove, _ := json.Marshal(agent.CredentialInput{Name: secrets.CredentialName})
+	if _, err := agent.RemoveCredential.Invoke(ctx, env, remove); err != nil {
+		return err
+	}
+	seal, _ := json.Marshal(agent.SealCredentialInput{Name: secrets.CredentialName, Value: key})
+	_, err := agent.SealCredential.Invoke(ctx, env, seal)
+	return err
 }
 
 // placeStickSettings gives a new server that runs from a USB stick what the

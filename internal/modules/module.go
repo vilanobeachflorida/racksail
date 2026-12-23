@@ -80,7 +80,25 @@ type Services struct {
 	Publishing Publishing
 	// Stick looks after the USB stick of a server that runs from one.
 	Stick *stick.Service
+	// SetUp is closed once the server has what the panel's settings
+	// describe. That is so from the start, unless it started from its USB
+	// stick or the panel's state came from a backup: then everything is set
+	// up first. Nil stands for a server that has it all.
+	SetUp <-chan struct{}
 	Log   *slog.Logger
+}
+
+// IsSetUp reports whether the server has what the panel's settings describe.
+func (s *Services) IsSetUp() bool {
+	if s.SetUp == nil {
+		return true
+	}
+	select {
+	case <-s.SetUp:
+		return true
+	default:
+		return false
+	}
 }
 
 // Publishing is the panel's side of publishing through the edge, which

@@ -37,9 +37,16 @@ type stickServer struct {
 	t   *testing.T
 	dir string
 	cfg config.Config
+	on  devMachine
 }
 
 func newStickServer(t *testing.T) *stickServer {
+	t.Helper()
+	return newServerOn(t, devMachine{stick: true})
+}
+
+// newServerOn is the same on another kind of server.
+func newServerOn(t *testing.T, on devMachine) *stickServer {
 	t.Helper()
 	dir := shortTemp(t)
 	t.Setenv("XDG_DATA_HOME", dir)
@@ -47,7 +54,7 @@ func newStickServer(t *testing.T) *stickServer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &stickServer{t: t, dir: dir, cfg: cfg}
+	s := &stickServer{t: t, dir: dir, cfg: cfg, on: on}
 	s.start()
 	t.Cleanup(func() { s.close(context.Background()) })
 	return s
@@ -58,7 +65,7 @@ func (s *stickServer) start() {
 	s.t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	s.t.Cleanup(cancel)
-	d, err := newDevServerOn(ctx, s.cfg, s.dir, devMachine{stick: true}, slog.New(slog.DiscardHandler))
+	d, err := newDevServerOn(ctx, s.cfg, s.dir, s.on, slog.New(slog.DiscardHandler))
 	if err != nil {
 		s.t.Fatal(err)
 	}
