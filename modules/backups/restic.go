@@ -310,6 +310,10 @@ func (u unitRun) dir() string { return RunDir + "/" + u.Unit }
 // into is where the run finds the directory it restores to.
 func (u unitRun) into() string { return u.dir() + "/into" }
 
+// tells reports whether restic says how far the run is while it goes, which
+// is read as it comes (runOutput).
+func (u unitRun) tells() bool { return len(u.Args) > 0 && u.Args[0] == "restore" }
+
 // startMarked is what the shell does for a run that restores into a directory
 // shown to it, before it starts restic.
 const startMarked = `[ -f "$1/$RACKSAIL_MARK" ] || { echo "$1 isn't the directory it was" >&2; exit 1; }; shift; exec "$@"`

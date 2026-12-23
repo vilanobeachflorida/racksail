@@ -102,6 +102,10 @@ func execRestic(ctx context.Context, env *agent.Env, u unitRun) (system.Output, 
 		// Everyone may read what a unit runs, but not this file.
 		envFile = append(envFile, "RACKSAIL_MARK="+u.Mark+"\n"...)
 	}
+	if u.tells() {
+		// Every ten seconds, rather than ten times a second.
+		envFile = append(envFile, "RESTIC_PROGRESS_FPS=0.1\n"...)
+	}
 	if err := files.WriteFile(ctx, u.dir()+"/env", envFile, 0o600, system.Owner{}); err != nil {
 		return system.Output{}, err
 	}
@@ -117,7 +121,15 @@ func execRestic(ctx context.Context, env *agent.Env, u unitRun) (system.Output, 
 	if err := ensureDir(ctx, env.System.Files.Beneath(system.StateDir), CacheDir, 0o700); err != nil {
 		return system.Output{}, err
 	}
-	out, err := env.System.Exec.Run(ctx, u.Command())
+	cmd := u.Command()
+	var told runOutput
+	if u.tells() {
+		cmd.Stdout = &told
+	}
+	out, err := env.System.Exec.Run(ctx, cmd)
+	if u.tells() {
+		out.Stdout = told.Bytes()
+	}
 	// People know the repository and what is restored by their own places.
 	if repo.Location != u.Repo.Location {
 		out.Stderr = bytes.ReplaceAll(out.Stderr, []byte(repo.Location), []byte(u.Repo.Location))
@@ -156,6 +168,43 @@ func runFiles(ctx context.Context, env *agent.Env) (system.Files, error) {
 		}
 	}
 	return files, nil
+}
+
+func init() { agent.OnStart("backups.runs", endLeftRuns) }
+
+// endLeftRuns ends the runs of restic that an agent before this one left
+// behind, as one that was killed does: their units go on without it, but
+// nobody waits for them, and what they read or write is taken away under
+// them. Restic takes up to a minute to give back its lock on the repository,
+// which the agent's start doesn't wait for. Runs started from now on aren't
+// among them.
+func endLeftRuns(ctx context.Context, env *agent.Env) error {
+	files := env.System.Files.Beneath(path.Dir(RunDir))
+	left, err := files.ReadDir(ctx, RunDir)
+	if errors.Is(err, system.ErrNotFound) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	ctx = context.WithoutCancel(ctx)
+	for _, dir := range left {
+		unit := path.Base(dir.Path)
+		if !strings.HasPrefix(unit, unitPrefix) {
+			continue
+		}
+		go func() {
+			ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+			defer cancel()
+			if err := env.System.Units.Stop(ctx, unit+".service"); err != nil && !errors.Is(err, system.ErrNotFound) {
+				env.Log.Error("ending a run of restic that was left behind", "unit", unit, "error", err)
+				return
+			}
+			if err := files.RemoveAll(ctx, RunDir+"/"+unit); err != nil {
+				env.Log.Error("removing what a run of restic left behind", "unit", unit, "error", err)
+			}
+		}()
+	}
+	return nil
 }
 
 // RemoveRunFiles removes what runs of restic keep while they run, which
