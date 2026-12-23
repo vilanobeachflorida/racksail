@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -779,11 +780,20 @@ var Forget = agent.Register(agent.Def[ForgetInput, ForgetResult]{
 			if err != nil {
 				return out, err
 			}
-			removed, err := parseForget(res.Stdout)
+			kept, removed, err := parseForget(res.Stdout)
 			if err != nil {
 				return out, err
 			}
 			out.Removed = append(out.Removed, removed...)
+			for ids := range slices.Chunk(outlived(kept, g.Keep), 500) {
+				if _, err := runRestic(ctx, env, unitRun{
+					Unit: newUnit("forget", in.Repo.Name), Description: "Forget old backups at " + in.Repo.Name, Repo: in.Repo,
+					Args: append([]string{"forget"}, ids...), Priority: priorityIdle,
+				}); err != nil {
+					return out, err
+				}
+				out.Removed = append(out.Removed, ids...)
+			}
 		}
 		out.Changed = len(out.Removed) > 0
 		if out.Changed {

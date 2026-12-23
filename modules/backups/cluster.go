@@ -98,6 +98,10 @@ func byServer(w scopeWork) []scopeWork {
 		p := part(r.Resource.Server)
 		p.Resources = append(p.Resources, r)
 	}
+	for _, l := range w.Lacks {
+		p := part(l.Server)
+		p.Lacks = append(p.Lacks, l)
+	}
 	slices.Sort(order)
 	out := make([]scopeWork, 0, len(order))
 	for _, server := range order {

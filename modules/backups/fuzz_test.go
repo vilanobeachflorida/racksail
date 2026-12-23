@@ -33,7 +33,7 @@ func FuzzResticOutput(f *testing.F) {
 		if entries, _, err := parseLs(out, 10); err == nil && len(entries) > 10 {
 			t.Fatalf("listing past its limit: %d entries", len(entries))
 		}
-		_, _ = parseForget(out)
+		_, _, _ = parseForget(out)
 		_ = lastLine(out)
 	})
 }

@@ -102,6 +102,8 @@ type Point struct {
 	Manifest bool `json:"manifest,omitempty" doc:"Whether it holds the settings of the account's resources, so deleted ones can be made again"`
 	// Panel says it holds the panel's own state, for restoring the server.
 	Panel bool `json:"panel,omitempty" doc:"Whether it holds the panel's settings and secrets, for restoring the whole server"`
+	// Lacks are what a backup goes without, since it couldn't be read.
+	Lacks []Lack `json:"lacks,omitempty" doc:"What it should hold but doesn't, since it couldn't be read when the backup was made"`
 	// Server is the other server of a cluster it was taken on.
 	Server store.ID `json:"server,omitempty" doc:"The other server of the cluster its data was taken on; empty for the panel's own"`
 }
@@ -116,6 +118,14 @@ type PointResource struct {
 	// Dumps is the directory its dumps were written to, for data that
 	// isn't files, such as a database's.
 	Dumps string `json:"dumps,omitempty" doc:"Where its dumps were, for data that isn't files, such as a database's"`
+}
+
+// Lack is something a backup should hold but doesn't, since it couldn't be
+// read when the backup was made.
+type Lack struct {
+	Resource store.ID `json:"resource,omitempty" doc:"The resource whose data is missing, or only its dump, if it is one's"`
+	Path     string   `json:"path,omitempty" doc:"The directory that is missing, if it is one"`
+	What     string   `json:"what,omitempty" doc:"What is missing, as people read it" example:"Database blog"`
 }
 
 // Holds reports whether the point holds a resource's data.
@@ -385,12 +395,13 @@ type pointDetailJSON struct {
 	Unprotected []string         `json:"unprotected,omitempty"`
 	Manifest    bool             `json:"manifest,omitempty"`
 	Panel       bool             `json:"panel,omitempty"`
+	Lacks       []Lack           `json:"lacks,omitempty"`
 	Server      store.ID         `json:"server,omitempty"`
 }
 
 func pointDetail(p Point) (string, error) {
 	raw, err := json.Marshal(pointDetailJSON{Resources: p.Resources, Paths: p.Paths, Mounts: p.Mounts, Unprotected: p.Unprotected,
-		Manifest: p.Manifest, Panel: p.Panel, Server: p.Server})
+		Manifest: p.Manifest, Panel: p.Panel, Lacks: p.Lacks, Server: p.Server})
 	return string(raw), err
 }
 
@@ -426,7 +437,7 @@ func scanPoint(sc interface{ Scan(...any) error }) (Point, error) {
 	if err := json.Unmarshal([]byte(detail), &d); err != nil {
 		return p, err
 	}
-	p.Resources, p.Paths, p.Mounts, p.Unprotected, p.Manifest, p.Panel, p.Server = d.Resources, d.Paths, d.Mounts, d.Unprotected, d.Manifest, d.Panel, d.Server
+	p.Resources, p.Paths, p.Mounts, p.Unprotected, p.Manifest, p.Panel, p.Lacks, p.Server = d.Resources, d.Paths, d.Mounts, d.Unprotected, d.Manifest, d.Panel, d.Lacks, d.Server
 	return p, nil
 }
 

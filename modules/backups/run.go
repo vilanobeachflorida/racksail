@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -347,7 +346,7 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 			hosts[w.Server] = host
 		}
 		label := labelRun + idPart(rec.ID) + "_" + strings.ReplaceAll(w.Slug, "-", "_")
-		took, err := m.prepare(ctx, svc, client, w, label, r)
+		took, err := m.prepare(ctx, svc, client, &w, label, r)
 		if err != nil {
 			for _, d := range to {
 				problem(d, w.Slug+": "+i18n.From(err).Message)
@@ -357,19 +356,28 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 			step += int64(len(to))
 			continue
 		}
+		for _, l := range w.Lacks {
+			for _, d := range to {
+				problem(d, w.Slug+": without "+l.What+": "+l.why())
+			}
+			r.Log(slog.LevelError, "The backup goes without something that couldn't be read", "of", w.Slug, "what", l.What, "error", l.why())
+		}
 		paths := w.allPaths(took.Staged)
 		if len(paths) == 0 {
 			r.Log(slog.LevelInfo, "Nothing to back up", "of", w.Slug)
 			m.cleanup(ctx, svc, client, w, took.Binds)
 			step += int64(len(to))
-			empty++
+			if len(w.Lacks) == 0 {
+				empty++
+			}
 			continue
 		}
 		for _, d := range to {
 			step++
 			r.Progress(step, total, "Backing up "+w.Slug+" to "+d.Object.Spec.Name)
 			res, err := Backup.Call(ctx, client, BackupInput{
-				Repo: d.Repo, Paths: paths, Exclude: slices.Concat(w.excludes(pol.Spec.Target.Exclude), own, took.Leave), Tags: runTags(pol.ID, w.Scope, w.Server), Host: host, Binds: took.Binds,
+				Repo: d.Repo, Paths: paths, Exclude: slices.Concat(w.excludes(pol.Spec.Target.Exclude), own, took.Leave),
+				Tags: append(runTags(pol.ID, w.Scope, w.Server), w.lacksTags(took)...), Host: host, Binds: took.Binds,
 			}, agent.CallOptions{Owner: pol.ID})
 			if err != nil {
 				d.Run.Problems = appendProblem(d.Run.Problems, w.Slug+": "+i18n.From(err).Message)
@@ -390,8 +398,7 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 			point := Point{
 				ID: backupPointID(d.Object.ID, res.Summary.SnapshotID), Source: SourceBackup, Time: m.clock(), Scope: w.Scope,
 				Origin: pol.ID, Destination: d.Object.ID, Run: rec.ID, Snapshot: res.Summary.SnapshotID, SizeBytes: res.Summary.DataAddedPacked,
-				Resources: w.points(true), Paths: w.Paths, Manifest: w.Scope.Level == store.ScopeAccount && took.Staged, Panel: w.Panel && m.hasPanelState(svc),
-				Server: w.Server,
+				Resources: w.points(true), Paths: w.Paths, Manifest: took.Manifest, Panel: took.Panel, Lacks: w.lacks(), Server: w.Server,
 			}
 			if err := m.records().PutPoints(ctx, []Point{point}); err != nil {
 				return out, err
@@ -656,8 +663,11 @@ func (m *Module) planPolicies(ctx context.Context, svc *modules.Services, pol *s
 
 // prepared is what a scope's backup reads beside its files, and how.
 type prepared struct {
-	// Staged says the scope's staging directory holds something to back up.
-	Staged bool
+	// Staged says the scope's staging directory holds something to back up,
+	// Manifest that the settings of an account's resources are there, and
+	// Panel that the panel's state is. NoPanel says that the panel's state
+	// should be there but isn't.
+	Staged, Manifest, Panel, NoPanel bool
 	// Binds are the snapshots the backup reads in the place of their
 	// subvolumes.
 	Binds []agent.Snapshot
@@ -670,8 +680,10 @@ type prepared struct {
 // dumps of what isn't plain files, the settings of an account's resources and
 // the panel's state. It then takes read-only snapshots of the subvolumes the
 // scope's data is on, which the backup reads in their place. All of it happens
-// on the server the work's resources run on, through client.
-func (m *Module) prepare(ctx context.Context, svc *modules.Services, client agent.Client, w scopeWork, label string, r jobs.Reporter) (prepared, error) {
+// on the server the work's resources run on, through client. What can't be
+// read is left out, which w then says, and doesn't keep the rest from being
+// backed up.
+func (m *Module) prepare(ctx context.Context, svc *modules.Services, client agent.Client, w *scopeWork, label string, r jobs.Reporter) (prepared, error) {
 	var out prepared
 	dir := stagingOf(w.Scope)
 	steps := []agent.Step{
@@ -687,33 +699,54 @@ func (m *Module) prepare(ctx context.Context, svc *modules.Services, client agen
 	for _, res := range w.dumped() {
 		into := dumpDir(w.Scope, res.Resource.ID)
 		dump, err := res.Backup.Dump(ctx, res.Resource, into)
-		if err != nil {
-			return out, fmt.Errorf("dumping %s: %w", res.Title, err)
+		if err == nil {
+			dump = append([]agent.Step{agent.EnsureDir.Titled("Make the dumps' directory of "+res.Title, agent.EnsureDirInput{Path: into, Mode: 0o700, Parents: true})}, dump...)
+			_, err = agent.Execute(ctx, client, dump, agent.CallOptions{}, nil)
 		}
-		dump = append([]agent.Step{agent.EnsureDir.Titled("Make the dumps' directory of "+res.Title, agent.EnsureDirInput{Path: into, Mode: 0o700, Parents: true})}, dump...)
-		if _, err := agent.Execute(ctx, client, dump, agent.CallOptions{}, nil); err != nil {
-			return out, err
+		if ctx.Err() != nil {
+			return out, ctx.Err()
 		}
-		out.Staged = true
+		if err == nil {
+			out.Staged = true
+			continue
+		}
+		res.NoDump = true
+		what := kindTitle(svc.Kinds, res.Resource.Kind) + " " + res.Title
+		if len(res.Paths) > 0 {
+			what = "the dump of " + what
+		}
+		w.without(Lack{Resource: res.Resource.ID, What: what}, w.Server, err)
+		// Half a dump would only take room.
+		_, _ = agent.RemovePath.Call(ctx, client, agent.RemovePathInput{Path: into, Recursive: true}, agent.CallOptions{})
 	}
 	if w.Scope.Level == store.ScopeAccount {
-		if err := m.writeManifest(ctx, svc, client, w, dir); err != nil {
-			r.Log(slog.LevelWarn, "Couldn't keep the settings of an account's resources with its backup", "account", w.Slug, "error", i18n.From(err).Message)
+		if err := m.writeManifest(ctx, svc, client, *w, dir); err != nil {
+			w.without(Lack{What: "the settings of its resources"}, w.Server, err)
 		} else {
-			out.Staged = true
+			out.Staged, out.Manifest = true, true
 		}
 	}
 	if w.Panel && m.hasPanelState(svc) {
-		if err := m.stagePanel(ctx, svc, dir, ServerData{Resources: w.points(true), Paths: w.Paths}); err != nil {
-			return out, fmt.Errorf("copying the panel's state: %w", err)
+		data := ServerData{Resources: w.points(true), Paths: w.Paths, Lacks: w.lacks()}
+		if err := m.stagePanel(ctx, svc, dir, data); err != nil {
+			out.NoPanel = true
+			w.without(Lack{What: "the panel's state"}, w.Server, err)
+		} else {
+			out.Staged, out.Panel = true, true
 		}
-		out.Staged = true
+	}
+	if ctx.Err() != nil {
+		return out, ctx.Err()
 	}
 	var snaps agent.SnapshotResult
 	if paths := w.allPaths(false); len(paths) > 0 && labelPattern.MatchString(label) {
 		var err error
-		if snaps, err = m.snapshotPaused(ctx, svc, client, w, agent.SnapshotPathsInput{Paths: paths, Label: label}, r); err != nil {
-			return out, err
+		if snaps, err = m.snapshotPaused(ctx, svc, client, *w, agent.SnapshotPathsInput{Paths: paths, Label: label}, r); err != nil {
+			if ctx.Err() != nil {
+				return out, ctx.Err()
+			}
+			r.Log(slog.LevelWarn, "Couldn't snapshot the files, so they are read as they are", "of", w.Slug, "error", i18n.From(err).Message)
+			snaps = agent.SnapshotResult{Unprotected: paths}
 		}
 	}
 	// What isn't read from its snapshot is read live, so the snapshot goes

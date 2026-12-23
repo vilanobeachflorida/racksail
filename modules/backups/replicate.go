@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"path"
@@ -150,6 +151,11 @@ func (m *Module) replicate(ctx context.Context, svc *modules.Services, rp *store
 	work, err := newResolver(svc, data).resolve(ctx, rp.Spec.Target)
 	if err != nil {
 		return 0, nil, err
+	}
+	for _, w := range work {
+		for _, l := range w.Lacks {
+			return 0, nil, fmt.Errorf("finding the data of %s: %w", l.Resource, l.Err)
+		}
 	}
 	prev, _, err := factsOf[replicationFacts](ctx, m.records(), rp.ID)
 	if err != nil {

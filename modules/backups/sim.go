@@ -723,10 +723,20 @@ func matchTags(tags []string, filters []string) bool {
 }
 
 func (r simRepo) forget(ctx context.Context, args []string) (system.Output, error) {
-	flags, _ := flagValues(args)
+	flags, ids := flagValues(args)
 	all, err := r.snapshots(ctx)
 	if err != nil {
 		return system.Output{}, err
+	}
+	if len(ids) > 0 {
+		// Those that are named go whatever the retention says, and restic
+		// answers nothing.
+		for _, id := range ids {
+			if err := r.files().Remove(ctx, r.root+"/snapshots/"+id); err != nil {
+				return system.Output{}, err
+			}
+		}
+		return system.Output{}, nil
 	}
 	keep := Retention{}
 	for name, dst := range map[string]*int{"keep-last": &keep.Last, "keep-hourly": &keep.Hourly, "keep-daily": &keep.Daily,

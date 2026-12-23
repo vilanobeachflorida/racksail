@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -144,8 +145,9 @@ func (m *Module) serverBackups(ctx context.Context, svc *modules.Services, src S
 	var out []ServerBackup
 	for _, s := range list.Snapshots {
 		// What of the server's runs on another server of a cluster is
-		// backed up there, apart, and restores none of the panel.
-		if !slices.Contains(s.Paths, stagingOf(store.ServerScope())) || s.tagValue("server") != "" {
+		// backed up there, apart, and restores none of the panel. Nor does
+		// a backup that lacks the panel's state.
+		if !slices.Contains(s.Paths, stagingOf(store.ServerScope())) || s.tagValue("server") != "" || s.tagValue(tagLacks) == lacksPanel {
 			continue
 		}
 		out = append(out, ServerBackup{Snapshot: s.ID, Time: s.Time, Host: s.Hostname, Policy: s.tagValue("policy")})
@@ -278,6 +280,8 @@ func (m *Module) serverRestoreEnded(ctx context.Context, job *jobs.Job) {
 // finishServerRestore finishes restoring a server, in the panel restored
 // from its backup: once the resources the backup's accounts had are made
 // again, each account's data is put back from its backup of the same run.
+// What that one lacks, or never took, comes from the newest before it that
+// holds it.
 func (m *Module) finishServerRestore(ctx context.Context, svc *modules.Services) {
 	raw, err := agent.ReadFile.Call(ctx, svc.Agent, agent.ReadFileInput{Path: markerFile, MaxBytes: markerMaxBytes}, agent.CallOptions{})
 	if err != nil {
@@ -298,7 +302,8 @@ func (m *Module) finishServerRestore(ctx context.Context, svc *modules.Services)
 		_, _ = agent.RemovePath.Call(ctx, svc.Agent, agent.RemovePathInput{Path: markerFile}, agent.CallOptions{})
 		return
 	}
-	newest := map[store.Scope]Point{}
+	// points are the backups of each scope, newest first.
+	points := map[store.Scope][]Point{}
 	f := PointFilter{Destination: dest, Source: SourceBackup, Before: marker.Time.Add(time.Minute), Limit: maxPage}
 	for {
 		page, next, err := m.records().Points(ctx, f)
@@ -309,11 +314,8 @@ func (m *Module) finishServerRestore(ctx context.Context, svc *modules.Services)
 		for _, p := range page {
 			// What ran on the cluster's other servers is still there, and
 			// isn't put back over with what a backup took of it.
-			if p.Scope.Level != store.ScopeAccount || p.Server != "" {
-				continue
-			}
-			if have, ok := newest[p.Scope]; !ok || p.Time.After(have.Time) {
-				newest[p.Scope] = p
+			if p.Server == "" {
+				points[p.Scope] = append(points[p.Scope], p)
 			}
 		}
 		if next == "" {
@@ -321,25 +323,38 @@ func (m *Module) finishServerRestore(ctx context.Context, svc *modules.Services)
 		}
 		f.Cursor = next
 	}
+	for _, list := range points {
+		slices.SortStableFunc(list, func(a, b Point) int { return b.Time.Compare(a.Time) })
+	}
 	// The server's own data comes back from the backup the panel's state
 	// came from, which the restored panel learns of only now.
-	if len(marker.Server.Resources) > 0 || len(marker.Server.Paths) > 0 {
-		server := Point{
+	own := points[store.ServerScope()]
+	delete(points, store.ServerScope())
+	if server := marker.Server; len(server.Resources) > 0 || len(server.Paths) > 0 || len(server.Lacks) > 0 {
+		p := Point{
 			ID: backupPointID(dest, marker.Snapshot), Source: SourceBackup, Time: marker.Time, Scope: store.ServerScope(), Destination: dest,
-			Snapshot: marker.Snapshot, Resources: marker.Server.Resources, Paths: marker.Server.Paths, Panel: true,
+			Snapshot: marker.Snapshot, Resources: server.Resources, Paths: server.Paths, Panel: true, Lacks: server.Lacks,
 		}
-		if err := m.records().PutPoints(ctx, []Point{server}); err != nil {
+		if err := m.records().PutPoints(ctx, []Point{p}); err != nil {
 			log("finishing a server's restore", "error", err)
 			return
 		}
-		newest[server.Scope] = server
+		points[p.Scope] = append([]Point{p}, slices.DeleteFunc(own, func(o Point) bool { return o.ID == p.ID })...)
+	}
+	wanted := func(id store.ID) bool {
+		res, err := svc.Store.Get(ctx, id)
+		return err == nil && !res.Deleted() && res.Server == ""
+	}
+	from := map[store.Scope][]source{}
+	for scope, list := range points {
+		from[scope] = sourcesOf(list, wanted)
 	}
 	// Restores wait for what they put data into to be made again.
 	deadline := time.Now().Add(time.Hour)
-	for _, p := range newest {
-		for _, pr := range p.Resources {
+	for _, src := range slices.Concat(slices.Collect(maps.Values(from))...) {
+		for _, id := range src.Resources {
 			for time.Now().Before(deadline) {
-				res, err := svc.Store.Get(ctx, pr.ID)
+				res, err := svc.Store.Get(ctx, id)
 				if err != nil || res.Deleted() {
 					break
 				}
@@ -357,10 +372,7 @@ func (m *Module) finishServerRestore(ctx context.Context, svc *modules.Services)
 	}
 	var changes []changeset.Change
 	accounts := 0
-	scopes := make([]store.Scope, 0, len(newest))
-	for scope := range newest {
-		scopes = append(scopes, scope)
-	}
+	scopes := slices.Collect(maps.Keys(from))
 	// Accounts first, then the server, in a stable order.
 	sort.Slice(scopes, func(i, j int) bool {
 		if (scopes[i].Level == store.ScopeServer) != (scopes[j].Level == store.ScopeServer) {
@@ -369,19 +381,22 @@ func (m *Module) finishServerRestore(ctx context.Context, svc *modules.Services)
 		return scopes[i].ID < scopes[j].ID
 	})
 	for _, scope := range scopes {
-		p := newest[scope]
-		var res []RestoreResource
-		for _, pr := range p.Resources {
-			if got, err := svc.Store.Get(ctx, pr.ID); err == nil && !got.Deleted() {
-				res = append(res, RestoreResource{ID: pr.ID})
+		restored := false
+		for _, src := range from[scope] {
+			var res []RestoreResource
+			for _, id := range src.Resources {
+				if wanted(id) {
+					res = append(res, RestoreResource{ID: id})
+				}
 			}
+			if len(res) == 0 && len(src.Paths) == 0 {
+				continue
+			}
+			spec, _ := json.Marshal(RestoreSpec{Point: src.Point, Resources: res, Paths: src.Paths, Replace: true, NoSnapshot: true, Description: "Restoring the server"})
+			changes = append(changes, changeset.Change{Op: changeset.OpCreate, Kind: Restore.Name(), ID: store.NewID(Restore.Info().Prefix), Scope: scope, Spec: spec})
+			restored = true
 		}
-		if len(res) == 0 && len(p.Paths) == 0 {
-			continue
-		}
-		spec, _ := json.Marshal(RestoreSpec{Point: p.ID, Resources: res, Paths: p.Paths, Replace: true, NoSnapshot: true, Description: "Restoring the server"})
-		changes = append(changes, changeset.Change{Op: changeset.OpCreate, Kind: Restore.Name(), ID: store.NewID(Restore.Info().Prefix), Scope: scope, Spec: spec})
-		if scope.Level == store.ScopeAccount {
+		if restored && scope.Level == store.ScopeAccount {
 			accounts++
 		}
 	}

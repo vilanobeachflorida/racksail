@@ -22299,6 +22299,17 @@ export interface components {
             /** @description The backup key's new settings, which replace the old ones whole */
             spec: components["schemas"]["BackupsKeySpec"];
         };
+        BackupsLack: {
+            /** @description The directory that is missing, if it is one */
+            path?: string;
+            /** @description The resource whose data is missing, or only its dump, if it is one's */
+            resource?: string;
+            /**
+             * @description What is missing, as people read it
+             * @example Database blog
+             */
+            what?: string;
+        };
         BackupsLocalTarget: {
             /**
              * @description The repository's directory, on a data disk under /mnt/racksail or under /srv/racksail/backups; /srv/racksail/backups/<name> when neither it nor a pool is given
@@ -22360,6 +22371,8 @@ export interface components {
             expires?: string;
             /** @description The restore point, as restores name it */
             id: string;
+            /** @description What it should hold but doesn't, since it couldn't be read when the backup was made */
+            lacks?: components["schemas"]["BackupsLack"][] | null;
             /** @description Whether it holds the settings of the account's resources, so deleted ones can be made again */
             manifest?: boolean;
             /** @description The policy, schedule, resource or change it was taken for */

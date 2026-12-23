@@ -428,8 +428,23 @@ func (m *Module) runSnapshot(ctx context.Context, job *jobs.Job, raw json.RawMes
 	if err != nil {
 		return fail(err)
 	}
+	var failed []string
+	var firstErr error
+	for _, w := range work {
+		for _, l := range w.Lacks {
+			if firstErr == nil {
+				firstErr = l.Err
+			}
+			failed = append(failed, l.What+": "+l.why())
+			r.Log(slog.LevelError, "Couldn't find what to snapshot", "of", l.What, "error", l.why())
+		}
+	}
 	paths := pathsByServer(work, true)
-	if len(paths) == 0 {
+	switch {
+	case len(paths) > 0:
+	case firstErr != nil:
+		return fail(firstErr)
+	default:
 		return fail(ErrNothing.New("what", "schedule"))
 	}
 	label := labelSchedule + idPart(sch.ID) + "_" + now.Format("200601021504")
@@ -441,8 +456,6 @@ func (m *Module) runSnapshot(ctx context.Context, job *jobs.Job, raw json.RawMes
 	taken := map[store.ID][]agent.Snapshot{}
 	without := map[store.ID][]string{}
 	var unprotected []string
-	var failed []string
-	var firstErr error
 	for _, server := range sortedServers(paths) {
 		client, err := m.reach(ctx, svc, server)
 		var res agent.SnapshotResult

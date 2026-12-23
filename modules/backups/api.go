@@ -78,6 +78,7 @@ type PointView struct {
 	Paths           []string        `json:"paths,omitempty" doc:"Further directories it holds"`
 	Manifest        bool            `json:"manifest,omitempty" doc:"Whether it holds the settings of the account's resources, so deleted ones can be made again"`
 	Panel           bool            `json:"panel,omitempty" doc:"Whether it holds the panel's settings and secrets, for restoring the whole server"`
+	Lacks           []Lack          `json:"lacks,omitempty" doc:"What it should hold but doesn't, since it couldn't be read when the backup was made"`
 	Server          store.ID        `json:"server,omitempty" doc:"The other server of the cluster its data was taken on; empty for the panel's own"`
 }
 
@@ -86,7 +87,7 @@ type PointView struct {
 func viewOf(ctx context.Context, rd store.Reader, kinds *store.KindRegistry, p Point) PointView {
 	v := PointView{
 		ID: p.ID, Source: p.Source, Time: p.Time, Scope: p.Scope, Reason: pointReason(p), Origin: p.Origin, Destination: p.Destination,
-		SizeBytes: p.SizeBytes, Expires: p.Expires, Paths: slices.Clone(p.Paths), Manifest: p.Manifest, Panel: p.Panel, Server: p.Server,
+		SizeBytes: p.SizeBytes, Expires: p.Expires, Paths: slices.Clone(p.Paths), Manifest: p.Manifest, Panel: p.Panel, Lacks: p.Lacks, Server: p.Server,
 	}
 	for _, r := range p.Resources {
 		// Earlier releases recorded what a restore replaced as a resource's

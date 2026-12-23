@@ -3,7 +3,6 @@ package backups
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"path"
 	"slices"
 	"sort"
@@ -27,6 +26,8 @@ type scopeWork struct {
 	Paths []string
 	// Panel says the panel's own state goes with it.
 	Panel bool
+	// Lacks is what it should take but can't, which it goes without.
+	Lacks []lacking
 	// Server is the other server of a cluster the work's resources run
 	// on, once byServer split it; empty for the panel's own.
 	Server store.ID
@@ -39,6 +40,8 @@ type workResource struct {
 	Title    string
 	Backup   capabilities.Backup
 	Paths    []string
+	// NoDump says that its dump failed, so the backup goes without it.
+	NoDump bool
 }
 
 // dumpDir is where a resource's dumps go in its scope's staging.
@@ -78,18 +81,27 @@ func (w scopeWork) excludes(own []string) []string {
 // dumped are the resources that are dumped, in the order a backup does it:
 // those whose dumps name files of others, such as databases, come last, right
 // before the files are snapshotted.
-func (w scopeWork) dumped() []workResource {
-	out := slices.DeleteFunc(slices.Clone(w.Resources), func(r workResource) bool { return r.Backup.Dump == nil })
-	slices.SortStableFunc(out, func(a, b workResource) int { return boolCmp(a.Backup.DumpLast, b.Backup.DumpLast) })
+func (w scopeWork) dumped() []*workResource {
+	var out []*workResource
+	for i := range w.Resources {
+		if w.Resources[i].Backup.Dump != nil {
+			out = append(out, &w.Resources[i])
+		}
+	}
+	slices.SortStableFunc(out, func(a, b *workResource) int { return boolCmp(a.Backup.DumpLast, b.Backup.DumpLast) })
 	return out
 }
 
-// points describes the resources of the work as a restore point does.
+// points describes the resources of the work as a restore point does. One
+// whose dump failed is there with its files, if it has any.
 func (w scopeWork) points(withDumps bool) []PointResource {
 	out := make([]PointResource, 0, len(w.Resources))
 	for _, r := range w.Resources {
+		if r.NoDump && len(r.Paths) == 0 {
+			continue
+		}
 		pr := PointResource{ID: r.Resource.ID, Kind: r.Resource.Kind, Title: r.Title, Paths: r.Paths}
-		if withDumps && r.Backup.Dump != nil {
+		if withDumps && r.Backup.Dump != nil && !r.NoDump {
 			pr.Dumps = dumpDir(w.Scope, r.Resource.ID)
 		}
 		out = append(out, pr)
@@ -290,7 +302,8 @@ func (r resolver) addScope(ctx context.Context, w *scopeWork) error {
 // was made for a destination, such as its volume on a storage pool, holds
 // backups, which backups never take.
 func (r resolver) addResource(ctx context.Context, w *scopeWork, res *store.Resource) error {
-	if r.data == nil || slices.ContainsFunc(w.Resources, func(x workResource) bool { return x.Resource.ID == res.ID }) {
+	if r.data == nil || slices.ContainsFunc(w.Resources, func(x workResource) bool { return x.Resource.ID == res.ID }) ||
+		slices.ContainsFunc(w.Lacks, func(l lacking) bool { return l.Resource == res.ID }) {
 		return nil
 	}
 	if strings.HasPrefix(res.Labels[capabilities.OwnerLabel], Destination.Info().Prefix+"_") {
@@ -303,8 +316,12 @@ func (r resolver) addResource(ctx context.Context, w *scopeWork, res *store.Reso
 	var paths []string
 	if b.Paths != nil {
 		p, err := b.Paths(ctx, res)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if err != nil {
-			return fmt.Errorf("finding the data of %s: %w", res.ID, err)
+			w.without(Lack{Resource: res.ID, What: kindTitle(r.kinds, res.Kind) + " " + titleOf(r.kinds, res)}, res.Server, err)
+			return nil
 		}
 		for _, x := range p {
 			if path.IsAbs(x) && path.Clean(x) == x {

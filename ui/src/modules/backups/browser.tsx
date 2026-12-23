@@ -114,6 +114,11 @@ function PointPicker({
               <span className="flex flex-wrap items-center gap-2">
                 <span className="font-medium tabular-nums">{f.dateTime(new Date(p.time))}</span>
                 <SourceBadge source={p.source} />
+                {list(p.lacks).length > 0 ? (
+                  <Badge variant="outline">
+                    {intl.formatMessage(m("backups.browser.incomplete"))}
+                  </Badge>
+                ) : null}
               </span>
               <span className="text-muted-foreground text-xs">
                 {joinDetails(intl, [p.reason, p.destinationName, p.originName])}
@@ -312,6 +317,37 @@ function IntoSelect({
   );
 }
 
+// How much of what a backup lacks is named; the rest is counted.
+const lacksShown = 20;
+
+/** What a backup should hold but doesn't, for one that isn't complete. */
+function Lacks({ point }: { point: Point }) {
+  const intl = useIntl();
+  const lacks = list(point.lacks);
+  if (lacks.length === 0) {
+    return null;
+  }
+  return (
+    <Alert tone="warning" title={intl.formatMessage(m("backups.browser.lacks"))}>
+      <p>{intl.formatMessage(m("backups.browser.lacksHelp"))}</p>
+      <ul className="list-disc ps-5">
+        {lacks.slice(0, lacksShown).map((l) => (
+          <li key={l.resource ?? l.path ?? l.what} className="first-letter:uppercase">
+            {l.what}
+          </li>
+        ))}
+        {lacks.length > lacksShown ? (
+          <li>
+            {intl.formatMessage(m("backups.browser.lacksMore"), {
+              count: lacks.length - lacksShown,
+            })}
+          </li>
+        ) : null}
+      </ul>
+    </Alert>
+  );
+}
+
 /** What a restore point holds and the restore of what is chosen of it. */
 function PointDetail({ point, owner }: { point: Point; owner: Owner }) {
   const intl = useIntl();
@@ -376,6 +412,7 @@ function PointDetail({ point, owner }: { point: Point; owner: Owner }) {
           {intl.formatMessage(m("backups.browser.holdsHelp"))}
         </p>
       </div>
+      <Lacks point={point} />
       {held.length > 0 ? (
         <Section title={intl.formatMessage(m("backups.browser.resources"))}>
           <ul className="flex flex-col gap-2">

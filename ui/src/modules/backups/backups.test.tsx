@@ -567,6 +567,40 @@ describe("the backups screens", () => {
     expect(within(where).queryByText(/db1/)).toBeNull();
   });
 
+  it("say what a backup that isn't complete goes without", async () => {
+    const incomplete = {
+      ...point,
+      lacks: [
+        { resource: "db_2", what: "Database forum" },
+        { what: "the settings of its resources" },
+      ],
+    };
+    const complete = { ...point, id: "backup:bkdest_1:fedcba9876543210" };
+    renderShell({
+      modules: [backups],
+      messages,
+      path: "/backups/restore",
+      api: api({
+        "GET /api/v1/backups/points": () => json({ points: [incomplete, complete] }),
+        [`GET /api/v1/backups/points/${encodeURIComponent(point.id)}/files`]: () =>
+          json({ entries: [] }),
+        [`GET /api/v1/backups/points/${encodeURIComponent(complete.id)}/files`]: () =>
+          json({ entries: [] }),
+      }),
+    });
+    const user = userEvent.setup();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("This backup isn't complete");
+    expect(within(alert).getByText("Database forum")).toBeInTheDocument();
+    expect(within(alert).getByText("the settings of its resources")).toBeInTheDocument();
+    const points = within(screen.getByRole("list", { name: "Restore points" }));
+    const [first, second] = points.getAllByRole("button");
+    expect(first).toHaveTextContent("Incomplete");
+    expect(second).not.toHaveTextContent("Incomplete");
+    await user.click(second as HTMLElement);
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
   it("show the backup key once and keep it only once it's typed back", async () => {
     let confirmed: unknown;
     let url = "";

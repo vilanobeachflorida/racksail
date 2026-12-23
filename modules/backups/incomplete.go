@@ -1,0 +1,160 @@
+package backups
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+// What can't be read when a backup is made doesn't cost an account, or the
+// server, the backup of everything else: a database whose dump fails is left
+// out, and the backup goes on. Its restore point then says what it lacks. So
+// does a tag of the backup, by which restic keeps such backups apart from
+// those that hold everything: they never have one of those forgotten.
+
+// The tag of backups that lack something, and its values: a backup of the
+// server that lacks the panel's state is one no server can be restored from.
+const (
+	tagLacks   = "lacks"
+	lacksData  = "data"
+	lacksPanel = "panel"
+)
+
+// lacking is what a backup goes without: what would be on Server, and why it
+// can't be read.
+type lacking struct {
+	Lack
+	Server store.ID
+	Err    error
+}
+
+// why says why it can't be read.
+func (l lacking) why() string { return i18n.From(l.Err).Message }
+
+// without notes that the work goes without something.
+func (w *scopeWork) without(l Lack, server store.ID, err error) {
+	w.Lacks = append(w.Lacks, lacking{Lack: l, Server: server, Err: err})
+}
+
+// lacks is what the work goes without, as a restore point says it.
+func (w scopeWork) lacks() []Lack {
+	var out []Lack
+	for _, l := range w.Lacks {
+		out = append(out, l.Lack)
+	}
+	return out
+}
+
+// lacksTags are the tags that say what a backup of the work lacks, if it
+// lacks anything. took is what was prepared for it.
+func (w scopeWork) lacksTags(took prepared) []string {
+	switch {
+	case took.NoPanel:
+		return []string{tag(tagLacks, lacksPanel)}
+	case len(w.Lacks) > 0:
+		return []string{tag(tagLacks, lacksData)}
+	}
+	return nil
+}
+
+// outlived are the backups that lack something, of those restic kept, that
+// the retention doesn't keep once it goes over them together with the ones
+// of the same data that hold everything. restic keeps so many of either, and
+// so would keep the last few that lack something for good.
+func outlived(kept []ResticSnapshot, keep Retention) []string {
+	var order []string
+	sets := map[string][]dated{}
+	incomplete := map[string]bool{}
+	for _, s := range kept {
+		of := []string{s.Hostname}
+		for _, t := range s.Tags {
+			if strings.HasPrefix(t, tagLacks+":") {
+				incomplete[s.ID] = true
+				continue
+			}
+			of = append(of, t)
+		}
+		slices.Sort(of[1:])
+		set := strings.Join(of, "\x00")
+		if _, ok := sets[set]; !ok {
+			order = append(order, set)
+		}
+		sets[set] = append(sets[set], dated{ID: s.ID, Time: s.Time})
+	}
+	var out []string
+	for _, set := range order {
+		all := keepOf(sets[set], keep)
+		for _, s := range sets[set] {
+			if incomplete[s.ID] && !all[s.ID] && snapshotIDPattern.MatchString(s.ID) {
+				out = append(out, s.ID)
+			}
+		}
+	}
+	return out
+}
+
+// lacks reports whether a backup goes without a resource's data, or its dump.
+func (p Point) lacks(id store.ID) bool {
+	return slices.ContainsFunc(p.Lacks, func(l Lack) bool { return l.Resource == id && id != "" })
+}
+
+// source is what a server's restore takes from one backup.
+type source struct {
+	Point     string
+	Resources []store.ID
+	Paths     []string
+}
+
+// sourcesOf says from which backups of an account, or of the server, newest
+// first, a server's restore takes what: the data of each resource wanted from
+// the newest that holds all of it, or else the newest that holds any, and the
+// newest's directories, with those it lacks from the newest that has them.
+func sourcesOf(points []Point, wanted func(store.ID) bool) []source {
+	type pick struct {
+		at int
+		PointResource
+	}
+	var picks []pick
+	for _, partly := range []bool{false, true} {
+		for i, p := range points {
+			for _, r := range p.Resources {
+				if !partly && p.lacks(r.ID) || slices.ContainsFunc(picks, func(o pick) bool { return o.ID == r.ID }) || !wanted(r.ID) {
+					continue
+				}
+				picks = append(picks, pick{i, r})
+			}
+		}
+	}
+	out := make([]source, len(points))
+	for i, p := range points {
+		out[i].Point = p.ID
+	}
+	for _, p := range picks {
+		// Restores go on side by side. What lies in the folders of something
+		// that comes from another backup comes with it, or one of them might
+		// put the older files over the newer.
+		if p.Dumps == "" && slices.ContainsFunc(picks, func(o pick) bool {
+			return o.at != p.at && holdsAll(o.Paths, p.Paths) && (o.at < p.at || !holdsAll(p.Paths, o.Paths))
+		}) {
+			continue
+		}
+		out[p.at].Resources = append(out[p.at].Resources, p.ID)
+	}
+	if len(points) > 0 {
+		out[0].Paths = points[0].Paths
+		for _, l := range points[0].Lacks {
+			if i := slices.IndexFunc(points, func(p Point) bool { return l.Path != "" && slices.Contains(p.Paths, l.Path) }); i > 0 {
+				out[i].Paths = append(out[i].Paths, l.Path)
+			}
+		}
+	}
+	return slices.DeleteFunc(out, func(s source) bool { return len(s.Resources)+len(s.Paths) == 0 })
+}
+
+// holdsAll reports whether every one of some paths is one of dirs, or lies
+// below one.
+func holdsAll(dirs, paths []string) bool {
+	return len(paths) > 0 && !slices.ContainsFunc(paths, func(p string) bool { return !underAny(p, dirs) })
+}

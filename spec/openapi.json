@@ -6589,6 +6589,27 @@
         ],
         "type": "object"
       },
+      "BackupsLack": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "The directory that is missing, if it is one",
+            "type": "string"
+          },
+          "resource": {
+            "description": "The resource whose data is missing, or only its dump, if it is one's",
+            "type": "string"
+          },
+          "what": {
+            "description": "What is missing, as people read it",
+            "examples": [
+              "Database blog"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "BackupsLocalTarget": {
         "additionalProperties": false,
         "properties": {
@@ -6733,6 +6754,16 @@
           "id": {
             "description": "The restore point, as restores name it",
             "type": "string"
+          },
+          "lacks": {
+            "description": "What it should hold but doesn't, since it couldn't be read when the backup was made",
+            "items": {
+              "$ref": "#/components/schemas/BackupsLack"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "manifest": {
             "description": "Whether it holds the settings of the account's resources, so deleted ones can be made again",

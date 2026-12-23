@@ -629,24 +629,26 @@ func forgetArgs(g ForgetGroup, prune bool) []string {
 	return args
 }
 
-// parseForget reads restic forget --json: the backups each group removed.
-func parseForget(out []byte) ([]string, error) {
+// parseForget reads restic forget --json: the backups each group kept, and
+// the IDs of those it removed.
+func parseForget(out []byte) (kept []ResticSnapshot, removed []string, err error) {
 	var groups []struct {
+		Keep   []ResticSnapshot `json:"keep"`
 		Remove []ResticSnapshot `json:"remove"`
 	}
 	start := bytes.IndexByte(out, '[')
 	if start < 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	dec := json.NewDecoder(bytes.NewReader(out[start:]))
 	if err := dec.Decode(&groups); err != nil {
-		return nil, fmt.Errorf("reading what restic forgot: %w", err)
+		return nil, nil, fmt.Errorf("reading what restic forgot: %w", err)
 	}
-	var removed []string
 	for _, g := range groups {
+		kept = append(kept, g.Keep...)
 		for _, s := range g.Remove {
 			removed = append(removed, s.ID)
 		}
 	}
-	return removed, nil
+	return kept, removed, nil
 }

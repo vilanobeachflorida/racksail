@@ -215,9 +215,9 @@ func TestResticOutput(t *testing.T) {
 	if err != nil || len(entries) != 2 || !truncated || entries[1].Name != "index.php" {
 		t.Errorf("ls = %+v %v %v", entries, truncated, err)
 	}
-	removed, err := parseForget([]byte(`[{"tags":["racksail"],"keep":[{"id":"aa"}],"remove":[{"id":"bb"},{"id":"cc"}]},{"remove":[{"id":"dd"}]}]`))
-	if err != nil || !slices.Equal(removed, []string{"bb", "cc", "dd"}) {
-		t.Errorf("forget = %v %v", removed, err)
+	kept, removed, err := parseForget([]byte(`[{"tags":["racksail"],"keep":[{"id":"aa"}],"remove":[{"id":"bb"},{"id":"cc"}]},{"remove":[{"id":"dd"}]}]`))
+	if err != nil || len(kept) != 1 || kept[0].ID != "aa" || !slices.Equal(removed, []string{"bb", "cc", "dd"}) {
+		t.Errorf("forget = %v %v %v", kept, removed, err)
 	}
 	keys := parseKeyscan([]byte("# backup.example.com:22 SSH-2.0-OpenSSH_9.6\nbackup.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\nbackup.example.com ssh-rsa not-base64!\n"))
 	if len(keys) != 1 || keys[0].Type != "ssh-ed25519" || !strings.HasPrefix(keys[0].Fingerprint, "SHA256:") {

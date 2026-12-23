@@ -1112,6 +1112,27 @@
         ],
         "type": "object"
       },
+      "BackupsLack": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "The directory that is missing, if it is one",
+            "type": "string"
+          },
+          "resource": {
+            "description": "The resource whose data is missing, or only its dump, if it is one's",
+            "type": "string"
+          },
+          "what": {
+            "description": "What is missing, as people read it",
+            "examples": [
+              "Database blog"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "BackupsPanelStateInput": {
         "additionalProperties": false,
         "properties": {
@@ -1933,6 +1954,17 @@
       "BackupsServerData": {
         "additionalProperties": false,
         "properties": {
+          "lacks": {
+            "description": "What the backup should hold of it but doesn't, since it couldn't be read",
+            "items": {
+              "$ref": "#/components/schemas/BackupsLack"
+            },
+            "maxItems": 100000,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "paths": {
             "description": "The further directories the backup holds",
             "items": {

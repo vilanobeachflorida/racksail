@@ -46,13 +46,15 @@ const (
 type ServerData struct {
 	Resources []PointResource `json:"resources,omitempty" maxItems:"100000" doc:"The server's resources whose data the backup holds"`
 	Paths     []string        `json:"paths,omitempty" maxItems:"64" doc:"The further directories the backup holds"`
+	// Lacks are what the backup should hold of it but doesn't.
+	Lacks []Lack `json:"lacks,omitempty" maxItems:"100000" doc:"What the backup should hold of it but doesn't, since it couldn't be read"`
 }
 
 // Validate checks what a backup says it holds before a restore relies on
 // it: resources by their IDs, their data in places restores reach, and
 // their dumps in the server's staging.
 func (d ServerData) Validate() error {
-	if len(d.Resources) > 100000 || len(d.Paths) > 64 {
+	if len(d.Resources) > 100000 || len(d.Paths) > 64 || len(d.Lacks) > 100000 {
 		return fmt.Errorf("a backup of the server holds at most 100000 resources and 64 further directories")
 	}
 	for _, r := range d.Resources {
@@ -71,6 +73,11 @@ func (d ServerData) Validate() error {
 	for _, p := range d.Paths {
 		if checkPath(p) != nil || !underAny(p, restoreRoots) {
 			return fmt.Errorf("%q isn't a directory a backup of the server takes", p)
+		}
+	}
+	for _, l := range d.Lacks {
+		if l.Resource != "" && !l.Resource.Valid() || l.Path != "" && checkPath(l.Path) != nil || len(l.What) > 1024 {
+			return fmt.Errorf("%q isn't something a backup of the server lacks", l.What)
 		}
 	}
 	return nil
@@ -220,7 +227,7 @@ func (p livePanel) Save(ctx context.Context, w io.Writer) error {
 
 // stagePanel puts a copy of the panel's state in the server's staging,
 // and what the backup holds of the server's own data beside it.
-func (m *Module) stagePanel(ctx context.Context, svc *modules.Services, dir string, data ServerData) error {
+func (m *Module) stagePanel(ctx context.Context, svc *modules.Services, dir string, data ServerData) (err error) {
 	st := m.stater(svc)
 	if st == nil {
 		return nil
@@ -230,6 +237,12 @@ func (m *Module) stagePanel(ctx context.Context, svc *modules.Services, dir stri
 		return errors.New("the agent can't take files here")
 	}
 	file := path.Join(dir, panelStateFile)
+	defer func() {
+		if err != nil {
+			// Half of the state would only look like all of it.
+			_, _ = agent.RemovePath.Call(context.WithoutCancel(ctx), svc.Agent, agent.RemovePathInput{Path: path.Dir(file), Recursive: true}, agent.CallOptions{})
+		}
+	}()
 	if _, err := agent.EnsureDir.Call(ctx, svc.Agent, agent.EnsureDirInput{Path: path.Dir(file), Mode: 0o700, Parents: true}, agent.CallOptions{}); err != nil {
 		return err
 	}

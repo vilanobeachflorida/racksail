@@ -18,6 +18,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
@@ -169,6 +170,9 @@ func (p *pauses) turnOn(before func(ctx context.Context, name string)) {
 	p.on, p.before = true, before
 }
 
+// unknownSite is a site whose folder can't be told.
+const unknownSite = "unknown"
+
 // pausedFile is among a site's files for as long as it is paused.
 const pausedFile = "paused"
 
@@ -181,6 +185,9 @@ func (w fakeWeb) Backups() []modules.Backup {
 			s, err := siteKind.Decode(r)
 			if err != nil {
 				return nil, err
+			}
+			if s.Spec.Name == unknownSite {
+				return nil, i18n.ErrNotFound.New("what", "The site's folder")
 			}
 			return []string{siteDir(slugOf(ctx, w.st(), r.Scope), s.Spec.Name)}, nil
 		},
