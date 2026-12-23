@@ -328,7 +328,7 @@ func (in HashInput) Validate() error {
 		return fmt.Errorf("too many files")
 	}
 	for _, n := range in.Names {
-		if clean, err := system.CleanTreeName(n); err != nil || clean != n || n == "." {
+		if clean, err := system.TreeName(n); err != nil || clean != n || n == "." {
 			return fmt.Errorf("file name %q", n)
 		}
 	}
@@ -539,7 +539,7 @@ type ReadArchiveInput struct {
 
 // Validate implements agent.Input.
 func (in ReadArchiveInput) Validate() error {
-	if err := checkPlainPath(in.Path); err != nil {
+	if err := checkPath(in.Path); err != nil {
 		return err
 	}
 	if !underAny(path.Dir(in.Path), restoreRoots) {

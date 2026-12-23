@@ -101,6 +101,14 @@ func (m *Module) runCheck(ctx context.Context, job *jobs.Job, raw json.RawMessag
 	return []TestRecord{check, test}, nil
 }
 
+// A restore test asks for each file of its sample by name. So many small
+// ones, such as mail, are a sample long before they make up the megabytes
+// the settings allow, and each of the backup's directories gives some.
+const (
+	testSampleFiles = 2000
+	testSampleShare = 50
+)
+
 // restoreTest restores a sample of a destination's newest backup into a
 // scratch directory, reads every file back and compares it.
 func (m *Module) restoreTest(ctx context.Context, svc *modules.Services, d *store.Object[DestinationSpec, DestinationStatus], repo Repo, job *jobs.Job, manual bool, r jobs.Reporter) (test TestRecord) {
@@ -121,19 +129,29 @@ func (m *Module) restoreTest(ctx context.Context, svc *modules.Services, d *stor
 	var include []string
 	var want int64
 	expected := map[string]int64{}
-	for _, dir := range p.AllPaths() {
-		if want >= budget {
+	dirs := p.AllPaths()
+	for i, dir := range dirs {
+		// What is left goes to the directories that are left.
+		left := testSampleFiles - len(include)
+		if want >= budget || left == 0 {
 			break
 		}
+		share := min(left, max(left/(len(dirs)-i), testSampleShare))
 		list, err := ListFiles.Call(ctx, svc.Agent, FilesInput{Repo: repo, Snapshot: p.Snapshot, Dir: dir, Recursive: true, Limit: 5000}, agent.CallOptions{Owner: d.ID})
 		if err != nil {
 			test.Problems = appendProblem(test.Problems, dir+": "+i18n.From(err).Message)
 			continue
 		}
 		for _, e := range list.Entries {
-			if e.Type != "file" || want+e.Size > budget {
+			// A file whose name isn't text can only be restored with the
+			// directory it is in.
+			if e.Type != "file" || want+e.Size > budget || !nameable(e.Path) {
 				continue
 			}
+			if share == 0 {
+				break
+			}
+			share--
 			include = append(include, e.Path)
 			expected[e.Path] = e.Size
 			want += e.Size

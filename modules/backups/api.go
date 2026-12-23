@@ -277,7 +277,7 @@ func (m *Module) registerPoints(a huma.API, svc *modules.Services) {
 			out.Body.Entries = rootsOf(p)
 			return out, nil
 		}
-		if checkPlainPath(in.Dir) != nil || !pointHoldsPath(p, in.Dir) {
+		if checkPath(in.Dir) != nil || !pointHoldsPath(p, in.Dir) {
 			return nil, ErrNotInPoint.New("point", p.ID, "what", in.Dir)
 		}
 		limit := in.Limit

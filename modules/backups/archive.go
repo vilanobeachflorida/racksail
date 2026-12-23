@@ -687,7 +687,7 @@ func usageOf(ctx context.Context, svc *modules.Services, acct store.ID, meter st
 // manifest says, within the room the import has.
 func (m *Module) planImport(ctx context.Context, svc *modules.Services, scope store.Scope, req ImportRequest) (*importPlan, error) {
 	format := system.FormatOf(req.Path)
-	if checkPlainPath(req.Path) != nil || !underAny(req.Path, restoreRoots) || format == "" || format == system.FormatZip {
+	if checkPath(req.Path) != nil || !underAny(req.Path, restoreRoots) || format == "" || format == system.FormatZip {
 		return nil, ErrBadArchive.New("reason", "name a .tar, .tar.gz or .tar.zst file under /srv/racksail or /mnt/racksail")
 	}
 	if scope.Level == store.ScopeAccount {

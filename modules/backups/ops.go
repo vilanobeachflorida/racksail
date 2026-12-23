@@ -11,6 +11,7 @@ import (
 	"path"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
@@ -422,13 +423,13 @@ func (in BackupInput) Validate() error {
 	if err := in.Repo.Validate(); err != nil {
 		return err
 	}
-	if len(in.Paths) == 0 || len(in.Paths) > 4096 {
-		return fmt.Errorf("give between 1 and 4096 paths")
+	if len(in.Paths) == 0 || len(in.Paths) > maxPaths {
+		return fmt.Errorf("give between 1 and %d paths", maxPaths)
 	}
 	// Backups keep the server's data whole, the secrets made on the
 	// server in private directories included, encrypted like the rest.
 	for _, p := range in.Paths {
-		if err := checkPlainPath(p); err != nil {
+		if err := checkPath(p); err != nil {
 			return err
 		}
 		if err := agent.CheckReadPrivate(p); err != nil {
@@ -452,8 +453,36 @@ func (in BackupInput) Validate() error {
 	return checkBinds(in.Binds)
 }
 
-// checkPlainPath checks a path restic or systemd is given: absolute,
-// clean, and free of what a unit's properties would read otherwise.
+// What one run of restic takes at most. A mailbox has two paths and six
+// patterns, and what a program runs with holds two MiB in all, which is a
+// few thousand mailboxes.
+const (
+	maxPaths    = 16384
+	maxPatterns = 32768
+)
+
+// checkPath checks a path only restic's arguments and the file operations
+// get, such as one that is backed up or restored: absolute and clean, with
+// any name people give their files.
+func checkPath(p string) error {
+	switch {
+	case !path.IsAbs(p) || path.Clean(p) != p || p == "/":
+		return fmt.Errorf("%q must be an absolute, clean path", p)
+	case !nameable(p):
+		return fmt.Errorf("%q has a name with control characters or that isn't UTF-8, which can't be given: name the directory it is in", p)
+	}
+	return nil
+}
+
+// nameable reports whether a path can be given by its name. One that isn't
+// UTF-8 can't: the panel and restic's answers have U+FFFD in place of what
+// they can't show, and nothing is called that.
+func nameable(p string) bool {
+	return utf8.ValidString(p) && !strings.ContainsRune(p, utf8.RuneError) && printableUTF8(p)
+}
+
+// checkPlainPath checks a path that goes into a unit's properties too:
+// absolute, clean, and free of what those would read otherwise.
 func checkPlainPath(p string) error {
 	if !path.IsAbs(p) || path.Clean(p) != p || p == "/" || !printable(p) || strings.ContainsAny(p, ` :"'\`) {
 		return fmt.Errorf("%q must be an absolute, clean path without spaces, quotes or colons", p)
@@ -461,13 +490,14 @@ func checkPlainPath(p string) error {
 	return nil
 }
 
-// checkPatterns checks exclude patterns.
+// checkPatterns checks exclude patterns, which restic refuses to run with
+// when one isn't well formed.
 func checkPatterns(patterns []string) error {
-	if len(patterns) > 512 {
+	if len(patterns) > maxPatterns {
 		return fmt.Errorf("too many patterns")
 	}
 	for _, p := range patterns {
-		if p == "" || len(p) > 512 || !printable(p) {
+		if p == "" || len(p) > 8192 || !nameable(p) || !wellFormed(p) {
 			return fmt.Errorf("pattern %q", p)
 		}
 	}
@@ -545,7 +575,7 @@ var Backup = agent.Register(agent.Def[BackupInput, BackupResult]{
 		// paths given hold.
 		for _, own := range []string{LocalRepositories, ReplicasDir, in.Repo.LocalDir()} {
 			if own != "" {
-				args = append(args, "--exclude="+own)
+				args = append(args, "--exclude="+patternOf(own))
 			}
 		}
 		for _, t := range in.Tags {
@@ -847,7 +877,7 @@ func (in FilesInput) Validate() error {
 		return fmt.Errorf("snapshot %q", in.Snapshot)
 	}
 	if in.Dir != "/" {
-		if err := checkPlainPath(in.Dir); err != nil {
+		if err := checkPath(in.Dir); err != nil {
 			return err
 		}
 	}
@@ -934,11 +964,11 @@ func (in RestoreInput) Validate() error {
 	if !snapshotIDPattern.MatchString(in.Snapshot) {
 		return fmt.Errorf("snapshot %q", in.Snapshot)
 	}
-	if len(in.Include) > 4096 {
+	if len(in.Include) > maxPaths {
 		return fmt.Errorf("too many paths")
 	}
 	for _, p := range in.Include {
-		if err := checkPlainPath(p); err != nil {
+		if err := checkPath(p); err != nil {
 			return err
 		}
 	}
@@ -988,7 +1018,7 @@ var RestoreFiles = agent.Register(agent.Def[RestoreInput, RestoreResult]{
 			args = append(args, "--verify")
 		}
 		for _, p := range in.Include {
-			args = append(args, "--include="+p)
+			args = append(args, "--include="+patternOf(p))
 		}
 		priority := priorityIdle
 		if in.Foreground {

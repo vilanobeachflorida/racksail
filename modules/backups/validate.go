@@ -199,7 +199,7 @@ func checkTarget(ctx context.Context, field string, t Target, what string) []i18
 		fields = append(fields, i18n.From(err).At(field+".paths"))
 	}
 	if err := checkPatterns(t.Exclude); err != nil {
-		fields = append(fields, bad(field+".exclude", "use patterns of up to 512 printable characters"))
+		fields = append(fields, bad(field+".exclude", "use patterns such as *.tmp, with a ] for each [ and no control characters"))
 	}
 	if t.AllAccounts && len(t.Accounts) > 0 {
 		fields = append(fields, bad(field+".accounts", "every account is taken already"))
@@ -332,12 +332,15 @@ func validateRestore(ctx context.Context, obj, old *store.Object[RestoreSpec, Re
 		fields = append(fields, ErrRestoreWhat.New().At("spec.paths"))
 	}
 	for i, p := range s.Paths {
-		if checkPlainPath(p) != nil {
-			fields = append(fields, bad("spec.paths["+strconv.Itoa(i)+"]", "use the absolute path the file or folder had"))
+		switch at := "spec.paths[" + strconv.Itoa(i) + "]"; {
+		case !nameable(p):
+			fields = append(fields, bad(at, "the name can't be read as text, so restore the folder it is in"))
+		case checkPath(p) != nil:
+			fields = append(fields, bad(at, "use the absolute path the file or folder had"))
 		}
 	}
 	if s.To != "" {
-		if checkPlainPath(s.To) != nil || !underAny(s.To, restoreRoots) {
+		if checkPath(s.To) != nil || !underAny(s.To, restoreRoots) {
 			fields = append(fields, ErrRestoreTo.New("reason", "use a directory under /srv/racksail or on a data disk under /mnt/racksail").At("spec.to"))
 		} else if underAny(s.To, []string{LocalRepositories, ReplicasDir}) {
 			fields = append(fields, ErrRestoreTo.New("reason", "the backups' own directories hold repositories and replicas").At("spec.to"))

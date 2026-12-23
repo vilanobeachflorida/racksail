@@ -378,6 +378,27 @@ type ResticSummary struct {
 	SnapshotID          string  `json:"snapshot_id,omitempty" doc:"The snapshot it made"`
 }
 
+// patternEscaper puts a backslash before the characters restic's patterns
+// read as more than themselves.
+var patternEscaper = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`)
+
+// patternOf is the pattern that matches a path and what is below it, and
+// nothing else. restic's --include and --exclude take patterns, so a file
+// called Film.[1080p].mkv, given as it is, matches Film.1.mkv and not itself.
+func patternOf(p string) string { return patternEscaper.Replace(p) }
+
+// wellFormed reports whether restic can read a pattern: it matches each
+// part between slashes by itself, after the ! that takes back what another
+// pattern leaves out.
+func wellFormed(pattern string) bool {
+	for _, part := range strings.Split(strings.TrimPrefix(pattern, "!"), "/") {
+		if _, err := path.Match(part, part); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
 // tag is one of the tags Racksail gives its backups.
 func tag(name, value string) string { return name + ":" + value }
 

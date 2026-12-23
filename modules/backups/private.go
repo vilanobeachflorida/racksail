@@ -78,7 +78,7 @@ func keepPrivateAside(ctx context.Context, env *agent.Env, in RestoreInput, run 
 		args = append(args, "--verify")
 	}
 	for _, p := range parts {
-		args = append(args, "--include="+p)
+		args = append(args, "--include="+patternOf(p))
 	}
 	if run.Priority == priorityRestore {
 		args = append(args, "--retry-lock="+restoreLockWait)

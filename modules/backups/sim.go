@@ -807,19 +807,27 @@ func (r simRepo) restore(ctx context.Context, args []string) (system.Output, err
 		return simExitCode(1, "Fatal: no matching ID found for prefix %q", operands[0])
 	}
 	target := flags["target"][0]
-	includes := flags["include"]
+	// restic restores what a pattern matches part by part, with everything
+	// below it and the directories on the way to it.
+	var includes [][]string
+	for _, inc := range flags["include"] {
+		if !wellFormed(inc) {
+			return simExitCode(1, "Fatal: --include: invalid pattern(s) provided:\n%s", inc)
+		}
+		includes = append(includes, strings.Split(strings.TrimSuffix(path.Clean(inc), "/"), "/"))
+	}
 	files := r.local()
 	var sum RestoreSummary
 	wanted := func(p string) bool {
-		if len(includes) == 0 {
-			return true
-		}
-		for _, inc := range includes {
-			if p == inc || strings.HasPrefix(p, strings.TrimSuffix(inc, "/")+"/") || strings.HasPrefix(inc, p+"/") {
-				return true
+		parts := strings.Split(p, "/")
+		return len(includes) == 0 || slices.ContainsFunc(includes, func(inc []string) bool {
+			for i := range min(len(inc), len(parts)) {
+				if ok, _ := path.Match(inc[i], parts[i]); !ok {
+					return false
+				}
 			}
-		}
-		return false
+			return true
+		})
 	}
 	for _, e := range snap.Entries {
 		if !wanted(e.Path) {

@@ -68,7 +68,7 @@ func (w scopeWork) excludes(own []string) []string {
 	for _, r := range w.Resources {
 		for _, x := range r.Backup.Exclude {
 			for _, p := range r.Paths {
-				out = append(out, path.Join(p, x))
+				out = append(out, path.Join(patternOf(p), x))
 			}
 		}
 	}
@@ -359,7 +359,7 @@ func titleOf(kinds *store.KindRegistry, res *store.Resource) string {
 // path that holds a repository is taken without it.
 func checkTargetPaths(paths, own []string) error {
 	for _, p := range paths {
-		if checkPlainPath(p) != nil || !underAny(p, restoreRoots) || p == system.DataDisksDir || underAny(p, append([]string{LocalRepositories, ReplicasDir}, own...)) {
+		if checkPath(p) != nil || !underAny(p, restoreRoots) || p == system.DataDisksDir || underAny(p, append([]string{LocalRepositories, ReplicasDir}, own...)) {
 			return ErrTargetPath.New("path", p)
 		}
 	}
@@ -379,9 +379,9 @@ func plainLocalDir(s DestinationSpec) string {
 	return localRepository(s.Name)
 }
 
-// ownDirs are the directories this server's backups keep: where local
-// repositories and replicas go, and every local destination's, which
-// backups leave out of what they take.
+// ownDirs are the patterns of the directories this server's backups keep:
+// where local repositories and replicas go, and every local destination's,
+// which backups leave out of what they take.
 func (m *Module) ownDirs(ctx context.Context, svc *modules.Services) []string {
 	out := []string{LocalRepositories, ReplicasDir}
 	list, err := listAll(ctx, svc.Store, Destination.Name(), nil)
@@ -395,7 +395,7 @@ func (m *Module) ownDirs(ctx context.Context, svc *modules.Services) []string {
 			continue
 		}
 		if dir, err := acc.localDir(ctx, d); err == nil {
-			out = append(out, dir)
+			out = append(out, patternOf(dir))
 		}
 	}
 	return dedupe(out)

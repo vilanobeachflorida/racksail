@@ -151,12 +151,16 @@ type SnapshotPathsInput struct {
 	Label string   `json:"label" doc:"Names the directory the snapshots go in, such as the ID of the change set they protect"`
 }
 
+// maxSnapshotPaths bounds one call: an account's mailboxes alone may have
+// a few thousand paths, two each.
+const maxSnapshotPaths = 16384
+
 var snapshotLabelPattern = lazyregexp.New(`^[a-z][a-z0-9_]{0,63}$`)
 
 // Validate implements Input.
 func (in SnapshotPathsInput) Validate() error {
-	if len(in.Paths) == 0 || len(in.Paths) > 256 {
-		return fmt.Errorf("give between 1 and 256 paths")
+	if len(in.Paths) == 0 || len(in.Paths) > maxSnapshotPaths {
+		return fmt.Errorf("give between 1 and %d paths", maxSnapshotPaths)
 	}
 	for _, p := range in.Paths {
 		if err := cleanAbs(p); err != nil {

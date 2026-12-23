@@ -64,7 +64,7 @@ func (in TakeSnapshotInput) Validate() error {
 		return fmt.Errorf("label %q", in.Label)
 	}
 	for _, p := range in.Point.Paths {
-		if err := checkPlainPath(p); err != nil {
+		if err := checkPath(p); err != nil {
 			return err
 		}
 	}
@@ -201,7 +201,7 @@ func (s *snapshotRequests) Before(ctx context.Context, rd store.Reader, req capa
 			return nil, err
 		}
 		for _, p := range paths {
-			if checkPlainPath(p) == nil {
+			if checkPath(p) == nil {
 				point.Paths = append(point.Paths, p)
 			}
 		}

@@ -599,7 +599,7 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 func existingParents(paths []string) []string {
 	var out []string
 	for _, p := range paths {
-		if checkPlainPath(p) == nil {
+		if checkPath(p) == nil {
 			out = append(out, p)
 		}
 	}

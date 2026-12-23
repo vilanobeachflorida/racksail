@@ -60,7 +60,7 @@ func (d ServerData) Validate() error {
 			return fmt.Errorf("the resource %q isn't one a backup of the server holds", r.ID)
 		}
 		for _, p := range r.Paths {
-			if checkPlainPath(p) != nil {
+			if checkPath(p) != nil {
 				return fmt.Errorf("%q isn't a path a resource's data is at", p)
 			}
 		}
@@ -69,7 +69,7 @@ func (d ServerData) Validate() error {
 		}
 	}
 	for _, p := range d.Paths {
-		if checkPlainPath(p) != nil || !underAny(p, restoreRoots) {
+		if checkPath(p) != nil || !underAny(p, restoreRoots) {
 			return fmt.Errorf("%q isn't a directory a backup of the server takes", p)
 		}
 	}
