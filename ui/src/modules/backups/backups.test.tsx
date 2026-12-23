@@ -460,6 +460,11 @@ describe("the backups screens", () => {
                 error: "It holds no files in there.",
                 lacking: [media("new")],
               }),
+              done("bkrst_5", {
+                state: "done",
+                lacking: [media("disk")],
+                kept: ["/mnt/racksail/tank/films"],
+              }),
             ],
           }),
       }),
@@ -474,6 +479,7 @@ describe("the backups screens", () => {
       "DoneThe restore point holds nothing of /srv/racksail/media/a, /srv/racksail/media/b, /srv/racksail/media/c and 2 more paths.",
       "Done",
       "FailedIt holds no files in there.",
+      "DoneThe restore point holds nothing of /srv/racksail/media/disk.Still on the server's pools, so it stayed as it was: /mnt/racksail/tank/films.",
     ]);
   });
 

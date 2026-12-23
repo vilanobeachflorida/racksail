@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { History, Undo2 } from "lucide-react";
-import { useIntl } from "react-intl";
+import { type MessageDescriptor, useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
 import { createResource } from "@/app/screens/resources/api";
 import { Button } from "@/design/components/ui/button";
@@ -44,13 +44,19 @@ function RestoreState({ restore }: { restore: RestoreJob }) {
   );
 }
 
-/** What a restore that is done was to put back and its restore point lacks. */
-function Lacking({ paths }: { paths: string[] }) {
+/**
+ * What a restore that is done didn't put back: what its restore point lacks,
+ * or what is still there and it was to leave.
+ */
+function NotRestored({ paths, message }: { paths: string[]; message: MessageDescriptor }) {
   const intl = useIntl();
   const named = paths.slice(0, 3);
+  if (named.length === 0) {
+    return null;
+  }
   return (
     <span className="break-all text-muted-foreground text-xs">
-      {intl.formatMessage(m("backups.restores.lacking"), {
+      {intl.formatMessage(message, {
         paths: intl.formatList(named, { type: "unit" }),
         more: paths.length - named.length,
       })}
@@ -185,8 +191,17 @@ function Restores() {
                       {r.status?.error ? (
                         <span className="text-muted-foreground text-xs">{r.status.error}</span>
                       ) : null}
-                      {r.status?.state === "done" && list(r.status.lacking).length > 0 ? (
-                        <Lacking paths={list(r.status.lacking)} />
+                      {r.status?.state === "done" ? (
+                        <>
+                          <NotRestored
+                            paths={list(r.status.lacking)}
+                            message={m("backups.restores.lacking")}
+                          />
+                          <NotRestored
+                            paths={list(r.status.kept)}
+                            message={m("backups.restores.kept")}
+                          />
+                        </>
                       ) : null}
                     </span>
                   </TableCell>

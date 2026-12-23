@@ -143,6 +143,7 @@ type restoreFacts struct {
 	Bytes    int64     `json:"bytes,omitempty"`
 	Snapshot string    `json:"snapshot,omitempty"`
 	Lacking  []string  `json:"lacking,omitempty"`
+	Kept     []string  `json:"kept,omitempty"`
 	Error    string    `json:"error,omitempty"`
 	// Stopped are the resources whose programs the restore stopped, or was
 	// about to, to put files in the place of those they have open.
@@ -151,12 +152,12 @@ type restoreFacts struct {
 
 func restoreFactsOf(st RestoreStatus) restoreFacts {
 	return restoreFacts{State: st.State, Job: st.Job, Started: st.Started, Finished: st.Finished, Files: st.Files, Bytes: st.Bytes,
-		Snapshot: st.Snapshot, Lacking: st.Lacking, Error: st.Error}
+		Snapshot: st.Snapshot, Lacking: st.Lacking, Kept: st.Kept, Error: st.Error}
 }
 
 func (f restoreFacts) apply(st *RestoreStatus) {
 	st.State, st.Job, st.Started, st.Finished, st.Files, st.Bytes = f.State, f.Job, f.Started, f.Finished, f.Files, f.Bytes
-	st.Snapshot, st.Lacking, st.Error = f.Snapshot, f.Lacking, f.Error
+	st.Snapshot, st.Lacking, st.Kept, st.Error = f.Snapshot, f.Lacking, f.Kept, f.Error
 }
 
 // archiveFacts are where an archive is, as restoreFacts are a restore's.

@@ -392,7 +392,7 @@ func (m *Module) finishServerRestore(ctx context.Context, svc *modules.Services)
 			if len(res) == 0 && len(src.Paths) == 0 {
 				continue
 			}
-			spec, _ := json.Marshal(RestoreSpec{Point: src.Point, Resources: res, Paths: src.Paths, Replace: true, NoSnapshot: true, Description: "Restoring the server"})
+			spec, _ := json.Marshal(RestoreSpec{Point: src.Point, Resources: res, Paths: src.Paths, Replace: true, NoSnapshot: true, KeepPools: true, Description: "Restoring the server"})
 			changes = append(changes, changeset.Change{Op: changeset.OpCreate, Kind: Restore.Name(), ID: store.NewID(Restore.Info().Prefix), Scope: scope, Spec: spec})
 			restored = true
 		}

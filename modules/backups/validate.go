@@ -402,7 +402,7 @@ func accountHome(slug string) string { return "/srv/racksail/accounts/" + slug }
 
 func sameRestore(a, b RestoreSpec) bool {
 	return a.Point == b.Point && slices.Equal(a.Paths, b.Paths) && slices.Equal(a.Resources, b.Resources) &&
-		a.To == b.To && a.Replace == b.Replace && a.NoSnapshot == b.NoSnapshot
+		a.To == b.To && a.Replace == b.Replace && a.NoSnapshot == b.NoSnapshot && a.KeepPools == b.KeepPools
 }
 
 func defaultArchive(ctx context.Context, obj *store.Object[ArchiveSpec, ArchiveStatus]) error {

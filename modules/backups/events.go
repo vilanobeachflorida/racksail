@@ -72,6 +72,7 @@ type RestoreEvent struct {
 	Files   int64    `json:"files,omitempty" doc:"How many files came back"`
 	Bytes   int64    `json:"bytes,omitempty" doc:"How much came back, in bytes"`
 	Lacking []string `json:"lacking,omitempty" doc:"What was to come back that the restore point holds nothing of, up to a hundred paths"`
+	Kept    []string `json:"kept,omitempty" doc:"What was still on the server's storage pools and stayed as it was, up to a hundred paths"`
 	Message string   `json:"message,omitempty" doc:"What went wrong"`
 }
 

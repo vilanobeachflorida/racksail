@@ -652,6 +652,96 @@ var HashFiles = agent.Register(agent.Def[HashInput, HashResult]{
 	},
 })
 
+// HeldInput names places data would be put back in.
+type HeldInput struct {
+	Paths []string `json:"paths" doc:"The files and directories to look at, below /srv/racksail or /mnt/racksail"`
+}
+
+// maxHeld is how many places HoldsFiles looks at in one call.
+const maxHeld = 500
+
+// Validate implements agent.Input.
+func (in HeldInput) Validate() error {
+	if len(in.Paths) == 0 || len(in.Paths) > maxHeld {
+		return fmt.Errorf("name between 1 and %d places to look at", maxHeld)
+	}
+	for _, p := range in.Paths {
+		if err := checkPath(p); err != nil {
+			return err
+		}
+		if !isData(p) {
+			return fmt.Errorf("%s isn't data below /srv/racksail or /mnt/racksail", p)
+		}
+	}
+	return nil
+}
+
+// HeldResult says which places have something in them.
+type HeldResult struct {
+	Paths []string `json:"paths,omitempty" doc:"Those of the places that are a file, or a directory with more in it than directories, however deep"`
+}
+
+// HoldsFiles tells which places have files in them, which a restore of a
+// server leaves as they are when they are on a disk the server didn't lose.
+var HoldsFiles = agent.Register(agent.Def[HeldInput, HeldResult]{
+	Name:        "backups.HoldsFiles",
+	Summary:     "Tell which places have files in them",
+	Description: "Looks into directories below /srv/racksail and /mnt/racksail until it finds a file, and answers with those that have one. It reads no file.",
+	ReadOnly:    true,
+	Run: func(ctx context.Context, env *agent.Env, in HeldInput) (HeldResult, error) {
+		var out HeldResult
+		for _, p := range in.Paths {
+			files, err := agent.Beneath(env, p, true)
+			if err != nil {
+				return out, err
+			}
+			held, err := holdsFiles(ctx, files, p)
+			if err != nil {
+				return out, err
+			}
+			if held {
+				out.Paths = append(out.Paths, p)
+			}
+		}
+		return out, nil
+	},
+})
+
+// holdsFiles reports whether something is a file, or a directory with one in
+// it.
+func holdsFiles(ctx context.Context, files system.Files, p string) (bool, error) {
+	info, err := files.Stat(ctx, p)
+	if errors.Is(err, system.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil || !info.IsDir() {
+		return err == nil, err
+	}
+	t, err := files.OpenTree(ctx, p)
+	if err != nil {
+		return false, err
+	}
+	defer t.Close()
+	for next := []string{"."}; len(next) > 0; {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		dir := next[len(next)-1]
+		next = next[:len(next)-1]
+		entries, err := t.ReadDir(dir)
+		if err != nil && !errors.Is(err, system.ErrNotFound) {
+			return false, err
+		}
+		for _, e := range entries {
+			if !e.IsDir() {
+				return true, nil
+			}
+			next = append(next, path.Join(dir, path.Base(e.Path)))
+		}
+	}
+	return false, nil
+}
+
 // SecretsInput writes an archive's secrets file.
 type SecretsInput struct {
 	Path    string `json:"path" doc:"The secrets file, in an archive being made"`

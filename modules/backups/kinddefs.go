@@ -176,6 +176,7 @@ var Restore = store.Define[RestoreSpec, RestoreStatus](store.KindInfo{
 			"to":             {CreateOnly: true},
 			"replace":        {CreateOnly: true},
 			"noSnapshot":     {CreateOnly: true, Advanced: true},
+			"keepPools":      {CreateOnly: true, Advanced: true},
 			"resources":      {CreateOnly: true},
 		},
 	},

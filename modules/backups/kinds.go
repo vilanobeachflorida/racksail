@@ -286,7 +286,11 @@ type RestoreSpec struct {
 	Replace bool `json:"replace,omitempty" doc:"Whether what is there is replaced; otherwise only what is missing comes back, and everything else stays as it is"`
 	// NoSnapshot skips the snapshot of what is there that a restore takes
 	// first, so it can be undone.
-	NoSnapshot  bool   `json:"noSnapshot,omitempty" doc:"Whether to skip the snapshot of what is there that a restore takes first, so it can be put back"`
+	NoSnapshot bool `json:"noSnapshot,omitempty" doc:"Whether to skip the snapshot of what is there that a restore takes first, so it can be put back"`
+	// KeepPools leaves what is still on the server's storage pools alone, as
+	// after a server lost its system disk but not its others: that is newer
+	// than any backup.
+	KeepPools   bool   `json:"keepPools,omitempty" doc:"Whether a folder on a storage pool that still has files in it stays as it is, even when the restore replaces what is there; what the pools hold after a server lost its system disk is newer than its backups"`
 	Description string `json:"description,omitempty" maxLength:"200" doc:"Why the restore was made"`
 }
 
@@ -314,7 +318,10 @@ type RestoreStatus struct {
 	// Lacking are up to a hundred paths the restore was to put back that
 	// its restore point holds nothing of.
 	Lacking []string `json:"lacking,omitempty" doc:"What the restore was to put back that its restore point holds nothing of, such as a file made later or what was on a disk no snapshot covers; up to a hundred paths"`
-	Error   string   `json:"error,omitempty" doc:"Why the restore failed"`
+	// Kept are up to a hundred paths on storage pools that KeepPools left as
+	// they were.
+	Kept  []string `json:"kept,omitempty" doc:"What was still on the server's storage pools, which the restore left as it was; up to a hundred paths"`
+	Error string   `json:"error,omitempty" doc:"Why the restore failed"`
 }
 
 // Restore states.

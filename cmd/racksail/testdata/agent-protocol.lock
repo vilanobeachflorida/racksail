@@ -1,6 +1,6 @@
 # The agent protocol as a panel calls it, recorded at its version by
 # go test ./cmd/racksail -run TestAgentProtocolVersion -update
-version 4.15.0
+version 4.16.0
 GET /v1/events in
 GET /v1/events out by drift drift.kind! drift.owner drift.reason! drift.target! fingerprint message time! token type! undone
 GET /v1/health in
@@ -399,6 +399,8 @@ POST /v1/ops/backups.ForgetRestored in ?Racksail-Owner ?check target!
 POST /v1/ops/backups.ForgetRestored out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/backups.HashFiles in ?Racksail-Owner ?check dir! names!
 POST /v1/ops/backups.HashFiles out files! files[].name! files[].sha256! files[].size!
+POST /v1/ops/backups.HoldsFiles in ?Racksail-Owner ?check paths!
+POST /v1/ops/backups.HoldsFiles out paths
 POST /v1/ops/backups.InitRepository in ?Racksail-Owner ?check made repo! repo.compression repo.downloadKiB repo.env repo.location! repo.name! repo.password! repo.ssh repo.ssh.host! repo.ssh.hostKey! repo.ssh.port! repo.ssh.privateKey! repo.ssh.user! repo.uploadKiB
 POST /v1/ops/backups.InitRepository out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! id version
 POST /v1/ops/backups.ListFiles in ?Racksail-Owner ?check dir! limit recursive repo! repo.compression repo.downloadKiB repo.env repo.location! repo.name! repo.password! repo.ssh repo.ssh.host! repo.ssh.hostKey! repo.ssh.port! repo.ssh.privateKey! repo.ssh.user! repo.uploadKiB snapshot!

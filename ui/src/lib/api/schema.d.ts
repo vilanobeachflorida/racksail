@@ -22859,6 +22859,8 @@ export interface components {
         BackupsRestoreSpec: {
             /** @description Why the restore was made */
             description?: string;
+            /** @description Whether a folder on a storage pool that still has files in it stays as it is, even when the restore replaces what is there; what the pools hold after a server lost its system disk is newer than its backups */
+            keepPools?: boolean;
             /** @description Whether to skip the snapshot of what is there that a restore takes first, so it can be put back */
             noSnapshot?: boolean;
             /**
@@ -22907,6 +22909,8 @@ export interface components {
             finished?: string;
             /** @description The job that restores */
             job?: string;
+            /** @description What was still on the server's storage pools, which the restore left as it was; up to a hundred paths */
+            kept?: string[] | null;
             /** @description What the restore was to put back that its restore point holds nothing of, such as a file made later or what was on a disk no snapshot covers; up to a hundred paths */
             lacking?: string[] | null;
             /** @description English summary of the current state */

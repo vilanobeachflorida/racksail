@@ -182,3 +182,38 @@ func (w *scopeWork) onlyMounted(ctx context.Context, svc *modules.Services, clie
 	w.Resources, w.Paths = resources, paths
 	return nil
 }
+
+// holds reports whether a path is on one of the pools.
+func (p pools) holds(dir string) bool {
+	return slices.ContainsFunc(p.list, func(o capabilities.StoragePool) bool {
+		return underAny(dir, append([]string{o.Mount}, o.DiskMounts...))
+	})
+}
+
+// keepPools has a restore on one server go without the places on its pools
+// that still have files in them, and returns those. Such a place stays as a
+// whole: older files between newer ones would ruin what a program keeps there.
+func keepPools(ctx context.Context, client agent.Client, p pools, w *serverRestore) ([]string, error) {
+	var on []string
+	for _, pl := range w.places {
+		if p.holds(pl.To) {
+			on = append(on, pl.To)
+		}
+	}
+	var kept []string
+	for some := range slices.Chunk(dedupe(on), maxHeld) {
+		res, err := HoldsFiles.Call(ctx, client, HeldInput{Paths: some}, agent.CallOptions{})
+		if err != nil {
+			return nil, err
+		}
+		kept = append(kept, res.Paths...)
+	}
+	w.places = slices.DeleteFunc(w.places, func(pl placement) bool {
+		if !slices.Contains(kept, pl.To) {
+			return false
+		}
+		w.asked = slices.DeleteFunc(w.asked, func(asked string) bool { return asked == pl.From })
+		return true
+	})
+	return kept, nil
+}

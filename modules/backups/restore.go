@@ -292,24 +292,29 @@ func (m *Module) runRestore(ctx context.Context, job *jobs.Job, raw json.RawMess
 		err = stopped
 	}
 	finished := m.clock()
-	lacking := res.lacking()
-	ev := RestoreEvent{Restore: obj.ID, Point: obj.Spec.Point, Files: res.Files, Bytes: res.Bytes, Lacking: lacking}
+	lacking, kept := res.lacking(), someAtMost(res.Kept)
+	ev := RestoreEvent{Restore: obj.ID, Point: obj.Spec.Point, Files: res.Files, Bytes: res.Bytes, Lacking: lacking, Kept: kept}
 	if err != nil {
 		msg := i18n.From(err).Message
 		ev.Message = msg
 		found(ctx, m, obj.ID, func(f *restoreFacts) {
-			f.State, f.Finished, f.Error, f.Files, f.Bytes, f.Snapshot, f.Lacking = StateFailed, finished, msg, res.Files, res.Bytes, res.Snapshot, lacking
+			f.State, f.Finished, f.Error, f.Files, f.Bytes = StateFailed, finished, msg, res.Files, res.Bytes
+			f.Snapshot, f.Lacking, f.Kept = res.Snapshot, lacking, kept
 		})
 		publish(context.WithoutCancel(ctx), svc, events.Event{Type: EventRestoreFailed, Severity: events.SeverityError, Subject: obj.ID, Kind: Restore.Name(),
 			Scope: obj.Scope, Actor: job.Actor, Message: "A restore from " + obj.Spec.Point + " stopped: " + msg}, ev)
 		return nil, err
 	}
 	found(ctx, m, obj.ID, func(f *restoreFacts) {
-		f.State, f.Finished, f.Files, f.Bytes, f.Snapshot, f.Lacking = StateDone, finished, res.Files, res.Bytes, res.Snapshot, lacking
+		f.State, f.Finished, f.Files, f.Bytes = StateDone, finished, res.Files, res.Bytes
+		f.Snapshot, f.Lacking, f.Kept = res.Snapshot, lacking, kept
 	})
 	msg := "A restore from " + obj.Spec.Point + " put its data back."
 	if len(lacking) > 0 {
 		msg = "A restore from " + obj.Spec.Point + " put back what that holds, which is nothing of " + someOf(lacking) + "."
+	}
+	if len(kept) > 0 {
+		msg += " What is still on the server's storage pools stayed as it is: " + someOf(kept) + "."
 	}
 	publish(ctx, svc, events.Event{Type: EventRestoreCompleted, Severity: events.SeverityNotice, Subject: obj.ID, Kind: Restore.Name(),
 		Scope: obj.Scope, Actor: job.Actor, Message: msg}, ev)
@@ -347,7 +352,8 @@ func (m *Module) restoreEnded(ctx context.Context, job *jobs.Job) {
 
 // restored is what a restore put back. Held counts what the restore point
 // has of what was asked for. Missing are the paths it holds nothing at, and
-// Empty the folders asked for that it holds without a file in them.
+// Empty the folders asked for that it holds without a file in them. Kept are
+// the paths that were left as they were, since their files are still there.
 type restored struct {
 	Files    int64
 	Bytes    int64
@@ -355,16 +361,22 @@ type restored struct {
 	Held     int
 	Missing  []string
 	Empty    []string
+	Kept     []string
 }
 
 // maxLacking is how many paths a restore lists that its restore point holds
-// nothing of. The job's log has all of them.
+// nothing of, or that it kept. The job's log has all of them.
 const maxLacking = 100
 
 // lacking lists what a restore was asked for that its restore point holds
 // nothing of.
 func (r restored) lacking() []string {
-	out := dedupe(slices.Concat(r.Empty, r.Missing))
+	return someAtMost(slices.Concat(r.Empty, r.Missing))
+}
+
+// someAtMost are as many of some paths as a restore lists.
+func someAtMost(paths []string) []string {
+	out := dedupe(paths)
 	return out[:min(len(out), maxLacking)]
 }
 
@@ -529,6 +541,7 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 		out.Held += got.Held
 		out.Missing = append(out.Missing, got.Missing...)
 		out.Empty = append(out.Empty, got.Empty...)
+		out.Kept = append(out.Kept, got.Kept...)
 		if err != nil {
 			return out, err
 		}
@@ -605,6 +618,15 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 	}
 	if err := p.missing(into...); err != nil {
 		return out, err
+	}
+	if obj.Spec.KeepPools {
+		if out.Kept, err = keepPools(ctx, client, p, w); err != nil {
+			return out, err
+		}
+		out.Held += len(out.Kept)
+		for _, dir := range out.Kept {
+			r.Log(slog.LevelInfo, "What is there on the storage pool stays as it is", "path", dir)
+		}
 	}
 	// What is there now is kept as a restore point first, so the restore
 	// can be put back the same way.
