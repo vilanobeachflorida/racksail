@@ -96,6 +96,7 @@ func (m *merger) finish(ctx context.Context, found map[string]verdict) error {
 			heard++
 			if !v.Passed {
 				u.fail("%s: %s", v.Step, v.Reason)
+				u.Before = strings.Join(v.Notes, "; ")
 				continue
 			}
 			u.Note = strings.Join(v.Notes, "; ")
@@ -359,11 +360,17 @@ func (m *merger) blame(ctx context.Context, u *update) error {
 // report writes the issue about an update that keeps failing.
 func (m *merger) report(u *update) (title, body string) {
 	// The reason holds whatever the app printed, so it's shown as it is.
-	fence := "```"
-	for strings.Contains(u.Note, fence) {
-		fence += "`"
+	shown := func(reason string) string {
+		fence := "```"
+		for strings.Contains(reason, fence) {
+			fence += "`"
+		}
+		return fence + "\n" + shorten(reason, 2000) + "\n" + fence
 	}
-	failed := fmt.Sprintf("the last time it failed at:\n\n%s\n%s\n%s", fence, shorten(u.Note, 2000), fence)
+	failed := "the last time it failed at:\n\n" + shown(u.Note)
+	if u.Before != "" {
+		failed += "\n\nWhat is on main failed in that trial as well, so what is wrong may be in Racksail or in the trial rather than in the new version:\n\n" + shown(u.Before)
+	}
 	again := fmt.Sprintf("run [Vendor updates](%s/actions/workflows/vendors.yml) with `%s` as the line", m.page, u.Item)
 	logs := fmt.Sprintf("[That run](%s) has the logs of the server, in `trial-%s`. The update is on the branch [%s](%s/tree/%s).",
 		m.run, path.Base(u.Item), u.Branch, m.page, u.Branch)

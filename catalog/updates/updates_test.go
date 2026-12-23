@@ -570,7 +570,7 @@ func TestMergingUpdates(t *testing.T) {
 		`POST /issues/3/comments {"body":"The update is gone, so there is nothing left to do here."}`,
 	})
 	if len(issues) != 1 || !strings.Contains(issues[0], `"title":"Lamp 1.4.0 doesn't work"`) || !strings.Contains(issues[0], "tried 3 times") ||
-		!strings.Contains(issues[0], "\\n````\\ninstalling Lamp 1.4.0: the container lamp is exited: ``` @someone\\n````\\n") || !strings.Contains(issues[0], "`trial-lamp`") {
+		!strings.Contains(issues[0], "\\n````\\ninstalling Lamp 1.4.0: the container lamp is exited: ``` @someone\\n````\\n") || !strings.Contains(issues[0], "`trial-lamp`") || strings.Contains(issues[0], "What is on main failed") {
 		t.Errorf("the issue about the lamp: %q", issues)
 	}
 

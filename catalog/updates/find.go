@@ -105,6 +105,9 @@ type update struct {
 	State  state `json:"state"`
 	// Note is why it waits or failed, or else what to know about it.
 	Note string `json:"note,omitempty"`
+	// Before is what failed with the version on main in the trial that this
+	// one failed.
+	Before string `json:"before,omitempty"`
 	// Modules are those that pin the line, Release its new release, once
 	// its files were checked, and Tried the folder of the item that tries
 	// it. An item's update has none of them.

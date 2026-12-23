@@ -609,7 +609,7 @@ func TestMergingReleases(t *testing.T) {
 	m := h.merger(f, updates)
 	m.items = itemsScript
 	m.checks = [][]string{{"sh", "-c", `echo run >>../checks; ! grep -q '"3[.]13[.]990"' modules/builder/data_runtimes.go || { echo "--- FAIL: TestPython"; echo "    x_test.go:1: Python 3.13.990 is bad"; exit 1; }`}}
-	found := map[string]verdict{"runtimes/deno-2": {Version: "2", Step: "installing Deno 2 2", Reason: "it is ill"}}
+	found := map[string]verdict{"runtimes/deno-2": {Version: "2", Step: "installing Deno 2 2", Reason: "it is ill", Notes: []string{"Deno 2 1 doesn't work, so updating it wasn't tried: it was ill before"}}}
 	for _, item := range []string{"services/mysql-8-4", "runtimes/php-8-4-trial", "runtimes/python-3-15-trial", "runtimes/python-3-14-trial", "runtimes/python-3-13-trial", "runtimes/python-3-13"} {
 		found[item] = verdict{Version: "whatever", Passed: true}
 	}
@@ -678,6 +678,7 @@ func TestMergingReleases(t *testing.T) {
 		`POST /issues/4/comments {"body":"The update is gone, so there is nothing left to do here."}`,
 	})
 	if len(opened) != 1 || !strings.Contains(opened[0], `"title":"Deno `+deno+` doesn't work"`) || !strings.Contains(opened[0], "from Deno "+now["deno-2"]+" to "+deno+". It was tried 3 times") ||
+		!strings.Contains(opened[0], "What is on main failed in that trial as well") || !strings.Contains(opened[0], "\\n```\\nDeno 2 1 doesn't work, so updating it wasn't tried: it was ill before\\n```\\n") ||
 		!strings.Contains(opened[0], "vendors.yml) with `deno-2` as the line") || !strings.Contains(opened[0], "`trial-deno-2`") {
 		t.Errorf("the issues: %q", opened)
 	}
