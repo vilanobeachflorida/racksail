@@ -117,10 +117,11 @@ func (s *stickServer) stick() *store.Object[stick.USBStickSpec, stick.USBStickSt
 	return list[0]
 }
 
-// wait waits until something is so.
+// wait waits until something is so. The panel looks at its stick once a
+// minute, so what it isn't ready for at its first look takes that long.
 func (s *stickServer) wait(what string, ok func() bool) {
 	s.t.Helper()
-	for deadline := time.Now().Add(30 * time.Second); !ok(); time.Sleep(50 * time.Millisecond) {
+	for deadline := time.Now().Add(2 * time.Minute); !ok(); time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			s.t.Fatalf("still waiting for %s", what)
 		}
