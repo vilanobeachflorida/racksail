@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -12,7 +13,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
+	"time"
 )
 
 // fakeIMAP is an IMAP server with just enough of Cyrus to test the tool
@@ -35,7 +38,12 @@ type fakeMessage struct {
 
 func newFakeIMAP(t *testing.T) *fakeIMAP {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	return newFakeIMAPAt(t, "127.0.0.1:0")
+}
+
+func newFakeIMAPAt(t *testing.T, addr string) *fakeIMAP {
+	t.Helper()
+	l, err := net.Listen("tcp", addr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,6 +301,46 @@ func TestToolKeepsMailboxes(t *testing.T) {
 	}
 	if len(cyrus.folders) != 0 {
 		t.Errorf("left %v", cyrus.folders)
+	}
+}
+
+// Cyrus listens only once it has recovered its databases, a while after
+// systemd says that it runs. The tool waits for that when it is told to.
+func TestToolWaitsForCyrus(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	l.Close()
+	tool := &Tool{IMAP: addr, Sieve: addr, Password: "secret"}
+	mailbox := ToolRequest{Address: "jo@example.com"}
+	for _, verb := range []string{VerbEnsureMailbox, VerbSieveList} {
+		if _, err := tool.Run(t.Context(), verb, mailbox); !errors.Is(err, syscall.ECONNREFUSED) {
+			t.Errorf("%s with nothing listening: %v", verb, err)
+		}
+	}
+	mailbox.WaitSeconds = 60
+	done, stop := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer stop()
+	if _, err := tool.Run(done, VerbSieveList, mailbox); err == nil || t.Context().Err() != nil {
+		t.Errorf("a wait that is given up: %v", err)
+	}
+	refused := make(chan error, 1)
+	var resp ToolResponse
+	go func() {
+		var err error
+		resp, err = tool.Run(t.Context(), VerbEnsureMailbox, mailbox)
+		refused <- err
+	}()
+	select {
+	case err := <-refused:
+		t.Fatalf("the tool didn't wait: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	newFakeIMAPAt(t, addr)
+	if err := <-refused; err != nil || !resp.Created {
+		t.Errorf("once Cyrus listens: %+v, %v", resp, err)
 	}
 }
 

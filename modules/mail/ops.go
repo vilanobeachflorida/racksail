@@ -60,6 +60,9 @@ const (
 	maxToolBatch = 32 << 20
 )
 
+// cyrusWait is how long the mail tool waits for a Cyrus that runs to listen.
+const cyrusWait = 2 * time.Minute
+
 // invoke runs another operation from inside one, with its checks, as the
 // agent's own operations run each other.
 func invoke[Out any](ctx context.Context, env *agent.Env, op agent.Entry, in any) (Out, error) {
@@ -647,12 +650,18 @@ func closedSockets(ctx context.Context, env *agent.Env) ([]string, error) {
 	return out, nil
 }
 
-// runTool runs the mail tool as the mail service's user.
+// runTool runs the mail tool as the mail service's user. systemd has Cyrus
+// running as soon as its master is, which recovers Cyrus's databases before
+// it listens, so the tool waits for one that runs. One that doesn't is
+// reported at once.
 func runTool(ctx context.Context, env *agent.Env, verb string, req mailauth.ToolRequest, timeout time.Duration) (mailauth.ToolResponse, error) {
 	var resp mailauth.ToolResponse
 	bin, err := racksailBinary(ctx, env)
 	if err != nil {
 		return resp, err
+	}
+	if st, err := env.System.Units.Status(ctx, cyrusUnit); err == nil && st.Active() {
+		req.WaitSeconds = int(cyrusWait / time.Second)
 	}
 	data, err := json.Marshal(req)
 	if err != nil {

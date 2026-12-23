@@ -3,6 +3,7 @@ package mail
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"maps"
 	"net/http"
 	"reflect"
@@ -16,6 +17,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
+	"github.com/vilanobeachflorida/racksail/modules/mail/mailauth"
 	"github.com/vilanobeachflorida/racksail/modules/mail/render"
 )
 
@@ -271,6 +273,41 @@ func TestConfigureCyrus(t *testing.T) {
 	}
 	if got := drift(t, c); len(got) != 0 {
 		t.Errorf("drift after putting cyrus.conf back = %+v", got)
+	}
+}
+
+// The mail tool waits for a Cyrus that runs, which may have only started,
+// and not for one that doesn't.
+func TestToolIsToldToWaitForCyrus(t *testing.T) {
+	ctx, m, c := cyrusSim(t)
+	if _, err := agent.EnsureUser.Call(ctx, c, agent.EnsureUserInput{Name: mailauth.ServiceUser, System: true, Home: "/nonexistent"}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	bin, err := racksailBinary(ctx, &agent.Env{System: m.Backend()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var asked []mailauth.ToolRequest
+	m.SetProgram(bin, func(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+		var req mailauth.ToolRequest
+		if err := json.Unmarshal(cmd.Stdin, &req); err != nil {
+			return system.Output{}, err
+		}
+		asked = append(asked, req)
+		return system.Output{Stdout: []byte("{}")}, nil
+	})
+	usage := UsageInput{Addresses: []string{"jo@example.com"}}
+	if _, err := MailboxUsage.Call(ctx, c, usage, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agent.StopUnit.Call(ctx, c, agent.UnitInput{Name: cyrusUnit}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := MailboxUsage.Call(ctx, c, usage, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 2 || asked[0].WaitSeconds != 120 || asked[1].WaitSeconds != 0 {
+		t.Errorf("asked with Cyrus running, then stopped: %+v", asked)
 	}
 }
 

@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
+	"time"
 )
 
 // The mail tool's verbs: what the mail module's agent operations ask of
@@ -52,6 +54,9 @@ type ToolRequest struct {
 	Folders []string `json:"folders,omitempty"`
 	// Dir is the directory a Maildir export writes into.
 	Dir string `json:"dir,omitempty"`
+	// WaitSeconds is how long to wait for Cyrus while nothing listens where
+	// it does; zero means not to.
+	WaitSeconds int `json:"waitSeconds,omitempty"`
 }
 
 // SieveSync makes a mailbox's scripts what the panel keeps: Scripts put
@@ -156,6 +161,9 @@ type Tool struct {
 	// at, checked; SourceAddress against the server's own addresses when
 	// nil.
 	Source func(ctx context.Context, host string, private bool) (netip.Addr, error)
+
+	// wait is how long to wait for Cyrus, as the request says.
+	wait time.Duration
 }
 
 func (t *Tool) source(ctx context.Context, host string, private bool) (netip.Addr, error) {
@@ -180,6 +188,23 @@ func (t *Tool) password() (string, error) {
 	return strings.TrimSpace(string(data)), nil
 }
 
+// reach connects to one of Cyrus's services with dial, which is tried again
+// for as long as wait says while nothing listens there.
+func reach[Client any](ctx context.Context, wait time.Duration, dial func() (Client, error)) (Client, error) {
+	until := time.Now().Add(wait)
+	for {
+		c, err := dial()
+		if !errors.Is(err, syscall.ECONNREFUSED) || time.Now().After(until) {
+			return c, err
+		}
+		select {
+		case <-ctx.Done():
+			return c, err
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
 // imap signs in to Cyrus as the administrator, acting as authzid when set.
 func (t *Tool) imap(ctx context.Context, authzid string) (*IMAPClient, error) {
 	addr := t.IMAP
@@ -190,7 +215,7 @@ func (t *Tool) imap(ctx context.Context, authzid string) (*IMAPClient, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, err := DialIMAP(ctx, addr, SecurityNone, "", true)
+	c, err := reach(ctx, t.wait, func() (*IMAPClient, error) { return DialIMAP(ctx, addr, SecurityNone, "", true) })
 	if err != nil {
 		return nil, fmt.Errorf("connecting to Cyrus IMAP: %w", err)
 	}
@@ -210,7 +235,7 @@ func (t *Tool) sieve(ctx context.Context, address string) (*SieveClient, error) 
 	if err != nil {
 		return nil, err
 	}
-	c, err := DialSieve(ctx, addr)
+	c, err := reach(ctx, t.wait, func() (*SieveClient, error) { return DialSieve(ctx, addr) })
 	if err != nil {
 		return nil, fmt.Errorf("connecting to ManageSieve: %w", err)
 	}
@@ -226,6 +251,11 @@ func (t *Tool) Run(ctx context.Context, verb string, req ToolRequest) (ToolRespo
 	needsAddress := !slices.Contains([]string{VerbUsage, VerbPing, VerbListIMAP}, verb)
 	if needsAddress && !ValidAddress(req.Address) {
 		return ToolResponse{}, fmt.Errorf("%q isn't a mailbox's address", req.Address)
+	}
+	if req.WaitSeconds > 0 {
+		waiting := *t
+		waiting.wait = time.Duration(req.WaitSeconds) * time.Second
+		t = &waiting
 	}
 	switch verb {
 	case VerbEnsureMailbox:
