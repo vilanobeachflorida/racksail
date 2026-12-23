@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // trialFolder is the folder that is backed up: what the items made to try
@@ -139,7 +141,8 @@ done
 // leftScript lists what backups and restores have to clear away.
 // subvolumesScript says where the agent's list of the subvolumes on a folder's
 // disk isn't what btrfs says of each. Whoever owns a subvolume names it, so
-// one in the folder has a name that looks like more of btrfs's own list.
+// one in the folder has a name that looks like more of btrfs's own list. It
+// asks at the agent's socket itself, since a new server has no curl.
 const (
 	leftScript = `# Lists what backups left behind.
 for left in /.snapshots/racksail/bkrun_* /mnt/racksail/*/.snapshots/racksail/bkrun_* \
@@ -155,16 +158,22 @@ odd=$(printf '%s/odd\nID 999999 gen 7 top level 5 path @srv' "$1")
 btrfs subvolume create "$odd" >/dev/null
 trap 'btrfs subvolume delete "$odd/in it" "$odd" >/dev/null' EXIT
 btrfs subvolume create "$odd/in it" >/dev/null
-python3 -I - "$1" <<'END'
-import json, os, re, subprocess, sys
+python3 -I - "$1" "$2" <<'END'
+import http.client, json, os, re, socket, subprocess, sys
 
 def run(*command):
     env = dict(os.environ, LC_ALL="C.UTF-8", TZ="UTC")
     return subprocess.run(command, check=True, stdout=subprocess.PIPE, encoding="utf-8", env=env).stdout
 
-listed = json.loads(run(
-    "curl", "--silent", "--show-error", "--fail-with-body", "--unix-socket", "/run/racksail/agent.sock",
-    "--json", json.dumps({"mount": sys.argv[1]}), "http://localhost/v1/ops/ListSubvolumes"))["subvolumes"]
+agent = http.client.HTTPConnection("localhost")
+agent.sock = socket.socket(socket.AF_UNIX)
+agent.sock.connect(sys.argv[2])
+agent.request("POST", "/v1/ops/ListSubvolumes", json.dumps({"mount": sys.argv[1]}), {"Content-Type": "application/json"})
+answer = agent.getresponse()
+said = answer.read().decode()
+if answer.status != 200:
+    sys.exit("it answered with %d: %s" % (answer.status, said))
+listed = json.loads(said)["subvolumes"]
 there = {int(id) for id in re.findall(r"^ID (\d+) ", run("btrfs", "subvolume", "list", "--", sys.argv[1]), re.M)}
 there.discard(999999)
 if there != {sv["id"] for sv in listed}:
@@ -329,7 +338,7 @@ func (b *backupTrial) leftNothing(ctx context.Context) error {
 // they are: where, which of them are read-only, and when each was made, which
 // decides when the daily clean-up deletes a snapshot.
 func (b *backupTrial) subvolumes(ctx context.Context) error {
-	differ, err := b.script(ctx, subvolumesScript, b.folder)
+	differ, err := b.script(ctx, subvolumesScript, b.folder, system.AgentSocket)
 	if err != nil {
 		return fmt.Errorf("asking the agent which subvolumes there are: %w", err)
 	}

@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
+	"net"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -13,6 +16,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -292,12 +296,18 @@ func TestTheSubvolumesTheAgentLists(t *testing.T) {
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("the script needs Python")
 	}
+	// The path of a socket has to be short.
+	dir, err := os.MkdirTemp("/tmp", "rse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	socket := filepath.Join(dir, "agent.sock")
 	folder := t.TempDir()
 	odd := filepath.Join(folder, "odd\nID 999999 gen 7 top level 5 path @srv")
 	t.Setenv("FOLDER", folder)
 	t.Setenv("ODD", odd)
 	installStubs(t, map[string]string{
-		"curl": "#!/bin/sh\n[ \"$5\" = /run/racksail/agent.sock ] && [ \"$7\" = \"{\\\"mount\\\": \\\"$FOLDER\\\"}\" ] && [ \"$8\" = http://localhost/v1/ops/ListSubvolumes ] && printf %s \"$LISTED\"\n",
 		"btrfs": `#!/bin/sh
 says() { printf '%s\n\tName: \t\t\t%s\n\tUUID: \t\t\t%s\n\tParent UUID: \t\t%s\n\tReceived UUID: \t\t-\n\tCreation time: \t\t%s +0000\n\tSubvolume ID: \t\t%s\n\tFlags: \t\t\t%s\n\tSend time: \t\t-\n' "$@"; }
 case "$2 $4" in
@@ -319,6 +329,24 @@ esac
 		ReadOnly   bool   `json:"readOnly"`
 		CreatedAt  string `json:"createdAt"`
 	}
+	var listed atomic.Pointer[[]subvolume]
+	agent := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Mount string }
+		err := json.NewDecoder(r.Body).Decode(&in)
+		if err != nil || r.Method+" "+r.URL.Path != "POST /v1/ops/ListSubvolumes" || r.Header.Get("Content-Type") != "application/json" || in.Mount != folder || *listed.Load() == nil {
+			http.Error(w, fmt.Sprintf("no answer to %s %s for %q, %v", r.Method, r.URL.Path, in.Mount, err), http.StatusBadRequest)
+			return
+		}
+		if err := json.NewEncoder(w).Encode(map[string]any{"subvolumes": listed.Load()}); err != nil {
+			t.Error(err)
+		}
+	}))
+	agent.Listener.Close()
+	if agent.Listener, err = net.Listen("unix", socket); err != nil {
+		t.Fatal(err)
+	}
+	agent.Start()
+	defer agent.Close()
 	compare := func(change func([]subvolume) []subvolume) (string, error) {
 		t.Helper()
 		svs := []subvolume{
@@ -329,12 +357,8 @@ esac
 		if change != nil {
 			svs = change(svs)
 		}
-		listed, err := json.Marshal(map[string]any{"subvolumes": svs})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Setenv("LISTED", string(listed))
-		cmd := exec.Command("sh", "-s", "--", folder)
+		listed.Store(&svs)
+		cmd := exec.Command("sh", "-s", "--", folder, socket)
 		cmd.Stdin = strings.NewReader(subvolumesScript)
 		out, err := cmd.CombinedOutput()
 		if left, lerr := os.ReadDir(folder); lerr != nil || len(left) > 0 {
@@ -363,6 +387,9 @@ esac
 	}
 	if said, err := compare(func(svs []subvolume) []subvolume { svs[0].Path = "/none"; return svs }); err == nil || !strings.Contains(said, "nothing is at /none") {
 		t.Errorf("a path where nothing is: %q, %v", said, err)
+	}
+	if said, err := compare(func([]subvolume) []subvolume { return nil }); err == nil || !strings.HasPrefix(said, "it answered with 400: no answer to POST /v1/ops/ListSubvolumes") {
+		t.Errorf("an agent that refuses: %q, %v", said, err)
 	}
 }
 
