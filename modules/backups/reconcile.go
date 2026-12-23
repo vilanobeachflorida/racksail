@@ -65,8 +65,22 @@ func (r *destinationReconciler) Plan(ctx context.Context, obj *store.Object[Dest
 			steps = append(steps, ChangeKey.Titled("Move "+obj.Spec.Name+" to the new backup key", ChangeKeyInput{Repo: old, NewKey: key.Key}))
 		}
 	}
-	steps = append(steps, InitRepository.Titled("Make the repository of "+obj.Spec.Name, RepoInput{Repo: repo}))
+	steps = append(steps, InitRepository.Titled("Make the repository of "+obj.Spec.Name, InitInput{Repo: repo, Made: madeAt(obj, repo)}))
 	return reconcile.Plan{Steps: steps}, nil
+}
+
+// madeAt is the repository a destination made where it says now, if it did.
+// One in Racksail's own folder is made again once it is gone: that is no disk
+// that may be out, and a server that was restored starts without it.
+func madeAt(obj *store.Object[DestinationSpec, DestinationStatus], repo Repo) string {
+	at := display(obj.Spec)
+	if dir := repo.LocalDir(); dir != "" {
+		at = dir
+	}
+	if obj.Status.Location != at || underAny(at, []string{serverData}) {
+		return ""
+	}
+	return obj.Status.Repository
 }
 
 func (r *destinationReconciler) Apply(ctx context.Context, obj *store.Object[DestinationSpec, DestinationStatus], plan reconcile.Plan, ex reconcile.Executor) (DestinationStatus, error) {
@@ -84,24 +98,37 @@ func (r *destinationReconciler) Apply(ctx context.Context, obj *store.Object[Des
 		return st, err
 	}
 	f.apply(&st)
-	st.Location = display(obj.Spec)
+	at, ready := display(obj.Spec), true
 	if onPool(obj.Spec) {
 		// The volume comes with the destination's change, after it, so
 		// the repository is made once the volume is there.
-		dir, ready, err := r.m.volumeReady(ctx, obj)
-		if err != nil {
+		if at, ready, err = r.m.volumeReady(ctx, obj); err != nil {
 			return st, err
 		}
-		st.Location = dir
-		if !ready {
-			msg := "Its repository is made once its volume on the storage pool is there."
-			st.ObservedGeneration = obj.Generation
-			st.Phase, st.Message, st.Code, st.Params = store.PhasePending, msg, "", nil
-			st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: conditionWaitingVolume, Message: msg, ObservedGeneration: obj.Generation}, now)
-			return st, nil
-		}
 	}
-	results, err := ex.Run(ctx, plan.Steps)
+	if st.Location != "" && st.Location != at {
+		// The repository it had is where it was before.
+		st.Repository = ""
+	}
+	st.Location = at
+	if svc := r.m.services(); svc != nil && obj.Spec.Type == TypeLocal {
+		p, look := poolsOn(ctx, svc, "", svc.Agent)
+		if look != nil {
+			return st, look
+		}
+		_, err = p.away(at)
+	}
+	if !ready && err == nil {
+		msg := "Its repository is made once its volume on the storage pool is there."
+		st.ObservedGeneration = obj.Generation
+		st.Phase, st.Message, st.Code, st.Params = store.PhasePending, msg, "", nil
+		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: conditionWaitingVolume, Message: msg, ObservedGeneration: obj.Generation}, now)
+		return st, nil
+	}
+	var results []agent.StepResult
+	if err == nil {
+		results, err = ex.Run(ctx, plan.Steps)
+	}
 	st.ObservedGeneration = obj.Generation
 	if err != nil {
 		e := i18n.From(err)
@@ -118,7 +145,7 @@ func (r *destinationReconciler) Apply(ctx context.Context, obj *store.Object[Des
 		if json.Unmarshal(res.Output, &out) == nil && out.ID != "" {
 			st.Repository = out.ID
 		}
-		if in, ok := res.Step.Input.(RepoInput); ok && in.Repo.Password != "" {
+		if in, ok := res.Step.Input.(InitInput); ok && in.Repo.Password != "" {
 			opened = keyFingerprint(in.Repo.Password)
 		}
 	}

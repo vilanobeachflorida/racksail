@@ -785,6 +785,29 @@ func TestVolumeOperations(t *testing.T) {
 	}
 }
 
+// No volume is made while its pool isn't mounted, on the system disk where
+// the pool would hide it later, and one is made once the pool is there.
+func TestEnsureVolumeNeedsItsPool(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	if _, err := EnsureFilesystem.Call(ctx, c, FilesystemInput{Devices: []string{diskA}, Type: "ext4", Label: "rstank"}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	vol := VolumeInput{Path: "/mnt/racksail/tank/shares/media", Mode: 0o750}
+	if _, err := EnsureVolume.Call(ctx, c, vol, CallOptions{}); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "the pool tank isn't mounted") {
+		t.Errorf("a volume without its pool: %v", err)
+	}
+	if _, err := m.Backend().Files.Stat(ctx, "/mnt/racksail/tank/shares"); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("without the pool something was made: %v", err)
+	}
+	if _, err := EnsurePoolMount.Call(ctx, c, PoolMountInput{Name: "tank", Description: "pool", Source: diskA, FSType: "ext4"}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := EnsureVolume.Call(ctx, c, vol, CallOptions{}); err != nil || !res.Changed {
+		t.Errorf("the volume with its pool = %+v, %v", res, err)
+	}
+}
+
 // A device that holds a pool's filesystem keeps it: asked for another
 // type under the same label, as settings that changed would ask, the
 // operation refuses rather than wipe what the device holds, in a preview

@@ -488,7 +488,7 @@ func TestArchiveInPlace(t *testing.T) {
 	te := newEnv(t, tank, array)
 	ctx := context.Background()
 	dir := "/mnt/racksail/array/Media"
-	makeShareDir(t, te.local(), dir)
+	makeShareDir(t, te.Machine, te.local(), dir)
 	item := func(name string) capabilities.ArchiveItem {
 		return capabilities.ArchiveItem{Type: capabilities.ItemShare, Key: shareKey(name), Title: name,
 			Share: &capabilities.ShareItem{Name: name, Protocols: []string{"smb"}, TimeMachine: true},
@@ -568,7 +568,7 @@ func TestAdoptShareFiles(t *testing.T) {
 	ctx := context.Background()
 	m, c := newSim(t)
 	dir := tankShares + "share_old/data"
-	makeShareDir(t, c, dir)
+	makeShareDir(t, m, c, dir)
 	files := m.Backend().Files
 	if _, err := agent.EnsureGroup.Call(ctx, c, agent.EnsureGroupInput{Name: "racksail-old", System: true}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)

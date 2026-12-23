@@ -123,6 +123,9 @@ type StoragePool struct {
 	// DiskMounts are where a parity pool's data disks are mounted on their
 	// own, each with what is on it of what Mount has from all of them.
 	DiskMounts []string `json:"-"`
+	// Server is the other server of a cluster the pool's disks are in; empty
+	// for the panel's own.
+	Server store.ID `json:"-"`
 }
 
 // Holds reports whether a directory is in the pool, and where it is in

@@ -374,18 +374,54 @@ func readConfig(ctx context.Context, env *agent.Env, r Repo) (RepositoryResult, 
 	return RepositoryResult{ID: cfg.ID, Version: cfg.Version}, nil
 }
 
+// InitInput is a repository to have.
+type InitInput struct {
+	Repo Repo   `json:"repo" doc:"The repository and how to reach it"`
+	Made string `json:"made,omitempty" doc:"The ID of the repository that was made there before. When it is gone, a new one is only made on a disk of its own below /mnt/racksail"`
+}
+
+// Validate implements agent.Input.
+func (in InitInput) Validate() error {
+	if in.Made != "" && !snapshotIDPattern.MatchString(in.Made) {
+		return fmt.Errorf("repository %q", in.Made)
+	}
+	return in.Repo.Validate()
+}
+
+// lost fails when the repository that was there before is gone and a new one
+// would only hide that: on the system disk, where there is only the folder that
+// the disk with the backups was mounted at, or with whoever lost it. Another
+// disk that is mounted there gets a repository of its own.
+func (in InitInput) lost(ctx context.Context, env *agent.Env) error {
+	if in.Made == "" {
+		return nil
+	}
+	dir := in.Repo.LocalDir()
+	if dir == "" {
+		return ErrRepoGone.New("destination", in.Repo.Name, "location", in.Repo.Display())
+	}
+	mounts, err := env.System.Mounts.List(ctx)
+	if err != nil || strings.HasPrefix(mountOf(mounts, dir).Target, system.DataDisksDir+"/") {
+		return err
+	}
+	return ErrDiskGone.New("destination", in.Repo.Name, "location", dir)
+}
+
 // InitRepository makes a repository where a destination says, unless it
 // is there already and opens with the key.
-var InitRepository = agent.Register(agent.Def[RepoInput, RepositoryResult]{
+var InitRepository = agent.Register(agent.Def[InitInput, RepositoryResult]{
 	Name:    "backups.InitRepository",
 	Summary: "Make a backup repository",
 	Description: "Makes a restic repository at a destination, encrypted with the backup key, unless one that opens with the key is there already. " +
-		"A repository that opens with another key is refused rather than made again.",
+		"A repository that opens with another key is refused rather than made again. In the place of one that was there before, a new one is only made on another disk.",
 	Sensitive: true,
-	Effects: func(in RepoInput) []system.Effect {
+	Effects: func(in InitInput) []system.Effect {
+		if in.Made != "" {
+			return nil
+		}
 		return []system.Effect{repoEffect(in.Repo, "create", in.Repo.Display())}
 	},
-	Run: func(ctx context.Context, env *agent.Env, in RepoInput) (RepositoryResult, error) {
+	Run: func(ctx context.Context, env *agent.Env, in InitInput) (RepositoryResult, error) {
 		r := in.Repo
 		effect := repoEffect(r, "create", r.Display())
 		ok, err := installed(ctx, env)
@@ -407,6 +443,9 @@ var InitRepository = agent.Register(agent.Def[RepoInput, RepositoryResult]{
 				return RepositoryResult{}, err
 			}
 			if _, err := files.Stat(ctx, dir); errors.Is(err, system.ErrNotFound) {
+				if err := in.lost(ctx, env); err != nil {
+					return RepositoryResult{}, err
+				}
 				if env.Check {
 					return RepositoryResult{Result: agent.Changed(effect)}, nil
 				}
@@ -428,7 +467,11 @@ var InitRepository = agent.Register(agent.Def[RepoInput, RepositoryResult]{
 			return res, nil
 		case !ErrNoRepository.Is(err):
 			return RepositoryResult{}, err
-		case env.Check:
+		}
+		if err := in.lost(ctx, env); err != nil {
+			return RepositoryResult{}, err
+		}
+		if env.Check {
 			return RepositoryResult{Result: agent.Changed(effect)}, nil
 		}
 		if _, err := runRestic(ctx, env, unitRun{

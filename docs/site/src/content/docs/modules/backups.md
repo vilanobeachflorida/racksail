@@ -48,6 +48,8 @@ Under **Bandwidth and compression** you can limit what backups send and what res
 
 A destination on a storage pool gets a volume of its own on the pool, with the quota you give it, which the [storage module](../storage/) makes when the destination is added. A destination on this server is never backed up itself, even when a policy takes the folder it is in.
 
+While the disk or the pool of a destination isn't mounted, such as a USB disk that isn't plugged in, nothing is written to the system disk in its place. The destination's page and the backups say what is missing, and everything goes on where it was once the disk is mounted again. Another disk that you mount there gets a repository of its own. A repository that is gone from another server isn't made anew by itself either: give the destination another place there, or delete it and add it again.
+
 A destination's page shows where the repository is, how much it takes, its last backup and its checks. **Check now** runs an integrity check and a restore test at once, **Give back space** forgets the backups no policy keeps and removes the data only they used, which runs on its own every few days anyway, and **Unlock** removes the locks a stopped backup left behind. Deleting a destination stops backups going there and leaves its repository and the backups in it where they are; a pool's volume stays among the storage module's kept volumes until you delete it there.
 
 Keep backups in more than one place, such as a disk of this server and storage elsewhere, so losing the server or a provider never takes every copy.
@@ -73,7 +75,7 @@ Backups run at the lowest CPU and disk priority, in a sandbox that can only writ
 
 A backup asks each of its destinations whether it answers before it starts. One that doesn't is left out, and one that stops answering halfway gets nothing more of that backup, which its page says with the reason. The other destinations get all of it, and the next backup asks again.
 
-A backup goes on without what can't be read just then, such as a database that doesn't answer. Everything else is backed up, the backup's page says what is missing and why, and **Restore** marks the restore point as incomplete. Such a backup never has a complete one deleted, and goes itself once enough complete ones came after it.
+A backup goes on without what can't be read just then, such as a database that doesn't answer. Everything else is backed up, the backup's page says what is missing and why, and **Restore** marks the restore point as incomplete. Such a backup never has a complete one deleted, and goes itself once enough complete ones came after it. The same goes for what is on a storage pool that isn't mounted, or that a disk is missing from. For ten minutes after the server started, a backup waits for its pools to be there first.
 
 ### Hosting plans
 
@@ -98,7 +100,7 @@ By default only what is missing comes back and everything else stays as it is; *
 
 Where the data is on Btrfs, every restore first snapshots what it replaces, so it can be put back too: **Backups → Restores** lists every restore with how far it is, and **Put back** on a finished one brings back what it replaced. A restore runs as a job you can follow, above the backups' priority, since someone waits for it, and it never waits for a backup to finish first. If the destination is giving back space just then, that stops for the restore and is tried again the next day.
 
-A restore brings everything back and checks it before it puts any of it in place. What goes to a shared folder or a storage pool is brought back on the disk it belongs on, so a folder larger than the system's disk comes back too. That disk needs room for it beside what is there until it is in place. A restore that doesn't fit is refused before it writes anything and says how much room there is: free some space, or restore less at a time.
+A restore brings everything back and checks it before it puts any of it in place. What goes to a shared folder or a storage pool is brought back on the disk it belongs on, so a folder larger than the system's disk comes back too. That disk needs room for it beside what is there until it is in place. A restore that doesn't fit is refused before it writes anything and says how much room there is: free some space, or restore less at a time. One to a storage pool that isn't mounted is refused too, rather than fill the system's disk.
 
 A backup of an account also offers **Restore the whole account**: everything of the account comes back as the backup has it, what was deleted since is made again from the settings the backup kept, what is still there gets the settings back that its module puts back, such as a zone's records, and every resource's data is put back, in one change you preview first.
 
@@ -124,7 +126,7 @@ A backup is only as good as its restore. Once a month, at a quiet time of its ow
 
 ## Replication to a standby
 
-With the [multi-server module](../cluster/), a replication copies the subvolumes that hold what it targets to another server of the cluster every 15 minutes, or as often as you say, with Btrfs send and receive over the agents' mutual TLS. Each copy sends only what changed since the last, and the standby keeps the last three of each subvolume, so it can take over with data as fresh as the last copy. Folders that lie directly on a pool, in no subvolume of their own, go only with a replication of the whole pool, since one of them can't be sent without the others; the log of the replication's job names what it leaves out. Deleting a replication, or removing the backups module without keeping its data, deletes the snapshots it sent from and the copies the standby keeps. Find replications under **Backups → More → Replication to a standby**.
+With the [multi-server module](../cluster/), a replication copies the subvolumes that hold what it targets to another server of the cluster every 15 minutes, or as often as you say, with Btrfs send and receive over the agents' mutual TLS. Each copy sends only what changed since the last, and the standby keeps the last three of each subvolume, so it can take over with data as fresh as the last copy. Folders that lie directly on a pool, in no subvolume of their own, go only with a replication of the whole pool, since one of them can't be sent without the others; the log of the replication's job names what it leaves out. While a pool that holds something it targets isn't mounted, no copy is made, so the standby keeps the ones that have everything. Deleting a replication, or removing the backups module without keeping its data, deletes the snapshots it sent from and the copies the standby keeps. Find replications under **Backups → More → Replication to a standby**.
 
 ## On a cluster
 

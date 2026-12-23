@@ -202,7 +202,7 @@ func (te *testEnv) makeVolumes(t *testing.T, shares ...store.ID) {
 		if err != nil || len(vols) != 1 {
 			t.Fatalf("the volumes of %s: %v, %v", id, vols, err)
 		}
-		makeShareDir(t, te.local(), vols[0].Path)
+		makeShareDir(t, te.Machine, te.local(), vols[0].Path)
 	}
 	for _, id := range shares {
 		if err := te.Runner.Reconcile(ctx, id, nil); err != nil {

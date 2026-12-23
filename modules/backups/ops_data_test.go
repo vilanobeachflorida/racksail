@@ -244,7 +244,7 @@ func TestRestoresToTheStagingThatDontFit(t *testing.T) {
 	te := newEnv(t)
 	te.write(t, media, map[string]string{"film.mkv": strings.Repeat("film", 50<<10)})
 	p := te.backedUp(t, media)
-	repo, err := te.m.repoOf(ctx, te.Services, p.Destination)
+	repo, err := te.m.repoOf(ctx, te.Services, p.Destination, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +267,7 @@ func TestDataTwoPlacesNeed(t *testing.T) {
 		te.addDisk(t, "sdx", "xfs", disk, 1<<40)
 		te.write(t, media, map[string]string{"film.mkv": "a film", "notes.txt": "one"})
 		p := te.backedUp(t, media)
-		repo, err := te.m.repoOf(ctx, te.Services, p.Destination)
+		repo, err := te.m.repoOf(ctx, te.Services, p.Destination, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

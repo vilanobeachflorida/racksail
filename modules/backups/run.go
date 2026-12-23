@@ -243,7 +243,7 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 		rec.Destinations = append(rec.Destinations, *da.Run)
 		repo, _, err := acc.repo(ctx, d, false)
 		if err == nil {
-			err = opens(ctx, svc.Agent, d, repo)
+			err = m.opens(ctx, svc.Agent, d, repo, r)
 		}
 		if err := ctx.Err(); err != nil {
 			return out, err
@@ -382,7 +382,7 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 			if err != nil {
 				d.Run.Problems = appendProblem(d.Run.Problems, w.Slug+": "+i18n.From(err).Message)
 				r.Log(slog.LevelError, "A backup failed", "of", w.Slug, "to", d.Object.Spec.Name, "error", i18n.From(err).Message)
-				if err := opens(ctx, client, d.Object, d.Repo); err != nil {
+				if err := m.opens(ctx, client, d.Object, d.Repo, r); err != nil {
 					d.lost[w.Server] = true
 					r.Log(slog.LevelError, "The destination stopped answering, so the rest isn't backed up there", "destination", d.Object.Spec.Name, "error", i18n.From(err).Message)
 				}
@@ -529,11 +529,21 @@ func firstNonEmpty(values ...string) string {
 // minutes to reach a server that doesn't answer, which is long enough once.
 // What the last look at the destination found doesn't count: a disk that was
 // out, or a server that was off, may be back since.
-func opens(ctx context.Context, client agent.Client, d *store.Object[DestinationSpec, DestinationStatus], repo Repo) error {
+func (m *Module) opens(ctx context.Context, client agent.Client, d *store.Object[DestinationSpec, DestinationStatus], repo Repo, r jobs.Reporter) error {
 	if d.Status.Repository == "" {
 		return ErrNotSetUp.New("reason", d.Status.Message)
 	}
-	res, err := InitRepository.Call(ctx, client, RepoInput{Repo: repo}, agent.CallOptions{Check: true, Owner: d.ID})
+	if dir := repo.LocalDir(); dir != "" {
+		p, err := m.poolsFor(ctx, m.services(), "", client, []string{dir}, r)
+		if err == nil {
+			// Some of its files may be on a disk that is missing.
+			_, err = p.away(dir)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	res, err := InitRepository.Call(ctx, client, InitInput{Repo: repo}, agent.CallOptions{Check: true, Owner: d.ID})
 	if err == nil && res.Changed {
 		err = ErrNoRepository.New("destination", d.Spec.Name)
 	}
@@ -685,6 +695,13 @@ type prepared struct {
 // backed up.
 func (m *Module) prepare(ctx context.Context, svc *modules.Services, client agent.Client, w *scopeWork, label string, r jobs.Reporter) (prepared, error) {
 	var out prepared
+	p, err := m.poolsFor(ctx, svc, w.Server, client, w.allPaths(false), r)
+	if err == nil {
+		err = w.onlyMounted(ctx, svc, client, p)
+	}
+	if err != nil {
+		return out, err
+	}
 	dir := stagingOf(w.Scope)
 	steps := []agent.Step{
 		agent.RemovePath.Titled("Clear the staging of "+w.Slug, agent.RemovePathInput{Path: dir, Recursive: true}),

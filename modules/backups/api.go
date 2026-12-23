@@ -323,7 +323,7 @@ func rootsOf(p Point) []FileEntry {
 // repository for a backup, and from its snapshot otherwise.
 func (m *Module) pointFiles(ctx context.Context, svc *modules.Services, p Point, dir string, limit int) ([]FileEntry, bool, error) {
 	if p.Source == SourceBackup {
-		repo, err := m.repoOf(ctx, svc, p.Destination)
+		repo, err := m.repoOf(ctx, svc, p.Destination, nil)
 		if err != nil {
 			return nil, false, err
 		}

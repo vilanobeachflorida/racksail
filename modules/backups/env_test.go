@@ -344,7 +344,7 @@ func newEnvWith(t *testing.T, storage *capabilitiestest.Storage) *testEnv {
 	t.Helper()
 	te := &testEnv{m: New(), plans: capabilitiestest.NewPlans(), disk: &diskUsage{}, archive: capabilitiestest.NewArchive([]string{siteKind.Name()}, capabilities.ItemSite),
 		pauses: &pauses{}, now: time.Date(2026, 10, 26, 12, 0, 0, 0, time.UTC)}
-	te.m.now = te.clock
+	te.m.now, te.m.poolsWithin = te.clock, 0
 	var st store.Reader
 	read := func() store.Reader { return st }
 	web := fakeWeb{Base: modules.NewBase([]byte(fakeWebManifest)), archive: te.archive, st: read, pauses: te.pauses}

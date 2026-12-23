@@ -44,6 +44,10 @@ type Module struct {
 	stop     context.CancelFunc
 	done     chan struct{}
 	lastTick time.Time
+	// started is when the module was started last, and poolsWithin how long
+	// after that storage pools that aren't mounted are waited for.
+	started     time.Time
+	poolsWithin time.Duration
 	// now is the module's clock, which tests set.
 	now func() time.Time
 	// panelState makes a copy of the panel's state for a backup of the
@@ -54,7 +58,7 @@ type Module struct {
 
 // New returns the module.
 func New() *Module {
-	return &Module{Base: modules.NewBase(manifest), ceremonies: newCeremonies(), now: time.Now}
+	return &Module{Base: modules.NewBase(manifest), ceremonies: newCeremonies(), now: time.Now, poolsWithin: poolsWithin}
 }
 
 func init() {
@@ -158,6 +162,7 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.started = time.Now()
 	if m.following == nil && svc.Events != nil {
 		m.following = m.followImports(svc.Events)
 	}

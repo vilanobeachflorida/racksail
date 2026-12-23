@@ -171,7 +171,7 @@ func TestKeyRotation(t *testing.T) {
 	if err != nil || st.Fingerprint != keyFingerprint(newKey) || st.Replacing || !slices.Contains(st.Destinations, dest.ID) {
 		t.Errorf("the key's state = %+v, %v", st, err)
 	}
-	repo, err := te.m.repoOf(ctx, te.Services, dest.ID)
+	repo, err := te.m.repoOf(ctx, te.Services, dest.ID, nil)
 	if err != nil || repo.Password != newKey {
 		t.Fatalf("the destination is reached with the old key: %v", err)
 	}
@@ -241,7 +241,7 @@ func (te *testEnv) onKey(t *testing.T, id store.ID, key, what string) {
 // opens reports whether a key opens a destination's repository.
 func (te *testEnv) opens(t *testing.T, id store.ID, key string) bool {
 	t.Helper()
-	repo, err := te.m.repoOf(ctx, te.Services, id)
+	repo, err := te.m.repoOf(ctx, te.Services, id, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

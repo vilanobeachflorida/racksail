@@ -33,6 +33,7 @@ func TestDestinationOnAPool(t *testing.T) {
 		t.Fatalf("pools = %+v, %v", list, err)
 	}
 	pool := list[0]
+	te.btrfsPool(t, "sdx", pool.Mount, nil)
 	id := store.NewID(Destination.Info().Prefix)
 	spec := DestinationSpec{Name: "tank", Type: TypeLocal, Local: &LocalTarget{Pool: pool.ID, Quota: 100 << 30}}
 	te.MustApply(t, changeset.Request{Title: "Add tank", Changes: []changeset.Change{{

@@ -315,7 +315,7 @@ func TestLooksIntoALockedRepository(t *testing.T) {
 	scope, slug := te.account(t)
 	te.site(t, scope, "blog", map[string]string{"index.html": "hello"})
 	te.run(t, te.policy(t, PolicySpec{Name: "nightly", Target: Target{AllAccounts: true}, Frequency: FrequencyDaily, Destinations: []store.ID{dest.ID}}))
-	repo, err := te.m.repoOf(ctx, te.Services, dest.ID)
+	repo, err := te.m.repoOf(ctx, te.Services, dest.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

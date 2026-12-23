@@ -137,7 +137,7 @@ func TestBackUpWhatIsThere(t *testing.T) {
 		t.Errorf("the shop's files = %+v, %v", files, err)
 	}
 
-	repo, err := te.m.repoOf(ctx, te.Services, dest.ID)
+	repo, err := te.m.repoOf(ctx, te.Services, dest.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestBackUpAndRestorePrivateDirectories(t *testing.T) {
 		}
 	}
 	was := te.looks(t, keptKeys)
-	repo, err := te.m.repoOf(ctx, te.Services, dest.ID)
+	repo, err := te.m.repoOf(ctx, te.Services, dest.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestFoldersAbovePrivateOnesStayRoots(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	repo, err := te.m.repoOf(ctx, te.Services, dest.ID)
+	repo, err := te.m.repoOf(ctx, te.Services, dest.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +297,7 @@ func TestOnlyTheBackupGoesBackInAPrivateDirectory(t *testing.T) {
 	if err := te.Machine.SetModTime(key, then); err != nil {
 		t.Fatal(err)
 	}
-	repo, err := te.m.repoOf(ctx, te.Services, dest.ID)
+	repo, err := te.m.repoOf(ctx, te.Services, dest.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -414,7 +414,7 @@ func TestRestoringPutsPrivateDirectoriesBack(t *testing.T) {
 	if err := files.WriteFile(ctx, key, []byte("the server's key\n"), 0o640, system.Owner{}); err != nil {
 		t.Fatal(err)
 	}
-	repo, err := te.m.repoOf(ctx, te.Services, dest.ID)
+	repo, err := te.m.repoOf(ctx, te.Services, dest.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

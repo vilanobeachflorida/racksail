@@ -430,7 +430,29 @@ func (m *Module) runSnapshot(ctx context.Context, job *jobs.Job, raw json.RawMes
 	}
 	var failed []string
 	var firstErr error
+	var parts []scopeWork
 	for _, w := range work {
+		parts = append(parts, byServer(w)...)
+	}
+	type reached struct {
+		client agent.Client
+		err    error
+	}
+	servers := map[store.ID]reached{}
+	for server, dirs := range pathsByServer(parts, true) {
+		client, err := m.reach(ctx, svc, server)
+		var p pools
+		if err == nil {
+			p, err = m.poolsFor(ctx, svc, server, client, dirs, r)
+		}
+		for i := range parts {
+			if err == nil && parts[i].Server == server {
+				err = parts[i].onlyMounted(ctx, svc, client, p)
+			}
+		}
+		servers[server] = reached{client, err}
+	}
+	for _, w := range parts {
 		for _, l := range w.Lacks {
 			if firstErr == nil {
 				firstErr = l.Err
@@ -439,7 +461,7 @@ func (m *Module) runSnapshot(ctx context.Context, job *jobs.Job, raw json.RawMes
 			r.Log(slog.LevelError, "Couldn't find what to snapshot", "of", l.What, "error", l.why())
 		}
 	}
-	paths := pathsByServer(work, true)
+	paths := pathsByServer(parts, true)
 	switch {
 	case len(paths) > 0:
 	case firstErr != nil:
@@ -457,7 +479,7 @@ func (m *Module) runSnapshot(ctx context.Context, job *jobs.Job, raw json.RawMes
 	without := map[store.ID][]string{}
 	var unprotected []string
 	for _, server := range sortedServers(paths) {
-		client, err := m.reach(ctx, svc, server)
+		client, err := servers[server].client, servers[server].err
 		var res agent.SnapshotResult
 		if err == nil {
 			res, err = agent.SnapshotPaths.Call(ctx, client, agent.SnapshotPathsInput{Paths: paths[server], Label: label}, agent.CallOptions{Owner: sch.ID})
@@ -479,22 +501,20 @@ func (m *Module) runSnapshot(ctx context.Context, job *jobs.Job, raw json.RawMes
 	}
 	ev.Skipped = unprotected
 	var points []Point
-	for _, w := range work {
-		for _, part := range byServer(w) {
-			mounts, ok := taken[part.Server]
-			if !ok {
-				continue
-			}
-			id := SourceSnapshot + ":" + label + "_" + scopePart(w.Scope)
-			if part.Server != "" {
-				id += "_" + idPart(part.Server)
-			}
-			points = append(points, Point{
-				ID: id, Source: SourceSnapshot, Time: now, Scope: w.Scope, Origin: sch.ID,
-				Snapshot: label, Resources: part.points(false), Paths: part.Paths, Mounts: mounts, Server: part.Server,
-				Unprotected: around(without[part.Server], part.allPaths(false)),
-			})
+	for _, part := range parts {
+		mounts, ok := taken[part.Server]
+		if !ok {
+			continue
 		}
+		id := SourceSnapshot + ":" + label + "_" + scopePart(part.Scope)
+		if part.Server != "" {
+			id += "_" + idPart(part.Server)
+		}
+		points = append(points, Point{
+			ID: id, Source: SourceSnapshot, Time: now, Scope: part.Scope, Origin: sch.ID,
+			Snapshot: label, Resources: part.points(false), Paths: part.Paths, Mounts: mounts, Server: part.Server,
+			Unprotected: around(without[part.Server], part.allPaths(false)), Lacks: part.lacks(),
+		})
 	}
 	if err := m.records().PutPoints(ctx, points); err != nil {
 		return fail(err)

@@ -81,13 +81,13 @@ func (m *Module) runCheck(ctx context.Context, job *jobs.Job, raw json.RawMessag
 		return nil, err
 	}
 	defer release()
-	repo, err := m.repoOf(ctx, svc, d.ID)
-	if err != nil {
-		return nil, err
-	}
 	started := m.clock()
 	part := checkPart(d, factsOr(ctx, m.records(), d.ID, destinationFactsOf(d.Status)).SizeBytes, started)
 	found(ctx, m, d.ID, func(f *destinationFacts) { f.CheckTried = started })
+	repo, err := m.repoOf(ctx, svc, d.ID, r)
+	if err != nil {
+		return nil, err
+	}
 	r.Progress(0, 2, "Checking "+d.Spec.Name+" and reading part "+part+" of its data back")
 	check := TestRecord{ID: store.NewID("bktest"), Destination: d.ID, Kind: TestCheck, Started: started, Job: job.ID, Manual: args.Manual}
 	res, err := Check.Call(ctx, svc.Agent, CheckInput{Repo: repo, ReadData: part}, agent.CallOptions{Owner: d.ID})
@@ -295,7 +295,14 @@ func (m *Module) runPrune(ctx context.Context, job *jobs.Job, raw json.RawMessag
 	// How long it waited for that doesn't count.
 	ctx, stop := context.WithTimeoutCause(ctx, longestAlone, i18n.ErrTimeout.Wrap(context.DeadlineExceeded, "what", job.Title))
 	defer stop()
-	repo, err := m.repoOf(ctx, svc, d.ID)
+	started := m.clock()
+	found(ctx, m, d.ID, func(f *destinationFacts) { f.PruneTried = started })
+	repo, err := m.repoOf(ctx, svc, d.ID, r)
+	if err == nil {
+		// Forgetting without some of the backups there, or giving their space
+		// back without some of the files, could only do harm.
+		err = m.opens(ctx, svc.Agent, d, repo, r)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -303,8 +310,6 @@ func (m *Module) runPrune(ctx context.Context, job *jobs.Job, raw json.RawMessag
 	if err != nil {
 		return nil, err
 	}
-	started := m.clock()
-	found(ctx, m, d.ID, func(f *destinationFacts) { f.PruneTried = started })
 	removed := 0
 	for i, pol := range policies {
 		if pol.Deleted() {

@@ -400,7 +400,7 @@ func TestPoolChecks(t *testing.T) {
 	ctx := context.Background()
 	import1 := func(name, dir string) store.ID {
 		t.Helper()
-		makeShareDir(t, te.local(), dir)
+		makeShareDir(t, te.Machine, te.local(), dir)
 		plan, err := (&archive{m: te.m}).Import(ctx, te.Store, capabilities.ArchiveImport{
 			Scope: server, Source: capabilities.ArchiveSource{Product: "unraid"},
 			Items: []capabilities.ArchiveItem{{Type: capabilities.ItemShare, Key: shareKey(name), Title: name,

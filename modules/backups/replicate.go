@@ -196,6 +196,18 @@ func (m *Module) replicate(ctx context.Context, svc *modules.Services, rp *store
 			undo()
 			return 0, nil, errors.New("the agents can't stream snapshots here")
 		}
+		// A copy without what is on a pool that isn't mounted would have the
+		// ones that hold it deleted in time.
+		p, err := m.poolsFor(ctx, svc, server, client, paths[server], r)
+		for _, dir := range paths[server] {
+			if err == nil {
+				_, err = p.away(dir)
+			}
+		}
+		if err != nil {
+			undo()
+			return 0, nil, err
+		}
 		snaps, err := agent.SnapshotPaths.Call(ctx, client, agent.SnapshotPathsInput{Paths: paths[server], Label: label}, agent.CallOptions{Owner: rp.ID})
 		if err != nil {
 			undo()

@@ -82,7 +82,7 @@ func TestTakeAndRemoveSnapshots(t *testing.T) {
 	m := sim.New(sim.Options{Hostname: "nas", Clock: func() time.Time { return now }})
 	c := agent.NewLocal(m.Backend(), nil)
 	dir := tankShares + "share_media/data"
-	makeShareDir(t, c, dir)
+	makeShareDir(t, m, c, dir)
 	if err := m.Backend().Files.WriteFile(ctx, dir+"/report.txt", []byte("draft"), 0o660, shareFiles); err != nil {
 		t.Fatal(err)
 	}

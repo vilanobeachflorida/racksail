@@ -43,7 +43,7 @@ func storagePool(p *store.Object[PoolSpec, PoolStatus]) capabilities.StoragePool
 		SizeBytes: p.Status.SizeBytes, FreeBytes: p.Status.FreeBytes, Default: p.Spec.Default,
 		Snapshots: supportsSnapshots(p.Spec), Quotas: supportsQuotas(p.Spec),
 		Healthy:  p.Status.Health == HealthHealthy || p.Status.Health == "",
-		ReadOnly: p.Spec.ReadOnly,
+		ReadOnly: p.Spec.ReadOnly, Server: p.Server,
 	}
 	if p.Spec.Type == TypeParity {
 		for _, d := range p.Spec.Disks {

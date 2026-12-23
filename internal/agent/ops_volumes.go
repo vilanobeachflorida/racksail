@@ -62,7 +62,7 @@ var EnsureVolume = Register(Def[VolumeInput, Result]{
 	Name:    "EnsureVolume",
 	Summary: "Make a volume on a pool",
 	Description: "Makes a Btrfs subvolume, or a directory on a pool without subvolumes, below /mnt/racksail with its owner and mode, copy-on-write off when asked, " +
-		"and its quota; or brings an existing one's owner, mode and quota in line.",
+		"and its quota; or brings an existing one's owner, mode and quota in line. None is made on a pool that isn't mounted, whose folder is on the system disk then.",
 	Effects: func(in VolumeInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectStorage, Action: "volume", Target: in.Path, DiskBytes: in.QuotaBytes}}
 	},
@@ -81,6 +81,9 @@ var EnsureVolume = Register(Def[VolumeInput, Result]{
 			}
 			effects = append(effects, system.Effect{Type: system.EffectStorage, Action: action, Target: in.Path})
 			if !env.Check {
+				if err := onMountedPool(ctx, env, in.Path); err != nil {
+					return Result{}, err
+				}
 				if err := makeDirs(ctx, files, system.DataDisksDir, path.Dir(in.Path)); err != nil {
 					return Result{}, err
 				}
@@ -151,6 +154,20 @@ var EnsureVolume = Register(Def[VolumeInput, Result]{
 		return Changed(effects...), nil
 	},
 })
+
+// onMountedPool fails unless the pool that a path below /mnt/racksail is on is
+// mounted.
+func onMountedPool(ctx context.Context, env *Env, p string) error {
+	mounts, err := env.System.Mounts.List(ctx)
+	if err != nil {
+		return err
+	}
+	if m, ok := mountOf(mounts, p); ok && strings.HasPrefix(m.Target, system.DataDisksDir+"/") {
+		return nil
+	}
+	name, _, _ := strings.Cut(strings.TrimPrefix(p, system.DataDisksDir+"/"), "/")
+	return ErrConflict.New("op", "EnsureVolume", "reason", "the pool "+name+" isn't mounted")
+}
 
 // RemoveVolumeInput is a volume to remove with its snapshots.
 type RemoveVolumeInput struct {

@@ -427,7 +427,7 @@ func TestBackupsBesideTheirDestination(t *testing.T) {
 	if err != nil || len(points) != 1 || len(kept) != 1 {
 		t.Fatalf("%d backups are listed and %d in the repository, %v", len(points), len(kept), err)
 	}
-	repo, err := te.m.repoOf(ctx, te.Services, dest.ID)
+	repo, err := te.m.repoOf(ctx, te.Services, dest.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

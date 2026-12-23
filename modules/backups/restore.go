@@ -434,7 +434,7 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 		if err != nil {
 			return out, err
 		}
-		if repo, err = m.repoOf(ctx, svc, point.Destination); err != nil {
+		if repo, err = m.repoOf(ctx, svc, point.Destination, r); err != nil {
 			return out, err
 		}
 		local = d.Spec.Type == TypeLocal
@@ -544,6 +544,17 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 	where := ""
 	if server != "" {
 		where = " on " + serverName(ctx, svc, server)
+	}
+	var into []string
+	for _, pl := range w.places {
+		into = append(into, pl.To)
+	}
+	p, err := m.poolsFor(ctx, svc, server, client, into, r)
+	if err != nil {
+		return out, err
+	}
+	if err := p.missing(into...); err != nil {
+		return out, err
 	}
 	// What is there now is kept as a restore point first, so the restore
 	// can be put back the same way.
@@ -840,13 +851,20 @@ func snapshotServer(p Point, want string) (store.ID, bool) {
 }
 
 // repoOf is how restic reaches a destination, for work outside its
-// reconcile.
-func (m *Module) repoOf(ctx context.Context, svc *modules.Services, dest store.ID) (Repo, error) {
+// reconcile. It fails when the destination is on a storage pool that isn't
+// mounted, which poolsFor waits for when r is given.
+func (m *Module) repoOf(ctx context.Context, svc *modules.Services, dest store.ID, r jobs.Reporter) (Repo, error) {
 	d, err := Destination.Get(ctx, svc.Store, dest)
 	if err != nil {
 		return Repo{}, err
 	}
 	repo, _, err := access{rd: svc.Store, sec: svc.Secrets, hooks: hooksRegistry(svc), caps: svc.Capabilities}.repo(ctx, d, false)
+	if dir := repo.LocalDir(); err == nil && dir != "" {
+		var p pools
+		if p, err = m.poolsFor(ctx, svc, "", svc.Agent, []string{dir}, r); err == nil {
+			err = p.missing(dir)
+		}
+	}
 	return repo, err
 }
 
@@ -968,7 +986,7 @@ func settingsBack(ctx context.Context, rd store.Reader, restorers map[string]cap
 // data, with the secrets kept with it that the backup key opens.
 func (m *Module) manifestOf(ctx context.Context, svc *modules.Services, scope store.Scope, point Point) (capabilities.ArchiveManifest, []capabilities.ArchiveSecret, error) {
 	var man capabilities.ArchiveManifest
-	repo, err := m.repoOf(ctx, svc, point.Destination)
+	repo, err := m.repoOf(ctx, svc, point.Destination, nil)
 	if err != nil {
 		return man, nil, err
 	}

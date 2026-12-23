@@ -2,6 +2,7 @@ package shares
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -44,11 +45,42 @@ func installSamba(t *testing.T, c *agent.Local) {
 	}
 }
 
-// makeShareDir makes a share's directory on the simulated server as the
-// storage module would: a subvolume of the shares' group.
-func makeShareDir(t *testing.T, c *agent.Local, dir string) {
+// mountPool mounts a disk of its own as the pool that a directory is on,
+// unless the pool is mounted already.
+func mountPool(t *testing.T, m *sim.Machine, dir string) {
 	t.Helper()
 	ctx := context.Background()
+	b := m.Backend()
+	name, _, _ := strings.Cut(strings.TrimPrefix(dir, system.DataDisksDir+"/"), "/")
+	at := system.DataDisksDir + "/" + name
+	mounts, err := b.Mounts.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(mounts, func(mt system.Mount) bool { return mt.Target == at }) {
+		return
+	}
+	if err := m.AddDisk(system.Disk{Name: "vd" + name, Model: "SIM DISK", Serial: "S-" + name, SizeBytes: 1 << 40}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Disks.Format(ctx, system.FormatSpec{Type: "btrfs", Devices: []string{"/dev/vd" + name}, Profiles: system.BtrfsProfiles{Data: "single", Metadata: "dup"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agent.EnsureDir.Call(ctx, agent.NewLocal(b, nil), agent.EnsureDirInput{Path: at, Mode: 0o755, Parents: true}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Mounts.Mount(ctx, system.Mount{Source: "/dev/vd" + name, Target: at, FSType: "btrfs"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// makeShareDir makes a share's directory on the simulated server as the
+// storage module would: a subvolume of the shares' group, on a pool that is
+// mounted.
+func makeShareDir(t *testing.T, m *sim.Machine, c *agent.Local, dir string) {
+	t.Helper()
+	ctx := context.Background()
+	mountPool(t, m, dir)
 	steps := []agent.Step{
 		agent.EnsureGroup.Step(agent.EnsureGroupInput{Name: sharesGroup, System: true}),
 		agent.EnsureDir.Step(agent.EnsureDirInput{Path: dirOf(dir), Mode: 0o755, Parents: true}),
@@ -132,7 +164,7 @@ func TestApplySambaRefusesLinks(t *testing.T) {
 	ctx := context.Background()
 	m, c := newSim(t)
 	installSamba(t, c)
-	makeShareDir(t, c, "/mnt/racksail/tank/shares/a/data")
+	makeShareDir(t, m, c, "/mnt/racksail/tank/shares/a/data")
 	if err := m.Backend().Files.Symlink(ctx, "/", "/mnt/racksail/tank/shares/a/data/escape"); err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +212,7 @@ func TestApplyExport(t *testing.T) {
 	if err != nil || !res.Waiting || res.Changed || res.GroupID != 0 {
 		t.Fatalf("export before the directory = %+v, %v", res, err)
 	}
-	makeShareDir(t, c, dir)
+	makeShareDir(t, m, c, dir)
 	grp, err := m.Backend().Users.LookupGroup(ctx, sharesGroup)
 	if err != nil {
 		t.Fatal(err)

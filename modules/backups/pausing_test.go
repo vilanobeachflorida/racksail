@@ -62,7 +62,7 @@ func TestBackupsPauseForTheSnapshotsOnly(t *testing.T) {
 	if len(points) != 1 {
 		t.Fatalf("the backups are %+v", points)
 	}
-	repo, err := te.m.repoOf(ctx, te.Services, dest.ID)
+	repo, err := te.m.repoOf(ctx, te.Services, dest.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

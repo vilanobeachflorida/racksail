@@ -327,7 +327,7 @@ func TestServerBackupsLeaveOtherServersOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeOn(t, web2, stagingOf(store.ServerScope())+"/dumps/db", map[string]string{"dump.sql": "a dump"})
-	repo, err := te.m.repoOf(ctx, te.Services, offsite.ID)
+	repo, err := te.m.repoOf(ctx, te.Services, offsite.ID, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

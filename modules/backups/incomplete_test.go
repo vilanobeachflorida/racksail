@@ -140,7 +140,7 @@ func TestBackupsWithoutThePanelsState(t *testing.T) {
 // age makes the backups at a destination a day older.
 func (te *testEnv) age(t *testing.T, dest store.ID) {
 	t.Helper()
-	repo, err := te.m.repoOf(ctx, te.Services, dest)
+	repo, err := te.m.repoOf(ctx, te.Services, dest, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
