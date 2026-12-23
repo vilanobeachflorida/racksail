@@ -16,10 +16,10 @@ import (
 // it names by a number such as b12078, and picks one of those for a release
 // every other week or so; newer ones here are of those it picked.
 var llamaRelease = modules.Release{
-	Version: "b12078",
+	Version: "b13368",
 	Files: map[string]modules.Download{
-		"amd64": {URL: "https://github.com/ggml-org/llama.cpp/releases/download/b12078/llama-b12078-bin-ubuntu-x64.tar.gz", SHA256: "600059b6d20ece89e19a20c4e9ab8d23c54cc33e9132a692dffbcc10ed226003", Size: 22935062},
-		"arm64": {URL: "https://github.com/ggml-org/llama.cpp/releases/download/b12078/llama-b12078-bin-ubuntu-arm64.tar.gz", SHA256: "fe02a5adce56ec3b33206bd3c53d18c0c5ec32420effa498ae1e24b03a91e51d", Size: 18622266},
+		"amd64": {URL: "https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-ubuntu-x64.tar.gz", SHA256: "20bc773e5520fd593df1cd7f51d9845f4b7e565296fbda940db739727358ba83", Size: 24501903},
+		"arm64": {URL: "https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-ubuntu-arm64.tar.gz", SHA256: "d8d87879ea308f4f3e6bfcd2ed2b913e39da20d1da890958607be6aa51494580", Size: 19904357},
 	},
 }
 

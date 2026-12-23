@@ -51,7 +51,7 @@ upstream:
     install: >-
       When the local model service is set up, into a directory of its release under
       /opt/racksail/runtimes/llama-cpp.
-    downloadMB: 23
+    downloadMB: 24
     diskMB: 80
   - id: models
     name: Model files
