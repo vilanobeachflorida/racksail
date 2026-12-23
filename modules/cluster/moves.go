@@ -896,7 +896,7 @@ func sendSubvolumes(ctx context.Context, from, to agent.Client, mv *store.Object
 	stamp := copyStamp(time.Now().UTC(), last)
 	var mine []agent.Snapshot
 	if len(subvolumes) > 0 {
-		label := "cluster_move_" + strings.ToLower(idPart(id)) + "_" + strings.ToLower(stamp)
+		label := labelMove + strings.ToLower(idPart(id)) + "_" + strings.ToLower(stamp)
 		snaps, err := agent.SnapshotPaths.Call(ctx, from, agent.SnapshotPathsInput{Paths: subvolumes, Label: label}, agent.CallOptions{Owner: id})
 		if err != nil {
 			return 0, nil, err

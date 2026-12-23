@@ -206,7 +206,7 @@ func TestWebAppsUpgrade(t *testing.T) {
 			// The data was snapshotted before the new image was pulled, as
 			// snapshot-then-replace says, labelled with the version it
 			// was upgraded from.
-			label := "/recipe_" + strings.NewReplacer("-", "_", ".", "_").Replace(tc.item+"_"+from) + "/"
+			label := "/recipe_" + strings.NewReplacer("-", "_", ".", "_").Replace(tc.item+"_"+from) + "_"
 			calls := e.Machine.Calls()
 			snap := slices.IndexFunc(calls, func(c sim.Call) bool {
 				return c.Area == "btrfs" && c.Op == "snapshot" && strings.Contains(c.Target, label)

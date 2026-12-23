@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -234,6 +235,77 @@ func accountWithPage(t *testing.T, e *modulestest.Env, content string) (store.Sc
 	mkdirs(t, files, pageDir(page), system.Owner{})
 	write(t, files, pageDir(page)+"/home.md", content, 0o644, system.Owner{})
 	return scope, page
+}
+
+// The snapshots of copies that were cut off go on every server once no copy
+// can be at them any more, and the one the next copy is sent from stays.
+func TestSnapshotsOfCutOffCopiesAreDeleted(t *testing.T) {
+	ctx := t.Context()
+	e, m, web2, machine := clusterOfTwo(t)
+	_, page := accountWithPage(t, e, "# v1\n")
+	e.MustApply(t, changeset.Request{Title: "Pair the panel's server with web2", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Standby.Name(), Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, StandbySpec{Name: "panel-standby", Standby: web2, Paused: true}),
+	}}})
+	pairs, _, err := Standby.List(ctx, e.Store, store.Query{Limit: 1})
+	if err != nil || len(pairs) != 1 {
+		t.Fatalf("pairs = %v, %v", pairs, err)
+	}
+	if err := m.copyStandby(ctx, pairs[0].ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	pair, err := Standby.Get(ctx, e.Store, pairs[0].ID)
+	if err != nil || len(pair.Status.Subvolumes) == 0 {
+		t.Fatalf("after the first copy: %+v, %v", pair, err)
+	}
+	remote, err := m.agentOf(ctx, web2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mkdirs(t, machine.Backend().Files, pageDir(page), system.Owner{})
+	snapshot := func(client agent.Client, label string) string {
+		t.Helper()
+		res, err := agent.SnapshotPaths.Call(ctx, client, agent.SnapshotPathsInput{Paths: []string{pageDir(page)}, Label: label}, agent.CallOptions{})
+		if err != nil || len(res.Snapshots) == 0 {
+			t.Fatalf("the snapshot %s = %+v, %v", label, res, err)
+		}
+		return res.Snapshots[0].Path
+	}
+	type left struct {
+		server store.ID
+		files  system.Files
+		path   string
+		goes   bool
+	}
+	here, there := e.Machine.Backend().Files, machine.Backend().Files
+	snapshots := []left{
+		{"", here, pair.Status.Subvolumes[0].Snapshot, false},
+		{"", here, snapshot(e.Agent, labelStandby+strings.ToLower(idPart(pair.ID))+"_20261001t040000"), true},
+		{"", here, snapshot(e.Agent, "bksched_nightly"), false},
+		{web2, there, snapshot(remote, labelMove+"01jd3v0w3e_20261001t040000"), true},
+		{web2, there, snapshot(remote, "bksched_nightly"), false},
+	}
+	for _, later := range []time.Duration{0, longestCopy, longestCopy + 25*time.Hour} {
+		over := later > longestCopy+24*time.Hour
+		for _, server := range []store.ID{"", web2} {
+			want := 0
+			if over {
+				want = 1
+			}
+			if n, err := m.dropCutOff(ctx, server, time.Now().Add(later)); err != nil || n != want {
+				t.Errorf("after %s, deleted %d snapshots on %q, not %d: %v", later, n, server, want, err)
+			}
+		}
+		for _, s := range snapshots {
+			_, err := s.files.Stat(ctx, s.path)
+			if there := err == nil; there != !(s.goes && over) {
+				t.Errorf("after %s, %s is there on %q: %v", later, s.path, s.server, there)
+			}
+		}
+	}
+	if _, err := here.Stat(ctx, path.Dir(snapshots[1].path)); err == nil {
+		t.Error("the directory of a cut-off copy's snapshot stayed")
+	}
 }
 
 // A standby pair copies the panel's server to web2 with Btrfs send and

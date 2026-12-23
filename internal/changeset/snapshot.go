@@ -126,9 +126,9 @@ func (e *Engine) takeSnapshots(ctx context.Context, cs *ChangeSet) error {
 // keeps.
 const SnapshotCollection = 24 * time.Hour
 
-// Run deletes the pre-change snapshots no kept change set lists, when the
-// panel starts and then every interval, until ctx is done. A check that
-// fails, as while the agent doesn't answer, is tried again sooner.
+// Run deletes the snapshots nothing keeps any more, when the panel starts
+// and then every interval, until ctx is done. A check that fails, as while
+// the agent doesn't answer, is tried again sooner.
 func (e *Engine) Run(ctx context.Context, interval time.Duration) {
 	timer := time.NewTimer(0)
 	defer timer.Stop()
@@ -142,10 +142,10 @@ func (e *Engine) Run(ctx context.Context, interval time.Duration) {
 		n, err := e.CollectSnapshots(ctx)
 		switch {
 		case err != nil && ctx.Err() == nil:
-			e.opts.Log.Warn("looking for snapshots no change set keeps", "error", err)
+			e.opts.Log.Warn("looking for snapshots nothing keeps", "error", err)
 			wait = min(interval, 10*time.Minute)
 		case n > 0:
-			e.opts.Log.Info("deleted the snapshots no change set keeps", "count", n)
+			e.opts.Log.Info("deleted the snapshots nothing keeps any more", "count", n)
 		}
 		timer.Reset(wait)
 	}
@@ -158,8 +158,9 @@ func (e *Engine) Run(ctx context.Context, interval time.Duration) {
 // it deleted them, of a change whose writes failed or never committed, as
 // when the panel stopped in between, and of a preview whose apply stopped
 // that way, which stays a preview. Snapshots being taken for a change set
-// that isn't recorded yet are left alone, and so is every snapshot of a
-// label that isn't a change set's, such as those of updates.
+// that isn't recorded yet are left alone. With them go the snapshots that
+// are only kept for a while and whose time came, such as an update's (see
+// Options.Passing); any other label is its owner's.
 func (e *Engine) CollectSnapshots(ctx context.Context) (int, error) {
 	return e.CollectServerSnapshots(ctx, "")
 }
@@ -175,17 +176,23 @@ func (e *Engine) CollectServerSnapshots(ctx context.Context, server store.ID) (i
 	if err != nil {
 		return 0, err
 	}
-	found, err := changeSnapshots(ctx, client)
+	taken, err := agent.TakenSnapshots(ctx, client)
 	if err != nil {
 		return 0, err
 	}
 	var orphans []agent.Snapshot
+	found := map[store.ID][]agent.Snapshot{}
+	for _, s := range taken {
+		snap := agent.Snapshot{Path: s.Path, Server: string(server)}
+		if id, err := store.ParseID(s.Label); err == nil && id.Prefix() == store.PrefixChangeSet {
+			found[id] = append(found[id], snap)
+		} else if e.passed(s) {
+			orphans = append(orphans, snap)
+		}
+	}
 	for id, snaps := range found {
 		if e.snapshotting(id) {
 			continue
-		}
-		for i := range snaps {
-			snaps[i].Server = string(server)
 		}
 		cs, err := e.storage.Get(ctx, id)
 		switch {
@@ -206,49 +213,15 @@ func (e *Engine) CollectServerSnapshots(ctx context.Context, server store.ID) (i
 	return len(orphans), nil
 }
 
-// changeSnapshots lists the snapshots SnapshotPaths took for change sets,
-// by the change set whose ID labels them, from every Btrfs filesystem.
-func changeSnapshots(ctx context.Context, client agent.Client) (map[store.ID][]agent.Snapshot, error) {
-	mounts, err := agent.ListMounts.Call(ctx, client, agent.Empty{}, agent.CallOptions{})
-	if err != nil {
-		return nil, err
-	}
-	out := map[store.ID][]agent.Snapshot{}
-	listed := map[string]bool{}
-	for _, m := range mounts.Mounts {
-		// Every mount of a filesystem lists all of its subvolumes.
-		if m.FSType != "btrfs" || listed[m.Source] {
-			continue
-		}
-		listed[m.Source] = true
-		list, err := agent.ListSubvolumes.Call(ctx, client, agent.MountPointInput{Mount: m.Target}, agent.CallOptions{})
-		if err != nil {
-			return nil, err
-		}
-		for _, sv := range list.Subvolumes {
-			if id, ok := snapshotChangeSet(sv.Path); ok {
-				out[id] = append(out[id], agent.Snapshot{Path: sv.Path})
-			}
+// passed reports whether the time of a snapshot that is only kept for a
+// while came.
+func (e *Engine) passed(s agent.TakenSnapshot) bool {
+	for label, keep := range e.opts.Passing {
+		if strings.HasPrefix(s.Label, label) {
+			return !s.Taken.IsZero() && e.opts.Now().Sub(s.Taken) > keep
 		}
 	}
-	return out, nil
-}
-
-// snapshotChangeSet returns the change set a snapshot was taken for: the
-// label of the directory it is in below .snapshots/racksail on its
-// filesystem, or below the system's snapshots, when the label is a change
-// set's ID.
-func snapshotChangeSet(p string) (store.ID, bool) {
-	dir := path.Dir(p)
-	root := path.Dir(dir)
-	if root != agent.SystemSnapshotDir && root != agent.SnapshotDir && !strings.HasSuffix(root, "/.snapshots/racksail") {
-		return "", false
-	}
-	id, err := store.ParseID(path.Base(dir))
-	if err != nil || id.Prefix() != store.PrefixChangeSet {
-		return "", false
-	}
-	return id, true
+	return false
 }
 
 // holdSnapshots keeps the collection away from the snapshots of a change
@@ -297,7 +270,9 @@ func (e *Engine) dropSnapshots(ctx context.Context, snaps []agent.Snapshot) {
 				e.opts.Log.Warn("deleting a snapshot", "server", server, "path", s.Path, "error", err)
 				continue
 			}
-			if dir := path.Dir(s.Path); !slices.Contains(dirs, dir) {
+			// The directories of the system's snapshots go with the last one
+			// in them, as only the agent reaches those.
+			if dir := path.Dir(s.Path); path.Dir(dir) != agent.SystemSnapshotDir && !slices.Contains(dirs, dir) {
 				dirs = append(dirs, dir)
 			}
 		}

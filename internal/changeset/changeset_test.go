@@ -271,6 +271,8 @@ type envConfig struct {
 	ctx       context.Context
 	// audit, when set, wraps the audit log the engine writes to.
 	audit func(events.AuditLog) events.AuditLog
+	// passing are the snapshots that are only kept for a while.
+	passing map[string]time.Duration
 }
 
 func buildEnv(t *testing.T, cfg envConfig) *env {
@@ -328,7 +330,7 @@ func buildEnv(t *testing.T, cfg envConfig) *env {
 	engine, err := NewEngine(Options{
 		Store: st, Kinds: kinds, Jobs: q, Events: bus, Audit: audit, Hooks: hooks, Secrets: vault, Storage: storage,
 		Runner:     &reconcile.Runner{Store: st, Agent: agent.NewLocal(m.Backend(), nil), Registry: recs, Secrets: vault},
-		Authorizer: auth.NewRoleAuthorizer(nil), Retention: cfg.retention, Now: cfg.now,
+		Authorizer: auth.NewRoleAuthorizer(nil), Retention: cfg.retention, Now: cfg.now, Passing: cfg.passing,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1508,6 +1510,68 @@ func TestSnapshotsNoChangeSetKeepsAreCollected(t *testing.T) {
 	if exists(kept) || !exists(other.Snapshots[0].Path) {
 		t.Errorf("after the restart: the delete's snapshot is there %v, the upgrade's %v", exists(kept), exists(other.Snapshots[0].Path))
 	}
+}
+
+// The snapshots taken before an update are deleted once their time came,
+// with the directory of their label, the system's as well; younger ones and
+// those of another label stay.
+func TestSnapshotsOfUpdatesPass(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 10, 1, 4, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	machine := sim.New(sim.Options{Clock: clock})
+	e := buildEnv(t, envConfig{machine: machine, now: clock, passing: map[string]time.Duration{"packages_": 14 * 24 * time.Hour, "recipe_": 7 * 24 * time.Hour}})
+	exists := func(p string) bool {
+		_, err := machine.Backend().Files.Stat(ctx, p)
+		return err == nil
+	}
+	snapshot := func(label string, paths ...string) []string {
+		t.Helper()
+		res, err := agent.SnapshotPaths.Call(ctx, e.engine.agent(), agent.SnapshotPathsInput{Paths: paths, Label: label}, agent.CallOptions{})
+		if err != nil || len(res.Snapshots) == 0 {
+			t.Fatalf("snapshots of %s = %+v, %v", label, res, err)
+		}
+		var out []string
+		for _, s := range res.Snapshots {
+			out = append(out, s.Path)
+		}
+		return out
+	}
+	collect := func(want int) {
+		t.Helper()
+		if n, err := e.engine.CollectSnapshots(ctx); err != nil || n != want {
+			t.Errorf("at %s, collected %d, not %d: %v", now.Format(time.DateOnly), n, want, err)
+		}
+	}
+	there := func(want bool, paths ...string) {
+		t.Helper()
+		for _, p := range paths {
+			if exists(p) != want {
+				t.Errorf("at %s, %s is there: %v", now.Format(time.DateOnly), p, !want)
+			}
+		}
+	}
+	first := snapshot("packages_20261001_0400", "/", "/etc", "/var/lib")
+	if !strings.HasPrefix(first[0], agent.SystemSnapshotDir+"/packages_20261001_0400/") {
+		t.Fatalf("the system's snapshot is at %s", first[0])
+	}
+	app := snapshot("recipe_ghost_5_0_1a2b3c4d", pagesDir)
+	other := snapshot("bksched_nightly", pagesDir)
+	now = now.Add(7 * 24 * time.Hour)
+	second := snapshot("packages_20261008_0400", "/")
+	collect(0)
+	now = now.Add(time.Hour)
+	collect(len(app))
+	there(false, append(app, path.Dir(app[0]))...)
+	there(true, slices.Concat(first, second, other)...)
+	now = now.Add(7 * 24 * time.Hour)
+	collect(len(first))
+	there(false, append(first, path.Dir(first[0]))...)
+	there(true, slices.Concat(second, other)...)
+	now = now.Add(365 * 24 * time.Hour)
+	collect(len(second))
+	there(false, append(second, path.Dir(second[0]))...)
+	there(true, other...)
 }
 
 func TestActionChecks(t *testing.T) {

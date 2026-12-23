@@ -47,7 +47,7 @@ func planPackages(now time.Time) []system.Effect {
 }
 
 func packagesLabel(now time.Time) string {
-	return snapshotLabelFor("packages", now.UTC().Format("20060102_1504"))
+	return SnapshotLabel(labelPackages, now.UTC().Format("20060102_1504"))
 }
 
 // UpgradePackages refreshes the package lists and installs every update

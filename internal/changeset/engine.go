@@ -78,8 +78,12 @@ type Options struct {
 	// or no Place, keeps it on the panel's own server. rd is the state the
 	// change set leaves so far.
 	Place func(ctx context.Context, rd store.Reader, r *store.Resource) (store.ID, error)
-	Log   *slog.Logger
-	Now   func() time.Time
+	// Passing are the snapshots taken before something risky that no
+	// record keeps, such as an update's: how long each is kept, by how its
+	// label starts. The collection deletes them after that.
+	Passing map[string]time.Duration
+	Log     *slog.Logger
+	Now     func() time.Time
 }
 
 // Engine is the default Pipeline.

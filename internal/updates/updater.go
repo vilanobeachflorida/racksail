@@ -286,8 +286,27 @@ func (u *Updater) binary() (string, error) {
 
 var labelChars = lazyregexp.New(`[^a-z0-9]+`)
 
-// snapshotLabel names the snapshots taken before an update to version.
-func snapshotLabelFor(prefix, version string) string {
+// How the labels of the snapshots taken before updates start.
+const (
+	labelUpdate    = "update"
+	labelPackages  = "packages"
+	labelOSUpgrade = "os_upgrade"
+	// LabelServer starts those a server of a cluster takes before it is
+	// upgraded to the panel's release.
+	LabelServer = "cluster_upgrade"
+)
+
+// Snapshots are the snapshots of the system taken before updates, by how
+// their labels start: how long each is kept.
+var Snapshots = map[string]time.Duration{
+	labelUpdate + "_":    14 * 24 * time.Hour,
+	labelPackages + "_":  14 * 24 * time.Hour,
+	LabelServer + "_":    14 * 24 * time.Hour,
+	labelOSUpgrade + "_": 30 * 24 * time.Hour,
+}
+
+// SnapshotLabel names the snapshots taken before an update to version.
+func SnapshotLabel(prefix, version string) string {
 	l := prefix + "_" + strings.Trim(labelChars.ReplaceAllString(strings.ToLower(version), "_"), "_")
 	if len(l) > 64 {
 		l = l[:64]
@@ -301,7 +320,7 @@ func (u *Updater) installInput(spec SettingsSpec, a *Available, binary, backup s
 	files, bundles := c.AssetURLs(a.Tag, a.Asset)
 	in := InstallReleaseInput{
 		Tag: a.Tag, Asset: a.Asset.Name, Size: a.Asset.Size, SHA256: a.Asset.SHA256, URLs: files, BundleURLs: bundles,
-		TrustedRootURLs: c.TrustedRootURLs(), Binary: binary, Snapshot: snapshotLabelFor("update", a.Version),
+		TrustedRootURLs: c.TrustedRootURLs(), Binary: binary, Snapshot: SnapshotLabel(labelUpdate, a.Version),
 	}
 	// The agent only keeps a backup in the panel's usual place.
 	if backup == PanelBackupPath(a.Tag) {

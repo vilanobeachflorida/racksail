@@ -50,7 +50,7 @@ type Subvolume struct {
 	// for a subvolume that arrived by Btrfs receive.
 	ReceivedUUID string    `json:"receivedUuid,omitempty" doc:"The UUID it had where it was sent from, when it was received"`
 	ReadOnly     bool      `json:"readOnly"`
-	CreatedAt    time.Time `json:"createdAt,omitzero"`
+	CreatedAt    time.Time `json:"createdAt,omitzero" doc:"When it was taken, for a snapshot"`
 }
 
 // QuotaUsage is the space a subvolume uses and its limit.

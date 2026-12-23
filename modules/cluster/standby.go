@@ -761,7 +761,7 @@ func (m *Module) sendCopy(ctx context.Context, pair *store.Object[StandbySpec, S
 	}
 	progress(2, 6, "Taking the snapshots to copy")
 	stamp := copyStamp(time.Now().UTC(), path.Base(pair.Status.Copy))
-	label := "cluster_standby_" + strings.ToLower(idPart(id)) + "_" + strings.ToLower(stamp)
+	label := labelStandby + strings.ToLower(idPart(id)) + "_" + strings.ToLower(stamp)
 	snaps, err := agent.SnapshotPaths.Call(ctx, from, agent.SnapshotPathsInput{Paths: paths, Label: label}, agent.CallOptions{Owner: id})
 	if err != nil {
 		return landedCopy{}, err
@@ -1565,9 +1565,10 @@ func (m *Module) dropStandby(ctx context.Context, obj *store.Object[StandbySpec,
 }
 
 // dropSnaps deletes snapshots and the directories of their labels once
-// empty. A snapshot that can't be deleted only costs space until the next
-// try.
-func dropSnaps(ctx context.Context, client agent.Client, snaps []agent.Snapshot, owner store.ID) {
+// empty, and says how many. A snapshot that can't be deleted only costs
+// space until dropCutOff finds it.
+func dropSnaps(ctx context.Context, client agent.Client, snaps []agent.Snapshot, owner store.ID) int {
+	n := 0
 	var dirs []string
 	for _, s := range snaps {
 		if s.Path == "" {
@@ -1576,13 +1577,83 @@ func dropSnaps(ctx context.Context, client agent.Client, snaps []agent.Snapshot,
 		if _, err := agent.DeleteSubvolume.Call(ctx, client, agent.SubvolumeInput{Path: s.Path}, agent.CallOptions{Owner: owner}); err != nil {
 			continue
 		}
-		if dir := path.Dir(s.Path); !slices.Contains(dirs, dir) {
+		n++
+		// The directories of the system's snapshots go with the last one in
+		// them.
+		if dir := path.Dir(s.Path); path.Dir(dir) != agent.SystemSnapshotDir && !slices.Contains(dirs, dir) {
 			dirs = append(dirs, dir)
 		}
 	}
 	for _, dir := range dirs {
 		_, _ = agent.RemovePath.Call(ctx, client, agent.RemovePathInput{Path: dir}, agent.CallOptions{Owner: owner})
 	}
+	return n
+}
+
+// How the labels start of the snapshots that copies are sent from.
+const (
+	labelStandby = "cluster_standby_"
+	labelMove    = "cluster_move_"
+)
+
+// longestCopy is how long the longest of the jobs that copy may run.
+const longestCopy = 24 * time.Hour
+
+// dropCutOff deletes the snapshots on a server that copies which were cut
+// off left there, as when the server lost its power: those no standby and no
+// move sends its next copy from, once no copy can be at them any more. It
+// says how many.
+func (m *Module) dropCutOff(ctx context.Context, server store.ID, now time.Time) (int, error) {
+	client, err := m.agentOf(ctx, server)
+	if err != nil {
+		return 0, err
+	}
+	taken, err := agent.TakenSnapshots(ctx, client)
+	if err != nil {
+		return 0, err
+	}
+	var left []agent.Snapshot
+	for _, s := range taken {
+		copied := strings.HasPrefix(s.Label, labelStandby) || strings.HasPrefix(s.Label, labelMove)
+		if copied && !s.Taken.IsZero() && now.Sub(s.Taken) > longestCopy+24*time.Hour {
+			left = append(left, agent.Snapshot{Path: s.Path})
+		}
+	}
+	if len(left) == 0 {
+		return 0, nil
+	}
+	svc := m.services()
+	kept := map[string]bool{}
+	keep := func(subvolumes []CopiedSubvolume) {
+		for _, c := range subvolumes {
+			kept[c.Snapshot] = true
+		}
+	}
+	for q := (store.Query{Limit: store.MaxLimit}); ; {
+		pairs, next, err := Standby.List(ctx, svc.Store, q)
+		if err != nil {
+			return 0, err
+		}
+		for _, p := range pairs {
+			keep(p.Status.Subvolumes)
+		}
+		if q.Cursor = next; next == "" {
+			break
+		}
+	}
+	for q := (store.Query{Limit: store.MaxLimit}); ; {
+		moves, next, err := Move.List(ctx, svc.Store, q)
+		if err != nil {
+			return 0, err
+		}
+		for _, mv := range moves {
+			keep(mv.Status.Subvolumes)
+		}
+		if q.Cursor = next; next == "" {
+			break
+		}
+	}
+	return dropSnaps(ctx, client, slices.DeleteFunc(left, func(s agent.Snapshot) bool { return kept[s.Path] }), ""), nil
 }
 
 // pruneCopies deletes the oldest copies in dir past keep, and with keep 0

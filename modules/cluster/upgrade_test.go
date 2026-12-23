@@ -48,7 +48,7 @@ func TestUpgradePlan(t *testing.T) {
 		target string
 	}{
 		{system.EffectDownload, "download", "racksail"},
-		{system.EffectStorage, "snapshot", snapshotLabel("1.5.0")},
+		{system.EffectStorage, "snapshot", updates.SnapshotLabel(updates.LabelServer, "1.5.0")},
 		{system.EffectFile, "replace", updates.Binaries[0]},
 		{system.EffectService, "restart", system.AgentUnit},
 	}

@@ -87,7 +87,7 @@ func (m *Module) upgrade(ctx context.Context, obj *store.Object[ServerSpec, Serv
 	files, bundles := c.AssetURLs(tag, asset)
 	in := updates.InstallReleaseInput{
 		Tag: tag, Asset: asset.Name, Size: asset.Size, SHA256: asset.SHA256, URLs: files, BundleURLs: bundles,
-		TrustedRootURLs: c.TrustedRootURLs(), Binary: updates.Binaries[0], Snapshot: snapshotLabel(want.String()),
+		TrustedRootURLs: c.TrustedRootURLs(), Binary: updates.Binaries[0], Snapshot: updates.SnapshotLabel(updates.LabelServer, want.String()),
 	}
 	if _, err := updates.InstallRelease.Call(ctx, client, in, agent.CallOptions{Owner: obj.ID}); err != nil {
 		return out, ErrUpgrade.Wrap(err, "server", obj.Spec.Name, "reason", err.Error())
@@ -116,24 +116,6 @@ func (m *Module) upgrade(ctx context.Context, obj *store.Object[ServerSpec, Serv
 		}
 	}
 	return out, ErrUpgrade.New("server", obj.Spec.Name, "reason", "it didn't come back on "+panel+" within five minutes; its agent rolls the release back by itself if it isn't healthy")
-}
-
-// snapshotLabel names the snapshots a server takes before an upgrade.
-func snapshotLabel(version string) string {
-	var b strings.Builder
-	b.WriteString("cluster_upgrade_")
-	for _, r := range strings.ToLower(version) {
-		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
-			b.WriteRune(r)
-		} else {
-			b.WriteByte('_')
-		}
-	}
-	l := strings.TrimRight(b.String(), "_")
-	if len(l) > 64 {
-		l = l[:64]
-	}
-	return l
 }
 
 // monitoringTargets gives monitoring the cluster's hub, and a metric per

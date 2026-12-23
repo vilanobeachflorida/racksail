@@ -381,7 +381,7 @@ func testApp(t *testing.T, a app, server store.ID) {
 	if !slices.ContainsFunc(te.Machine.Calls(), func(c sim.Call) bool {
 		source, dest, _ := strings.Cut(c.Target, " ")
 		return c.Area == "btrfs" && c.Op == "snapshot" && strings.HasPrefix(siteDir(site.Spec.Name)+"/", strings.TrimSuffix(source, "/")+"/") &&
-			strings.Contains(dest, "/"+label+"/")
+			strings.Contains(dest, "/"+label+"_")
 	}) {
 		t.Errorf("the upgrade didn't snapshot the site's files as %s first", label)
 	}

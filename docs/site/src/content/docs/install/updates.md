@@ -70,14 +70,14 @@ On a server where Racksail came from its Debian package, the panel only says tha
 
 ## Rolling back
 
-**Roll back** goes back to the release before the last update, with the binary and the panel's database as they were, and restarts Racksail. Only the last update can be rolled back: installing a release deletes what the agent kept for the one before. Changes made in the panel since the update are lost. The snapshots the update took of `/usr` and `/var/lib` are kept, and the update's record in the API names them, for anything else you want back.
+**Roll back** goes back to the release before the last update, with the binary and the panel's database as they were, and restarts Racksail. Only the last update can be rolled back: installing a release deletes what the agent kept for the one before. Changes made in the panel since the update are lost. The snapshots the update took of `/usr` and `/var/lib` are kept for two weeks, and the update's record in the API names them, for anything else you want back.
 
 ## Debian's updates
 
 Racksail keeps the server's own packages up to date too, as **Settings → Updates** says:
 
 - **Debian's security updates** install as they come out, with unattended-upgrades. This is on unless you turn it off.
-- **Every other update**, Debian's and those of vendors' repositories a module added, such as PHP's, installs once a day during the window when you turn it on, after snapshots of `/`, `/etc`, `/usr` and `/var/lib`. Held packages, such as a database version waiting for a tested upgrade, stay as they are. **Preview upgrading the packages** runs it now.
+- **Every other update**, Debian's and those of vendors' repositories a module added, such as PHP's, installs once a day during the window when you turn it on, after snapshots of `/`, `/etc`, `/usr` and `/var/lib`, which are kept for two weeks. Held packages, such as a database version waiting for a tested upgrade, stay as they are. **Preview upgrading the packages** runs it now.
 - **Reboots**: when an update needs one, such as a new kernel, the panel says why. With **Reboot by itself when an update needs it** on, the server reboots at the time you choose, in UTC. A reboot that is already scheduled follows the settings: turning the switch off cancels it, and a new time moves it.
 
 The panel publishes `core.packages.upgraded` when packages were upgraded, `core.packages.failed` when an upgrade failed, with the snapshots to restore, and `core.reboot.scheduled` when the server will reboot by itself.
@@ -90,7 +90,7 @@ The server stays on its Debian release until you choose to move: apt's preferenc
 
 1. Every module is asked first, through the `core.os_upgrade.check` hook point, and can refuse, for example while a database version the next release doesn't ship is in use. The server also needs 4 GiB free on its system disk.
 2. Modules get ready, through `core.os_upgrade.before`.
-3. `/`, `/etc`, `/usr` and `/var/lib` are snapshotted.
+3. `/`, `/etc`, `/usr` and `/var/lib` are snapshotted. These snapshots are kept for 30 days.
 4. apt is pointed at the next release, its sources and Racksail's release pin alike. Each file is kept as it was beside it, with a `.racksail-<release>` suffix.
 5. Every package is upgraded.
 6. Modules check their services, through `core.os_upgrade.after`, and the panel publishes `core.os_upgrade.finished`.

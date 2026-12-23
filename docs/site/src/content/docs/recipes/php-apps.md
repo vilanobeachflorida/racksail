@@ -42,7 +42,7 @@ An app's installer never runs over a site's tables. WordPress and Drupal keep th
 
 Every PHP app upgrades with `snapshot-then-replace`: the site's files are snapshotted, then the new release is deployed beside the live one. The build runs, the app's own update step brings the database up to date, and only then does the site switch to the new release, so a release that doesn't build or update never goes live.
 
-The snapshot holds the site's files, not its database, which lives with its database server. Before upgrading, keep a dump of the database with its **Dump** action, a restore point its **Restore** action can put back if the update step changed the database in a way you need to undo. Rolling the site back to the release before puts the old code back, not the old database.
+The snapshot is kept for a week. It holds the site's files, not its database, which lives with its database server. Before upgrading, keep a dump of the database with its **Dump** action, a restore point its **Restore** action can put back if the update step changed the database in a way you need to undo. Rolling the site back to the release before puts the old code back, not the old database.
 
 | App | What an upgrade runs |
 |---|---|

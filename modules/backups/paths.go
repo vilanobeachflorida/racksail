@@ -50,11 +50,15 @@ const (
 	unitPrefix  = "racksail-backup-"
 )
 
+// prefixRun starts the IDs of backup runs.
+const prefixRun = "bkrun"
+
 // Labels of the read-only snapshots the module takes with SnapshotPaths:
 // for a backup run, which the run removes once its data is copied; on a
 // schedule, kept as restore points; and on request, before something
 // risky. None of them is a change set's, so the change pipeline's cleanup
-// leaves them alone.
+// leaves them alone; what work that was cut off leaves of them, sweep
+// deletes.
 const (
 	labelRun      = "bkrun_"
 	labelSchedule = "bksched_"

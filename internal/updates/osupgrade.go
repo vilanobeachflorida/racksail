@@ -89,7 +89,7 @@ func (u *Updater) planOSUpgrade(ctx context.Context, req reconcile.ActionRequest
 			return reconcile.ActionPlan{}, err
 		}
 	}
-	label := snapshotLabelFor("os_upgrade", data.To)
+	label := SnapshotLabel(labelOSUpgrade, data.To)
 	effects := staticEffects(SetDebianRelease.Name(), SetDebianReleaseInput{From: data.From, To: data.To})
 	effects = append(effects, staticEffects(agent.UpdatePackageIndex.Name(), agent.Empty{})...)
 	for _, p := range []string{"/", "/etc", "/usr", "/var/lib"} {
@@ -148,7 +148,7 @@ func (u *Updater) UpgradeOS(ctx context.Context, settings store.ID, to string) (
 	if _, err := agent.UpdatePackageIndex.Call(ctx, u.opts.Agent, agent.Empty{}, opts); err != nil {
 		return fail(err)
 	}
-	res, err := agent.UpgradePackages.Call(ctx, u.opts.Agent, agent.UpgradeInput{Full: true, Snapshot: snapshotLabelFor("os_upgrade", data.To)}, opts)
+	res, err := agent.UpgradePackages.Call(ctx, u.opts.Agent, agent.UpgradeInput{Full: true, Snapshot: SnapshotLabel(labelOSUpgrade, data.To)}, opts)
 	if err != nil {
 		return fail(err)
 	}

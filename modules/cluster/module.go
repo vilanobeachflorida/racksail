@@ -123,7 +123,7 @@ type Module struct {
 	moving sync.Map
 	// queue is the job queue the module's job types are registered on.
 	queue jobs.Queue
-	// collected is when orphaned snapshots were last looked for on the
+	// collected is when leftover snapshots were last looked for on the
 	// servers.
 	collected time.Time
 	// watch stops the loop that has the servers read again now and then,
@@ -184,7 +184,7 @@ func (m *Module) use(svc *modules.Services) {
 	m.svc = svc
 	if svc.Jobs != nil && m.queue != svc.Jobs {
 		for _, t := range []jobs.Type{
-			{Name: jobMove, Timeout: 24 * time.Hour, Run: m.runMoveJob},
+			{Name: jobMove, Timeout: longestCopy, Run: m.runMoveJob},
 			{Name: jobStandbyCopy, Timeout: 12 * time.Hour, Run: m.runStandbyCopy},
 			{Name: jobStandbyFailover, Timeout: 12 * time.Hour, Run: m.runStandbyFailover},
 		} {
@@ -694,9 +694,9 @@ func (m *Module) refresh(ctx context.Context, done chan struct{}) {
 	}
 }
 
-// collectSnapshots deletes, once a day, the snapshots change sets took on
-// the cluster's servers that no kept change set lists, as the pipeline
-// does on the panel's own server.
+// collectSnapshots deletes, once a day, the snapshots on the cluster's
+// servers that nothing keeps any more, as the pipeline does on the panel's
+// own server, and there as well those of copies that were cut off.
 func (m *Module) collectSnapshots(ctx context.Context, servers []*store.Object[ServerSpec, ServerStatus]) {
 	svc := m.services()
 	collector, ok := svc.Pipeline.(interface {
@@ -706,6 +706,14 @@ func (m *Module) collectSnapshots(ctx context.Context, servers []*store.Object[S
 		return
 	}
 	m.collected = time.Now()
+	drop := func(server store.ID, name string) {
+		if n, err := m.dropCutOff(ctx, server, m.collected); err != nil && svc.Log != nil {
+			svc.Log.Warn("looking for snapshots of copies that were cut off", "server", name, "error", err)
+		} else if n > 0 && svc.Log != nil {
+			svc.Log.Info("deleted snapshots of copies that were cut off", "server", name, "count", n)
+		}
+	}
+	drop("", "the panel's own")
 	for _, s := range servers {
 		if s.Deleted() || s.Status.JoinedAt == nil {
 			continue
@@ -714,10 +722,11 @@ func (m *Module) collectSnapshots(ctx context.Context, servers []*store.Object[S
 			continue
 		}
 		if n, err := collector.CollectServerSnapshots(ctx, s.ID); err != nil && svc.Log != nil {
-			svc.Log.Warn("looking for snapshots no change set keeps", "server", s.Spec.Name, "error", err)
+			svc.Log.Warn("looking for snapshots nothing keeps", "server", s.Spec.Name, "error", err)
 		} else if n > 0 && svc.Log != nil {
-			svc.Log.Info("deleted snapshots no change set keeps", "server", s.Spec.Name, "count", n)
+			svc.Log.Info("deleted snapshots nothing keeps any more", "server", s.Spec.Name, "count", n)
 		}
+		drop(s.ID, s.Spec.Name)
 	}
 }
 

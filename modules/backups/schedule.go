@@ -239,8 +239,9 @@ func (m *Module) tick(ctx context.Context, svc *modules.Services, now time.Time)
 	log("starting the jobs of applied imports", m.startAppliedImports(ctx, svc))
 }
 
-// daily does what needs doing once a day: it forgets old records, and says
-// when the backup key is due for a new one.
+// daily does what needs doing once a day: it forgets old records, deletes
+// what work that was cut off left behind, and says when the backup key is
+// due for a new one.
 func (m *Module) daily(ctx context.Context, svc *modules.Services, now time.Time) {
 	if err := m.records().Prune(ctx, now.Add(-recordsKept)); err != nil && svc.Log != nil {
 		svc.Log.Warn("backups: forgetting old records", "error", err)
@@ -248,6 +249,7 @@ func (m *Module) daily(ctx context.Context, svc *modules.Services, now time.Time
 	if err := m.records().PruneImports(ctx, now.Add(-importsKept)); err != nil && svc.Log != nil {
 		svc.Log.Warn("backups: forgetting old imports", "error", err)
 	}
+	m.sweep(ctx, svc, now)
 	m.keyRotationDue(ctx, svc, now)
 }
 

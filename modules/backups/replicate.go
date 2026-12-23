@@ -329,7 +329,10 @@ func dropSnapshots(ctx context.Context, client agent.Client, snaps []agent.Snaps
 // snapshots' labels once their snapshots are gone, and leaves the others.
 func removeEmpty(ctx context.Context, client agent.Client, dirs []string, owner store.ID) {
 	for _, dir := range dirs {
-		_, _ = agent.RemovePath.Call(ctx, client, agent.RemovePathInput{Path: dir}, agent.CallOptions{Owner: owner})
+		// Those of the system's snapshots go with the last one in them.
+		if path.Dir(dir) != agent.SystemSnapshotDir {
+			_, _ = agent.RemovePath.Call(ctx, client, agent.RemovePathInput{Path: dir}, agent.CallOptions{Owner: owner})
+		}
 	}
 }
 

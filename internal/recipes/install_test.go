@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -670,6 +671,37 @@ func (r resourcesReader) Get(_ context.Context, id store.ID) (*store.Resource, e
 
 func (r resourcesReader) List(context.Context, store.Query) (*store.Page, error) {
 	return &store.Page{}, nil
+}
+
+// Every upgrade has a label of its own for the snapshot it takes, since a
+// snapshot whose label is there already is taken for the one asked for:
+// upgrades of two installations of an item, and one done again after it was
+// undone, would share theirs. Planned again, an upgrade has the same.
+func TestEveryUpgradeHasItsOwnSnapshot(t *testing.T) {
+	installation := func(item, applied string, generation int64) *store.Object[InstallationSpec, InstallationStatus] {
+		obj := &store.Object[InstallationSpec, InstallationStatus]{Meta: store.Meta{ID: store.NewID("inst"), Kind: InstallationKind.Name(), Generation: generation}}
+		obj.Spec.Item, obj.Status.Applied = item, applied
+		return obj
+	}
+	first, second := installation("uptime-kuma", "2.0.0-Beta.4", 3), installation("uptime-kuma", "2.0.0-Beta.4", 3)
+	again := *first
+	again.Generation = 5
+	long := installation(strings.Repeat("very-long-name-", 8), "1.0", 1)
+	labels := []string{upgradeLabel(first), upgradeLabel(second), upgradeLabel(&again), upgradeLabel(long)}
+	for i, l := range labels {
+		if err := (agent.SnapshotPathsInput{Paths: []string{"/srv"}, Label: l}).Validate(); err != nil {
+			t.Errorf("the label %s: %v", l, err)
+		}
+		if slices.Contains(labels[:i], l) {
+			t.Errorf("two upgrades share the label %s", l)
+		}
+		if !slices.ContainsFunc(slices.Collect(maps.Keys(Snapshots)), func(start string) bool { return strings.HasPrefix(l, start) }) {
+			t.Errorf("nothing says how long the snapshots of %s are kept", l)
+		}
+	}
+	if !strings.HasPrefix(labels[0], "recipe_uptime_kuma_2_0_0_beta_4_") || upgradeLabel(first) != labels[0] {
+		t.Errorf("the label of an upgrade is %s, then %s", labels[0], upgradeLabel(first))
+	}
 }
 
 // An upgrade to another version of an item that snapshots its data first

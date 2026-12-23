@@ -3,6 +3,8 @@ package recipes
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +13,7 @@ import (
 	"net/http"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -1313,6 +1316,25 @@ func (e *Engine) waitReady(ctx context.Context, inst *store.Object[InstallationS
 // labelChars are what snapshot labels can't hold.
 var labelChars = lazyregexp.New(`[^a-z0-9]+`)
 
+// labelUpgrade starts the labels of the snapshots taken before upgrades.
+const labelUpgrade = "recipe_"
+
+// Snapshots are the snapshots taken before upgrades, by how their labels
+// start: how long each is kept.
+var Snapshots = map[string]time.Duration{labelUpgrade: 7 * 24 * time.Hour}
+
+// upgradeLabel labels the snapshot of an installation's data before an
+// upgrade: the item and the version it leaves, which people read, and what
+// tells this upgrade from another. A snapshot whose label is there already
+// is taken for the one asked for, so an upgrade that shared its label with
+// that of another installation, or with an earlier one that was undone,
+// would go without a snapshot of its own.
+func upgradeLabel(obj *store.Object[InstallationSpec, InstallationStatus]) string {
+	name := labelChars.ReplaceAllString(strings.ToLower(labelUpgrade+obj.Spec.Item+"_"+obj.Status.Applied), "_")
+	sum := sha256.Sum256([]byte(string(obj.ID) + "\x00" + strconv.FormatInt(obj.Generation, 10)))
+	return strings.Trim(name[:min(len(name), 55)], "_") + "_" + hex.EncodeToString(sum[:4])
+}
+
 // checkEvery is how often installations are checked.
 const checkEvery = 5 * time.Minute
 
@@ -1506,11 +1528,7 @@ func (r installationReconciler) Plan(ctx context.Context, obj *store.Object[Inst
 			paths = append(paths, p...)
 		}
 		if len(paths) > 0 {
-			label := strings.Trim(strings.ToLower(labelChars.ReplaceAllString("recipe_"+obj.Spec.Item+"_"+obj.Status.Applied, "_")), "_")
-			if len(label) > 64 {
-				label = label[:64]
-			}
-			plan.Steps = append(plan.Steps, agent.SnapshotPaths.Titled("Snapshot "+obj.Spec.Name+"'s data before the upgrade", agent.SnapshotPathsInput{Paths: paths, Label: label}))
+			plan.Steps = append(plan.Steps, agent.SnapshotPaths.Titled("Snapshot "+obj.Spec.Name+"'s data before the upgrade", agent.SnapshotPathsInput{Paths: paths, Label: upgradeLabel(obj)}))
 		}
 	}
 	return plan, nil

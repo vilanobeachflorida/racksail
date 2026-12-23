@@ -758,6 +758,40 @@ func TestInstallCompressedProgram(t *testing.T) {
 	}
 }
 
+// Subvolumes says which of them are snapshots taken when, in the time zone it
+// asks btrfs for, whichever the server's is.
+func TestSubvolumesSayWhenSnapshotsWereTaken(t *testing.T) {
+	b, _, _, root := newTestBackend(t, func(cmd system.Command) (system.Output, error) {
+		all := "ID 256 gen 40 top level 5 parent_uuid - received_uuid - uuid 11111111-0000-0000-0000-000000000001 path @srv\n" +
+			"ID 270 gen 31 top level 5 parent_uuid 11111111-0000-0000-0000-000000000001 received_uuid - uuid 11111111-0000-0000-0000-000000000002 path @snapshots/racksail/update_1/blog 2-0a1b2c3d\n"
+		switch args := strings.Join(cmd.Args, " "); args {
+		case "subvolume list -q -R -u -- /srv/racksail":
+			return system.Output{Stdout: []byte(all)}, nil
+		case "subvolume list -r -q -u -- /srv/racksail":
+			return system.Output{Stdout: []byte("ID 270 gen 31 top level 5 parent_uuid 11111111-0000-0000-0000-000000000001 uuid 11111111-0000-0000-0000-000000000002 path @snapshots/racksail/update_1/blog 2-0a1b2c3d\n")}, nil
+		case "subvolume list -s -- /srv/racksail":
+			if !slices.Contains(cmd.Env, "TZ=UTC") {
+				t.Errorf("btrfs tells the time in %v", cmd.Env)
+			}
+			return system.Output{Stdout: []byte("ID 270 gen 31 cgen 31 top level 5 otime 2026-12-22 18:00:07 path @snapshots/racksail/update_1/blog 2-0a1b2c3d\n")}, nil
+		default:
+			return system.Output{}, fmt.Errorf("unexpected: %s", args)
+		}
+	})
+	write(t, root, "/proc/self/mountinfo", "23 22 0:21 /@srv /srv/racksail rw,noatime shared:2 - btrfs /dev/sda2 rw,subvol=/@srv\n"+
+		"24 22 0:21 /@snapshots /.snapshots rw,noatime shared:3 - btrfs /dev/sda2 rw,subvol=/@snapshots\n")
+	svs, err := b.Btrfs.Subvolumes(t.Context(), "/srv/racksail")
+	if err != nil || len(svs) != 2 {
+		t.Fatalf("subvolumes = %+v, %v", svs, err)
+	}
+	if svs[0].Path != "/srv/racksail" || !svs[0].CreatedAt.IsZero() || svs[0].ReadOnly {
+		t.Errorf("what holds the sites = %+v", svs[0])
+	}
+	if want := time.Date(2026, 12, 22, 18, 0, 7, 0, time.UTC); svs[1].Path != "/.snapshots/racksail/update_1/blog 2-0a1b2c3d" || !svs[1].CreatedAt.Equal(want) || !svs[1].ReadOnly {
+		t.Errorf("the snapshot = %+v", svs[1])
+	}
+}
+
 func TestBtrfsParsing(t *testing.T) {
 	mounts := parseMountinfo([]byte(`22 1 0:21 /@ / rw,noatime shared:1 - btrfs /dev/nvme0n1p2 rw,compress=zstd:1,subvol=/@
 23 22 0:21 /@srv /srv/racksail rw,noatime shared:2 - btrfs /dev/nvme0n1p2 rw,subvol=/@srv

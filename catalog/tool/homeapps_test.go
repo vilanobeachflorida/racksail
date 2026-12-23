@@ -2040,7 +2040,7 @@ func TestHomeServerAppsUpgrade(t *testing.T) {
 	// Each app's data was snapshotted before its upgrade, labelled with
 	// what it was upgraded from.
 	for id, v := range versions {
-		label := "/recipe_" + id + "_" + strings.ReplaceAll(v[0], ".", "_") + "/"
+		label := "/recipe_" + id + "_" + strings.ReplaceAll(v[0], ".", "_") + "_"
 		if !slices.ContainsFunc(h.Machine.Calls(), func(c sim.Call) bool {
 			return c.Area == "btrfs" && c.Op == "snapshot" && strings.Contains(c.Target, label)
 		}) {

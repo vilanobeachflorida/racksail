@@ -33,6 +33,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/notify"
+	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/stick"
@@ -309,12 +310,16 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	// The kinds installed add-ons add are there before anything reads or
 	// reconciles their resources.
 	addonRuntime.LoadKinds(ctx)
+	// What updates and upgrades snapshot first is kept for a while.
+	passing := maps.Clone(updates.Snapshots)
+	maps.Copy(passing, recipes.Snapshots)
 	pipeline, err := changeset.NewEngine(changeset.Options{
 		Store: st, Kinds: kinds, Runner: runner, Jobs: queue, Events: timeline, Audit: timeline,
 		Hooks: hookRunner, Authorizer: authorizer, Secrets: vault, Storage: changeSets,
 		Retention: changeset.Retention{Finished: time.Duration(keep.ChangeSets)}, Log: log,
 		// New resources go where the cluster's placement puts them.
-		Place: capabilities.Placer(svc.Capabilities),
+		Place:   capabilities.Placer(svc.Capabilities),
+		Passing: passing,
 	})
 	if err != nil {
 		return nil, err

@@ -418,7 +418,7 @@ func upgradeEffects(server store.ID, version string) []system.Effect {
 	return []system.Effect{
 		{Type: system.EffectDownload, Action: "download", Target: "racksail", Detail: version,
 			Source: "the release's signed binary for the server's architecture", Server: srv},
-		{Type: system.EffectStorage, Action: "snapshot", Target: snapshotLabel(version), Server: srv},
+		{Type: system.EffectStorage, Action: "snapshot", Target: updates.SnapshotLabel(updates.LabelServer, version), Server: srv},
 		{Type: system.EffectFile, Action: "replace", Target: updates.Binaries[0], Detail: version, Server: srv},
 		{Type: system.EffectService, Action: "restart", Target: system.AgentUnit, Server: srv},
 	}

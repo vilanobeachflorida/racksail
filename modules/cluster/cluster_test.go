@@ -144,15 +144,6 @@ func TestTokens(t *testing.T) {
 	}
 }
 
-func TestSnapshotLabel(t *testing.T) {
-	if got := snapshotLabel("1.4.0-rc.1"); got != "cluster_upgrade_1_4_0_rc_1" {
-		t.Errorf("snapshotLabel = %q", got)
-	}
-	if got := snapshotLabel(strings.Repeat("9", 80)); len(got) > 64 {
-		t.Errorf("snapshotLabel is %d long", len(got))
-	}
-}
-
 func TestValidateServer(t *testing.T) {
 	for _, tc := range []struct {
 		spec ServerSpec

@@ -26,6 +26,9 @@ const (
 	jobServerRestore = "backups.server_restore"
 )
 
+// longestJob is how long the longest of the module's jobs may run.
+const longestJob = 48 * time.Hour
+
 var jobTypes = []string{jobRun, jobSnapshot, jobCheck, jobPrune, jobReplicate, jobRestore, jobArchive, jobImport, jobServerRestore}
 
 // handleJobs registers the module's job types on the panel's queue, once
@@ -42,10 +45,10 @@ func (m *Module) handleJobs(svc *modules.Services) error {
 		{Name: jobCheck, Timeout: 24 * time.Hour, Run: m.runCheck},
 		{Name: jobPrune, Timeout: 24 * time.Hour, Run: m.runPrune},
 		{Name: jobReplicate, Timeout: 24 * time.Hour, Run: m.runReplicate, Ended: m.replicateEnded},
-		{Name: jobRestore, Timeout: 48 * time.Hour, Run: m.runRestore, Ended: m.restoreEnded},
+		{Name: jobRestore, Timeout: longestJob, Run: m.runRestore, Ended: m.restoreEnded},
 		{Name: jobArchive, Timeout: 24 * time.Hour, Run: m.runArchive, Ended: m.archiveEnded},
 		{Name: jobImport, Timeout: 24 * time.Hour, Run: m.runImport},
-		{Name: jobServerRestore, Timeout: 48 * time.Hour, Run: m.runServerRestore, Ended: m.serverRestoreEnded},
+		{Name: jobServerRestore, Timeout: longestJob, Run: m.runServerRestore, Ended: m.serverRestoreEnded},
 	}
 	for _, t := range types {
 		if err := svc.Jobs.Handle(t); err != nil {

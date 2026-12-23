@@ -86,7 +86,15 @@ var DeleteSubvolume = Register(Def[SubvolumeInput, Result]{
 		if env.Check {
 			return Changed(effect), nil
 		}
-		return Changed(effect), env.System.Btrfs.DeleteSubvolume(ctx, in.Path)
+		if err := env.System.Btrfs.DeleteSubvolume(ctx, in.Path); err != nil {
+			return Changed(effect), err
+		}
+		if systemSnapshot(in.Path) {
+			// The directory of its label goes with the last snapshot in it,
+			// as no other operation reaches it. Until then it isn't empty.
+			_ = files.Remove(ctx, path.Dir(in.Path))
+		}
+		return Changed(effect), nil
 	},
 })
 

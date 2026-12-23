@@ -72,7 +72,7 @@ func (m *Module) enqueueRunOf(ctx context.Context, svc *modules.Services, pol *s
 	if actor == nil {
 		actor = auth.System("backups")
 	}
-	args := runArgs{Policy: pol.ID, Frequency: frequency, Manual: manual, Run: store.NewID("bkrun"), Scopes: scopes}
+	args := runArgs{Policy: pol.ID, Frequency: frequency, Manual: manual, Run: store.NewID(prefixRun), Scopes: scopes}
 	opts := jobs.Options{Title: "Back up " + pol.Spec.Name, Actor: actor, Resource: pol.ID}
 	if len(scopes) == 1 {
 		opts.Scope = scopes[0]

@@ -168,6 +168,8 @@ type PointFilter struct {
 	Destination store.ID
 	Origin      store.ID
 	Run         store.ID
+	// Snapshot keeps the points of one snapshot, by its label or its ID.
+	Snapshot string
 	// Resource keeps points that hold a resource's data.
 	Resource store.ID
 	Before   time.Time
@@ -442,7 +444,7 @@ func (s *sqlRecords) Points(ctx context.Context, f PointFilter) ([]Point, string
 		q += ` AND ` + clause
 		args = append(args, of...)
 	}
-	for col, v := range map[string]string{"source": f.Source, "destination": string(f.Destination), "origin": string(f.Origin), "run": string(f.Run)} {
+	for col, v := range map[string]string{"source": f.Source, "destination": string(f.Destination), "origin": string(f.Origin), "run": string(f.Run), "snapshot": f.Snapshot} {
 		if v != "" {
 			q += ` AND ` + col + ` = ?`
 			args = append(args, v)
@@ -917,6 +919,7 @@ func (m *memoryRecords) Points(_ context.Context, f PointFilter) ([]Point, strin
 		case f.Destination != "" && p.Destination != f.Destination:
 		case f.Origin != "" && p.Origin != f.Origin:
 		case f.Run != "" && p.Run != f.Run:
+		case f.Snapshot != "" && p.Snapshot != f.Snapshot:
 		case !f.Before.IsZero() && p.Time.After(f.Before):
 		default:
 			if f.Resource != "" {

@@ -18,6 +18,9 @@ type btrfs struct{ h *host }
 
 var subvolLine = lazyregexp.New(`^ID (\d+) gen \d+ top level \d+ parent_uuid (\S+)\s+(?:received_uuid (\S+)\s+)?uuid (\S+) path (.+)$`)
 
+// snapshotLine is a snapshot with when it was taken, as btrfs lists them.
+var snapshotLine = lazyregexp.New(`^ID (\d+) gen \d+ cgen \d+ top level \d+ otime (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) `)
+
 func (b *btrfs) mountinfo() ([]mountEntry, error) {
 	data, err := os.ReadFile(b.h.path("/proc/self/mountinfo"))
 	if err != nil {
@@ -38,6 +41,12 @@ func (b *btrfs) Subvolumes(ctx context.Context, mount string) ([]system.Subvolum
 	if err != nil {
 		return nil, fmt.Errorf("listing read-only subvolumes of %s: %w", mount, err)
 	}
+	// btrfs tells the time in the time zone it is given.
+	snaps, err := b.h.run.Run(ctx, system.Command{Path: progBtrfs, Args: []string{"subvolume", "list", "-s", "--", mount}, Env: []string{"TZ=UTC"}})
+	if err != nil {
+		return nil, fmt.Errorf("listing snapshots of %s: %w", mount, err)
+	}
+	taken := parseSnapshotTimes(snaps.Stdout)
 	mounts, err := b.mountinfo()
 	if err != nil {
 		return nil, err
@@ -53,6 +62,7 @@ func (b *btrfs) Subvolumes(ctx context.Context, mount string) ([]system.Subvolum
 	svs := parseSubvolumeList(all)
 	for i := range svs {
 		svs[i].ReadOnly = readOnly[svs[i].ID]
+		svs[i].CreatedAt = taken[svs[i].ID]
 		svs[i].Path = livePath(mounts, device, svs[i].Path)
 	}
 	return svs, nil
@@ -76,6 +86,20 @@ func parseSubvolumeList(out []byte) []system.Subvolume {
 		svs = append(svs, sv)
 	})
 	return svs
+}
+
+// parseSnapshotTimes reads when each snapshot was taken, by its ID.
+func parseSnapshotTimes(out []byte) map[uint64]time.Time {
+	taken := map[uint64]time.Time{}
+	eachLine(out, func(line string) {
+		if m := snapshotLine.FindStringSubmatch(line); m != nil {
+			id, _ := strconv.ParseUint(m[1], 10, 64)
+			if at, err := time.Parse(time.DateTime, m[2]); err == nil {
+				taken[id] = at
+			}
+		}
+	})
+	return taken
 }
 
 // livePath turns a path relative to the top of a Btrfs filesystem, such as

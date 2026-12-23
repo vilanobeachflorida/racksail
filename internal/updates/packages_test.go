@@ -74,6 +74,26 @@ func TestSecurityUpdatesFromTheSettings(t *testing.T) {
 	}
 }
 
+// Each kind of update labels its snapshots as the agent takes them, and says
+// how long they are kept.
+func TestSnapshotLabels(t *testing.T) {
+	for _, c := range []struct{ start, version, want string }{
+		{labelUpdate, "0.2.0-beta.3", "update_0_2_0_beta_3"},
+		{labelPackages, "20261001_0400", "packages_20261001_0400"},
+		{labelOSUpgrade, "forky", "os_upgrade_forky"},
+		{LabelServer, "1.4.0-rc.1", "cluster_upgrade_1_4_0_rc_1"},
+		{LabelServer, strings.Repeat("9", 80), "cluster_upgrade_" + strings.Repeat("9", 48)},
+	} {
+		got := SnapshotLabel(c.start, c.version)
+		if got != c.want || (agent.SnapshotPathsInput{Paths: []string{"/"}, Label: got}).Validate() != nil {
+			t.Errorf("the label of %s %s is %s, not %s", c.start, c.version, got, c.want)
+		}
+		if Snapshots[c.start+"_"] < 7*24*time.Hour {
+			t.Errorf("the snapshots of %s are kept for %s", got, Snapshots[c.start+"_"])
+		}
+	}
+}
+
 func TestUpgradePackages(t *testing.T) {
 	ctx := context.Background()
 	s := newServer(t, newGitHub(t), "1.2.0", nil)
