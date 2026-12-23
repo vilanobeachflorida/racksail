@@ -54,7 +54,7 @@ var everywhere = map[string][]string{
 	"passwd":          {"/usr/bin/gpasswd", "/usr/sbin/chpasswd", "/usr/sbin/groupadd", "/usr/sbin/groupdel", "/usr/sbin/useradd", "/usr/sbin/userdel", "/usr/sbin/usermod"},
 	"util-linux":      {"/sbin/runuser", "/usr/bin/flock", "/usr/bin/lsblk", "/usr/sbin/mkswap", "/usr/sbin/runuser", "/usr/sbin/wipefs"},
 	"coreutils": {
-		"/bin/false", "/usr/bin/chown", "/usr/bin/cp", "/usr/bin/du", "/usr/bin/env", "/usr/bin/false", "/usr/bin/mv", "/usr/bin/readlink",
+		"/bin/false", "/usr/bin/chmod", "/usr/bin/chown", "/usr/bin/cp", "/usr/bin/du", "/usr/bin/env", "/usr/bin/false", "/usr/bin/mv", "/usr/bin/readlink",
 		"/usr/bin/rm", "/usr/bin/stat", "/usr/bin/tee", "/usr/bin/true", "/usr/bin/truncate", "/usr/sbin/chroot",
 	},
 	"systemd": {

@@ -479,9 +479,11 @@ func giveFiles(ctx context.Context, sys *system.Backend, moved Moved) (int, erro
 		if err := sys.Files.Chown(ctx, f[4], owner); err != nil {
 			return n, err
 		}
-		// The kernel takes these bits away from a file that changes hands.
+		// The kernel takes these bits away from a file that changes hands,
+		// and Files gives none to a file. Without them, sites can't hand
+		// Postfix their mail.
 		if mode&0o6000 != 0 && f[3] == "f" {
-			if err := sys.Files.Chmod(ctx, f[4], fileMode(uint32(mode))); err != nil {
+			if _, err := run(ctx, sys, progChmod, "--", f[2], f[4]); err != nil {
 				return n, err
 			}
 		}

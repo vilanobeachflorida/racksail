@@ -14,6 +14,7 @@ import (
 // Programs the start runs. Like the agent, it never looks programs up.
 const (
 	progBtrfs    = "/usr/bin/btrfs"
+	progChmod    = "/usr/bin/chmod"
 	progCp       = "/usr/bin/cp"
 	progDu       = "/usr/bin/du"
 	progFind     = "/usr/bin/find"

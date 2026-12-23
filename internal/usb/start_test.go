@@ -224,6 +224,30 @@ func TestStartWithPool(t *testing.T) {
 	}
 }
 
+// The kernel takes a program's special bits away as it changes hands. It
+// gets them back, or no site could hand Postfix a message after an update
+// whose image has another number for the group postdrop.
+func TestProgramsKeepTheirSpecialBits(t *testing.T) {
+	m := newMachine(t)
+	for _, p := range []string{"/usr/sbin/postdrop", "/usr/share/doc/postfix/README", "/var/spool/postfix/maildrop/x"} {
+		m.write(p, "the image's")
+	}
+	m.reply = func(line string) (string, error) {
+		if strings.HasPrefix(line, progFind) {
+			return "0 108 2555 f /usr/sbin/postdrop\x000 108 644 f /usr/share/doc/postfix/README\x000 108 2730 d /var/spool/postfix/maildrop\x00", nil
+		}
+		return "", nil
+	}
+	// The person running the tests is in root's place.
+	n, err := giveFiles(t.Context(), m.sys, Moved{Groups: map[int]string{108: "root"}})
+	if err != nil || n != 3 {
+		t.Errorf("%d files changed hands, %v", n, err)
+	}
+	if got := m.ran[1:]; !slices.Equal(got, []string{"/usr/bin/chmod -- 2555 /usr/sbin/postdrop"}) {
+		t.Errorf("then ran %q", got)
+	}
+}
+
 func TestStartWithoutPool(t *testing.T) {
 	m := newServer(t, &Config{Admin: "admin", Pool: btrfsPool()})
 	st := begin(t, m, "1.2.3+20261215", 0)
