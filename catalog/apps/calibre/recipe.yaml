@@ -3,7 +3,7 @@ kind: app
 id: calibre
 name: calibre
 # renovate: datasource=docker depName=ghcr.io/linuxserver/calibre
-version: "9.20.0"
+version: "9.21.0"
 summary: "The e-book manager, on a screen in your browser: organise, convert, edit and fetch books for your e-readers."
 description: >-
   calibre organises a library of e-books, converts them between formats, edits them, fetches covers and
@@ -51,8 +51,8 @@ resources:
       name: calibre
       description: calibre e-book manager in the browser
       # renovate: datasource=docker depName=ghcr.io/linuxserver/calibre
-      image: ghcr.io/linuxserver/calibre:9.20.0
-      digest: sha256:c70c417326a95bd2c72454c1c50448887af416b45ecc97145a4d7731b7b22612
+      image: ghcr.io/linuxserver/calibre:9.21.0
+      digest: sha256:b5fe87a9d43d88f309972ab1a45a963883405ab35913d1d80854aeeb210e41a6
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       # The share's files belong to the shares' group, whose number is the
