@@ -105,6 +105,9 @@ type ManagerOptions struct {
 	// queue's Enqueue does; a module turned on again has what it kept while
 	// it was off put back. Nil skips it.
 	Enqueue func(id store.ID, reason string)
+	// Idle waits until no reconcile of a resource runs, as the reconcile
+	// runner's Idle does. Nil doesn't wait.
+	Idle func(ctx context.Context, id store.ID) error
 	// Unplace undoes on a server what a resource set up there, as the
 	// reconcile runner's Unplace does, once it moved to another server.
 	// Nil leaves the server as it is.
@@ -231,6 +234,15 @@ func (m *Manager) Enqueue(id store.ID, reason string) {
 	if m != nil && m.opts.Enqueue != nil {
 		m.opts.Enqueue(id, reason)
 	}
+}
+
+// Idle waits until no reconcile of a resource runs, which one that starts
+// afterwards then goes by what the store says by now.
+func (m *Manager) Idle(ctx context.Context, id store.ID) error {
+	if m == nil || m.opts.Idle == nil {
+		return nil
+	}
+	return m.opts.Idle(ctx, id)
 }
 
 // Unplace undoes on the server a resource ran on what it set up there,

@@ -27,6 +27,7 @@ type fakes struct {
 	edge      *capabilitiestest.Edge
 	shares    *capabilitiestest.Archive
 	snapshots *capabilitiestest.Snapshots
+	restores  *capabilitiestest.Restores
 	databases *capabilitiestest.Databases
 	passwords *keptPasswords
 	// plans, when set, stands in for the hosting module's plans.
@@ -64,7 +65,7 @@ func newFakes() *fakes {
 		addresses: capabilitiestest.NewAddresses(capabilities.NetworkAddress{
 			ID: store.NewID("addr"), IP: netip.MustParseAddr("192.168.1.10"), Prefix: 24, Interface: "enp1s0", Role: capabilities.AddressShared,
 		}),
-		storage: capabilitiestest.NewStorage(), edge: capabilitiestest.NewEdge(), snapshots: capabilitiestest.NewSnapshots(),
+		storage: capabilitiestest.NewStorage(), edge: capabilitiestest.NewEdge(), snapshots: capabilitiestest.NewSnapshots(), restores: capabilitiestest.NewRestores(),
 		shares:    capabilitiestest.NewArchive([]string{shareKind}, capabilities.ItemShare),
 		databases: capabilitiestest.NewDatabases(),
 	}
@@ -79,7 +80,7 @@ func (f *fakes) standIns() []modules.Module {
 		modulestest.StandIn("network", capabilities.Firewall.Provide(f.firewall), capabilities.Bridges.Provide(f.bridges), capabilities.Addresses.Provide(f.addresses)),
 		modulestest.StandIn("storage", capabilities.Storage.Provide(f.storage)),
 		newSharesModule(f.shares),
-		modulestest.StandIn("backups", capabilities.Snapshots.Provide(f.snapshots)),
+		modulestest.StandIn("backups", capabilities.Snapshots.Provide(f.snapshots), capabilities.Restores.Provide(f.restores)),
 		modulestest.StandIn("databases", capabilities.Databases.Provide(f.passwords)),
 	}
 }

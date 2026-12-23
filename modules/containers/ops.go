@@ -903,6 +903,9 @@ type EnsureContainerInput struct {
 	Name    string               `json:"name" doc:"The container's name"`
 	Spec    system.ContainerSpec `json:"spec" doc:"The container's settings"`
 	Running bool                 `json:"running,omitempty" doc:"Whether it runs"`
+	// Waits leaves a container that is to run to be started later, by what
+	// it waits for, such as a restore of its data.
+	Waits bool `json:"waits,omitempty" doc:"Whether a container that is to run isn't started now: one that runs goes on, and any other is only made, for what it waits for to start"`
 	// Pull fetches the image again even when the engine has it, as an
 	// update does.
 	Pull bool                 `json:"pull,omitempty" doc:"Whether the image is pulled again even when the engine has it"`
@@ -1117,18 +1120,21 @@ func registryOf(image string) string {
 }
 
 // containerStep titles the step that makes a container what it should be.
-func containerStep(name string, running bool) string {
-	if running {
+func containerStep(name string, running, waits bool) string {
+	switch {
+	case running && waits:
+		return "Make " + name + ", which starts once its data is back"
+	case running:
 		return "Run " + name
 	}
 	return "Make " + name + " without starting it"
 }
 
 // containerToMake is what becomes of a container whose engine can't be
-// asked yet: it runs, or is only made when its app is stopped.
+// asked yet: it runs, or is only made when its app is stopped or waits.
 func containerToMake(in EnsureContainerInput) system.Effect {
 	action := "create"
-	if in.Running {
+	if in.Running && !in.Waits {
 		action = "start"
 	}
 	return system.Effect{Type: system.EffectProcess, Action: action, Target: "container " + in.Spec.Name}
@@ -1142,7 +1148,7 @@ var EnsureContainer = agent.Register(agent.Def[EnsureContainerInput, ContainerRe
 	Name:    "containers.EnsureContainer",
 	Summary: "Make a container be as its settings say",
 	Description: "Pulls the container's image when the engine doesn't have it or an update asks, creates the container, and creates it again when its settings or its image changed, " +
-		"then starts or stops it. A container created with the same settings from the same image is left as it is.",
+		"then starts or stops it. A container created with the same settings from the same image is left as it is, and one that waits for something isn't started.",
 	Sensitive: true,
 	Effects: func(in EnsureContainerInput) []system.Effect {
 		return []system.Effect{
@@ -1315,7 +1321,7 @@ var EnsureContainer = agent.Register(agent.Def[EnsureContainerInput, ContainerRe
 					return ContainerResult{}, engineErr(e, err)
 				}
 			}
-		case in.Running && !running:
+		case in.Running && !running && !in.Waits:
 			effects = append(effects, system.Effect{Type: system.EffectProcess, Action: "start", Target: "container " + spec.Name})
 			if !env.Check {
 				if err := c.StartContainer(ctx, e, spec.Name); err != nil {
@@ -1346,7 +1352,7 @@ var EnsureContainer = agent.Register(agent.Def[EnsureContainerInput, ContainerRe
 		if same {
 			before = current.RestartCount
 		}
-		info, err := waitFor(ctx, c, e, spec.Name, in.Running && len(effects) > 0, in.WaitSeconds, before)
+		info, err := waitFor(ctx, c, e, spec.Name, in.Running && !in.Waits && len(effects) > 0, in.WaitSeconds, before)
 		if err != nil {
 			return out, err
 		}
@@ -1539,8 +1545,9 @@ func (in ControlInput) Validate() error {
 }
 
 // ControlContainer starts, stops, restarts, pauses or unpauses a container.
-// Starting a running container, stopping a stopped one, and pausing or
-// unpausing one already so, change nothing; restarting always does.
+// Starting a running container, stopping one that is stopped or isn't there,
+// and pausing or unpausing one already so, change nothing; restarting always
+// does.
 var ControlContainer = agent.Register(agent.Def[ControlInput, agent.Result]{
 	Name:        "containers.ControlContainer",
 	Summary:     "Start, stop, restart, pause or unpause a container",
@@ -1549,13 +1556,18 @@ var ControlContainer = agent.Register(agent.Def[ControlInput, agent.Result]{
 		return []system.Effect{{Type: system.EffectProcess, Action: in.Verb, Target: "container " + in.Name}}
 	},
 	Run: func(ctx context.Context, env *agent.Env, in ControlInput) (agent.Result, error) {
-		e, err := resolve(ctx, env, in.Engine)
-		if err != nil {
-			return agent.Result{}, err
-		}
 		c := env.System.Containers
-		info, err := c.InspectContainer(ctx, e, in.Name)
+		var info system.ContainerInfo
+		e, err := resolve(ctx, env, in.Engine)
+		if err == nil {
+			info, err = c.InspectContainer(ctx, e, in.Name)
+		}
 		if err != nil {
+			if in.Verb == "stop" {
+				if stopped, err := surelyStopped(ctx, env, in.Engine, err); err != nil || stopped {
+					return agent.Unchanged(), err
+				}
+			}
 			if env.Check && errors.Is(err, system.ErrEngineStopped) {
 				return agent.Changed(system.Effect{Type: system.EffectProcess, Action: in.Verb, Target: "container " + in.Name}), nil
 			}
@@ -1599,6 +1611,24 @@ var ControlContainer = agent.Register(agent.Def[ControlInput, agent.Result]{
 		return agent.Changed(effect), nil
 	},
 })
+
+// surelyStopped reports whether a container that an engine couldn't be asked
+// about, for the error given, can't be running: there is none, the engine
+// isn't installed, or it is an account's, which its containers stop with.
+// Those of an engine of the server that should run may go on without it.
+func surelyStopped(ctx context.Context, env *agent.Env, e system.EngineRef, err error) (bool, error) {
+	switch {
+	case errors.Is(err, system.ErrNotFound):
+		return true, nil
+	case !errors.Is(err, system.ErrEngineStopped):
+		return false, nil
+	case e.Rootless():
+		return true, nil
+	}
+	_, service := engineUnits(e.Runtime)
+	st, err := env.System.Units.Status(ctx, service)
+	return err == nil && st.LoadState == "not-found", err
+}
 
 // NetworkInput is a network as it should be.
 type NetworkInput struct {

@@ -43,6 +43,12 @@ func (m *Module) Backups() []modules.Backup {
 			Resume: func(ctx context.Context, r *store.Resource) ([]agent.Step, error) {
 				return []agent.Step{agent.StartUnit.Titled("Start Headscale again", agent.UnitInput{Name: headscaleUnit})}, nil
 			},
+			Stop: func(ctx context.Context, r *store.Resource) ([]agent.Step, error) {
+				return []agent.Step{agent.StopUnit.Titled("Stop Headscale while its database is put back", agent.UnitInput{Name: headscaleUnit})}, nil
+			},
+			Start: func(ctx context.Context, r *store.Resource) ([]agent.Step, error) {
+				return []agent.Step{agent.StartUnit.Titled("Start Headscale again", agent.UnitInput{Name: headscaleUnit})}, nil
+			},
 		},
 	}
 }

@@ -396,17 +396,21 @@ func TestAPoolIsWithoutTheServersOwnData(t *testing.T) {
 }
 
 // changing is a server's agent that does something else once it is done with
-// an operation, or doesn't know some.
+// an operation, or before some, or doesn't know some.
 type changing struct {
 	agent.Client
 	unknown []string
 	op      string
 	after   func()
+	before  map[string]func(context.Context)
 }
 
 func (c *changing) Call(ctx context.Context, op string, input json.RawMessage, opts agent.CallOptions) (json.RawMessage, error) {
 	if slices.Contains(c.unknown, op) {
 		return nil, agent.ErrUnknownOperation.New("op", op)
+	}
+	if first := c.before[op]; first != nil && !opts.Check {
+		first(ctx)
 	}
 	out, err := c.Client.Call(ctx, op, input, opts)
 	if op == c.op && c.after != nil {

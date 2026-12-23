@@ -71,12 +71,13 @@ type testEnv struct {
 	firewall *capabilitiestest.Firewall
 	dns      *capabilitiestest.DNS
 	edge     *capabilitiestest.Edge
+	restores *capabilitiestest.Restores
 	api      humatest.TestAPI
 }
 
 func newEnv(t *testing.T) *testEnv {
 	t.Helper()
-	te := &testEnv{m: New(), firewall: capabilitiestest.NewFirewall(), dns: capabilitiestest.NewDNS("example.com"), edge: capabilitiestest.NewEdge()}
+	te := &testEnv{m: New(), firewall: capabilitiestest.NewFirewall(), dns: capabilitiestest.NewDNS("example.com"), edge: capabilitiestest.NewEdge(), restores: capabilitiestest.NewRestores()}
 	te.Env = modulestest.New(t, modulestest.Options{
 		// The panel's users, whom the apps behind sign-in are given to.
 		Kinds: []store.Kind{identity.UserKind},
@@ -97,6 +98,7 @@ func (te *testEnv) deps() []modules.Module {
 	return []modules.Module{
 		modulestest.StandIn("network", capabilities.Firewall.Provide(te.firewall)),
 		modulestest.StandIn("dns", capabilities.DNS.Provide(te.dns)),
+		modulestest.StandIn("backups", capabilities.Restores.Provide(te.restores)),
 		te.m,
 	}
 }

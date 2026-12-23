@@ -1,0 +1,286 @@
+package backups
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/jobs"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// A program such as an app's keeps the files of its data open. It would go
+// on with those after a restore put others in their place, and write what it
+// holds of them over what came back. So a restore stops what has files open
+// where it puts its own, once it has everything it needs, and starts it again
+// when all is in place, whatever comes of the restore. Until the restore has
+// ended, nothing else starts it either, nor what the restore was asked to put
+// the data of back, such as an app made anew for it: they wait for their
+// data, which restores tells the modules that run them.
+
+// stopTimeout is how long each thing a restore stops may take to stop, and to
+// start again.
+const stopTimeout = 5 * time.Minute
+
+// restores is the backups.restores capability.
+type restores struct{ m *Module }
+
+// Awaiting implements capabilities.DataRestores.
+func (r restores) Awaiting(ctx context.Context, rd store.Reader) (map[store.ID]bool, error) {
+	list, err := listAll(ctx, rd, Restore.Name(), nil)
+	if err != nil {
+		return nil, err
+	}
+	out := map[store.ID]bool{}
+	for _, res := range list {
+		obj, err := Restore.Decode(res)
+		if err != nil {
+			return nil, err
+		}
+		if ended(obj.Status.State) {
+			continue
+		}
+		f, ok, err := factsOf[restoreFacts](ctx, r.m.records(), obj.ID)
+		if err != nil {
+			return nil, err
+		}
+		// One that was deleted while it ran is stopped before its facts go.
+		if ok && ended(f.State) || !ok && obj.Deleted() {
+			continue
+		}
+		for _, id := range awaitedBy(obj, f) {
+			out[id] = true
+		}
+	}
+	return out, nil
+}
+
+// ended reports whether a restore in a state is over.
+func ended(state string) bool { return state == StateDone || state == StateFailed }
+
+// awaitedBy are the resources that wait for a restore: those it puts the
+// data of back, and those it stopped.
+func awaitedBy(obj *store.Object[RestoreSpec, RestoreStatus], f restoreFacts) []store.ID {
+	out := slices.Clone(f.Stopped)
+	for _, rr := range obj.Spec.Resources {
+		if rr.Into != "" {
+			out = append(out, rr.Into)
+		} else {
+			out = append(out, rr.ID)
+		}
+	}
+	return dedupeIDs(out)
+}
+
+// letGo has what waited for a restore that ended reconciled, which starts
+// what still doesn't run, and says in its status how it is.
+func (m *Module) letGo(ctx context.Context, id store.ID) {
+	svc := m.services()
+	if svc == nil {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	obj, err := Restore.Get(ctx, svc.Store, id)
+	if err != nil {
+		return
+	}
+	f, _, _ := factsOf[restoreFacts](ctx, m.records(), id)
+	m.refreshAll(awaitedBy(obj, f))
+}
+
+// refreshAll has what waited for a restore reconciled.
+func (m *Module) refreshAll(ids []store.ID) {
+	for _, id := range ids {
+		m.refresh(id, "the restore it waited for ended")
+	}
+}
+
+// holder is a resource whose program may have files open where a restore
+// puts its own.
+type holder struct {
+	Resource *store.Resource
+	Backup   capabilities.Backup
+	// stopped is whether it was asked to stop, rather than being stopped
+	// already.
+	stopped bool
+}
+
+// holders are the resources on a server whose programs may have files open
+// that a restore puts back or replaces. One whose folders can't be told holds
+// no restore of others up.
+func (m *Module) holders(ctx context.Context, svc *modules.Services, server store.ID, places []placement, replace bool, r jobs.Reporter) ([]holder, error) {
+	data, err := capabilities.Data.Get(svc.Capabilities)
+	if err != nil {
+		return nil, err
+	}
+	var into []string
+	for _, pl := range places {
+		into = append(into, pl.To)
+	}
+	var out []holder
+	for _, kind := range data.Kinds() {
+		b, ok := data.Backup(kind)
+		if !ok || b.Stop == nil || moduleOff(svc, kind) {
+			continue
+		}
+		list, err := listAll(ctx, svc.Store, kind, nil)
+		if err != nil {
+			return nil, err
+		}
+		for _, res := range list {
+			if res.Deleted() || res.Server != server {
+				continue
+			}
+			dirs, err := opens(ctx, b, res, replace)
+			if err != nil {
+				r.Log(slog.LevelWarn, "Can't tell which files it has open, so it isn't stopped", "what", resourceWhat(svc, res), "error", i18n.From(err).Message)
+				continue
+			}
+			if slices.ContainsFunc(dirs, func(dir string) bool {
+				return underAny(dir, into) || slices.ContainsFunc(into, func(p string) bool { return underAny(p, []string{dir}) })
+			}) {
+				out = append(out, holder{Resource: res, Backup: b})
+			}
+		}
+	}
+	return out, nil
+}
+
+// opens are the directories a resource's program may have files open in that
+// a restore puts back, or replaces.
+func opens(ctx context.Context, b capabilities.Backup, res *store.Resource, replace bool) ([]string, error) {
+	var dirs []string
+	if b.Paths != nil {
+		own, err := b.Paths(ctx, res)
+		if err != nil {
+			return nil, err
+		}
+		dirs = append(dirs, own...)
+	}
+	// What is only missing comes back beside what a program has open
+	// elsewhere, and is nothing it holds.
+	if replace && b.Uses != nil {
+		uses, err := b.Uses(ctx, res)
+		if err != nil {
+			return nil, err
+		}
+		dirs = append(dirs, uses...)
+	}
+	return dirs, nil
+}
+
+// moduleOff reports whether the module that keeps a kind is off, so nothing
+// of its kind runs.
+func moduleOff(svc *modules.Services, kind string) bool {
+	if svc.Modules == nil {
+		return false
+	}
+	id, ok := svc.Modules.ModuleOf(kind)
+	return ok && svc.Modules.State(id) == modules.StateOff
+}
+
+// stopHolders stops what may have files open that a restore puts back or
+// replaces on a server, for startHolders to start again. What can't be
+// stopped fails the restore, before it touched anything.
+func (m *Module) stopHolders(ctx context.Context, svc *modules.Services, client agent.Client, server, restore store.ID, places []placement, replace bool, r jobs.Reporter) ([]holder, error) {
+	held, err := m.holders(ctx, svc, server, places, replace, r)
+	if err != nil || len(held) == 0 {
+		return nil, err
+	}
+	// It is kept what the restore stops before it does, so nothing starts it
+	// meanwhile, also once the panel was restarted under the restore. A
+	// reconcile that didn't know yet is waited for.
+	if err := updateFacts(ctx, m.records(), restore, func(f *restoreFacts) {
+		for _, h := range held {
+			f.Stopped = append(f.Stopped, h.Resource.ID)
+		}
+		f.Stopped = dedupeIDs(f.Stopped)
+	}); err != nil {
+		return nil, err
+	}
+	for i, h := range held {
+		what := resourceWhat(svc, h.Resource)
+		if held[i].stopped, err = m.stopHolder(ctx, svc, client, h, func() {
+			r.Log(slog.LevelInfo, "Stopping it while its files are put back", "what", what)
+		}); err != nil {
+			if ctx.Err() != nil {
+				return held, ctx.Err()
+			}
+			return held, ErrNotStopped.Wrap(err, "what", what, "reason", strings.TrimRight(i18n.From(err).Message, "."))
+		}
+	}
+	return held, nil
+}
+
+// stopHolder stops a resource's program, once no reconcile of it runs any
+// more, and reports whether it was asked to stop: one a person stopped isn't.
+func (m *Module) stopHolder(ctx context.Context, svc *modules.Services, client agent.Client, h holder, stopping func()) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, stopTimeout)
+	defer cancel()
+	if svc.Modules != nil {
+		if err := svc.Modules.Idle(ctx, h.Resource.ID); err != nil {
+			return false, err
+		}
+	}
+	steps, err := h.Backup.Stop(ctx, h.Resource)
+	if err != nil || len(steps) == 0 {
+		return false, err
+	}
+	stopping()
+	for _, step := range steps {
+		if _, err := agent.Execute(ctx, client, []agent.Step{step}, agent.CallOptions{Owner: h.Resource.ID}, nil); err != nil && !isGone(err) {
+			return true, err
+		}
+	}
+	return true, nil
+}
+
+// isGone reports whether what a step was about isn't there.
+func isGone(err error) bool { return errors.Is(err, system.ErrNotFound) || agent.ErrNotFound.Is(err) }
+
+// startHolders starts again what stopHolders stopped, the last first, unless
+// it was stopped by a person or removed meanwhile. What doesn't start is left
+// to its reconcile, which the restore's end asks for and which says why. When
+// the panel stops, the restore isn't over, and what it stopped waits.
+func (m *Module) startHolders(ctx context.Context, svc *modules.Services, client agent.Client, held []holder, r jobs.Reporter) {
+	if jobs.ErrInterrupted.Is(jobs.Stopped(ctx)) {
+		return
+	}
+	for _, h := range slices.Backward(held) {
+		if !h.stopped {
+			continue
+		}
+		if err := startHolder(context.WithoutCancel(ctx), svc, client, h); err != nil && !isGone(err) {
+			r.Log(slog.LevelWarn, "Couldn't start it again after its files were put back, which is tried again once the restore is over",
+				"what", resourceWhat(svc, h.Resource), "error", i18n.From(err).Message)
+		}
+	}
+}
+
+// startHolder starts a resource's program, going by its settings as they are
+// now.
+func startHolder(ctx context.Context, svc *modules.Services, client agent.Client, h holder) error {
+	ctx, cancel := context.WithTimeout(ctx, stopTimeout)
+	defer cancel()
+	res, err := svc.Store.Get(ctx, h.Resource.ID)
+	if store.ErrNotFound.Is(err) || err == nil && (res.Deleted() || h.Backup.Start == nil) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	steps, err := h.Backup.Start(ctx, res)
+	if err != nil {
+		return err
+	}
+	_, err = agent.Execute(ctx, client, agent.Always(steps), agent.CallOptions{Owner: h.Resource.ID}, nil)
+	return err
+}

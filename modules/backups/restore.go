@@ -86,6 +86,9 @@ func changePoint(ctx context.Context, svc *modules.Services, rd store.Reader, id
 type restoreReconciler struct{ m *Module }
 
 func (r *restoreReconciler) Plan(ctx context.Context, obj *store.Object[RestoreSpec, RestoreStatus], req reconcile.Request) (reconcile.Plan, error) {
+	if obj.Deleted() && !ended(obj.Status.State) {
+		return reconcile.Plan{Effects: []system.Effect{{Type: system.EffectProcess, Action: "stop", Target: "the restore from " + obj.Spec.Point, Detail: "what it put back until then stays"}}}, nil
+	}
 	if obj.Deleted() || obj.Status.State != "" && obj.Status.State != StatePending {
 		return reconcile.Plan{}, nil
 	}
@@ -116,11 +119,25 @@ func (r *restoreReconciler) Plan(ctx context.Context, obj *store.Object[RestoreS
 func (r *restoreReconciler) Apply(ctx context.Context, obj *store.Object[RestoreSpec, RestoreStatus], plan reconcile.Plan, ex reconcile.Executor) (RestoreStatus, error) {
 	st := obj.Status
 	if obj.Deleted() {
-		err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, r.m.clock())
-		if err == nil {
-			err = r.m.records().DeleteFacts(ctx, obj.ID)
+		if err := r.m.stopRestore(ctx, obj.ID); err != nil {
+			return st, err
 		}
-		return st, err
+		if err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, r.m.clock()); err != nil {
+			return st, err
+		}
+		rec := r.m.records()
+		f, _, err := factsOf[restoreFacts](ctx, rec, obj.ID)
+		if err != nil {
+			return st, err
+		}
+		if err := rec.DeleteFacts(ctx, obj.ID); err != nil {
+			return st, err
+		}
+		// What waited for one that never ran goes on without it.
+		if !ended(f.State) {
+			r.m.refreshAll(awaitedBy(obj, f))
+		}
+		return st, nil
 	}
 	svc := r.m.services()
 	if svc == nil || svc.Jobs == nil {
@@ -147,19 +164,23 @@ func (r *restoreReconciler) Apply(ctx context.Context, obj *store.Object[Restore
 		}); err != nil {
 			return st, err
 		}
-	case f.State == "" || f.State == StatePending:
+	case !ended(f.State):
 		if j, err := svc.Jobs.Get(ctx, f.Job); err != nil || j.State.Done() {
 			msg := "The restore's job ended before it started the restore."
+			if f.State == StateRunning {
+				msg = "The restore's job ended without saying how the restore went."
+			}
 			if err == nil && j.Error != nil {
 				msg = j.Error.Message
 			}
 			if err := updateFacts(ctx, rec, obj.ID, func(f *restoreFacts) {
-				if f.State == "" || f.State == StatePending {
+				if !ended(f.State) {
 					f.State, f.Error, f.Finished = StateFailed, msg, r.m.clock()
 				}
 			}); err != nil {
 				return st, err
 			}
+			r.m.letGo(ctx, obj.ID)
 		}
 	}
 	if f, _, err = factsOf[restoreFacts](ctx, rec, obj.ID); err != nil {
@@ -169,6 +190,29 @@ func (r *restoreReconciler) Apply(ctx context.Context, obj *store.Object[Restore
 	st.ObservedGeneration, st.Phase, st.Message, st.Code, st.Params = obj.Generation, store.PhaseReady, "", "", nil
 	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Started", ObservedGeneration: obj.Generation}, r.m.clock())
 	return st, nil
+}
+
+// stopRestore has a restore that is deleted stop, if it runs or waits to,
+// and waits until it has.
+func (m *Module) stopRestore(ctx context.Context, id store.ID) error {
+	svc := m.services()
+	if svc == nil || svc.Jobs == nil {
+		return nil
+	}
+	f, ok, err := factsOf[restoreFacts](ctx, m.records(), id)
+	if err != nil || !ok || f.Job == "" || ended(f.State) {
+		return err
+	}
+	if _, err := svc.Jobs.Get(ctx, f.Job); i18n.ErrNotFound.Is(err) {
+		return nil
+	}
+	if _, err := svc.Jobs.Cancel(ctx, f.Job); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	_, err = svc.Jobs.Wait(ctx, f.Job)
+	return err
 }
 
 // restoreArgs are what a restore job restores.
@@ -241,7 +285,12 @@ func (m *Module) runRestore(ctx context.Context, job *jobs.Job, raw json.RawMess
 		return nil, nil
 	}
 	m.refresh(obj.ID, "its restore started")
+	// Whatever comes of the restore, what waited for it goes on.
+	defer m.letGo(ctx, obj.ID)
 	res, err := m.restore(ctx, svc, obj, r)
+	if stopped := jobs.Stopped(ctx); err != nil && stopped != nil {
+		err = stopped
+	}
 	finished := m.clock()
 	lacking := res.lacking()
 	ev := RestoreEvent{Restore: obj.ID, Point: obj.Spec.Point, Files: res.Files, Bytes: res.Bytes, Lacking: lacking}
@@ -293,6 +342,7 @@ func (m *Module) restoreEnded(ctx context.Context, job *jobs.Job) {
 		}
 		f.State, f.Job, f.Error, f.Finished = StateFailed, job.ID, msg, m.clock()
 	})
+	m.letGo(ctx, args.Restore)
 }
 
 // restored is what a restore put back. Held counts what the restore point
@@ -595,6 +645,15 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 		}
 		_, _ = agent.RemovePath.Call(ctx, client, agent.RemovePathInput{Path: staging, Recursive: true}, agent.CallOptions{})
 	}()
+	// What has files open where the restore puts its own is stopped only
+	// once the restore has everything it needs, and starts again when all of
+	// it is in place.
+	var held []holder
+	defer func() { m.startHolders(ctx, svc, client, held, r) }()
+	stop := func() (err error) {
+		held, err = m.stopHolders(ctx, svc, client, server, obj.ID, w.places, obj.Spec.Replace, r)
+		return err
+	}
 	sources := map[string]string{}
 	var data []DataPlace
 	switch point.Source {
@@ -621,12 +680,18 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 		for _, l := range w.loads {
 			sources[l.Dumps] = staging + l.Dumps
 		}
+		if err := stop(); err != nil {
+			return out, err
+		}
 		if obj.Spec.Replace {
 			if err := keep(); err != nil {
 				return out, err
 			}
 		}
 	default:
+		if err := stop(); err != nil {
+			return out, err
+		}
 		if err := keep(); err != nil {
 			return out, err
 		}

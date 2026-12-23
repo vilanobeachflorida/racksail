@@ -14,7 +14,7 @@ func TestPreviewOfAStoppedApp(t *testing.T) {
 	for _, running := range []bool{true, false} {
 		in := EnsureContainerInput{Engine: docker, Name: "plex", Running: running,
 			Spec: system.ContainerSpec{Name: "plex", Image: "plex:latest", Network: "host"}}
-		effects, err := agent.PlannedEffects([]agent.Step{EnsureContainer.Titled(containerStep("plex", running), in)})
+		effects, err := agent.PlannedEffects([]agent.Step{EnsureContainer.Titled(containerStep("plex", running, false), in)})
 		if err != nil {
 			t.Fatal(err)
 		}

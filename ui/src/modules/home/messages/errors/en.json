@@ -1,4 +1,5 @@
 {
+  "error.home.awaits_data": "The users and devices of the mesh network are being put back. Headscale starts once that is done.",
   "error.home.carrier_nat": "The internet connection is behind the carrier's own NAT, at {address}, so nothing outside can reach this server at its address. Ask your provider for a public address, or use the mesh network or the VPN through another server.",
   "error.home.client_taken": "Another app has the client ID {value} already.",
   "error.home.ddns_taken": "{value} is kept current already.",

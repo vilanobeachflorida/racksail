@@ -23,9 +23,11 @@ import (
 // one that went missing since before it touches the container that runs.
 
 // hostMount is a path of the server an app or a stack mounts as it is,
-// with the field of its settings that names it.
+// with the field of its settings that names it, and whether it may write
+// there.
 type hostMount struct {
 	path, field string
+	written     bool
 }
 
 // checkHostPaths refuses a change that has an app or a stack mount a path
@@ -91,7 +93,7 @@ func hostMounts(kind string, raw json.RawMessage) ([]hostMount, error) {
 		var out []hostMount
 		for i, v := range s.Volumes {
 			if v.Type == VolumeHost && hostPath(v.Source) {
-				out = append(out, hostMount{path: v.Source, field: fmt.Sprintf("spec.volumes[%d].source", i)})
+				out = append(out, hostMount{path: v.Source, field: fmt.Sprintf("spec.volumes[%d].source", i), written: !v.ReadOnly})
 			}
 		}
 		return out, nil
@@ -127,18 +129,20 @@ func stackHostMounts(s StackSpec) ([]hostMount, error) {
 		return nil, err
 	}
 	var out []hostMount
-	seen := map[string]bool{}
 	for i, svc := range p.Services {
 		for j, mnt := range svc.Mounts {
 			src := mnt.Source
-			if mnt.Type != MountBind || !hostPath(src) || src == s.DataDir || under(src, s.DataDir) || seen[src] {
+			if mnt.Type != MountBind || !hostPath(src) || src == s.DataDir || under(src, s.DataDir) {
 				continue
 			}
 			if i >= len(q.Services) || j >= len(q.Services[i].Mounts) || q.Services[i].Mounts[j].Source != src {
 				continue
 			}
-			seen[src] = true
-			out = append(out, hostMount{path: src, field: "spec.compose"})
+			if k := slices.IndexFunc(out, func(h hostMount) bool { return h.path == src }); k >= 0 {
+				out[k].written = out[k].written || !mnt.ReadOnly
+				continue
+			}
+			out = append(out, hostMount{path: src, field: "spec.compose", written: !mnt.ReadOnly})
 		}
 	}
 	return out, nil

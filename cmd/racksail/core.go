@@ -191,7 +191,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 		Config: cfg, Store: st, Kinds: kinds, Jobs: queue, Events: timeline, Audit: timeline,
 		Agent: agentClient, Edge: router, Secrets: vault, Log: log,
 	}
-	manager := modules.NewManager(reg, modules.ManagerOptions{Facts: facts, Services: svc, Enqueue: runner.Enqueue, Unplace: runner.Unplace, Log: log})
+	manager := modules.NewManager(reg, modules.ManagerOptions{Facts: facts, Services: svc, Enqueue: runner.Enqueue, Idle: runner.Idle, Unplace: runner.Unplace, Log: log})
 	svc.Modules = manager
 	// What modules provide each other is available while the module that
 	// provides it is on; they provide it once every service is built.

@@ -102,6 +102,8 @@ Where the data is on Btrfs, every restore first snapshots what it replaces, so i
 
 A restore brings everything back and checks it before it puts any of it in place. What goes to a shared folder or a storage pool is brought back on the disk it belongs on, so a folder larger than the system's disk comes back too. That disk needs room for it beside what is there until it is in place. A restore that doesn't fit is refused before it writes anything and says how much room there is: free some space, or restore less at a time. One to a storage pool that isn't mounted is refused too, rather than fill the system's disk.
 
+An app, a stack or the mesh network whose files a restore puts back runs on until everything has been brought back and checked. Then it stops, what is there is replaced, and it starts again, also when the restore fails or you cancel it. One you stopped yourself stays stopped. An app that was deleted and is made again starts once its data is there, rather than on empty folders. If something that has the files open can't be stopped, the restore fails before it touches anything.
+
 A backup of an account also offers **Restore the whole account**: everything of the account comes back as the backup has it, what was deleted since is made again from the settings the backup kept, what is still there gets the settings back that its module puts back, such as a zone's records, and every resource's data is put back, in one change you preview first.
 
 Every site, database, mailbox, app and VM has a **Backups** tab listing the moments it can be restored from, and the command bar offers **Restore … from a backup** on its page.

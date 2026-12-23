@@ -26,6 +26,7 @@ var (
 	ErrUPSPowersOther   = i18n.Define("home.ups_powers_other", http.StatusUnprocessableEntity, "{ups} powers other equipment, not this server, so the server doesn't shut down for it.")
 	ErrNoMesh           = i18n.Define("home.no_mesh", http.StatusConflict, "The mesh network isn't set up yet. Set it up first.")
 	ErrMeshNotReady     = i18n.Define("home.mesh_not_ready", http.StatusConflict, "Headscale isn't running yet. Wait for it to start, then try again.")
+	ErrAwaitsData       = i18n.Define("home.awaits_data", http.StatusConflict, "The users and devices of the mesh network are being put back. Headscale starts once that is done.")
 	ErrMeshUserNotReady = i18n.Define("home.mesh_user_not_ready", http.StatusConflict, "{user} isn't in Headscale yet. Wait for it to be added, then try again.")
 	ErrMeshUserDetails  = i18n.Define("home.mesh_user_details", http.StatusConflict, "Headscale had {user} already, with another display name or email address, which it can't change. Remove the user and add them again to use these; their devices leave the network until they join again.")
 	ErrNoNode           = i18n.Define("home.no_node", http.StatusNotFound, "The mesh network has no device {node}.")

@@ -9,6 +9,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -58,19 +59,37 @@ func (r *meshReconciler) Plan(ctx context.Context, obj *store.Object[MeshSpec, M
 		ConfigureHeadscale.Titled("Configure Headscale for "+cfg.Host, HeadscaleInput{Config: cfg}),
 		agent.EnsureUnit.Titled("Install Headscale's service", agent.EnsureUnitInput{Name: headscaleUnit, Content: unit}),
 		agent.EnableUnits.Step(agent.UnitsInput{Names: []string{headscaleUnit}}),
-		agent.StartUnit.Titled("Start Headscale", agent.UnitInput{Name: headscaleUnit}),
 	}
-	// A release comes with Racksail's, into a directory of its own that the
-	// service names: the Headscale that runs keeps running the one before
-	// until it starts again.
-	if v := obj.Status.Version; v != "" && v != headscaleRelease.Version {
-		steps = append(steps, agent.RestartUnit.Titled("Restart Headscale with "+headscaleRelease.Version, agent.UnitInput{Name: headscaleUnit}))
-	}
-	return reconcile.Plan{
-		Steps:   steps,
-		Checks:  []reconcile.HealthCheck{{Name: "Headscale", Type: reconcile.CheckUnit, Target: headscaleUnit}},
+	plan := reconcile.Plan{
 		Effects: append([]system.Effect{{Type: system.EffectProcess, Action: "run", Target: "Headscale", MemoryBytes: 60 << 20}}, patched...),
-	}, nil
+	}
+	// A restore that puts its users and devices back starts it once it did.
+	waits, err := r.awaitsData(ctx, req.Read, obj.ID)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	if !waits {
+		steps = append(steps, agent.StartUnit.Titled("Start Headscale", agent.UnitInput{Name: headscaleUnit}))
+		// A release comes with Racksail's, into a directory of its own that the
+		// service names: the Headscale that runs keeps running the one before
+		// until it starts again.
+		if v := obj.Status.Version; v != "" && v != headscaleRelease.Version {
+			steps = append(steps, agent.RestartUnit.Titled("Restart Headscale with "+headscaleRelease.Version, agent.UnitInput{Name: headscaleUnit}))
+		}
+		plan.Checks = []reconcile.HealthCheck{{Name: "Headscale", Type: reconcile.CheckUnit, Target: headscaleUnit}}
+	}
+	plan.Steps = steps
+	return plan, nil
+}
+
+// awaitsData reports whether the mesh network waits for a restore to put its
+// data back.
+func (r *meshReconciler) awaitsData(ctx context.Context, rd store.Reader, id store.ID) (bool, error) {
+	svc := r.m.services()
+	if svc == nil {
+		return false, nil
+	}
+	return capabilities.AwaitsData(ctx, svc.Capabilities, rd, id)
 }
 
 func (r *meshReconciler) Apply(ctx context.Context, obj *store.Object[MeshSpec, MeshStatus], plan reconcile.Plan, ex reconcile.Executor) (MeshStatus, error) {
@@ -79,7 +98,12 @@ func (r *meshReconciler) Apply(ctx context.Context, obj *store.Object[MeshSpec, 
 	if err != nil || obj.Deleted() {
 		return st, err
 	}
-	st.Version = headscaleRelease.Version
+	if len(plan.Checks) > 0 {
+		st.Version = headscaleRelease.Version
+	} else {
+		e := i18n.From(ErrAwaitsData.New())
+		st.Phase, st.Message, st.Code, st.Params = store.PhasePending, e.Message, e.Code, e.Params
+	}
 	st.URL = headscaleConfigOf(obj.Spec).ServerURL()
 	if prefixes := configuredPrefixes(plan); len(prefixes) > 0 {
 		st.Prefixes = prefixes
@@ -118,6 +142,13 @@ func configuredPrefixes(plan reconcile.Plan) []string {
 func (r *meshReconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
 	if req.Action != "restart" {
 		return reconcile.ActionPlan{}, fmt.Errorf("the mesh network has no action %q", req.Action)
+	}
+	waits, err := r.awaitsData(ctx, req.Read, req.Resource.ID)
+	if err != nil {
+		return reconcile.ActionPlan{}, err
+	}
+	if waits {
+		return reconcile.ActionPlan{}, ErrAwaitsData.New()
 	}
 	return reconcile.ActionPlan{Plan: reconcile.Plan{
 		Steps:  []agent.Step{agent.RestartUnit.Titled("Restart Headscale", agent.UnitInput{Name: headscaleUnit})},

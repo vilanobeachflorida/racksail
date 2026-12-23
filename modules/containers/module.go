@@ -11,6 +11,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
@@ -340,7 +341,13 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 			}
 			plan.Steps = append(plan.Steps, EnsureEngine.Titled("Start "+engineName(e), setup))
 		}
-		running, err := runningContainers(ctx, req.Read)
+		waiting := map[store.ID]bool{}
+		if svc := m.services(); svc != nil {
+			if waiting, err = capabilities.AllAwaiting(ctx, svc.Capabilities, req.Read); err != nil {
+				return reconcile.Plan{}, err
+			}
+		}
+		running, err := runningContainers(ctx, req.Read, waiting)
 		if err != nil {
 			return reconcile.Plan{}, err
 		}
@@ -355,15 +362,15 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 
 // runningContainers are the containers of the apps and stacks that run, by
 // engine, in the order they start: apps, then each stack's services after
-// those they depend on.
-func runningContainers(ctx context.Context, rd store.Reader) (map[string][]string, error) {
+// those they depend on. Those waiting for their data start once it is back.
+func runningContainers(ctx context.Context, rd store.Reader, waiting map[store.ID]bool) (map[string][]string, error) {
 	out := map[string][]string{}
 	apps, err := listAll(ctx, rd, AppKind, store.Query{})
 	if err != nil {
 		return nil, err
 	}
 	for _, a := range apps {
-		if a.Deleted() || a.Spec.Stopped {
+		if a.Deleted() || a.Spec.Stopped || waiting[a.ID] {
 			continue
 		}
 		e, err := engineOf(ctx, rd, a.Scope)
@@ -377,7 +384,7 @@ func runningContainers(ctx context.Context, rd store.Reader) (map[string][]strin
 		return nil, err
 	}
 	for _, s := range stacks {
-		if s.Deleted() || s.Spec.Stopped {
+		if s.Deleted() || s.Spec.Stopped || waiting[s.ID] {
 			continue
 		}
 		e, err := engineOf(ctx, rd, s.Scope)

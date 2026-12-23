@@ -641,6 +641,12 @@ func (m *Module) watch(ctx context.Context) error {
 		restarting, unhealthy string
 		loop                  *restartLoop
 	}
+	// What a restore stopped to put its data back didn't stop on its own.
+	// One may stop it, or be done with it, while the engines are asked.
+	waiting, err := capabilities.AllAwaiting(ctx, svc.caps, svc.store)
+	if err != nil {
+		return err
+	}
 	owners := map[string]owned{}
 	apps, err := listAll(ctx, svc.store, AppKind, store.Query{IncludeDeleted: true})
 	if err != nil {
@@ -648,7 +654,7 @@ func (m *Module) watch(ctx context.Context) error {
 	}
 	for _, a := range apps {
 		restarting, loop := restartingOf(a.Status.Status)
-		owners[string(a.ID)] = owned{kind: AppKind.Name(), scope: a.Scope, name: a.Spec.Name, stopped: a.Spec.Stopped || a.Deleted(), restarting: restarting, unhealthy: unhealthyOf(a.Status.Status), loop: loop}
+		owners[string(a.ID)] = owned{kind: AppKind.Name(), scope: a.Scope, name: a.Spec.Name, stopped: a.Spec.Stopped || a.Deleted() || waiting[a.ID], restarting: restarting, unhealthy: unhealthyOf(a.Status.Status), loop: loop}
 	}
 	stacks, err := listAll(ctx, svc.store, StackKind, store.Query{IncludeDeleted: true})
 	if err != nil {
@@ -656,7 +662,7 @@ func (m *Module) watch(ctx context.Context) error {
 	}
 	for _, s := range stacks {
 		restarting, loop := restartingOf(s.Status.Status)
-		owners[string(s.ID)] = owned{kind: StackKind.Name(), scope: s.Scope, name: s.Spec.Name, stopped: s.Spec.Stopped || s.Deleted(), restarting: restarting, unhealthy: unhealthyOf(s.Status.Status), loop: loop}
+		owners[string(s.ID)] = owned{kind: StackKind.Name(), scope: s.Scope, name: s.Spec.Name, stopped: s.Spec.Stopped || s.Deleted() || waiting[s.ID], restarting: restarting, unhealthy: unhealthyOf(s.Status.Status), loop: loop}
 	}
 	m.health.mu.Lock()
 	defer m.health.mu.Unlock()
@@ -690,6 +696,11 @@ func (m *Module) watch(ctx context.Context) error {
 			key := loopKey(e, c.Name)
 			current[key] = true
 			before, had := m.health.seen[key]
+			if !o.stopped && had && before.state == "running" && c.State != "running" {
+				if o.stopped, err = capabilities.AwaitsData(ctx, svc.caps, svc.store, store.ID(ownerID)); err != nil {
+					return err
+				}
+			}
 			w := watched{state: c.State, health: c.Health, finished: c.FinishedAt, restarts: before.restarts, loop: before.loop, told: before.told}
 			switch {
 			case o.stopped || m.health.takeRemade(key):

@@ -218,6 +218,18 @@ func (r *Runner) Resync(ctx context.Context, id store.ID) error {
 	return r.reconcile(ctx, id, nil, false, true)
 }
 
+// Idle waits until no reconcile of a resource runs. One that starts after
+// it returns goes by what the store says then, so whoever wrote something
+// there that keeps the resource from starting can stop it now.
+func (r *Runner) Idle(ctx context.Context, id store.ID) error {
+	unlock, err := r.locks.lock(ctx, id)
+	if err != nil {
+		return stopped(ctx)
+	}
+	unlock()
+	return nil
+}
+
 // reconcile does the work of Reconcile. background says the queue started
 // it, rather than a change set's apply job, which reports failures itself;
 // findDrift says it was queued only to put back what drifted, so what it

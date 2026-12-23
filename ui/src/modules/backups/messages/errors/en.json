@@ -23,6 +23,7 @@
   "error.backups.no_standby": "{server} isn't a server of the cluster. Choose one of the servers that joined it.",
   "error.backups.not_in_point": "The restore point {point} doesn't hold {what}.",
   "error.backups.not_set_up": "The destination has no repository yet, which is made once it can be reached. {reason}",
+  "error.backups.not_stopped": "{what} couldn't be stopped, so nothing was put in the place of its files: {reason}.",
   "error.backups.nothing_to_back_up": "The {what} takes nothing. Choose the server, accounts, resources or paths.",
   "error.backups.older_server": "{server} runs an older Racksail than the panel and has no restic yet, so nothing is backed up or restored there until it is upgraded.",
   "error.backups.point_not_found": "There's no restore point {point}.",

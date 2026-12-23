@@ -320,6 +320,42 @@ func TestReconcilesOfOneResourceDontOverlap(t *testing.T) {
 	}
 }
 
+// Whoever wants a resource left alone waits for the reconcile of it that
+// runs, and for no other's.
+func TestIdleWaitsForTheRunningReconcile(t *testing.T) {
+	ctx := context.Background()
+	r, s, _, entered, release := holdSetup(t)
+	id, other := createNote(t, s, "busy"), createNote(t, s, "quiet")
+	reconciled := make(chan error, 1)
+	go func() { reconciled <- r.Reconcile(ctx, id, nil) }()
+	<-entered
+	if err := r.Idle(ctx, other); err != nil {
+		t.Errorf("waiting for a resource nothing reconciles: %v", err)
+	}
+	brief, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+	defer cancel()
+	if err := r.Idle(brief, id); err == nil {
+		t.Error("the resource is idle while it is reconciled")
+	}
+	idle := make(chan error, 1)
+	go func() { idle <- r.Idle(ctx, id) }()
+	close(release)
+	if err := <-idle; err != nil {
+		t.Error(err)
+	}
+	select {
+	case err := <-reconciled:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the reconcile doesn't end")
+	}
+	if len(r.locks.locks) != 0 {
+		t.Errorf("locks are released: %v", r.locks.locks)
+	}
+}
+
 // run starts the runner's queue for the rest of the test.
 func run(t *testing.T, r *Runner, interval time.Duration) {
 	t.Helper()

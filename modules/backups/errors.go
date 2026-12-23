@@ -36,6 +36,7 @@ var (
 	ErrDiskGone      = i18n.Define("backups.disk_gone", http.StatusConflict, "The backups of {destination} aren't at {location} any more, and no disk is mounted there. Connect and mount the disk they are on, or another one for new backups.")
 	ErrPoolAway      = i18n.Define("backups.pool_away", http.StatusConflict, "The storage pool {pool} isn't mounted, so what is on it can't be reached.")
 	ErrDiskAway      = i18n.Define("backups.disk_away", http.StatusConflict, "The disk {disk} of the storage pool {pool} isn't mounted, so what is on it can't be reached.")
+	ErrNotStopped    = i18n.Define("backups.not_stopped", http.StatusConflict, "{what} couldn't be stopped, so nothing was put in the place of its files: {reason}.")
 	ErrFolderGone    = i18n.Define("backups.folder_gone", http.StatusNotFound, "There's nothing at {path} any more.")
 	ErrHostKey       = i18n.Define("backups.host_key", http.StatusUnprocessableEntity, "{host} answered with no key, or one that isn't valid: {reason}.")
 	ErrRunning       = i18n.Define("backups.running", http.StatusConflict, "The {what} is running already. Wait for it to end.")

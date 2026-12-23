@@ -573,13 +573,17 @@ func (r *appReconciler) Plan(ctx context.Context, obj *store.Object[AppSpec, App
 			plan.Steps = append(plan.Steps, MakeShareFolder.Titled("Make "+v.Folder+" in the share", ShareFolderInput{Share: shares[v.Share], Folder: v.Folder}))
 		}
 	}
+	waits, err := r.m.awaitsData(ctx, rd, obj.ID)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
 	pull := obj.Spec.Refresh != obj.Status.Image.Refresh
 	answersDNS := takesDNSPort(spec.Ports)
 	if answersDNS {
 		plan.Steps = append(plan.Steps, takeDNSPort(obj.Spec.Name))
 	}
-	plan.Steps = append(plan.Steps, EnsureContainer.Titled(containerStep(obj.Spec.Name, !obj.Spec.Stopped), EnsureContainerInput{
-		Engine: eng, Name: spec.Name, Spec: spec, Running: !obj.Spec.Stopped, Pull: pull,
+	plan.Steps = append(plan.Steps, EnsureContainer.Titled(containerStep(obj.Spec.Name, !obj.Spec.Stopped, waits), EnsureContainerInput{
+		Engine: eng, Name: spec.Name, Spec: spec, Running: !obj.Spec.Stopped, Waits: waits && !obj.Spec.Stopped, Pull: pull,
 		Auth: auth, WaitSeconds: appWait(obj.Spec.HealthCheck),
 	}))
 	if !answersDNS {
@@ -634,7 +638,38 @@ func (r *appReconciler) Apply(ctx context.Context, obj *store.Object[AppSpec, Ap
 	loops := map[string]*restartLoop{in.Spec.Name: r.m.health.restartLoopOf(in.Engine, in.Spec.Name, obj.Status.Status)}
 	degradeRestarting(&st.Status, !obj.Spec.Stopped, loops, in.Spec.Name)
 	degradeUnhealthy(&st.Status, !obj.Spec.Stopped, st.Container)
+	if in.Waits {
+		sayWaits(&st.Status, obj.Spec.Name, st.Container)
+	}
 	return st, nil
+}
+
+// awaitsData reports whether an app or a stack waits for a restore to put
+// its data back, which starts it once it did.
+func (m *Module) awaitsData(ctx context.Context, rd store.Reader, id store.ID) (bool, error) {
+	svc := m.services()
+	if svc == nil {
+		return false, nil
+	}
+	return capabilities.AwaitsData(ctx, svc.Capabilities, rd, id)
+}
+
+// mayStart refuses to start an app or a stack that waits for its data.
+func (m *Module) mayStart(ctx context.Context, rd store.Reader, id store.ID, name string) error {
+	if waits, err := m.awaitsData(ctx, rd, id); err != nil || !waits {
+		return err
+	}
+	return ErrAwaitsData.New("name", name)
+}
+
+// sayWaits says, of a status whose settings were applied, that one of the
+// containers waits for its data to be put back.
+func sayWaits(status *store.Status, name string, containers ...*ContainerState) {
+	if status.Phase != store.PhaseReady || !slices.ContainsFunc(containers, func(c *ContainerState) bool { return c != nil && c.State != "running" }) {
+		return
+	}
+	e := i18n.From(ErrAwaitsData.New("name", name))
+	status.Phase, status.Message, status.Code, status.Params = store.PhasePending, e.Message, e.Code, e.Params
 }
 
 // PlanAction implements reconcile.ActionPlanner.
@@ -655,6 +690,9 @@ func (r *appReconciler) PlanAction(ctx context.Context, req reconcile.ActionRequ
 		}
 		if spec.Stopped {
 			return reconcile.ActionPlan{}, ErrNotRunning.New("name", spec.Name)
+		}
+		if err := r.m.mayStart(ctx, req.Read, obj.ID, spec.Name); err != nil {
+			return reconcile.ActionPlan{}, err
 		}
 		return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: []agent.Step{
 			ControlContainer.Titled("Restart "+spec.Name, ControlInput{Engine: eng, Name: spec.Name, Verb: "restart"}),
@@ -980,18 +1018,23 @@ func (r *stackReconciler) Plan(ctx context.Context, obj *store.Object[StackSpec,
 	if answersDNS {
 		plan.Steps = append(plan.Steps, takeDNSPort(obj.Spec.Name))
 	}
+	waits, err := r.m.awaitsData(ctx, rd, obj.ID)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
 	wanted := map[string]bool{}
 	for _, c := range containers {
 		if err := rootAllows(req.Facts, eng, c); err != nil {
 			return reconcile.Plan{}, err
 		}
 		in := EnsureContainerInput{
-			Auth: authFor(c.Image, auth), Engine: eng, Name: c.Name, Spec: c, Running: !obj.Spec.Stopped, Pull: obj.Spec.Refresh != obj.Status.Refresh, WaitSeconds: waitSeconds,
+			Auth: authFor(c.Image, auth), Engine: eng, Name: c.Name, Spec: c, Running: !obj.Spec.Stopped, Waits: waits && !obj.Spec.Stopped,
+			Pull: obj.Spec.Refresh != obj.Status.Refresh, WaitSeconds: waitSeconds,
 		}
 		if f := envFiles[c.Name]; len(f) > 0 {
 			in.EnvFiles, in.EnvRoot = f, obj.Spec.DataDir
 		}
-		plan.Steps = append(plan.Steps, EnsureContainer.Titled(containerStep(c.Name, in.Running), in))
+		plan.Steps = append(plan.Steps, EnsureContainer.Titled(containerStep(c.Name, in.Running, in.Waits), in))
 		wanted[c.Name] = true
 	}
 	// Services and networks the compose file no longer has go.
@@ -1149,13 +1192,14 @@ func (r *stackReconciler) Apply(ctx context.Context, obj *store.Object[StackSpec
 	}
 	var services []ServiceState
 	outs := outputsOf[ContainerResult](results, EnsureContainer.Name())
+	waits := false
 	var engine system.EngineRef
 	i := 0
 	for _, s := range plan.Steps {
 		switch s.Op {
 		case EnsureContainer.Name():
 			in, _ := inputOf[EnsureContainerInput](s)
-			engine = in.Engine
+			engine, waits = in.Engine, waits || in.Waits
 			svc := in.Spec.Labels[system.LabelService]
 			prev := ServiceState{Name: svc}
 			for _, old := range obj.Status.Services {
@@ -1223,6 +1267,9 @@ func (r *stackReconciler) Apply(ctx context.Context, obj *store.Object[StackSpec
 	}
 	degradeRestarting(&st.Status, !obj.Spec.Stopped, loops, names...)
 	degradeUnhealthy(&st.Status, !obj.Spec.Stopped, containers...)
+	if waits {
+		sayWaits(&st.Status, obj.Spec.Name, containers...)
+	}
 	return st, nil
 }
 
@@ -1277,6 +1324,9 @@ func (r *stackReconciler) PlanAction(ctx context.Context, req reconcile.ActionRe
 		}
 		if spec.Stopped {
 			return reconcile.ActionPlan{}, ErrNotRunning.New("name", spec.Name)
+		}
+		if err := r.m.mayStart(ctx, req.Read, obj.ID, spec.Name); err != nil {
+			return reconcile.ActionPlan{}, err
 		}
 		var steps []agent.Step
 		for _, svc := range obj.Status.Services {

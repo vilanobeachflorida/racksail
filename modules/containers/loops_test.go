@@ -37,14 +37,16 @@ func (c *watchClock) add(d time.Duration) {
 // watch looks when the test says, a minute later each time.
 type loopEnv struct {
 	*modulestest.Env
+	fakes *fakes
 	m     *Module
 	clock *watchClock
 }
 
 func newLoopEnv(t *testing.T) *loopEnv {
 	t.Helper()
-	e := newEnv(t, newFakes())
-	l := &loopEnv{Env: e, m: moduleOf(t, e), clock: &watchClock{t: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)}}
+	f := newFakes()
+	e := newEnv(t, f)
+	l := &loopEnv{Env: e, fakes: f, m: moduleOf(t, e), clock: &watchClock{t: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)}}
 	// The module's own watch may be looking as it starts.
 	l.m.health.mu.Lock()
 	l.m.health.now = l.clock.now

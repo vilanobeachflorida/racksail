@@ -80,6 +80,10 @@ var (
 	ErrRiskCapability   = i18n.Define("containers.risk_capability", http.StatusUnprocessableEntity, "{name} gets {capability}, which gives power over the server as running privileged does. Accept the risk by adding privileged to acceptRisks to go ahead.")
 )
 
+// ErrAwaitsData is what the status of an app or a stack says while a
+// restore puts its data back, and why it can't be started until then.
+var ErrAwaitsData = i18n.Define("containers.awaits_data", http.StatusConflict, "The data of {name} is being put back. It starts once that is done.")
+
 // ErrUnhealthy is what the status of an app or a stack says while one of
 // its containers fails its health check: it is degraded until the check
 // passes again.

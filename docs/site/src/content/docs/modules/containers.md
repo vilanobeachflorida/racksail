@@ -121,7 +121,7 @@ Images are checked against their registries every 12 hours by default: the panel
 
 Apps and stacks installed from the catalog are checked only when you ask: their new versions come from the catalog, as upgrades in the marketplace, with the images each release pins, while **Update** would move them off those pins to whatever their tag points to now.
 
-**Update** pulls the newest image of the tag, takes a snapshot of the app's data first when the Backups module is on, and starts the app on the new image. The images it ran before are kept, two by default, and **Roll back** pins the app to the one before, or to a digest you name, optionally putting its data back as the snapshot before the update had it. A pinned app stays on that image until it is updated again. Images nothing uses or keeps are removed after updates unless the engine's settings keep them, and **Remove unused images** clears them at once.
+**Update** pulls the newest image of the tag, takes a snapshot of the app's data first when the Backups module is on, and starts the app on the new image. The images it ran before are kept, two by default, and **Roll back** pins the app to the one before, or to a digest you name, optionally putting its data back as the snapshot before the update had it; the app then starts once its data is back, since the version before may not run on what the newer one made of it. A pinned app stays on that image until it is updated again. Images nothing uses or keeps are removed after updates unless the engine's settings keep them, and **Remove unused images** clears them at once.
 
 ## An app's screen
 

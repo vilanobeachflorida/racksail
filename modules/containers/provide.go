@@ -264,6 +264,9 @@ func (m *Module) Backups() []modules.Backup {
 			},
 			Quiesce: func(ctx context.Context, r *store.Resource) ([]agent.Step, error) { return appControl(r, "pause") },
 			Resume:  func(ctx context.Context, r *store.Resource) ([]agent.Step, error) { return appControl(r, "unpause") },
+			Stop:    func(ctx context.Context, r *store.Resource) ([]agent.Step, error) { return appControl(r, "stop") },
+			Start:   func(ctx context.Context, r *store.Resource) ([]agent.Step, error) { return appControl(r, "start") },
+			Uses:    func(ctx context.Context, r *store.Resource) ([]string, error) { return appUses(r) },
 		},
 		{
 			Kind: StackKind.Name(),
@@ -282,11 +285,65 @@ func (m *Module) Backups() []modules.Backup {
 			Exclude: []string{generatedDir},
 			Quiesce: func(ctx context.Context, r *store.Resource) ([]agent.Step, error) { return stackControl(r, "pause") },
 			Resume:  func(ctx context.Context, r *store.Resource) ([]agent.Step, error) { return stackControl(r, "unpause") },
+			// Services stop before those they depend on, and start after them.
+			Stop: func(ctx context.Context, r *store.Resource) ([]agent.Step, error) {
+				steps, err := stackControl(r, "stop")
+				slices.Reverse(steps)
+				return steps, err
+			},
+			Start: func(ctx context.Context, r *store.Resource) ([]agent.Step, error) { return stackControl(r, "start") },
+			Uses:  func(ctx context.Context, r *store.Resource) ([]string, error) { return stackUses(r) },
 		},
 	}
 }
 
-// appControl pauses or unpauses an app's container around a snapshot.
+// appUses are the directories whose files an app has open: its own, and
+// those of the server, its shares included, that it writes to. What it only
+// reads there, such as films, it opens again.
+func appUses(r *store.Resource) ([]string, error) {
+	obj, err := AppKind.Decode(r)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, v := range obj.Spec.Volumes {
+		switch v.Type {
+		case VolumeData:
+			out = append(out, path.Join(obj.Spec.DataDir, v.Name))
+		case VolumeShare, VolumeHost:
+			for _, st := range obj.Status.Volumes {
+				if st.Name == v.Path && !v.ReadOnly && hostPath(st.Path) {
+					out = append(out, st.Path)
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+// stackUses are the directories whose files a stack's services have open.
+func stackUses(r *store.Resource) ([]string, error) {
+	obj, err := StackKind.Decode(r)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	if obj.Spec.DataDir != "" {
+		out = append(out, obj.Spec.DataDir)
+	}
+	// Nothing runs of a compose file that can't be read.
+	mounts, _ := stackHostMounts(obj.Spec)
+	for _, m := range mounts {
+		if m.written {
+			out = append(out, m.path)
+		}
+	}
+	return out, nil
+}
+
+// appControl pauses or unpauses an app's container around a snapshot, or
+// stops and starts it around a restore. A container the person stopped
+// stays so.
 func appControl(r *store.Resource, verb string) ([]agent.Step, error) {
 	obj, err := AppKind.Decode(r)
 	if err != nil {
@@ -299,7 +356,8 @@ func appControl(r *store.Resource, verb string) ([]agent.Step, error) {
 	return []agent.Step{ControlContainer.Titled(strings.ToUpper(verb[:1])+verb[1:]+" "+obj.Spec.Name, ControlInput{Engine: e, Name: obj.Spec.Name, Verb: verb})}, nil
 }
 
-// stackControl pauses or unpauses a stack's containers around a snapshot.
+// stackControl does with a stack's containers what appControl does with an
+// app's.
 func stackControl(r *store.Resource, verb string) ([]agent.Step, error) {
 	obj, err := StackKind.Decode(r)
 	if err != nil {

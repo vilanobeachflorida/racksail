@@ -151,9 +151,11 @@ func siteDir(slug, name string) string { return accountHome(slug) + "/sites/" + 
 // of an account's archive.
 type fakeWeb struct {
 	modules.Base
-	archive *capabilitiestest.Archive
-	st      func() store.Reader
-	pauses  *pauses
+	archive  *capabilitiestest.Archive
+	st       func() store.Reader
+	caps     func() *capabilities.Registry
+	pauses   *pauses
+	programs *programs
 }
 
 // pauses has sites pause for snapshots, once a test turns it on, as apps do.
@@ -168,6 +170,51 @@ func (p *pauses) turnOn(before func(ctx context.Context, name string)) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.on, p.before = true, before
+}
+
+// programs has sites run a program, once a test turns it on, as apps do. It
+// has the site's files open, and may write elsewhere too.
+type programs struct {
+	mu sync.Mutex
+	on bool
+	// writes are the directories sites' programs write to besides their own,
+	// by the sites' names.
+	writes map[string][]string
+	// stopped are the sites whose programs a person stopped.
+	stopped map[string]bool
+}
+
+func (p *programs) turnOn(writes map[string][]string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.on, p.writes, p.stopped = true, writes, map[string]bool{}
+}
+
+// stop is a person stopping a site's program, whose reconcile does it.
+func (p *programs) stop(name string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.stopped[name] = true
+}
+
+// runs is whether a site's program should run, and whether sites have any.
+func (p *programs) runs(name string) (runs, any bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.on && !p.stopped[name], p.on
+}
+
+// runningFile is there for as long as a site's program runs, and isn't among
+// its files.
+func runningFile(slug, name string) string { return accountHome(slug) + "/running-" + name }
+
+// start starts a site's program, and stop stops it.
+func (p *programs) startStep(slug, name string) agent.Step {
+	return agent.WriteFile.Titled("Start "+name, agent.WriteFileInput{Path: runningFile(slug, name), Mode: 0o600})
+}
+
+func (p *programs) stopStep(slug, name string) agent.Step {
+	return agent.RemovePath.Titled("Stop "+name, agent.RemovePathInput{Path: runningFile(slug, name)})
 }
 
 // unknownSite is a site whose folder can't be told.
@@ -201,7 +248,35 @@ func (w fakeWeb) Backups() []modules.Backup {
 				return agent.RemovePath.Titled("Have "+name+" go on", agent.RemovePathInput{Path: file})
 			}, false)
 		},
+		Stop: func(ctx context.Context, r *store.Resource) ([]agent.Step, error) {
+			return w.program(ctx, r, w.programs.stopStep)
+		},
+		Start: func(ctx context.Context, r *store.Resource) ([]agent.Step, error) {
+			return w.program(ctx, r, w.programs.startStep)
+		},
+		Uses: func(ctx context.Context, r *store.Resource) ([]string, error) {
+			s, err := siteKind.Decode(r)
+			if err != nil {
+				return nil, err
+			}
+			w.programs.mu.Lock()
+			defer w.programs.mu.Unlock()
+			return w.programs.writes[s.Spec.Name], nil
+		},
 	}}
+}
+
+// program is a step for a site's program, none for one that a person
+// stopped.
+func (w fakeWeb) program(ctx context.Context, r *store.Resource, step func(slug, name string) agent.Step) ([]agent.Step, error) {
+	s, err := siteKind.Decode(r)
+	if err != nil {
+		return nil, err
+	}
+	if runs, _ := w.programs.runs(s.Spec.Name); !runs {
+		return nil, nil
+	}
+	return []agent.Step{step(slugOf(ctx, w.st(), r.Scope), s.Spec.Name)}, nil
 }
 
 func (w fakeWeb) control(ctx context.Context, r *store.Resource, step func(name, file string) agent.Step, pause bool) ([]agent.Step, error) {
@@ -323,6 +398,7 @@ type testEnv struct {
 	cluster *capabilitiestest.Cluster
 	archive *capabilitiestest.Archive
 	pauses  *pauses
+	runs    *programs
 	// lan is the network of the panel's own server, which the servers
 	// that join the cluster join too.
 	lan *sim.LAN
@@ -343,11 +419,12 @@ func newEnv(t *testing.T) *testEnv { return newEnvWith(t, nil) }
 func newEnvWith(t *testing.T, storage *capabilitiestest.Storage) *testEnv {
 	t.Helper()
 	te := &testEnv{m: New(), plans: capabilitiestest.NewPlans(), disk: &diskUsage{}, archive: capabilitiestest.NewArchive([]string{siteKind.Name()}, capabilities.ItemSite),
-		pauses: &pauses{}, now: time.Date(2026, 10, 26, 12, 0, 0, 0, time.UTC)}
+		pauses: &pauses{}, runs: &programs{}, now: time.Date(2026, 10, 26, 12, 0, 0, 0, time.UTC)}
 	te.m.now, te.m.poolsWithin = te.clock, 0
 	var st store.Reader
 	read := func() store.Reader { return st }
-	web := fakeWeb{Base: modules.NewBase([]byte(fakeWebManifest)), archive: te.archive, st: read, pauses: te.pauses}
+	web := fakeWeb{Base: modules.NewBase([]byte(fakeWebManifest)), archive: te.archive, st: read, pauses: te.pauses, programs: te.runs,
+		caps: func() *capabilities.Registry { return te.Services.Capabilities }}
 	dbs := fakeDatabases{Base: modules.NewBase([]byte(fakeDatabasesManifest)), st: read}
 	machine := newMachine()
 	te.lan = sim.NewLAN()
@@ -779,24 +856,36 @@ func (fakePanel) Save(ctx context.Context, w io.Writer) error {
 }
 
 // siteReconciler removes a deleted site's files, as the web module does,
-// which the change pipeline snapshots first. One left paused goes on, as an
-// app does.
-type siteReconciler struct {
-	st     func() store.Reader
-	pauses *pauses
-}
+// which the change pipeline snapshots first. One left paused goes on, and its
+// program runs unless it waits for its data, as an app does.
+type siteReconciler struct{ web fakeWeb }
 
 func (r siteReconciler) Plan(ctx context.Context, s *store.Object[siteSpec, siteStatus], req reconcile.Request) (reconcile.Plan, error) {
-	dir := siteDir(slugOf(ctx, req.Read, s.Scope), s.Spec.Name)
-	if !s.Deleted() {
-		r.pauses.mu.Lock()
-		defer r.pauses.mu.Unlock()
-		if !r.pauses.on {
-			return reconcile.Plan{}, nil
-		}
-		return reconcile.Plan{Steps: []agent.Step{agent.RemovePath.Step(agent.RemovePathInput{Path: dir + "/" + pausedFile})}}, nil
+	slug := slugOf(ctx, req.Read, s.Scope)
+	dir := siteDir(slug, s.Spec.Name)
+	var steps []agent.Step
+	runs, any := r.web.programs.runs(s.Spec.Name)
+	if any && (s.Deleted() || !runs) {
+		steps = append(steps, r.web.programs.stopStep(slug, s.Spec.Name))
 	}
-	return reconcile.Plan{Steps: []agent.Step{agent.RemovePath.Step(agent.RemovePathInput{Path: dir, Recursive: true})}}, nil
+	if s.Deleted() {
+		return reconcile.Plan{Steps: append(steps, agent.RemovePath.Step(agent.RemovePathInput{Path: dir, Recursive: true}))}, nil
+	}
+	r.web.pauses.mu.Lock()
+	defer r.web.pauses.mu.Unlock()
+	if r.web.pauses.on {
+		steps = append(steps, agent.RemovePath.Step(agent.RemovePathInput{Path: dir + "/" + pausedFile}))
+	}
+	if runs {
+		waits, err := capabilities.AwaitsData(ctx, r.web.caps(), req.Read, s.ID)
+		if err != nil {
+			return reconcile.Plan{}, err
+		}
+		if !waits {
+			steps = append(steps, r.web.programs.startStep(slug, s.Spec.Name))
+		}
+	}
+	return reconcile.Plan{Steps: steps}, nil
 }
 
 func (r siteReconciler) Apply(ctx context.Context, s *store.Object[siteSpec, siteStatus], plan reconcile.Plan, ex reconcile.Executor) (siteStatus, error) {
@@ -806,5 +895,5 @@ func (r siteReconciler) Apply(ctx context.Context, s *store.Object[siteSpec, sit
 }
 
 func (w fakeWeb) Reconcilers() []reconcile.Reconciler {
-	return []reconcile.Reconciler{reconcile.Typed(siteKind, siteReconciler{st: w.st, pauses: w.pauses})}
+	return []reconcile.Reconciler{reconcile.Typed(siteKind, siteReconciler{web: w})}
 }

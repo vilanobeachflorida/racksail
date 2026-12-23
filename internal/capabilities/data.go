@@ -44,6 +44,21 @@ type Backup struct {
 	// also when pausing it failed, so Resume does no harm to what runs.
 	Quiesce func(ctx context.Context, r *store.Resource) ([]agent.Step, error)
 	Resume  func(ctx context.Context, r *store.Resource) ([]agent.Step, error)
+	// Stop and Start return steps that stop the program that keeps a
+	// resource's files open, such as an app's container, and start it
+	// again, for a restore that replaces them: it would go on with the
+	// files it opened, whatever took their place, and write what it holds
+	// of them over what was put back. Both are nil for what no program
+	// keeps open. What was asked to stop is asked to start whatever comes
+	// of the restore, so Start does no harm to what runs, and gives no
+	// steps for what a person stopped. Until then the resource waits for
+	// its data, as Restores says, and its reconcile doesn't start it.
+	Stop  func(ctx context.Context, r *store.Resource) ([]agent.Step, error)
+	Start func(ctx context.Context, r *store.Resource) ([]agent.Step, error)
+	// Uses returns the directories whose files that program may have open,
+	// when they aren't just Paths: those of its own that aren't backed up,
+	// and other directories of the server that it writes to.
+	Uses func(ctx context.Context, r *store.Resource) ([]string, error)
 	// Dump returns steps that write a consistent dump under dir, for data
 	// that isn't plain files, such as databases. It may be nil. Nothing is
 	// paused while dumps are written.

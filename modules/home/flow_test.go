@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
@@ -22,6 +23,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/inbox"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -549,6 +551,52 @@ func TestMeshRunsANewRelease(t *testing.T) {
 	}
 	if pid() != after {
 		t.Error("Headscale started again with the release it had")
+	}
+}
+
+// Headscale stops while a restore puts its users and devices back, and
+// nothing starts it on the ones before until that is done: neither a
+// reconcile nor a person.
+func TestMeshWaitsForItsData(t *testing.T) {
+	te := newEnv(t)
+	te.TurnOn(t, "backups")
+	ctx := context.Background()
+	mesh := store.NewID(Mesh.Info().Prefix)
+	te.apply(t, "Set up the mesh network", create(t, Mesh.Name(), mesh, MeshSpec{Host: "mesh.example.com"}, nil))
+	te.RequireUnit(t, headscaleUnit, "active")
+	backups := te.m.Backups()
+	i := slices.IndexFunc(backups, func(b modules.Backup) bool { return b.Kind == Mesh.Name() })
+	run := func(steps func(context.Context, *store.Resource) ([]agent.Step, error)) {
+		t.Helper()
+		list, err := steps(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := agent.Execute(ctx, te.Agent, list, agent.CallOptions{}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	te.restores.Await(mesh)
+	run(backups[i].Stop)
+	if err := te.Runner.Reconcile(ctx, mesh, nil); err != nil {
+		t.Fatal(err)
+	}
+	te.RequireUnit(t, headscaleUnit, "inactive")
+	if st := get(t, te, Mesh, mesh).Status; st.Phase != store.PhasePending || st.Code != ErrAwaitsData.Code {
+		t.Errorf("while its data is put back, its status = %+v", st.Status)
+	}
+	restart := changeset.Change{Op: changeset.OpAction, Kind: Mesh.Name(), ID: mesh, Action: "restart"}
+	if _, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{restart}}); !ErrAwaitsData.Is(err) {
+		t.Errorf("starting it by hand was refused with %v", err)
+	}
+	run(backups[i].Start)
+	te.RequireUnit(t, headscaleUnit, "active")
+	te.restores.Await()
+	if err := te.Runner.Reconcile(ctx, mesh, nil); err != nil {
+		t.Fatal(err)
+	}
+	if st := get(t, te, Mesh, mesh).Status; st.Phase != store.PhaseReady || st.Version != headscaleRelease.Version {
+		t.Errorf("once its data is back, its status = %+v", st)
 	}
 }
 

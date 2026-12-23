@@ -144,6 +144,9 @@ type restoreFacts struct {
 	Snapshot string    `json:"snapshot,omitempty"`
 	Lacking  []string  `json:"lacking,omitempty"`
 	Error    string    `json:"error,omitempty"`
+	// Stopped are the resources whose programs the restore stopped, or was
+	// about to, to put files in the place of those they have open.
+	Stopped []store.ID `json:"stopped,omitempty"`
 }
 
 func restoreFactsOf(st RestoreStatus) restoreFacts {

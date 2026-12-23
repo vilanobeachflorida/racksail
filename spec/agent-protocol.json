@@ -4557,6 +4557,10 @@
             "description": "How long to wait for the container to run, failing when it stops, keeps stopping and being started again, or turns unhealthy",
             "format": "int64",
             "type": "integer"
+          },
+          "waits": {
+            "description": "Whether a container that is to run isn't started now: one that runs goes on, and any other is only made, for what it waits for to start",
+            "type": "boolean"
           }
         },
         "required": [
@@ -51437,7 +51441,7 @@
     },
     "/v1/ops/containers.EnsureContainer": {
       "post": {
-        "description": "Pulls the container's image when the engine doesn't have it or an update asks, creates the container, and creates it again when its settings or its image changed, then starts or stops it. A container created with the same settings from the same image is left as it is.",
+        "description": "Pulls the container's image when the engine doesn't have it or an update asks, creates the container, and creates it again when its settings or its image changed, then starts or stops it. A container created with the same settings from the same image is left as it is, and one that waits for something isn't started.",
         "operationId": "containers.EnsureContainer",
         "parameters": [
           {

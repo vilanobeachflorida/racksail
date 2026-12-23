@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"sync"
@@ -167,6 +168,38 @@ func (u *Usage) Usage(ctx context.Context, rd store.Reader, account store.ID) ([
 		out = append(out, capabilities.UsageMeasurement{Meter: m.Name, Value: u.used[account][m.Name], At: now().UTC()})
 	}
 	return out, nil
+}
+
+// Restores is a fake of backups.restores: the resources it was told wait for
+// their data.
+type Restores struct {
+	// Err, when set, is what Awaiting answers.
+	Err error
+
+	mu      sync.Mutex
+	waiting map[store.ID]bool
+}
+
+var _ capabilities.DataRestores = (*Restores)(nil)
+
+// NewRestores returns a fake that nothing waits for.
+func NewRestores() *Restores { return &Restores{} }
+
+// Await has only the resources given wait for their data from now on.
+func (r *Restores) Await(ids ...store.ID) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.waiting = map[store.ID]bool{}
+	for _, id := range ids {
+		r.waiting[id] = true
+	}
+}
+
+// Awaiting implements capabilities.DataRestores.
+func (r *Restores) Awaiting(ctx context.Context, rd store.Reader) (map[store.ID]bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return maps.Clone(r.waiting), r.Err
 }
 
 // Snapshots is a fake of backups.snapshots. Before answers with the steps

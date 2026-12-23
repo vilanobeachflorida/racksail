@@ -40,7 +40,7 @@ func TestFakesProvide(t *testing.T) {
 		capabilities.SingleSignOn.Provide(NewSignOn("https://panel.example.com/api/v1/home/oidc")),
 		capabilities.Servers.Provide(NewCluster(capabilities.ClusterServer{Name: "panel"}, nil)),
 		capabilities.SiteReleases.Provide(NewSiteReleases()), capabilities.ReleaseChecks.Provide(NewReleaseChecks()),
-		capabilities.PanelCopies.Provide(NewPanelCopies("", "")),
+		capabilities.PanelCopies.Provide(NewPanelCopies("", "")), capabilities.Restores.Provide(NewRestores()),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -511,6 +511,30 @@ func TestOperationsFakes(t *testing.T) {
 	data := NewData(capabilities.Backup{Kind: "web.site"}, capabilities.Backup{Kind: "dns.zone"})
 	if got := data.Kinds(); !slices.Equal(got, []string{"dns.zone", "web.site"}) {
 		t.Errorf("Kinds = %v", got)
+	}
+
+	waits := NewRestores()
+	reg := capabilities.NewRegistry(capabilities.Options{})
+	waiting, other := store.NewID("app"), store.NewID("app")
+	if got, err := capabilities.AwaitsData(ctx, reg, nil, waiting); err != nil || got {
+		t.Errorf("without anything that restores, an app waits for its data: %v, %v", got, err)
+	}
+	if err := reg.Add("backups", capabilities.Restores.Provide(waits)); err != nil {
+		t.Fatal(err)
+	}
+	waits.Await(waiting)
+	for id, want := range map[store.ID]bool{waiting: true, other: false} {
+		if got, err := capabilities.AwaitsData(ctx, reg, nil, id); err != nil || got != want {
+			t.Errorf("AwaitsData = %v, %v; want %v", got, err, want)
+		}
+	}
+	waits.Await()
+	if got, err := capabilities.AllAwaiting(ctx, reg, nil); err != nil || len(got) != 0 {
+		t.Errorf("once the restore ended, %v wait: %v", got, err)
+	}
+	waits.Err = errors.New("the database is locked")
+	if _, err := capabilities.AwaitsData(ctx, reg, nil, other); err == nil {
+		t.Error("nobody is told that what waits can't be told")
 	}
 
 	mon := NewMonitoring(capabilities.MonitoringTarget{Name: "example.com", Units: []string{"racksail-site-example.service"}})
