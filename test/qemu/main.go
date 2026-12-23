@@ -6,17 +6,18 @@
 // the installed system, waits for the panel, checks that Racksail's own
 // services idle within the memory budget, and runs the API and browser
 // suites against it. With -pool it then makes a pool through the panel on a
-// disk the install left empty. With -cloud-image it boots one of Debian's
-// cloud images and sets it up the way people set up a server they already
-// have: with -binary, a cloud-init seed converts it with racksail install
-// --convert; with -deb, the harness installs the Debian package with apt.
-// With -upgrade-from it installs an earlier release's package first, checks
-// it, upgrades it to -deb and checks that the server came back on the new
-// version with its state. A run with -deb then removes the package and
-// installs it again, and checks that the server comes back as it was. Then
-// it tests the server the same way. The consoles, the server's journal and
-// the suites' output are saved in the work directory's logs, whatever
-// happens, the panel never answering included.
+// disk the install left empty, and backs a folder of it up and restores it.
+//
+// With -cloud-image it boots one of Debian's cloud images and sets it up the
+// way people set up a server they already have: with -binary, a cloud-init
+// seed converts it with racksail install --convert; with -deb, the harness
+// installs the Debian package with apt. With -upgrade-from it installs an
+// earlier release's package first, checks it, upgrades it to -deb and checks
+// that the server came back on the new version with its state. A run with
+// -deb then removes the package and installs it again, and checks that the
+// server comes back as it was. Then it tests the server the same way. The
+// consoles, the server's journal and the suites' output are saved in the work
+// directory's logs, whatever happens, the panel never answering included.
 //
 // With -backups it backs a folder up after the suites, and restores it as it
 // was, and the site of an account with a quota too.
@@ -217,7 +218,7 @@ func parseFlags(args []string) (Config, error) {
 	flags.StringVar(&c.Version, "version", "", "version the panel must report; with -upgrade-from, the version -deb holds")
 	flags.IntVar(&c.MemoryBudget, "memory-budget", 100, "MiB Racksail's services may hold once the server has settled, every module off; 0 skips the check")
 	flags.DurationVar(&c.Settle, "settle", time.Minute, "how long the server settles, once it has set itself up, before its idle memory is measured")
-	flags.BoolVar(&c.Pool, "pool", false, "after the suites, make a pool through the panel on the machine's last disk, which the system must leave empty")
+	flags.BoolVar(&c.Pool, "pool", false, "after the suites, make a pool through the panel on the machine's last disk, which the system must leave empty, and with Btrfs back a folder that lies directly on it up and restore it, as -backups does")
 	flags.StringVar(&c.PoolType, "pool-type", "btrfs", "the type of the pool -pool makes: btrfs, or zfs, which the storage module installs first")
 	flags.BoolVar(&c.Parity, "parity", false, "after the suites, make a parity pool of the machine's last three disks, which the system must leave empty, damage a file on a data disk, and check that SnapRAID finds it and the pool's repair gives it back, also with parity built from scratch after SnapRAID's list of the files was damaged on every disk, that the pool goes on with one of its disks full, and that a folder of it comes back from a backup")
 	flags.BoolVar(&c.SiteMail, "site-mail", false, "after the suites, turn mail and web hosting on and check that a PHP site sends mail from inside its sandbox, and that other machines send the server mail and read it there")
@@ -571,6 +572,10 @@ func run(ctx context.Context, c Config) error {
 	if c.Pool && sshReady && setUp {
 		if err := checkPool(ctx, ssh, panel, DiskSerial(len(m.Disks)-1), c.PoolType, password, c.BootTimeout, 2*time.Second); err != nil {
 			errs = append(errs, err)
+		} else if c.PoolType == "btrfs" {
+			if err := checkPoolBackups(ctx, ssh, panel, password, c.BootTimeout, 2*time.Second); err != nil {
+				errs = append(errs, fmt.Errorf("backing a folder of the pool up and restoring it: %w", err))
+			}
 		}
 	}
 	if c.Parity && sshReady && setUp {

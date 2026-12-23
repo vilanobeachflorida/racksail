@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"net/http/httptest"
@@ -15,8 +16,8 @@ import (
 	"time"
 )
 
-// backedUpOn runs checkBackups on a stand-in of a server.
-func backedUpOn(t *testing.T, p *appPanel) error {
+// backedUpOn runs checkBackups, or checkPoolBackups, on a stand-in of a server.
+func backedUpOn(t *testing.T, p *appPanel, check func(context.Context, SSH, string, string, time.Duration, time.Duration) error) error {
 	t.Helper()
 	if _, err := exec.LookPath("curl"); err != nil {
 		t.Skip("curl isn't installed")
@@ -27,7 +28,7 @@ func backedUpOn(t *testing.T, p *appPanel) error {
 	srv := httptest.NewTLSServer(p)
 	defer srv.Close()
 	p.engine()
-	return checkBackups(t.Context(), SSH{Key: "unused", Port: 22, User: "admin"}, srv.URL, filepath.Join(t.TempDir(), "panel-password"), time.Minute, time.Millisecond)
+	return check(t.Context(), SSH{Key: "unused", Port: 22, User: "admin"}, srv.URL, filepath.Join(t.TempDir(), "panel-password"), time.Minute, time.Millisecond)
 }
 
 // What was backed up comes back, and on Btrfs so does what a restore
@@ -53,10 +54,36 @@ func TestCheckBackups(t *testing.T) {
 		},
 	} {
 		p := &appPanel{toolServer: toolServer{disk: disk}}
-		if err := backedUpOn(t, p); err != nil {
+		if err := backedUpOn(t, p, checkBackups); err != nil {
 			t.Errorf("on %s: %v", disk, err)
 		}
 		p.wantDid(t, slices.Concat(restored, more)...)
+	}
+}
+
+// A folder that lies directly on a pool goes to the pool and comes back the
+// same way, and what lies beside it stays.
+func TestCheckPoolBackups(t *testing.T) {
+	p := &appPanel{toolServer: toolServer{disk: "btrfs"}}
+	if err := backedUpOn(t, p, checkPoolBackups); err != nil {
+		t.Error(err)
+	}
+	p.wantDid(t, "turn on backups", `/backups/key/ceremony/cer_1/confirm {"key":"7G2K-QW9D"}`,
+		`/backups/destinations {"scope":{"level":"server"},"spec":{"local":{"path":"/mnt/racksail/e2e/backups"},"name":"trial","type":"local"}}`,
+		`/backups/policies {"scope":{"level":"server"},"spec":{"destinations":["bkdest_1"],"frequency":"weekly","keep":{"last":3},"name":"trial","paused":true,"target":{"paths":["/mnt/racksail/e2e/trial"]}}}`,
+		"back up file 1", "back up file 2", "prune", "verify", "restore point1", "restore point2", alone("point2"),
+		"back up file 3", "back up file 4", "restore point4 over what is there", "restore request:point4 over what is there")
+	for name, tc := range map[string]struct{ disk, broken, why, want string }{
+		"another filesystem":       {"ext2/ext3", "", "", "it's on ext2/ext3, not on Btrfs"},
+		"a restore that goes far":  {"btrfs", "restore beside", "file 7", "the folder beside it: it holds something else than what was backed up: -file 1 / +file 7"},
+		"a restore that stays":     {"btrfs", "leave", "/mnt/racksail/e2e/.racksail-restore", "backups and restores left behind: /mnt/racksail/e2e/.racksail-restore"},
+		"a folder read as it is":   {"btrfs", "log", "x", "backing up: it read the files as they are, not from snapshots"},
+		"a restore that goes awry": {"btrfs", "replace with point", "file 5", "replacing what is there with the backup point4: it holds something else than what was backed up: -file 4 / +file 5"},
+	} {
+		p := &appPanel{broken: map[string]string{tc.broken + " 0.19.1": tc.why}, toolServer: toolServer{disk: tc.disk}}
+		if err := backedUpOn(t, p, checkPoolBackups); err == nil || err.Error() != tc.want {
+			t.Errorf("%s: %v, not %s", name, err, tc.want)
+		}
 	}
 }
 
@@ -78,7 +105,7 @@ func TestBackupsThatComeBackWrong(t *testing.T) {
 		"no snapshots":                            {"list snapshots", strings.Replace(old, "bkreq_", "bksched_", 1), "btrfs lists none of the snapshots that restores took, only: ID 271 "},
 	} {
 		p := &appPanel{broken: map[string]string{tc.broken + " 0.19.1": tc.why}, toolServer: toolServer{disk: "btrfs"}}
-		if err := backedUpOn(t, p); err == nil || !strings.HasPrefix(err.Error(), tc.want) {
+		if err := backedUpOn(t, p, checkBackups); err == nil || !strings.HasPrefix(err.Error(), tc.want) {
 			t.Errorf("%s: %v, not %s", name, err, tc.want)
 		}
 	}
@@ -97,7 +124,7 @@ func TestTheFolderThatIsBackedUp(t *testing.T) {
 	run := func(script string, args ...string) string {
 		t.Helper()
 		cmd := exec.Command("sh", append([]string{"-s", "--"}, args...)...)
-		cmd.Stdin = strings.NewReader(strings.NewReplacer(trialFolder, folder, " /.snapshots", " "+root+"/.snapshots", " /var/lib", " "+root+"/var/lib").Replace(script))
+		cmd.Stdin = strings.NewReader(strings.NewReplacer(" /.snapshots", " "+root+"/.snapshots", " /mnt", " "+root+"/mnt", "\t/srv", "\t"+root+"/srv", " /var/lib", " "+root+"/var/lib").Replace(script))
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s: %v: %s", title(script), err, out)
@@ -126,7 +153,7 @@ func TestTheFolderThatIsBackedUp(t *testing.T) {
 	held := map[string]string{}
 	for i, want := range []string{"Film-1", "Film-1, Film.[1080p] 2", "Film-3, Film.[1080p] 2"} {
 		n := string(rune('1' + i))
-		if on := run(fillScript, n); on == "" || strings.ContainsAny(on, " \n") {
+		if on := run(fillScript, n, folder); on == "" || strings.ContainsAny(on, " \n") {
 			t.Errorf("the folder is on %q", on)
 		}
 		if got := films(); got != want {
@@ -159,7 +186,7 @@ func TestTheFolderThatIsBackedUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run(loseScript)
+	run(loseScript, folder)
 	if _, err := os.Stat(filepath.Dir(lost)); !os.IsNotExist(err) {
 		t.Errorf("the folder of the lost file: %v", err)
 	}
@@ -189,7 +216,7 @@ func TestTheFolderThatIsBackedUp(t *testing.T) {
 	}
 
 	before := run(holdsScript, folder)
-	run(changeScript)
+	run(changeScript, folder)
 	reads("Nicht so.\n")
 	if differs(before, run(holdsScript, folder)) == nil {
 		t.Error("the folder is the same after it was changed")
@@ -203,7 +230,8 @@ func TestTheFolderThatIsBackedUp(t *testing.T) {
 		t.Errorf("without backups, %q is left of them", left)
 	}
 	var want []string
-	for _, p := range []string{"/.snapshots/racksail/bkrun_1a2b_server", "/var/lib/racksail/backups/staging/restore-1a2b"} {
+	for _, p := range []string{"/.snapshots/racksail/bkrun_1a2b_server", "/mnt/racksail/e2e/.snapshots/racksail/bkrun_1a2b_server", "/srv/racksail/.racksail-restore",
+		"/mnt/racksail/e2e/.racksail-restore", "/var/lib/racksail/backups/staging/restore-1a2b"} {
 		if err := os.MkdirAll(root+p, 0o755); err != nil {
 			t.Fatal(err)
 		}

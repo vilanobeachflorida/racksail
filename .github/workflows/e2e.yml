@@ -98,6 +98,8 @@ jobs:
             runner: ubuntu-24.04
             image: racksail-0.0.0-dev-amd64.iso
             flags: -firmware bios -backups
+          # A folder that lies directly on the pool is backed up to it from
+          # a snapshot of everything there, and comes back.
           - name: amd64, mirror on two SATA disks and a pool on a third
             arch: amd64
             runner: ubuntu-24.04

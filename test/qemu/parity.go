@@ -125,7 +125,7 @@ func restoreToPool(ctx context.Context, a *appServer) error {
 	if err := a.makeBackupKey(ctx); err != nil {
 		return fmt.Errorf("making the key backups are encrypted with: %w", err)
 	}
-	b := &backupTrial{appServer: a}
+	b := tryBackups(a, poolFolder)
 	var err error
 	if b.destination, err = a.create(ctx, "/backups/destinations", map[string]any{"scope": a.scope, "spec": map[string]any{"name": "trial", "type": "local"}}); err != nil {
 		return fmt.Errorf("adding a place for backups: %w", err)

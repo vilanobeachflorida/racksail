@@ -30,7 +30,7 @@ type tool func(ctx context.Context, release string) error
 func toolOf(it *item) func(*appServer) tool {
 	switch {
 	case it.brings("backups.policy"):
-		return func(a *appServer) tool { return (&backupTrial{appServer: a, held: map[string]string{}}).use }
+		return func(a *appServer) tool { return tryBackups(a, trialFolder).use }
 	case it.brings("home.mesh"):
 		return func(a *appServer) tool { return (&meshTrial{appServer: a}).use }
 	case it.brings("cluster.panel_standby"):

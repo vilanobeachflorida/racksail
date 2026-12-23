@@ -130,9 +130,10 @@ func title(script string) string {
 	return first
 }
 
-// at is what a folder that is backed up holds: the site's, or the other.
+// at is what a folder that is backed up holds: the site's, or the other. The
+// folder beside one of a pool counts as the site's.
 func (p *toolServer) at(folder string) *string {
-	if folder == trialFolder {
+	if folder == trialFolder || folder == poolTrial {
 		return &p.folder
 	}
 	return &p.site
@@ -168,7 +169,7 @@ func (p *appPanel) script(port, what string, args []string) (string, error) {
 		return "/usr/bin/env /opt/racksail/runtimes/" + program + "/" + release + "/" + program + " serve ", fails("serve")
 
 	case title(fillScript):
-		p.folder = "file " + args[0]
+		*p.at(args[1]) = "file " + args[0]
 		p.disk = cmp.Or(p.disk, "ext2/ext3")
 		p.live = p.disk != "btrfs" || slices.Contains([]string{"2", "4"}, args[0])
 		return p.disk, nil
@@ -179,9 +180,9 @@ func (p *appPanel) script(port, what string, args []string) (string, error) {
 	case title(emptyScript):
 		*p.at(args[0]) = ""
 	case title(loseScript):
-		p.folder = "most of " + p.folder
+		*p.at(args[0]) = "most of " + *p.at(args[0])
 	case title(changeScript):
-		p.folder = "something else"
+		*p.at(args[0]) = "something else"
 	case title(leftScript):
 		return p.broken["leave "+release], nil
 	case title(snapshotsScript):
@@ -335,8 +336,11 @@ func (p *appPanel) useTool(w http.ResponseWriter, what string, body map[string]a
 			holds, broken = &p.site, "come back as a site "
 		case strings.HasPrefix(path, "/srv/racksail/accounts/"):
 			doing, holds = "restore the site from "+point, &p.site
-		case path != trialFolder:
-			doing, broken = "restore "+strings.TrimPrefix(path, trialFolder+"/")+" from "+point, "come back alone "
+		case path != trialFolder && path != poolTrial:
+			doing, broken = "restore "+strings.TrimPrefix(strings.TrimPrefix(path, trialFolder+"/"), poolTrial+"/")+" from "+point, "come back alone "
+		}
+		if why := p.broken["restore beside "+release]; why != "" {
+			p.site = why
 		}
 		before := *holds
 		*holds, p.snapshot = cmp.Or(p.broken[broken+release], p.holds[point]), ""

@@ -20,6 +20,16 @@ import (
 // restic back up, and what checkBackups does.
 const trialFolder = "/srv/racksail/trial"
 
+// A folder that lies directly on a pool is in no subvolume of its own, like
+// the shares of a pool that comes from another server. The snapshot it is
+// backed up from has everything else that lies there: another folder, and the
+// backups themselves when they go to the same pool.
+const (
+	poolTrial       = "/mnt/racksail/" + poolName + "/trial"
+	besidePoolTrial = "/mnt/racksail/" + poolName + "/beside"
+	poolBackups     = "/mnt/racksail/" + poolName + "/backups"
+)
+
 // trialFile is a file in it that restores bring back alone. On its way to
 // restic, a shell, systemd and restic's own patterns would each read some of
 // its name as something else. trialFileQuoted is the name for a shell.
@@ -28,17 +38,17 @@ const (
 	trialFileQuoted = `'Fotos/Grüße [aus] Köln/Was? Don'\''t "100%" \* $HOME.txt'`
 )
 
-// fillScript changes what is in that folder: a folder in a folder, owners the
-// server has no names for, other modes, something noted beside a file's data,
-// a file from years ago, a link, and more random data than restic packs into
-// one of its files. One folder is a Btrfs subvolume where that can be, which a
-// snapshot of what is around it doesn't hold. Every second time its name keeps
-// the backup from reading it from a snapshot of its own. The script says what
-// filesystem it is on.
+// fillScript changes what is in the folder, which it is given with how often
+// that was: a folder in a folder, owners the server has no names for, other
+// modes, something noted beside a file's data, a file from years ago, a link,
+// and more random data than restic packs into one of its files. One folder is
+// a Btrfs subvolume where that can be, which a snapshot of what is around it
+// doesn't hold. Every second time its name keeps the backup from reading it
+// from a snapshot of its own. The script says what filesystem it is on.
 const fillScript = `# Changes the folder that is backed up.
 set -e
-mkdir -p "` + trialFolder + `/Filme"
-cd "` + trialFolder + `"
+mkdir -p "$2/Filme"
+cd "$2"
 file=` + trialFileQuoted + `
 mkdir -p "${file%/*}"
 printf 'So war es beim %s. Mal.\n' "$1" >"$file"
@@ -100,7 +110,7 @@ rm -rf "$1"
 `
 	loseScript = `# Loses one file of the folder that is backed up.
 set -e
-cd "` + trialFolder + `"
+cd "$1"
 file=` + trialFileQuoted + `
 rm -r "${file%/*}"
 `
@@ -110,7 +120,7 @@ rm -r "${file%/*}"
 // note and a link. Nothing is lost or added, which neither would undo.
 const changeScript = `# Changes what was backed up.
 set -e
-cd "` + trialFolder + `"
+cd "$1"
 file=` + trialFileQuoted + `
 echo "Nicht so." >>journal
 python3 -I -c 'import os; os.setxattr("journal", "user.note", b"nicht so")'
@@ -130,7 +140,8 @@ done
 // snapshotsScript the server's snapshots as the agent has them listed.
 const (
 	leftScript = `# Lists what backups left behind.
-for left in /.snapshots/racksail/bkrun_* /var/lib/racksail/backups/staging/*; do
+for left in /.snapshots/racksail/bkrun_* /mnt/racksail/*/.snapshots/racksail/bkrun_* \
+	/srv/racksail/.racksail-restore /mnt/racksail/*/.racksail-restore /var/lib/racksail/backups/staging/*; do
 	if [ -e "$left" ]; then
 		echo "$left"
 	fi
@@ -144,6 +155,7 @@ LC_ALL=C.UTF-8 TZ=UTC btrfs subvolume list -s -- /
 // backupTrial has restic back a folder up and restore it.
 type backupTrial struct {
 	*appServer
+	folder              string
 	destination, policy string
 	// held is what the folder held in each backup that the panel still has,
 	// by the backup's ID, and times how often the folder was filled.
@@ -151,6 +163,11 @@ type backupTrial struct {
 	times int
 	// on is the filesystem the folder is on.
 	on string
+}
+
+// tryBackups returns what backs a folder up and restores it.
+func tryBackups(a *appServer, folder string) *backupTrial {
+	return &backupTrial{appServer: a, folder: folder, held: map[string]string{}}
 }
 
 // checkBackups backs a folder up and restores it on a server, as the panel's
@@ -163,32 +180,10 @@ func checkBackups(ctx context.Context, s SSH, panel, passwordFile string, timeou
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	log.Print("backing a folder up and restoring it")
-	password := rand.Text()
-	if err := os.WriteFile(passwordFile, []byte(password+"\n"), 0o600); err != nil {
-		return err
-	}
-	p, err := signIn(ctx, s, panel, password)
+	b, err := startBackups(ctx, s, panel, passwordFile, trialFolder, map[string]any{"name": "trial", "type": "local"}, every)
 	if err != nil {
 		return err
 	}
-	if err := p.turnOn(ctx, "backups", every); err != nil {
-		return err
-	}
-	a := &appServer{session: p, trialServers: trialServers{host: &host{ssh: s, url: panel}}, scope: map[string]string{"level": "server"}, trialTimes: trialTimes{every: every}}
-	if err := a.makeBackupKey(ctx); err != nil {
-		return fmt.Errorf("making the key backups are encrypted with: %w", err)
-	}
-	destination, err := a.create(ctx, "/backups/destinations", map[string]any{"scope": a.scope, "spec": map[string]any{"name": "trial", "type": "local"}})
-	if err != nil {
-		return fmt.Errorf("adding a place for backups: %w", err)
-	}
-	if _, err := a.create(ctx, "/backups/policies", map[string]any{"scope": a.scope, "spec": map[string]any{
-		"name": "trial", "target": map[string]any{"paths": []string{trialFolder}}, "frequency": "weekly", "paused": true,
-		"keep": map[string]int{"last": 3}, "destinations": []string{destination},
-	}}); err != nil {
-		return fmt.Errorf("adding a backup policy: %w", err)
-	}
-	b := &backupTrial{appServer: a, held: map[string]string{}}
 	if err := b.use(ctx, ""); err != nil {
 		return err
 	}
@@ -202,12 +197,8 @@ func checkBackups(ctx context.Context, s SSH, panel, passwordFile string, timeou
 	if err := b.account(ctx); err != nil {
 		return fmt.Errorf("with an account's site: %w", err)
 	}
-	left, err := b.script(ctx, leftScript)
-	if err != nil {
-		return fmt.Errorf("looking for what backups left behind: %w", err)
-	}
-	if left != "" {
-		return fmt.Errorf("backups and restores left behind%s", quote(strings.Split(left, "\n")))
+	if err := b.leftNothing(ctx); err != nil {
+		return err
 	}
 	list, err := b.script(ctx, snapshotsScript)
 	if err != nil {
@@ -217,6 +208,87 @@ func checkBackups(ctx context.Context, s SSH, panel, passwordFile string, timeou
 		return err
 	}
 	log.Print("every backup came back as it was, and so did what a restore replaced")
+	return nil
+}
+
+// checkPoolBackups does the same, but for the account's site, with a folder
+// that lies directly on the pool that checkPool made, and backs it up to the
+// pool, too. What lies beside it there has to stay as it is.
+func checkPoolBackups(ctx context.Context, s SSH, panel, passwordFile string, timeout, every time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	log.Print("backing a folder of the pool up and restoring it")
+	b, err := startBackups(ctx, s, panel, passwordFile, poolTrial, map[string]any{"name": "trial", "type": "local", "local": map[string]string{"path": poolBackups}}, every)
+	if err != nil {
+		return err
+	}
+	if _, err := b.script(ctx, fillScript, "1", besidePoolTrial); err != nil {
+		return fmt.Errorf("filling the folder beside it: %w", err)
+	}
+	beside, err := b.script(ctx, holdsScript, besidePoolTrial)
+	if err != nil {
+		return fmt.Errorf("listing the folder beside it: %w", err)
+	}
+	if err := b.use(ctx, ""); err != nil {
+		return err
+	}
+	if b.on != "btrfs" {
+		return fmt.Errorf("it's on %s, not on Btrfs", b.on)
+	}
+	if err := b.putBack(ctx); err != nil {
+		return err
+	}
+	if err := b.compare(ctx, besidePoolTrial, beside); err != nil {
+		return fmt.Errorf("the folder beside it: %w", err)
+	}
+	if err := b.leftNothing(ctx); err != nil {
+		return err
+	}
+	log.Print("every backup of the pool's folder came back as it was, and so did what a restore replaced")
+	return nil
+}
+
+// startBackups signs in as the panel's first admin, whose password goes in
+// passwordFile, turns backups on, and has them take a folder to a place.
+func startBackups(ctx context.Context, s SSH, panel, passwordFile, folder string, place map[string]any, every time.Duration) (*backupTrial, error) {
+	password := rand.Text()
+	if err := os.WriteFile(passwordFile, []byte(password+"\n"), 0o600); err != nil {
+		return nil, err
+	}
+	p, err := signIn(ctx, s, panel, password)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.turnOn(ctx, "backups", every); err != nil {
+		return nil, err
+	}
+	a := &appServer{session: p, trialServers: trialServers{host: &host{ssh: s, url: panel}}, scope: map[string]string{"level": "server"}, trialTimes: trialTimes{every: every}}
+	if err := a.makeBackupKey(ctx); err != nil {
+		return nil, fmt.Errorf("making the key backups are encrypted with: %w", err)
+	}
+	destination, err := a.create(ctx, "/backups/destinations", map[string]any{"scope": a.scope, "spec": place})
+	if err != nil {
+		return nil, fmt.Errorf("adding a place for backups: %w", err)
+	}
+	if _, err := a.create(ctx, "/backups/policies", map[string]any{"scope": a.scope, "spec": map[string]any{
+		"name": "trial", "target": map[string]any{"paths": []string{folder}}, "frequency": "weekly", "paused": true,
+		"keep": map[string]int{"last": 3}, "destinations": []string{destination},
+	}}); err != nil {
+		return nil, fmt.Errorf("adding a backup policy: %w", err)
+	}
+	return tryBackups(a, folder), nil
+}
+
+// leftNothing checks that nothing is left of the backups' own snapshots and of
+// what restores worked with.
+func (b *backupTrial) leftNothing(ctx context.Context) error {
+	left, err := b.script(ctx, leftScript)
+	if err != nil {
+		return fmt.Errorf("looking for what backups left behind: %w", err)
+	}
+	if left != "" {
+		return fmt.Errorf("backups and restores left behind%s", quote(strings.Split(left, "\n")))
+	}
 	return nil
 }
 
@@ -283,12 +355,12 @@ func (b *backupTrial) points(ctx context.Context) ([]string, error) {
 // backUp changes the folder and backs it up.
 func (b *backupTrial) backUp(ctx context.Context) error {
 	b.times++
-	on, err := b.script(ctx, fillScript, strconv.Itoa(b.times))
+	on, err := b.script(ctx, fillScript, strconv.Itoa(b.times), b.folder)
 	if err != nil {
 		return fmt.Errorf("filling the folder: %w", err)
 	}
 	b.on = on
-	holds, err := b.script(ctx, holdsScript, trialFolder)
+	holds, err := b.script(ctx, holdsScript, b.folder)
 	if err != nil {
 		return fmt.Errorf("listing the folder: %w", err)
 	}
@@ -375,27 +447,27 @@ func (b *backupTrial) restoreAll(ctx context.Context, want int) error {
 			continue
 		}
 		newest = point
-		if _, err := b.script(ctx, emptyScript, trialFolder); err != nil {
+		if _, err := b.script(ctx, emptyScript, b.folder); err != nil {
 			return err
 		}
-		if _, err := b.restore(ctx, point, trialFolder, false); err != nil {
+		if _, err := b.restore(ctx, point, b.folder, false); err != nil {
 			return fmt.Errorf("restoring the backup %s: %w", point, err)
 		}
-		if err := b.compare(ctx, trialFolder, b.held[point]); err != nil {
+		if err := b.compare(ctx, b.folder, b.held[point]); err != nil {
 			return fmt.Errorf("restoring the backup %s: %w", point, err)
 		}
 	}
 	if newest == "" {
 		return nil
 	}
-	if _, err := b.script(ctx, loseScript); err != nil {
+	if _, err := b.script(ctx, loseScript, b.folder); err != nil {
 		return err
 	}
-	if _, err := b.restore(ctx, newest, trialFolder+"/"+trialFile, false); err != nil {
+	if _, err := b.restore(ctx, newest, b.folder+"/"+trialFile, false); err != nil {
 		return fmt.Errorf("restoring one file of the backup %s: %w", newest, err)
 	}
 	// The folders around it changed when it went and when it came back.
-	holds, err := b.script(ctx, holdsScript, trialFolder)
+	holds, err := b.script(ctx, holdsScript, b.folder)
 	if err != nil {
 		return err
 	}
@@ -419,10 +491,10 @@ func (b *backupTrial) putBack(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err := b.script(ctx, changeScript); err != nil {
+	if _, err := b.script(ctx, changeScript, b.folder); err != nil {
 		return fmt.Errorf("changing the folder: %w", err)
 	}
-	return b.replace(ctx, points[0], trialFolder, b.held[points[0]])
+	return b.replace(ctx, points[0], b.folder, b.held[points[0]])
 }
 
 // replace restores a folder over what is there now, after which it has to hold
