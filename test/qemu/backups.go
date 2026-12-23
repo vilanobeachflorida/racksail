@@ -71,27 +71,32 @@ echo "$on"
 // from snapshots, once it was filled so many times on a filesystem.
 func readsLive(on string, times int) bool { return on != "btrfs" || times%2 == 0 }
 
-// holdsScript lists what is in the folder: of each thing the type, the mode,
-// the owner, when it last changed and where a link leads, of each file the
-// checksum, and of one what is noted beside its data. It goes by their paths,
-// the fifth field and what follows.
-const holdsScript = `# Lists what is in the folder that is backed up.
+// holdsScript lists what is in a folder: of each thing the type, the mode, the
+// owner, when it last changed and where a link leads, of each file the
+// checksum, and of each thing what is noted beside its data, such as who else
+// may read it. It goes by their paths, in the first list the fifth field and
+// what follows.
+const holdsScript = `# Lists what is in a folder that is backed up.
 set -e
-cd "` + trialFolder + `"
+cd "$1"
 find . -printf '%y %m %U:%G %T+ %p %l\n' | LC_ALL=C sort -k 5
 find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum
-python3 -I -c 'import os; print("journal:", os.getxattr("journal", "user.note").decode())'
+find . -print0 | LC_ALL=C sort -z | python3 -I -c '
+import os, sys
+for path in sys.stdin.buffer.read().split(b"\0")[:-1]:
+    for name in sorted(os.listxattr(path, follow_symlinks=False)):
+        print(os.fsdecode(path), name, os.getxattr(path, name, follow_symlinks=False))'
 `
 
 // folderTime is when a folder last changed, as holdsScript lists it: losing
 // something in it and bringing that back changes it.
 var folderTime = regexp.MustCompile(`(?m)^(d \S+ \S+) \S+`)
 
-// emptyScript loses the folder, and loseScript the file that comes back
-// alone, with the folder that one is in.
+// emptyScript loses a folder, and loseScript the file that comes back alone,
+// with the folder that one is in.
 const (
-	emptyScript = `# Loses the folder that is backed up.
-rm -rf "` + trialFolder + `"
+	emptyScript = `# Loses a folder that is backed up.
+rm -rf "$1"
 `
 	loseScript = `# Loses one file of the folder that is backed up.
 set -e
@@ -151,7 +156,8 @@ type backupTrial struct {
 // checkBackups backs a folder up and restores it on a server, as the panel's
 // first admin, whose password goes in passwordFile, within timeout. On Btrfs
 // it also has a restore replace what is there, puts that back from the
-// snapshot the restore took of it, and checks that nothing is left of the
+// snapshot the restore took of it, does all of that with the site of an
+// account that has a quota, too, and checks that nothing is left of the
 // backups' own snapshots.
 func checkBackups(ctx context.Context, s SSH, panel, passwordFile string, timeout, every time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -192,6 +198,9 @@ func checkBackups(ctx context.Context, s SSH, panel, passwordFile string, timeou
 	}
 	if err := b.putBack(ctx); err != nil {
 		return err
+	}
+	if err := b.account(ctx); err != nil {
+		return fmt.Errorf("with an account's site: %w", err)
 	}
 	left, err := b.script(ctx, leftScript)
 	if err != nil {
@@ -279,51 +288,59 @@ func (b *backupTrial) backUp(ctx context.Context) error {
 		return fmt.Errorf("filling the folder: %w", err)
 	}
 	b.on = on
-	holds, err := b.script(ctx, holdsScript)
+	holds, err := b.script(ctx, holdsScript, trialFolder)
 	if err != nil {
 		return fmt.Errorf("listing the folder: %w", err)
 	}
+	point, err := b.run(ctx, b.policy, readsLive(on, b.times))
+	if err != nil {
+		return err
+	}
+	b.held[point] = holds
+	return nil
+}
+
+// run has a policy back up what it takes, which has to be read as it is when
+// live is set and otherwise from snapshots, and returns the restore point.
+func (b *backupTrial) run(ctx context.Context, policy string, live bool) (string, error) {
 	before, err := b.points(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
-	job, err := b.start(ctx, "/backups/policies/"+b.policy+"/actions/run")
+	job, err := b.start(ctx, "/backups/policies/"+policy+"/actions/run")
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := b.done(ctx, job); err != nil {
-		return err
+		return "", err
 	}
-	policy, err := only[struct {
+	var ran struct {
 		Status struct {
 			Last struct{ Outcome, Message string }
 		}
-	}](ctx, b.appServer, "/backups/policies")
-	if err != nil {
-		return err
 	}
-	if last := policy.Status.Last; last.Outcome != "succeeded" {
-		return fmt.Errorf("the run was %s: %s", last.Outcome, last.Message)
+	if err := b.call(ctx, http.MethodGet, "/backups/policies/"+policy, nil, &ran); err != nil {
+		return "", err
 	}
-	live, err := b.said(ctx, job, "Reading files as they are, not from a snapshot")
-	if err != nil {
-		return err
+	if last := ran.Status.Last; last.Outcome != "succeeded" {
+		return "", fmt.Errorf("the run was %s: %s", last.Outcome, last.Message)
 	}
-	switch want := readsLive(on, b.times); {
-	case live && !want:
-		return fmt.Errorf("it read the folder as it is, not from snapshots, on %s", on)
-	case want && !live:
-		return fmt.Errorf("its log doesn't say that it read the folder as it is, on %s", on)
+	switch said, err := b.said(ctx, job, "Reading files as they are, not from a snapshot"); {
+	case err != nil:
+		return "", err
+	case said && !live:
+		return "", errors.New("it read the files as they are, not from snapshots")
+	case live && !said:
+		return "", errors.New("its log doesn't say that it read the files as they are")
 	}
 	after, err := b.points(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if len(after) == 0 || slices.Contains(before, after[0]) {
-		return errors.New("the panel doesn't list it")
+		return "", errors.New("the panel doesn't list it")
 	}
-	b.held[after[0]] = holds
-	return nil
+	return after[0], nil
 }
 
 // said reports whether a job's log has a line with this message.
@@ -358,13 +375,13 @@ func (b *backupTrial) restoreAll(ctx context.Context, want int) error {
 			continue
 		}
 		newest = point
-		if _, err := b.script(ctx, emptyScript); err != nil {
+		if _, err := b.script(ctx, emptyScript, trialFolder); err != nil {
 			return err
 		}
 		if _, err := b.restore(ctx, point, trialFolder, false); err != nil {
 			return fmt.Errorf("restoring the backup %s: %w", point, err)
 		}
-		if err := b.compare(ctx, b.held[point]); err != nil {
+		if err := b.compare(ctx, trialFolder, b.held[point]); err != nil {
 			return fmt.Errorf("restoring the backup %s: %w", point, err)
 		}
 	}
@@ -378,7 +395,7 @@ func (b *backupTrial) restoreAll(ctx context.Context, want int) error {
 		return fmt.Errorf("restoring one file of the backup %s: %w", newest, err)
 	}
 	// The folders around it changed when it went and when it came back.
-	holds, err := b.script(ctx, holdsScript)
+	holds, err := b.script(ctx, holdsScript, trialFolder)
 	if err != nil {
 		return err
 	}
@@ -405,22 +422,28 @@ func (b *backupTrial) putBack(ctx context.Context) error {
 	if _, err := b.script(ctx, changeScript); err != nil {
 		return fmt.Errorf("changing the folder: %w", err)
 	}
-	changed, err := b.script(ctx, holdsScript)
+	return b.replace(ctx, points[0], trialFolder, b.held[points[0]])
+}
+
+// replace restores a folder over what is there now, after which it has to hold
+// what was backed up, and then puts back what that replaced.
+func (b *backupTrial) replace(ctx context.Context, point, folder, held string) error {
+	changed, err := b.script(ctx, holdsScript, folder)
 	if err != nil {
 		return err
 	}
-	snapshot, err := b.restore(ctx, points[0], trialFolder, true)
+	snapshot, err := b.restore(ctx, point, folder, true)
 	if err == nil {
-		err = b.compare(ctx, b.held[points[0]])
+		err = b.compare(ctx, folder, held)
 	}
 	if err != nil {
-		return fmt.Errorf("replacing what is there with the backup %s: %w", points[0], err)
+		return fmt.Errorf("replacing what is there with the backup %s: %w", point, err)
 	}
 	if snapshot == "" {
 		return errors.New("the panel doesn't say where what a restore replaced is")
 	}
-	if _, err = b.restore(ctx, snapshot, trialFolder, true); err == nil {
-		err = b.compare(ctx, changed)
+	if _, err = b.restore(ctx, snapshot, folder, true); err == nil {
+		err = b.compare(ctx, folder, changed)
 	}
 	if err != nil {
 		return fmt.Errorf("putting back what a restore replaced from %s: %w", snapshot, err)
@@ -432,9 +455,13 @@ func (b *backupTrial) putBack(ctx context.Context) error {
 // what is there, that is snapshotted first, and it returns the restore point
 // that makes.
 func (b *backupTrial) restore(ctx context.Context, point, path string, replace bool) (string, error) {
-	id, err := b.create(ctx, "/backups/restores", map[string]any{
-		"scope": b.scope, "spec": map[string]any{"point": point, "paths": []string{path}, "replace": replace, "noSnapshot": !replace},
-	})
+	return b.bringBack(ctx, map[string]any{"point": point, "paths": []string{path}, "replace": replace, "noSnapshot": !replace})
+}
+
+// bringBack has a restore run, and returns the restore point it made of what
+// was there.
+func (b *backupTrial) bringBack(ctx context.Context, spec map[string]any) (string, error) {
+	id, err := b.create(ctx, "/backups/restores", map[string]any{"scope": b.scope, "spec": spec})
 	if err != nil {
 		return "", err
 	}
@@ -457,9 +484,9 @@ func (b *backupTrial) restore(ctx context.Context, point, path string, replace b
 	return restore.Status.Snapshot, err
 }
 
-// compare checks what the folder holds.
-func (b *backupTrial) compare(ctx context.Context, want string) error {
-	holds, err := b.script(ctx, holdsScript)
+// compare checks what a folder holds.
+func (b *backupTrial) compare(ctx context.Context, folder, want string) error {
+	holds, err := b.script(ctx, holdsScript, folder)
 	if err != nil {
 		return err
 	}

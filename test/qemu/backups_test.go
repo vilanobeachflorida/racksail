@@ -41,7 +41,16 @@ func TestCheckBackups(t *testing.T) {
 	}
 	for disk, more := range map[string][]string{
 		"ext2/ext3": nil,
-		"btrfs":     {"back up file 3", "back up file 4", "restore point4 over what is there", "restore request:point4 over what is there"},
+		"btrfs": {
+			"back up file 3", "back up file 4", "restore point4 over what is there", "restore request:point4 over what is there",
+			"turn on web", "turn on hosting", `open an account {"name":"Acme","slug":"acme"}`,
+			`/hosting/plans {"scope":{"level":"server"},"spec":{"code":"trial","limits":{"hosting.disk":33554432},"name":"Trial"}}`,
+			`/hosting/customers {"scope":{"id":"acct_acme","level":"account"},"spec":{"plan":"plan_1"}}`,
+			`/web/sites {"scope":{"id":"acct_acme","level":"account"},"spec":{"name":"welcome","stack":"static"}}`,
+			`change the plan {"spec":{"code":"trial","limits":{"hosting.disk":1073741824},"name":"Trial"}}`,
+			`/backups/policies {"scope":{"level":"server"},"spec":{"destinations":["bkdest_1"],"frequency":"weekly","name":"acme","paused":true,"target":{"accounts":["acct_acme"]}}}`,
+			"back up Willkommen", "restore site_1 from point5", "restore the site from point5 over what is there", "restore the site from request:point5 over what is there",
+		},
 	} {
 		p := &appPanel{toolServer: toolServer{disk: disk}}
 		if err := backedUpOn(t, p); err != nil {
@@ -54,14 +63,19 @@ func TestCheckBackups(t *testing.T) {
 func TestBackupsThatComeBackWrong(t *testing.T) {
 	const old = "ID 271 gen 58 cgen 58 top level 261 otime 2019-03-01 03:10:00 path @snapshots/racksail/bkreq_1a2b/srv-racksail-3c4d5e6f"
 	for name, tc := range map[string]struct{ broken, why, want string }{
-		"a backup that fails":                {"back up file 1", "no route to the repository", "backing up: its job failed: no route to the repository"},
-		"a restore that replaces too little": {"replace with point", "something else", "replacing what is there with the backup point4: it holds something else than what was backed up: -file 4 / +something else"},
-		"a restore without a snapshot":       {"snapshot", "x", "the panel doesn't say where what a restore replaced is"},
-		"a snapshot that lacks something":    {"replace with request:point", "file 4", "putting back what a restore replaced from request:point4: it holds something else than what was backed up: -something else / +file 4"},
-		"snapshots that stay":                {"leave", "/.snapshots/racksail/bkrun_1a2b_server", "backups and restores left behind: /.snapshots/racksail/bkrun_1a2b_server"},
-		"snapshots listed in another way":    {"list snapshots", "271 @snapshots/racksail/bkreq_1a2b", `btrfs lists a snapshot as "271 @snapshots/racksail/bkreq_1a2b", which the agent can't read`},
-		"snapshots with another time":        {"list snapshots", old, "btrfs says that the snapshot a restore just took is from 2019-03-01 03:10:00, which is "},
-		"no snapshots":                       {"list snapshots", strings.Replace(old, "bkreq_", "bksched_", 1), "btrfs lists none of the snapshots that restores took, only: ID 271 "},
+		"a backup that fails":                     {"back up file 1", "no route to the repository", "backing up: its job failed: no route to the repository"},
+		"a restore that replaces too little":      {"replace with point", "something else", "replacing what is there with the backup point4: it holds something else than what was backed up: -file 4 / +something else"},
+		"a restore without a snapshot":            {"snapshot", "x", "the panel doesn't say where what a restore replaced is"},
+		"a snapshot that lacks something":         {"replace with request:point", "file 4", "putting back what a restore replaced from request:point4: it holds something else than what was backed up: -something else / +file 4"},
+		"an account that isn't held to its quota": {"fit", "fits", "with an account's site: with a plan of 32 MB of disk space, writing 48 MB into its site fits"},
+		"a quota that can't be changed":           {"fit", "doesn't fit", "with an account's site: with a plan of 1024 MB of disk space, writing 48 MB into its site doesn't fit"},
+		"a site elsewhere":                        {"site", "/srv/www/welcome", `with an account's site: the panel says that its site is in "/srv/www/welcome"`},
+		"a site read as it is":                    {"read", "x", "with an account's site: backing it up: it read the files as they are, not from snapshots"},
+		"a site that comes back otherwise":        {"come back as a site", "Hallo", "with an account's site: restoring its site: it holds something else than what was backed up: -Willkommen / +Hallo"},
+		"snapshots that stay":                     {"leave", "/.snapshots/racksail/bkrun_1a2b_server", "backups and restores left behind: /.snapshots/racksail/bkrun_1a2b_server"},
+		"snapshots listed in another way":         {"list snapshots", "271 @snapshots/racksail/bkreq_1a2b", `btrfs lists a snapshot as "271 @snapshots/racksail/bkreq_1a2b", which the agent can't read`},
+		"snapshots with another time":             {"list snapshots", old, "btrfs says that the snapshot a restore just took is from 2019-03-01 03:10:00, which is "},
+		"no snapshots":                            {"list snapshots", strings.Replace(old, "bkreq_", "bksched_", 1), "btrfs lists none of the snapshots that restores took, only: ID 271 "},
 	} {
 		p := &appPanel{broken: map[string]string{tc.broken + " 0.19.1": tc.why}, toolServer: toolServer{disk: "btrfs"}}
 		if err := backedUpOn(t, p); err == nil || !strings.HasPrefix(err.Error(), tc.want) {
@@ -123,8 +137,8 @@ func TestTheFolderThatIsBackedUp(t *testing.T) {
 		if want := time.Date(2019, time.March, i+1, 12, 34, 56, 789012345, time.UTC); err != nil || info.Size() != 20<<20 || !info.ModTime().Equal(want) {
 			t.Errorf("photo %s = %+v, %v", n, info, err)
 		}
-		held[n] = run(holdsScript)
-		if again := run(holdsScript); again != held[n] {
+		held[n] = run(holdsScript, folder)
+		if again := run(holdsScript, folder); again != held[n] {
 			t.Errorf("listing the folder twice differs: %s", differ(held[n], again))
 		}
 	}
@@ -132,7 +146,7 @@ func TestTheFolderThatIsBackedUp(t *testing.T) {
 		t.Error("the folder is the same after it was filled again")
 	}
 	for _, line := range []string{`\nd 2770 \S+ \S+ \./Fotos/`, `\nd 2750 \S+ \S+ \./Filme/Film-3 `, `\nf 640 \S+ \S+ \./journal `,
-		`\nf 644 \S+ 2019-03-03\+12:34:56\.789012345\d* \./Fotos/3\.raw `, `\nl \S+ \S+ \S+ \./latest ` + regexp.QuoteMeta(trialFile) + `\n`, `\njournal: gelesen 3$`} {
+		`\nf 644 \S+ 2019-03-03\+12:34:56\.789012345\d* \./Fotos/3\.raw `, `\nl \S+ \S+ \S+ \./latest ` + regexp.QuoteMeta(trialFile) + `\n`, `\n\./journal user\.note b'gelesen 3'$`} {
 		if !regexp.MustCompile(line).MatchString(held["3"]) {
 			t.Errorf("the folder's list has no %q:\n%s", line, held["3"])
 		}
@@ -159,14 +173,14 @@ func TestTheFolderThatIsBackedUp(t *testing.T) {
 		}
 	}
 	untimed := func(holds string) string { return folderTime.ReplaceAllString(holds, "$1") }
-	if differs(untimed(held["3"]), untimed(run(holdsScript))) == nil {
+	if differs(untimed(held["3"]), untimed(run(holdsScript, folder))) == nil {
 		t.Error("the folder is the same without the file")
 	}
 	if err := errors.Join(os.Mkdir(filepath.Dir(lost), 0o700), os.Chmod(filepath.Dir(lost), 0o770|fs.ModeSetgid),
 		os.WriteFile(lost, []byte("So war es beim 3. Mal.\n"), 0o600), os.Chmod(lost, 0o644), os.Chtimes(lost, was.ModTime(), was.ModTime())); err != nil {
 		t.Fatal(err)
 	}
-	back := run(holdsScript)
+	back := run(holdsScript, folder)
 	if err := differs(untimed(held["3"]), untimed(back)); err != nil {
 		t.Errorf("once the file is back: %v", err)
 	}
@@ -174,13 +188,13 @@ func TestTheFolderThatIsBackedUp(t *testing.T) {
 		t.Error("losing the file and bringing it back changed no folder")
 	}
 
-	before := run(holdsScript)
+	before := run(holdsScript, folder)
 	run(changeScript)
 	reads("Nicht so.\n")
-	if differs(before, run(holdsScript)) == nil {
+	if differs(before, run(holdsScript, folder)) == nil {
 		t.Error("the folder is the same after it was changed")
 	}
-	run(emptyScript)
+	run(emptyScript, folder)
 	if _, err := os.Stat(folder); !os.IsNotExist(err) {
 		t.Errorf("the lost folder: %v", err)
 	}
@@ -197,6 +211,50 @@ func TestTheFolderThatIsBackedUp(t *testing.T) {
 	}
 	if left := run(leftScript); left != strings.Join(want, "\n") {
 		t.Errorf("%q is left of backups, not %q", left, want)
+	}
+}
+
+// The account's scripts write its site, and say whether more fits.
+func TestTheSiteThatIsBackedUp(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the scripts are for the tools of a Linux server")
+	}
+	t.Setenv("TZ", "UTC")
+	installStubs(t, map[string]string{"chown": "#!/bin/sh\nexit 0\n"})
+	site := t.TempDir()
+	run := func(script string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("sh", append([]string{"-s", "--"}, args...)...)
+		cmd.Stdin = strings.NewReader(script)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v: %s", title(script), err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	run(pageScript, "acme", site, "Willkommen")
+	first := run(holdsScript, site)
+	for _, line := range []string{`(?m)^f 640 \S+ \S+ \./index\.html `, `(?m)^d 2750 \S+ \S+ \./über uns `, `(?m)^f 600 \S+ \S+ \./über uns/team\.html `} {
+		if !regexp.MustCompile(line).MatchString(first) {
+			t.Errorf("the site's list has no %q:\n%s", line, first)
+		}
+	}
+	if got, err := os.ReadFile(filepath.Join(site, "über uns", "team.html")); string(got) != "Willkommen\n" {
+		t.Errorf("a page reads %q, %v", got, err)
+	}
+	if said := run(muchScript, site); said != "fits" {
+		t.Errorf("48 MB %s on a disk with room", said)
+	}
+	installStubs(t, map[string]string{"head": "#!/bin/sh\necho 'head: error writing standard output: Disk quota exceeded' >&2\nexit 1\n"})
+	if said := run(muchScript, site); said != "doesn't fit" {
+		t.Errorf("48 MB %s where the quota is used up", said)
+	}
+	if _, err := os.Stat(filepath.Join(site, "much")); !os.IsNotExist(err) {
+		t.Errorf("what was written to fill the site: %v", err)
+	}
+	run(pageScript, "acme", site, "Bis bald")
+	if differs(first, run(holdsScript, site)) == nil {
+		t.Error("the site is the same after its pages changed")
 	}
 }
 

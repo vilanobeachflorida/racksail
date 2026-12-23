@@ -104,6 +104,10 @@ type toolServer struct {
 	made         int
 	live         bool
 	snapshot     string
+	// site is what the site of an account holds, and space the disk space
+	// that the account's plan gives it.
+	site  string
+	space float64
 
 	// devices are the mesh network's.
 	devices []string
@@ -124,6 +128,14 @@ type toolServer struct {
 func title(script string) string {
 	first, _, _ := strings.Cut(script, "\n")
 	return first
+}
+
+// at is what a folder that is backed up holds: the site's, or the other.
+func (p *toolServer) at(folder string) *string {
+	if folder == trialFolder {
+		return &p.folder
+	}
+	return &p.site
 }
 
 // ask counts what the harness asks for.
@@ -160,8 +172,12 @@ func (p *appPanel) script(port, what string, args []string) (string, error) {
 		p.disk = cmp.Or(p.disk, "ext2/ext3")
 		p.live = p.disk != "btrfs" || slices.Contains([]string{"2", "4"}, args[0])
 		return p.disk, nil
+	case title(pageScript):
+		p.site = args[2]
+	case title(muchScript):
+		return cmp.Or(p.broken["fit "+release], map[bool]string{true: "fits", false: "doesn't fit"}[p.space > 48<<20]), nil
 	case title(emptyScript):
-		p.folder = ""
+		*p.at(args[0]) = ""
 	case title(loseScript):
 		p.folder = "most of " + p.folder
 	case title(changeScript):
@@ -172,10 +188,11 @@ func (p *appPanel) script(port, what string, args []string) (string, error) {
 		return cmp.Or(p.broken["list snapshots "+release], "ID 266 gen 41 cgen 41 top level 261 otime 2026-12-01 03:10:00 path @snapshots/racksail/bksched_1a2b/srv-racksail-3c4d5e6f\n"+
 			"ID 271 gen 58 cgen 58 top level 261 otime "+time.Now().UTC().Format(time.DateTime)+" path @snapshots/racksail/bkreq_1a2b/srv-racksail-3c4d5e6f"), nil
 	case title(holdsScript):
-		if p.folder == "" {
+		holds := *p.at(args[0])
+		if holds == "" {
 			return "", errors.New("no such folder")
 		}
-		return p.folder, nil
+		return holds, nil
 
 	case title(tailscaleScript):
 		return "", fails("install Tailscale")
@@ -255,23 +272,43 @@ func (p *appPanel) useTool(w http.ResponseWriter, what string, body map[string]a
 		}
 		fmt.Fprintf(w, `{"lines":[%s]}`, lines)
 
-	case "POST /backups/destinations", "POST /backups/policies":
+	case "POST /backups/destinations", "POST /backups/policies", "POST /hosting/plans", "POST /hosting/customers", "POST /web/sites":
 		said, _ := json.Marshal(body)
 		p.did = append(p.did, strings.TrimPrefix(what, "POST ")+" "+string(said))
-		id := map[string]string{"POST /backups/destinations": "bkdest_1", "POST /backups/policies": "bkpol_1"}[what]
+		id := map[string]string{"POST /backups/destinations": "bkdest_1", "POST /backups/policies": "bkpol_1", "POST /hosting/plans": "plan_1", "POST /hosting/customers": "cust_1", "POST /web/sites": "site_1"}[what]
+		spec := body["spec"].(map[string]any)
+		if limits, ok := spec["limits"].(map[string]any); ok {
+			p.space = limits["hosting.disk"].(float64)
+		}
+		if target, ok := spec["target"].(map[string]any); ok && target["accounts"] != nil {
+			id = "bkpol_2"
+		}
 		p.settle(w, "", `"changes":[{"op":"create","id":"`+id+`"}]`)
+	case "PUT /hosting/plans/plan_1":
+		said, _ := json.Marshal(body)
+		p.did = append(p.did, "change the plan "+string(said))
+		p.space = body["spec"].(map[string]any)["limits"].(map[string]any)["hosting.disk"].(float64)
+		p.settle(w, "", `"changes":[]`)
+	case "GET /web/sites/site_1":
+		fmt.Fprintf(w, `{"id":"site_1","status":{"dir":%q}}`, cmp.Or(p.broken["site "+release], "/srv/racksail/accounts/acme/sites/welcome"))
 	case "GET /backups/destinations":
 		fmt.Fprintf(w, `{"items":[{"id":"bkdest_1","status":{"restic":%q}}]}`, release)
 	case "GET /backups/policies":
-		fmt.Fprintf(w, `{"items":[{"id":"bkpol_1","spec":{"keep":{"last":3}},"status":{"last":{"outcome":%q,"message":"2 files"}}}]}`, cmp.Or(p.broken["outcome "+release], "succeeded"))
+		fmt.Fprint(w, `{"items":[{"id":"bkpol_1","spec":{"keep":{"last":3}}}]}`)
+	case "GET /backups/policies/bkpol_1", "GET /backups/policies/bkpol_2":
+		fmt.Fprintf(w, `{"status":{"last":{"outcome":%q,"message":"2 files"}}}`, cmp.Or(p.broken["outcome "+release], "succeeded"))
 	case "GET /backups/points":
 		points := []string{}
 		for _, id := range p.points {
 			points = append(points, `{"id":"`+id+`"}`)
 		}
 		fmt.Fprintf(w, `{"points":[%s]}`, strings.Join(points, ","))
-	case "POST /backups/policies/bkpol_1/actions/run":
-		if start("back up " + p.folder); p.broken["list "+release] == "" {
+	case "POST /backups/policies/bkpol_1/actions/run", "POST /backups/policies/bkpol_2/actions/run":
+		holds := p.folder
+		if strings.Contains(what, "bkpol_2") {
+			holds, p.live = p.site, p.broken["read "+release] != ""
+		}
+		if start("back up " + holds); p.broken["list "+release] == "" {
 			p.made++
 			id := fmt.Sprintf("point%d", p.made)
 			p.points = slices.Insert(p.points, 0, id)
@@ -279,7 +316,7 @@ func (p *appPanel) useTool(w http.ResponseWriter, what string, body map[string]a
 			if p.holds == nil {
 				p.holds = map[string]string{}
 			}
-			p.holds[id] = p.folder
+			p.holds[id] = holds
 		}
 	case "POST /backups/destinations/bkdest_1/actions/prune":
 		start("prune")
@@ -287,16 +324,25 @@ func (p *appPanel) useTool(w http.ResponseWriter, what string, body map[string]a
 		start("verify")
 	case "POST /backups/restores":
 		spec := body["spec"].(map[string]any)
-		point, path := spec["point"].(string), spec["paths"].([]any)[0].(string)
-		doing, before := "restore "+point, p.folder
-		p.folder, p.snapshot = cmp.Or(p.broken["come back "+release], p.holds[point]), ""
-		if path != trialFolder {
-			doing = "restore " + strings.TrimPrefix(path, trialFolder+"/") + " from " + point
-			p.folder = cmp.Or(p.broken["come back alone "+release], p.holds[point])
+		point, path := spec["point"].(string), trialFolder
+		if paths, ok := spec["paths"].([]any); ok {
+			path = paths[0].(string)
 		}
+		doing, holds, broken := "restore "+point, &p.folder, "come back "
+		switch {
+		case spec["resources"] != nil:
+			doing = fmt.Sprintf("restore %v from %s", spec["resources"].([]any)[0].(map[string]any)["id"], point)
+			holds, broken = &p.site, "come back as a site "
+		case strings.HasPrefix(path, "/srv/racksail/accounts/"):
+			doing, holds = "restore the site from "+point, &p.site
+		case path != trialFolder:
+			doing, broken = "restore "+strings.TrimPrefix(path, trialFolder+"/")+" from "+point, "come back alone "
+		}
+		before := *holds
+		*holds, p.snapshot = cmp.Or(p.broken[broken+release], p.holds[point]), ""
 		if spec["replace"] == true {
 			doing += " over what is there"
-			p.folder = cmp.Or(p.broken["replace with "+strings.TrimRight(point, "0123456789")+" "+release], p.holds[point])
+			*holds = cmp.Or(p.broken["replace with "+strings.TrimRight(point, "0123456789")+" "+release], p.holds[point])
 			if p.snapshot = "request:" + point; p.broken["snapshot "+release] != "" {
 				p.snapshot = ""
 			}
@@ -586,8 +632,8 @@ func TestWhatProgramsFailAt(t *testing.T) {
 		{program: "restic", name: "a restore that fails", broken: map[string]string{"restore 2.0.0": "no space left"}, want: "restoring the backup point1: no space left"},
 		{program: "restic", name: "files that come back changed", broken: map[string]string{"come back 2.0.0": "nothing"}, want: "restoring the backup point1: it holds something else than what was backed up: -file 1 / +nothing"},
 		{program: "restic", name: "a file that doesn't come back alone", broken: map[string]string{"come back alone 2.0.0": "most of file 2"}, want: "restoring one file of the backup point2: it holds something else than what was backed up: -file 2 / +most of file 2"},
-		{program: "restic", name: "a log that doesn't say how it read the folder", broken: map[string]string{"log 2.0.0": "x"}, want: "backing up: its log doesn't say that it read the folder as it is, on ext2/ext3"},
-		{program: "restic", name: "snapshots it doesn't read", broken: map[string]string{"log 2.0.0": "x"}, server: toolServer{disk: "btrfs"}, want: "backing up: it read the folder as it is, not from snapshots, on btrfs"},
+		{program: "restic", name: "a log that doesn't say how it read the folder", broken: map[string]string{"log 2.0.0": "x"}, want: "backing up: its log doesn't say that it read the files as they are"},
+		{program: "restic", name: "snapshots it doesn't read", broken: map[string]string{"log 2.0.0": "x"}, server: toolServer{disk: "btrfs"}, want: "backing up: it read the files as they are, not from snapshots"},
 
 		{program: "headscale", name: "the release before", has: "1.9.0", never: true, want: "racksail-headscale.service runs /usr/bin/env /opt/racksail/runtimes/headscale/1.9.0/headscale serve, and nothing of /opt/racksail/runtimes/headscale/2.0.0/"},
 		{program: "headscale", name: "a service that is down", broken: map[string]string{"serve 2.0.0": "racksail-headscale.service doesn't run"}, never: true, want: "asking what racksail-headscale.service runs: exit status 22: racksail-headscale.service doesn't run"},
