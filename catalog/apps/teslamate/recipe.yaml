@@ -3,7 +3,7 @@ kind: app
 id: teslamate
 name: TeslaMate
 # renovate: datasource=docker depName=teslamate/teslamate
-version: "4.5.0"
+version: "4.6.0"
 summary: Records every drive and charge of your Tesla, and shows them on maps and charts.
 description: >-
   TeslaMate asks Tesla's service how your car is doing and keeps every drive, every charge and the state of
@@ -112,8 +112,8 @@ resources:
       name: teslamate
       description: TeslaMate car logger
       # renovate: datasource=docker depName=teslamate/teslamate
-      image: teslamate/teslamate:4.5.0
-      digest: sha256:a285b02171a789cf2af5075502d2ec9034b58a42db777a30ae86aef2d0c12af4
+      image: teslamate/teslamate:4.6.0
+      digest: sha256:30d781392e3633f01ef3071fbf1bc771233f69c185abdbe9f45e453992d74c61
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       env:
@@ -147,8 +147,8 @@ resources:
       name: teslamate-grafana
       description: TeslaMate's dashboards
       # renovate: datasource=docker depName=teslamate/grafana
-      image: teslamate/grafana:4.5.0
-      digest: sha256:598c65f4fbefaccc213d16fde5b86b5e71366bd391c00b28ff64b976e0841dde
+      image: teslamate/grafana:4.6.0
+      digest: sha256:3862ea54b2e5b7bc77c27be9291cde27481509ca4ce1ad0fbeed43b457e28598
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       # The app's volumes are root's when made, and the image runs Grafana as
