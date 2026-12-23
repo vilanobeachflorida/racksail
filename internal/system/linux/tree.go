@@ -220,12 +220,19 @@ func (t *tree) Symlink(target, name string, owner system.Owner) error {
 // SetModTime implements system.TreeTimes, on the name itself rather than
 // what a link points at.
 func (t *tree) SetModTime(name string, mtime time.Time) error {
-	dir, last, err := t.at(name)
+	parts, err := nameParts(name)
+	if err != nil {
+		return err
+	}
+	ts := []unix.Timespec{unix.NsecToTimespec(time.Now().UnixNano()), unix.NsecToTimespec(mtime.UnixNano())}
+	if len(parts) == 0 {
+		return mapErr("set the time of", t.d.path, unix.UtimesNanoAt(t.d.fd, ".", ts, 0))
+	}
+	dir, last, err := t.d.parent(parts)
 	if err != nil {
 		return err
 	}
 	defer dir.close()
-	ts := []unix.Timespec{unix.NsecToTimespec(time.Now().UnixNano()), unix.NsecToTimespec(mtime.UnixNano())}
 	return mapErr("set the time of", dir.full(last), unix.UtimesNanoAt(dir.fd, last, ts, unix.AT_SYMLINK_NOFOLLOW))
 }
 
@@ -359,15 +366,17 @@ func (t *tree) SetMode(name string, perm fs.FileMode) error {
 	return modeOpen(fd, full, perm)
 }
 
-// modeOpen gives an open file or directory perm's permission bits and
-// sticky bit, refusing a file with more than one name and anything else.
+// modeOpen gives an open file or directory the mode perm, refusing a file
+// with more than one name and anything else.
 func modeOpen(fd int, full string, perm fs.FileMode) error {
 	var st unix.Stat_t
 	if err := unix.Fstat(fd, &st); err != nil {
 		return mapErr("chmod", full, err)
 	}
+	dir := false
 	switch uint32(st.Mode) & unix.S_IFMT {
 	case unix.S_IFDIR:
+		dir = true
 	case unix.S_IFREG:
 		if st.Nlink > 1 {
 			return fmt.Errorf("%s has other names, which may be outside the tree: %w", full, system.ErrInvalid)
@@ -375,10 +384,7 @@ func modeOpen(fd int, full string, perm fs.FileMode) error {
 	default:
 		return fmt.Errorf("%s isn't a file or a directory: %w", full, system.ErrInvalid)
 	}
-	mode := uint32(perm.Perm())
-	if perm&fs.ModeSticky != 0 {
-		mode |= unix.S_ISVTX
-	}
+	mode := unixMode(perm, dir)
 	if uint32(st.Mode)&0o7777 == mode {
 		return nil
 	}

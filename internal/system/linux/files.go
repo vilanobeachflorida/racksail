@@ -209,7 +209,7 @@ func (f *files) Mkdir(ctx context.Context, p string, perm fs.FileMode, owner sys
 		return mapErr("mkdir", p, err)
 	}
 	// Mkdir is subject to the umask, so the final mode is set explicitly.
-	if err := os.Chmod(target, perm.Perm()|perm&fs.ModeSticky); err != nil {
+	if err := os.Chmod(target, system.SettableMode(perm, true)); err != nil {
 		return mapErr("mkdir", p, err)
 	}
 	fi, err := os.Lstat(target)
@@ -312,5 +312,5 @@ func (f *files) Chmod(ctx context.Context, p string, perm fs.FileMode) error {
 	if fi.Mode()&fs.ModeSymlink != 0 {
 		return fmt.Errorf("%s is a symbolic link: %w", p, system.ErrInvalid)
 	}
-	return mapErr("chmod", p, os.Chmod(target, perm.Perm()|perm&fs.ModeSticky))
+	return mapErr("chmod", p, os.Chmod(target, system.SettableMode(perm, fi.IsDir())))
 }

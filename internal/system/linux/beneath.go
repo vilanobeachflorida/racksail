@@ -296,12 +296,21 @@ func (d *fdDir) list(shown string, db *accountDB) ([]system.FileInfo, error) {
 	return out, nil
 }
 
-// own sets the mode and owner of an open file.
-func own(fd int, perm fs.FileMode, uid, gid int) error {
+// unixMode is what may be set of a mode, as the kernel has it.
+func unixMode(perm fs.FileMode, dir bool) uint32 {
+	perm = system.SettableMode(perm, dir)
 	mode := uint32(perm.Perm())
 	if perm&fs.ModeSticky != 0 {
 		mode |= unix.S_ISVTX
 	}
+	if perm&fs.ModeSetgid != 0 {
+		mode |= unix.S_ISGID
+	}
+	return mode
+}
+
+// own sets the mode and owner of an open file.
+func own(fd int, mode uint32, uid, gid int) error {
 	if err := unix.Fchmod(fd, mode); err != nil {
 		return err
 	}
@@ -337,7 +346,7 @@ func (d *fdDir) create(name string, fill func(io.Writer) (int64, error), perm fs
 	f := os.NewFile(uintptr(fd), d.full(tmp))
 	n, err := fill(f)
 	if err == nil {
-		err = own(fd, perm, uid, gid)
+		err = own(fd, unixMode(perm, false), uid, gid)
 	}
 	if err == nil {
 		err = f.Sync()
@@ -368,7 +377,7 @@ func (d *fdDir) mkdir(name string, perm fs.FileMode, uid, gid int) error {
 		return mapErr("mkdir", d.full(name), err)
 	}
 	defer unix.Close(fd)
-	return mapErr("mkdir", d.full(name), own(fd, perm.Perm()|perm&fs.ModeSticky, uid, gid))
+	return mapErr("mkdir", d.full(name), own(fd, unixMode(perm, true), uid, gid))
 }
 
 func (d *fdDir) remove(name string) error {
@@ -462,23 +471,19 @@ func (d *fdDir) chmod(name string, perm fs.FileMode) error {
 	if err := unix.Fstatat(d.fd, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 		return mapErr("chmod", d.full(name), err)
 	}
-	flags := readFlags
+	flags, dir := readFlags, false
 	switch uint32(st.Mode) & unix.S_IFMT {
 	case unix.S_IFLNK:
 		return fmt.Errorf("%s is a symbolic link: %w", d.full(name), system.ErrInvalid)
 	case unix.S_IFDIR:
-		flags |= unix.O_DIRECTORY
+		flags, dir = flags|unix.O_DIRECTORY, true
 	}
 	fd, err := unix.Openat(d.fd, name, flags, 0)
 	if err != nil {
 		return mapErr("chmod", d.full(name), err)
 	}
 	defer unix.Close(fd)
-	mode := uint32(perm.Perm())
-	if perm&fs.ModeSticky != 0 {
-		mode |= unix.S_ISVTX
-	}
-	return mapErr("chmod", d.full(name), unix.Fchmod(fd, mode))
+	return mapErr("chmod", d.full(name), unix.Fchmod(fd, unixMode(perm, dir)))
 }
 
 // beneath is the Files view of the files below a root directory that
@@ -771,11 +776,7 @@ func (b *beneath) Chmod(ctx context.Context, p string, perm fs.FileMode) error {
 			return err
 		}
 		defer root.close()
-		mode := uint32(perm.Perm())
-		if perm&fs.ModeSticky != 0 {
-			mode |= unix.S_ISVTX
-		}
-		return mapErr("chmod", p, unix.Fchmod(root.fd, mode))
+		return mapErr("chmod", p, unix.Fchmod(root.fd, unixMode(perm, true)))
 	}
 	dir, name, err := b.at(p)
 	if err != nil {

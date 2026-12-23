@@ -3,6 +3,7 @@ package containers
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"path"
 	"slices"
 	"strings"
@@ -37,7 +38,7 @@ func TestAppsMountAFolderOfAShare(t *testing.T) {
 	if err := files.Chown(ctx, share, theirs); err != nil {
 		t.Fatal(err)
 	}
-	if err := files.Chmod(ctx, share, 0o777); err != nil {
+	if err := files.Chmod(ctx, share, 0o777|fs.ModeSetgid); err != nil {
 		t.Fatal(err)
 	}
 	if err := files.Mkdir(ctx, share+"/Movies", 0o755, system.Owner{}); err != nil {
@@ -57,7 +58,7 @@ func TestAppsMountAFolderOfAShare(t *testing.T) {
 	}
 	for _, dir := range []string{share + "/TV Shows", share + "/TV Shows/New"} {
 		info, err := files.Stat(ctx, dir)
-		if err != nil || !info.IsDir() || info.Owner != theirs.User || info.Group != theirs.Group || info.Perm() != 0o777 {
+		if err != nil || !info.IsDir() || info.Owner != theirs.User || info.Group != theirs.Group || info.Mode != fs.ModeDir|fs.ModeSetgid|0o777 {
 			t.Errorf("%s was made %+v, not as the share it is in: %v", dir, info, err)
 		}
 	}

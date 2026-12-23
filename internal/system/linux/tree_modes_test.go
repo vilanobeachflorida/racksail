@@ -17,7 +17,8 @@ import (
 // checked, never following a link: a name through a link is refused, as
 // are a link itself, which has no mode of its own, a file with other names,
 // which may be outside the tree, and what is neither a file nor a
-// directory. The sticky bit is set as asked, set-ID bits never.
+// directory. The sticky bit is set as asked, set-ID bits never on a file,
+// and on a directory only the one that gives what is made in it its group.
 func TestTreeModesFollowNoLink(t *testing.T) {
 	ctx := context.Background()
 	b, _, _, root := newTestBackend(t, nil)
@@ -80,7 +81,7 @@ func TestTreeModesFollowNoLink(t *testing.T) {
 		want uint32
 	}{
 		".":       {0o750, 0o750},
-		"data":    {0o711 | fs.ModeSticky, 0o711 | unix.S_ISVTX},
+		"data":    {0o711 | fs.ModeSticky | fs.ModeSetuid | fs.ModeSetgid, 0o711 | unix.S_ISVTX | unix.S_ISGID},
 		"data/db": {0o640 | fs.ModeSetuid | fs.ModeSetgid, 0o640},
 	} {
 		if err := modes.SetMode(name, c.perm); err != nil {

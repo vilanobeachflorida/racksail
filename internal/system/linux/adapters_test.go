@@ -493,6 +493,21 @@ func TestTreeStaysInside(t *testing.T) {
 	if err := tr.Remove("site/uploads"); !errors.Is(err, system.ErrNotEmpty) {
 		t.Errorf("removing a full directory: %v", err)
 	}
+	// Times are given to the names themselves, to a link as well, and to
+	// the tree's own directory.
+	then := time.Date(2019, time.July, 6, 12, 30, 15, 123456789, time.UTC)
+	for i, name := range []string{".", "site", "site/uploads/a.txt", "site/inside"} {
+		at := then.AddDate(0, 0, i)
+		if err := tr.(system.TreeTimes).SetModTime(name, at); err != nil {
+			t.Errorf("giving %s a time: %v", name, err)
+		}
+		if info, err := tr.Lstat(name); err != nil || info.ModTime.Sub(at).Abs() > time.Microsecond {
+			t.Errorf("%s last changed %s, %v, not %s", name, info.ModTime, err, at)
+		}
+	}
+	if err := tr.(system.TreeTimes).SetModTime("../etc", then); !errors.Is(err, system.ErrInvalid) {
+		t.Errorf("giving a time out of the tree: %v", err)
+	}
 	leftovers, _ := filepath.Glob(filepath.Join(root, "srv/acct/site/uploads", system.TreeTempPrefix+"*"))
 	if len(leftovers) != 0 {
 		t.Errorf("temporary files left: %v", leftovers)

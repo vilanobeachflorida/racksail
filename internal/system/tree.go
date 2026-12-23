@@ -40,7 +40,7 @@ type Tree interface {
 // TreeTimes is a Tree that sets when a name in it was last modified,
 // never following a link, as copies that keep files' times need: a site's
 // files keep their Last-Modified and ETag, and a copy again can tell what
-// changed by size and time.
+// changed by size and time. "." is the tree's own directory.
 type TreeTimes interface {
 	SetModTime(name string, mtime time.Time) error
 }
@@ -57,8 +57,8 @@ type TreeOwners interface {
 
 // TreeModes is a Tree that sets the mode of a file or directory in it,
 // never following a link, as copies that keep the source's modes need for
-// what an earlier copy made: the permission bits and the sticky bit, never
-// set-ID bits. A link, which has no mode of its own, is refused with
+// what an earlier copy made: what SettableMode has of it, so never a set-ID
+// bit on a file. A link, which has no mode of its own, is refused with
 // ErrInvalid, as is a file with more than one name, as its other names may
 // be outside the tree.
 type TreeModes interface {

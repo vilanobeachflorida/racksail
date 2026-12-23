@@ -206,7 +206,7 @@ func (m *Machine) mkdir(p string, perm fs.FileMode, owner system.Owner) error {
 	if err != nil {
 		return err
 	}
-	m.files[p] = &node{mode: fs.ModeDir | perm.Perm() | perm&fs.ModeSticky, uid: uid, gid: gid, modTime: m.now()}
+	m.files[p] = &node{mode: fs.ModeDir | system.SettableMode(perm, true), uid: uid, gid: gid, modTime: m.now()}
 	return nil
 }
 
@@ -405,7 +405,7 @@ func (f simFiles) Chmod(ctx context.Context, p string, perm fs.FileMode) error {
 	if !ok {
 		return notFound(p)
 	}
-	n.mode = n.mode.Type() | perm.Perm() | perm&fs.ModeSticky
+	n.mode = n.mode.Type() | system.SettableMode(perm, n.mode.IsDir())
 	n.touched = m.now()
 	return nil
 }

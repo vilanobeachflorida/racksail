@@ -37,8 +37,8 @@ type Files interface {
 	// either: reads refuse them and writes replace them. The agent reaches
 	// whatever accounts can change only through such views.
 	Beneath(root string) Files
-	// Mkdir creates one directory. The parent must exist; an existing path
-	// fails with ErrExists.
+	// Mkdir creates one directory, with what SettableMode has of perm. The
+	// parent must exist; an existing path fails with ErrExists.
 	Mkdir(ctx context.Context, path string, perm fs.FileMode, owner Owner) error
 	ReadDir(ctx context.Context, path string) ([]FileInfo, error)
 	// Remove deletes a file, a symbolic link or an empty directory.
@@ -48,6 +48,7 @@ type Files interface {
 	Rename(ctx context.Context, from, to string) error
 	Symlink(ctx context.Context, target, path string) error
 	Chown(ctx context.Context, path string, owner Owner) error
+	// Chmod gives a file or directory what SettableMode has of perm.
 	Chmod(ctx context.Context, path string, perm fs.FileMode) error
 }
 
@@ -131,3 +132,16 @@ func (f FileInfo) IsSymlink() bool { return f.Mode&fs.ModeSymlink != 0 }
 
 // Perm returns the permission bits.
 func (f FileInfo) Perm() fs.FileMode { return f.Mode.Perm() }
+
+// SettableMode is what a file or, with dir, a directory is given of a mode:
+// the permission bits and the sticky bit and, for a directory, the
+// set-group-ID bit, with which what is made in it gets its group. A file
+// never gets a set-ID bit, which would have it run with someone else's
+// rights.
+func SettableMode(mode fs.FileMode, dir bool) fs.FileMode {
+	bits := fs.ModePerm | fs.ModeSticky
+	if dir {
+		bits |= fs.ModeSetgid
+	}
+	return mode & bits
+}

@@ -403,7 +403,7 @@ func (t *simTree) SetMode(name string, perm fs.FileMode) error {
 	if err := m.record("files", "chmod", full); err != nil {
 		return err
 	}
-	n.mode = n.mode.Type() | perm.Perm() | perm&fs.ModeSticky
+	n.mode = n.mode.Type() | system.SettableMode(perm, n.mode.IsDir())
 	n.touched = m.now()
 	return nil
 }
