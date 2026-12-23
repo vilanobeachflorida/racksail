@@ -1,6 +1,7 @@
 package backups
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -79,32 +80,43 @@ func execRestic(ctx context.Context, env *agent.Env, u unitRun) (system.Output, 
 	if err != nil {
 		return system.Output{}, err
 	}
-	dir := RunDir + "/" + u.Unit
-	if err := files.Mkdir(ctx, dir, 0o700, system.Owner{}); err != nil {
+	u.Dir = RunDir + "/" + u.Unit
+	if err := files.Mkdir(ctx, u.Dir, 0o700, system.Owner{}); err != nil {
 		return system.Output{}, err
 	}
-	defer files.RemoveAll(context.WithoutCancel(ctx), dir)
-	envFile, err := u.Repo.envFile()
+	defer files.RemoveAll(context.WithoutCancel(ctx), u.Dir)
+	repo := u.Repo
+	if at := u.repository(); at != repo.Location {
+		if err := files.Mkdir(ctx, at, 0o700, system.Owner{}); err != nil {
+			return system.Output{}, err
+		}
+		repo.Location = at
+	}
+	envFile, err := repo.envFile()
 	if err != nil {
 		return system.Output{}, err
 	}
-	if err := files.WriteFile(ctx, dir+"/env", envFile, 0o600, system.Owner{}); err != nil {
+	if err := files.WriteFile(ctx, u.Dir+"/env", envFile, 0o600, system.Owner{}); err != nil {
 		return system.Output{}, err
 	}
 	if s := u.Repo.SSH; s != nil {
 		key := strings.TrimRight(s.PrivateKey, "\n") + "\n"
-		if err := files.WriteFile(ctx, dir+"/key", []byte(key), 0o600, system.Owner{}); err != nil {
+		if err := files.WriteFile(ctx, u.Dir+"/key", []byte(key), 0o600, system.Owner{}); err != nil {
 			return system.Output{}, err
 		}
-		if err := files.WriteFile(ctx, dir+"/known_hosts", []byte(s.knownHosts()), 0o600, system.Owner{}); err != nil {
+		if err := files.WriteFile(ctx, u.Dir+"/known_hosts", []byte(s.knownHosts()), 0o600, system.Owner{}); err != nil {
 			return system.Output{}, err
 		}
 	}
-	u.EnvFile, u.SSHDir = dir+"/env", dir
 	if err := ensureDir(ctx, env.System.Files.Beneath(system.StateDir), CacheDir, 0o700); err != nil {
 		return system.Output{}, err
 	}
-	return env.System.Exec.Run(ctx, u.Command())
+	out, err := env.System.Exec.Run(ctx, u.Command())
+	if repo.Location != u.Repo.Location {
+		// People know the repository by its own place.
+		out.Stderr = bytes.ReplaceAll(out.Stderr, []byte(repo.Location), []byte(u.Repo.Location))
+	}
+	return out, err
 }
 
 // runFiles returns the view runs keep their files through, with RunDir in
@@ -283,7 +295,7 @@ type RepositoryResult struct {
 func readConfig(ctx context.Context, env *agent.Env, r Repo) (RepositoryResult, error) {
 	out, err := runRestic(ctx, env, unitRun{
 		Unit: newUnit("open", r.Name), Description: "Open the backup repository " + r.Name, Repo: r,
-		Args: []string{"cat", "config"}, Writable: writableFor(r), Priority: priorityRestore, Timeout: 10 * time.Minute,
+		Args: []string{"cat", "config"}, Priority: priorityRestore, Timeout: 10 * time.Minute,
 	})
 	if err != nil {
 		return RepositoryResult{}, err
@@ -296,15 +308,6 @@ func readConfig(ctx context.Context, env *agent.Env, r Repo) (RepositoryResult, 
 		return RepositoryResult{}, ErrRestic.New("action", "read the repository's configuration", "destination", r.Name, "reason", "its answer can't be read")
 	}
 	return RepositoryResult{ID: cfg.ID, Version: cfg.Version}, nil
-}
-
-// writableFor is what a run of restic writes at a repository: a local
-// repository's directory.
-func writableFor(r Repo) []string {
-	if dir := r.LocalDir(); dir != "" {
-		return []string{dir}
-	}
-	return nil
 }
 
 // InitRepository makes a repository where a destination says, unless it
@@ -366,7 +369,7 @@ var InitRepository = agent.Register(agent.Def[RepoInput, RepositoryResult]{
 		}
 		if _, err := runRestic(ctx, env, unitRun{
 			Unit: newUnit("init", r.Name), Description: "Make the backup repository " + r.Name, Repo: r,
-			Args: []string{"init"}, Writable: writableFor(r), Priority: priorityRestore, Timeout: 30 * time.Minute,
+			Args: []string{"init"}, Priority: priorityRestore, Timeout: 30 * time.Minute,
 		}); err != nil {
 			return RepositoryResult{}, err
 		}
@@ -588,7 +591,7 @@ var Backup = agent.Register(agent.Def[BackupInput, BackupResult]{
 		args = append(args, paths...)
 		u := unitRun{
 			Unit: newUnit("backup", in.Repo.Name), Description: "Back up to " + in.Repo.Name, Repo: in.Repo,
-			Args: args, Writable: writableFor(in.Repo), Binds: in.Binds, Priority: priorityIdle,
+			Args: args, Binds: in.Binds, Priority: priorityIdle,
 		}
 		out, err := execRestic(ctx, env, u)
 		// restic makes the snapshot when some files couldn't be read, and
@@ -703,7 +706,7 @@ var Forget = agent.Register(agent.Def[ForgetInput, ForgetResult]{
 		for i, g := range in.Groups {
 			res, err := runRestic(ctx, env, unitRun{
 				Unit: newUnit("forget", in.Repo.Name), Description: "Forget old backups at " + in.Repo.Name, Repo: in.Repo,
-				Args: forgetArgs(g, in.Prune && i == len(in.Groups)-1), Writable: writableFor(in.Repo), Priority: priorityIdle,
+				Args: forgetArgs(g, in.Prune && i == len(in.Groups)-1), Priority: priorityIdle,
 			})
 			if err != nil {
 				return out, err
@@ -738,7 +741,7 @@ var Prune = agent.Register(agent.Def[RepoInput, agent.Result]{
 		}
 		_, err := runRestic(ctx, env, unitRun{
 			Unit: newUnit("prune", in.Repo.Name), Description: "Give back space at " + in.Repo.Name, Repo: in.Repo,
-			Args: []string{"prune", "--max-unused=5%"}, Writable: writableFor(in.Repo), Priority: priorityIdle,
+			Args: []string{"prune", "--max-unused=5%"}, Priority: priorityIdle,
 		})
 		return agent.Changed(effect), err
 	},
@@ -786,7 +789,7 @@ var Check = agent.Register(agent.Def[CheckInput, CheckResult]{
 		}
 		out, err := runRestic(ctx, env, unitRun{
 			Unit: newUnit("check", in.Repo.Name), Description: "Check the backups at " + in.Repo.Name, Repo: in.Repo,
-			Args: args, Writable: writableFor(in.Repo), Priority: priorityIdle,
+			Args: args, Priority: priorityIdle,
 		})
 		if err == nil {
 			return CheckResult{Passed: true}, nil
@@ -845,7 +848,7 @@ var ListSnapshots = agent.Register(agent.Def[SnapshotsInput, SnapshotsResult]{
 		}
 		out, err := runRestic(ctx, env, unitRun{
 			Unit: newUnit("list", in.Repo.Name), Description: "List the backups at " + in.Repo.Name, Repo: in.Repo,
-			Args: args, Writable: writableFor(in.Repo), Priority: priorityRestore, Timeout: time.Hour,
+			Args: args, Priority: priorityRestore, Timeout: time.Hour,
 		})
 		if err != nil {
 			return SnapshotsResult{}, err
@@ -907,7 +910,7 @@ var ListFiles = agent.Register(agent.Def[FilesInput, FilesResult]{
 		args = append(args, in.Snapshot, in.Dir)
 		out, err := runRestic(ctx, env, unitRun{
 			Unit: newUnit("ls", in.Repo.Name), Description: "List files at " + in.Repo.Name, Repo: in.Repo,
-			Args: args, Writable: writableFor(in.Repo), Priority: priorityRestore, Timeout: time.Hour,
+			Args: args, Priority: priorityRestore, Timeout: time.Hour,
 		})
 		if err != nil {
 			return FilesResult{}, err
@@ -1029,7 +1032,7 @@ var RestoreFiles = agent.Register(agent.Def[RestoreInput, RestoreResult]{
 		}
 		u := unitRun{
 			Unit: newUnit("restore", in.Repo.Name), Description: "Restore from " + in.Repo.Name, Repo: in.Repo,
-			Args: args, Writable: append(writableFor(in.Repo), in.Target), Priority: priority,
+			Args: args, Writable: []string{in.Target}, Priority: priority,
 		}
 		out, err := runRestic(ctx, env, u)
 		if err != nil {
@@ -1065,7 +1068,7 @@ var RepositoryStats = agent.Register(agent.Def[RepoInput, StatsResult]{
 	Run: func(ctx context.Context, env *agent.Env, in RepoInput) (StatsResult, error) {
 		out, err := runRestic(ctx, env, unitRun{
 			Unit: newUnit("stats", in.Repo.Name), Description: "Measure the backups at " + in.Repo.Name, Repo: in.Repo,
-			Args: []string{"stats", "--mode=raw-data"}, Writable: writableFor(in.Repo), Priority: priorityIdle, Timeout: time.Hour,
+			Args: []string{"stats", "--mode=raw-data"}, Priority: priorityIdle, Timeout: time.Hour,
 		})
 		if err != nil {
 			return StatsResult{}, err
@@ -1150,7 +1153,7 @@ var ChangeKey = agent.Register(agent.Def[ChangeKeyInput, agent.Result]{
 		for _, id := range others {
 			if _, err := runRestic(ctx, env, unitRun{
 				Unit: newUnit("key", in.Repo.Name), Description: "Remove an old key at " + in.Repo.Name, Repo: withNew,
-				Args: []string{"key", "remove", id}, Writable: writableFor(in.Repo), Priority: priorityRestore, Timeout: 30 * time.Minute,
+				Args: []string{"key", "remove", id}, Priority: priorityRestore, Timeout: 30 * time.Minute,
 			}); err != nil {
 				return agent.Result{}, err
 			}
@@ -1171,7 +1174,7 @@ var keyIDPattern = lazyregexp.New(`^[0-9a-f]{8,64}$`)
 func listKeys(ctx context.Context, env *agent.Env, r Repo) ([]resticKeyInfo, error) {
 	out, err := runRestic(ctx, env, unitRun{
 		Unit: newUnit("keys", r.Name), Description: "List the keys at " + r.Name, Repo: r,
-		Args: []string{"key", "list"}, Writable: writableFor(r), Priority: priorityRestore, Timeout: 30 * time.Minute,
+		Args: []string{"key", "list"}, Priority: priorityRestore, Timeout: 30 * time.Minute,
 	})
 	if err != nil {
 		return nil, err
@@ -1204,7 +1207,7 @@ func runWithNewKey(ctx context.Context, env *agent.Env, r Repo, key string) erro
 	defer files.Remove(context.WithoutCancel(ctx), file)
 	_, err = runRestic(ctx, env, unitRun{
 		Unit: newUnit("key", r.Name), Description: "Add the new key at " + r.Name, Repo: r,
-		Args: []string{"key", "add", "--new-password-file=" + file}, Writable: writableFor(r), Priority: priorityRestore, Timeout: 30 * time.Minute,
+		Args: []string{"key", "add", "--new-password-file=" + file}, Priority: priorityRestore, Timeout: 30 * time.Minute,
 	})
 	return err
 }
@@ -1225,7 +1228,7 @@ var Unlock = agent.Register(agent.Def[RepoInput, agent.Result]{
 		}
 		_, err := runRestic(ctx, env, unitRun{
 			Unit: newUnit("unlock", in.Repo.Name), Description: "Unlock " + in.Repo.Name, Repo: in.Repo,
-			Args: []string{"unlock"}, Writable: writableFor(in.Repo), Priority: priorityRestore, Timeout: 30 * time.Minute,
+			Args: []string{"unlock"}, Priority: priorityRestore, Timeout: 30 * time.Minute,
 		})
 		return agent.Changed(effect), err
 	},

@@ -63,12 +63,54 @@ var sftpRepo = Repo{
 func TestBackupUnit(t *testing.T) {
 	u := unitRun{
 		Unit: "racksail-backup-backup-offsite-0a1b2c3d", Description: "Back up to offsite", Repo: sftpRepo,
-		Args:    []string{"backup", "--quiet", "--host=web1.example.com", "--tag=racksail", "--tag=policy:bkpol_1", "--", "/srv/racksail/accounts/acme"},
-		EnvFile: RunDir + "/racksail-backup-backup-offsite-0a1b2c3d/env", SSHDir: RunDir + "/racksail-backup-backup-offsite-0a1b2c3d",
+		Args:     []string{"backup", "--quiet", "--host=web1.example.com", "--tag=racksail", "--tag=policy:bkpol_1", "--", "/srv/racksail/accounts/acme"},
+		Dir:      RunDir + "/racksail-backup-backup-offsite-0a1b2c3d",
 		Binds:    []agent.Snapshot{{Source: "/srv/racksail", Path: "/.snapshots/racksail/bkrun_01_acme/srv-0a1b2c3d"}},
 		Priority: priorityIdle,
 	}
 	golden(t, "backup-unit.golden", command(u.Command()))
+}
+
+// A snapshot shown in the place of the subvolume that a repository is in
+// too would leave the run a copy of the repository nothing can be written
+// to. The run is shown the repository in its own directory then, and finds
+// it there; one elsewhere is where it always is.
+func TestBackupUnitBesideItsRepository(t *testing.T) {
+	const dir = RunDir + "/racksail-backup-backup-disk-0a1b2c3d"
+	u := unitRun{
+		Unit: "racksail-backup-backup-disk-0a1b2c3d", Repo: Repo{Name: "disk", Location: LocalRepositories + "/disk", Password: sftpRepo.Password},
+		Args: []string{"backup", "--", "/srv/racksail/media"}, Dir: dir,
+		Binds: []agent.Snapshot{
+			{Source: "/srv/racksail/media/films", Path: "/.snapshots/racksail/bkrun_01_server/srv-racksail-media-films-0a1b2c3d"},
+			{Source: "/srv/racksail", Path: "/.snapshots/racksail/bkrun_01_server/srv-racksail-0a1b2c3d"},
+		},
+	}
+	unit := string(command(u.Command()))
+	for _, want := range []string{
+		"\n  --property=BindPaths=/srv/racksail/backups/disk:" + dir + "/repository\n",
+		"\n  --property=ReadWritePaths=" + CacheDir + "\n",
+	} {
+		if !strings.Contains(unit, want) {
+			t.Errorf("the unit has no %q:\n%s", want, unit)
+		}
+	}
+	if got := u.repository(); got != dir+"/repository" {
+		t.Errorf("the run finds its repository at %s", got)
+	}
+	// Beside the subvolumes shown, it is where it is.
+	u.Binds = u.Binds[:1]
+	unit = string(command(u.Command()))
+	if want := "\n  --property=ReadWritePaths=" + CacheDir + " /srv/racksail/backups/disk\n"; !strings.Contains(unit, want) || strings.Contains(unit, "BindPaths=/srv/racksail/backups") {
+		t.Errorf("the unit has no %q:\n%s", want, unit)
+	}
+	if got := u.repository(); got != LocalRepositories+"/disk" {
+		t.Errorf("the run finds its repository at %s", got)
+	}
+	// One reached over the network is no directory, whatever is shown.
+	u.Repo, u.Binds = sftpRepo, []agent.Snapshot{{Source: "/srv/racksail", Path: "/.snapshots/racksail/bkrun_01_server/srv-racksail-0a1b2c3d"}}
+	if got := u.repository(); got != sftpRepo.Location {
+		t.Errorf("the run finds its repository at %s", got)
+	}
 }
 
 // A restore someone waits for runs above the backups' priority, with the
@@ -78,8 +120,8 @@ func TestRestoreUnit(t *testing.T) {
 	u := unitRun{
 		Unit: "racksail-backup-restore-usb-0a1b2c3d", Description: "Restore from usb", Repo: local,
 		Args:     []string{"restore", "9f2c4e1a", "--target=" + StagingDir + "/restore-01", "--verify", "--include=/srv/racksail/accounts/acme/sites/shop"},
-		EnvFile:  RunDir + "/racksail-backup-restore-usb-0a1b2c3d/env",
-		Writable: append(writableFor(local), StagingDir+"/restore-01"), Priority: priorityRestore, Timeout: 6 * time.Hour,
+		Dir:      RunDir + "/racksail-backup-restore-usb-0a1b2c3d",
+		Writable: []string{StagingDir + "/restore-01"}, Priority: priorityRestore, Timeout: 6 * time.Hour,
 	}
 	golden(t, "restore-unit.golden", command(u.Command()))
 }

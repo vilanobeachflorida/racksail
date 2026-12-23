@@ -64,6 +64,7 @@ type simRepo struct {
 	store *sim.Machine
 	root  string
 	loc   string
+	view  simView
 }
 
 type simConfig struct {
@@ -129,11 +130,26 @@ func simRestic(ctx context.Context, m *sim.Machine, u sim.TransientUnit) (system
 	if out, ok, err := simReach(ctx, files, loc, env, flags); !ok || err != nil {
 		return out, err
 	}
-	repo := simRepo{m: m, store: m, root: simRoot(loc), loc: loc}
-	if !path.IsAbs(loc) {
+	view := simViewOf(u)
+	if err := view.check(ctx, files); errors.Is(err, system.ErrNotFound) {
+		return simExitCode(exitNamespace, "")
+	} else if err != nil {
+		return system.Output{}, err
+	}
+	repo := simRepo{m: m, store: m, root: simRoot(loc), loc: loc, view: view}
+	if path.IsAbs(loc) {
+		repo.root = view.real(loc)
+		// restic locks a repository even to read it.
+		locks, err := files.Stat(ctx, repo.root+"/locks")
+		switch lock := loc + "/locks/" + simID() + "-tmp-1"; {
+		case !view.writes(loc):
+			return simExitCode(1, "Fatal: unable to create lock in backend: open %s: read-only file system", lock)
+		case err == nil && !locks.IsDir():
+			return simExitCode(1, "Fatal: unable to create lock in backend: open %s: not a directory", lock)
+		}
+	} else {
 		repo.store = simNetworkOf(m)
 	}
-	binds := simBinds(u.Properties["BindReadOnlyPaths"])
 	cmd, rest := args[0], args[1:]
 	if cmd == "init" {
 		return repo.init(ctx, password)
@@ -162,7 +178,7 @@ func simRestic(ctx context.Context, m *sim.Machine, u sim.TransientUnit) (system
 		raw, _ := json.Marshal(cfg)
 		return system.Output{Stdout: append(raw, '\n')}, nil
 	case "backup":
-		return repo.backup(ctx, rest, binds)
+		return repo.backup(ctx, rest)
 	case "snapshots":
 		return repo.snapshotsCmd(ctx, rest)
 	case "forget":
@@ -269,32 +285,77 @@ func simRoot(loc string) string {
 	return simRemotes + "/" + hex.EncodeToString(sum[:8])
 }
 
-// simBinds reads BindReadOnlyPaths values: snapshot:original.
-func simBinds(values []string) map[string]string {
-	out := map[string]string{}
-	for _, v := range values {
-		for _, b := range strings.Fields(v) {
-			src, dst, ok := strings.Cut(b, ":")
-			if ok {
-				out[dst] = src
+// simView is what a unit sees of the server's files: directories shown in the
+// place of others, by where they are shown, and what it may write, as a unit
+// that keeps the whole system read-only says.
+type simView struct {
+	shown    map[string]simShown
+	writable []string
+}
+
+type simShown struct {
+	source   string
+	writable bool
+}
+
+func simViewOf(u sim.TransientUnit) simView {
+	v := simView{shown: map[string]simShown{}}
+	for _, prop := range []string{"BindReadOnlyPaths", "BindPaths"} {
+		for _, b := range strings.Fields(strings.Join(u.Properties[prop], " ")) {
+			if src, dst, ok := strings.Cut(b, ":"); ok {
+				v.shown[dst] = simShown{source: src, writable: prop == "BindPaths"}
 			}
 		}
 	}
-	return out
+	v.writable = strings.Fields(strings.Join(u.Properties["ReadWritePaths"], " "))
+	return v
 }
 
-// readPath is where a path is read from in a unit with binds.
-func readPath(p string, binds map[string]string) string {
+// exitNamespace is how systemd ends a unit whose view of the files it can't
+// put together.
+const exitNamespace = 226
+
+// check fails as systemd does before it starts a unit when a directory that
+// is shown, the place it is shown at or one the unit may write isn't there.
+func (v simView) check(ctx context.Context, files system.Files) error {
+	need := slices.Clone(v.writable)
+	for dst, s := range v.shown {
+		need = append(need, s.source, dst)
+	}
+	for _, p := range need {
+		if _, err := files.Stat(ctx, p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// over is the directory shown that a path is in, the closest one.
+func (v simView) over(p string) (string, bool) {
 	best := ""
-	for dst := range binds {
+	for dst := range v.shown {
 		if (p == dst || strings.HasPrefix(p, strings.TrimSuffix(dst, "/")+"/")) && len(dst) > len(best) {
 			best = dst
 		}
 	}
-	if best == "" {
-		return p
+	return best, best != ""
+}
+
+// real is the file on the server that the unit finds at a path.
+func (v simView) real(p string) string {
+	if dst, ok := v.over(p); ok {
+		return path.Join(v.shown[dst].source, strings.TrimPrefix(p, dst))
 	}
-	return path.Join(binds[best], strings.TrimPrefix(p, best))
+	return p
+}
+
+// writes reports whether the unit can write at a path. What is said to be
+// writable stays read-only where a read-only snapshot is shown.
+func (v simView) writes(p string) bool {
+	if dst, ok := v.over(p); ok {
+		return v.shown[dst].writable
+	}
+	return slices.ContainsFunc(v.writable, func(w string) bool { return p == w || strings.HasPrefix(p, w+"/") })
 }
 
 // files are the repository's disk, and local those of the machine restic
@@ -474,7 +535,7 @@ func markedDir(ctx context.Context, files system.Files, dir string, markers []st
 	return "", false
 }
 
-func (r simRepo) backup(ctx context.Context, args []string, binds map[string]string) (system.Output, error) {
+func (r simRepo) backup(ctx context.Context, args []string) (system.Output, error) {
 	flags, paths := flagValues(args)
 	files, local := r.files(), r.local()
 	all, err := r.snapshots(ctx)
@@ -517,7 +578,7 @@ func (r simRepo) backup(ctx context.Context, args []string, binds map[string]str
 		if excluded(p, flags["exclude"]) {
 			return nil
 		}
-		info, err := local.Stat(ctx, readPath(p, binds))
+		info, err := local.Stat(ctx, r.view.real(p))
 		if err != nil {
 			problems = append(problems, p)
 			return nil
@@ -525,13 +586,13 @@ func (r simRepo) backup(ctx context.Context, args []string, binds map[string]str
 		switch {
 		case info.IsDir():
 			addDir(p, info)
-			children, err := local.ReadDir(ctx, readPath(p, binds))
+			children, err := local.ReadDir(ctx, r.view.real(p))
 			if err != nil {
 				return err
 			}
 			// A directory with a marker restic is told about keeps only
 			// the marker.
-			if marker, ok := markedDir(ctx, local, readPath(p, binds), flags["exclude-if-present"]); ok {
+			if marker, ok := markedDir(ctx, local, r.view.real(p), flags["exclude-if-present"]); ok {
 				return walk(path.Join(p, marker))
 			}
 			for _, c := range children {
@@ -542,7 +603,7 @@ func (r simRepo) backup(ctx context.Context, args []string, binds map[string]str
 		case info.IsSymlink():
 			entries = append(entries, simEntry{Path: p, Type: "symlink", Mode: uint32(info.Mode), MTime: info.ModTime, UID: info.UID, GID: info.GID, User: info.Owner, Group: info.Group, Target: info.Target})
 		default:
-			data, err := local.ReadFile(ctx, readPath(p, binds), 0)
+			data, err := local.ReadFile(ctx, r.view.real(p), 0)
 			if err != nil {
 				problems = append(problems, p)
 				return nil
@@ -573,7 +634,7 @@ func (r simRepo) backup(ctx context.Context, args []string, binds map[string]str
 	for _, p := range paths {
 		// restic keeps the directories above what it backs up.
 		for d := path.Dir(p); d != "/" && d != "."; d = path.Dir(d) {
-			if info, err := local.Stat(ctx, readPath(d, binds)); err == nil {
+			if info, err := local.Stat(ctx, r.view.real(d)); err == nil {
 				addDir(d, info)
 			}
 		}
@@ -817,6 +878,10 @@ func (r simRepo) restore(ctx context.Context, args []string) (system.Output, err
 		return simExitCode(1, "Fatal: no matching ID found for prefix %q", operands[0])
 	}
 	target := flags["target"][0]
+	if !r.view.writes(target) {
+		return simExitCode(1, "Fatal: mkdir %s: read-only file system", target)
+	}
+	target = r.view.real(target)
 	// restic restores what a pattern matches part by part, with everything
 	// below it and the directories on the way to it. A pattern without a
 	// character that stands for others is looked up: there may be thousands.

@@ -85,7 +85,7 @@ func keepPrivateAside(ctx context.Context, env *agent.Env, in RestoreInput, run 
 	}
 	run.Unit = newUnit("restore", in.Repo.Name)
 	run.Args = args
-	run.Writable = append(writableFor(in.Repo), aside)
+	run.Writable = []string{aside}
 	_, err := runRestic(ctx, env, run)
 	return err
 }

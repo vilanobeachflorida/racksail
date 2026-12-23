@@ -280,24 +280,35 @@ const (
 	priorityRestore = "restore"
 )
 
-// unitRun is one run of restic as a transient unit.
+// unitRun is one run of restic as a transient unit, which writes restic's
+// cache and a repository on the server.
 type unitRun struct {
 	Unit        string
 	Description string
 	Repo        Repo
 	// Args are restic's subcommand and its arguments.
 	Args []string
-	// EnvFile and SSHDir are where the run's credentials are.
-	EnvFile string
-	SSHDir  string
+	// Dir is the run's own directory, where its credentials are.
+	Dir string
 	// Binds are read-only snapshots shown over the subvolumes they were
 	// taken of, so restic reads data as it was when they were taken while
 	// keeping the paths it has.
 	Binds []agent.Snapshot
-	// Writable are what the run writes besides restic's cache.
+	// Writable are what else the run writes.
 	Writable []string
 	Priority string
 	Timeout  time.Duration
+}
+
+// repository is where the run finds its repository. One on the server may be
+// in a subvolume that a snapshot is shown in the place of. The run would see
+// the snapshot's copy of it there, which nothing can be written to, so it is
+// shown the repository in its own directory instead.
+func (u unitRun) repository() string {
+	if dir := u.Repo.LocalDir(); dir != "" && shownAt(dir, u.Binds) != dir {
+		return u.Dir + "/repository"
+	}
+	return u.Repo.Location
 }
 
 // Command renders the systemd-run command that runs restic: a transient
@@ -308,13 +319,19 @@ func (u unitRun) Command() system.Command {
 		// Paths and patterns such as $RECYCLE.BIN reach restic as they are.
 		"--wait", "--pipe", "--collect", "--quiet", "--expand-environment=no", "--service-type=exec",
 		"--unit=" + u.Unit, "--description=" + u.Description, "--slice=" + backupSlice,
-		"--property=EnvironmentFile=" + u.EnvFile,
+		"--property=EnvironmentFile=" + u.Dir + "/env",
+	}
+	writable, shown := []string{CacheDir}, []string(nil)
+	if dir := u.Repo.LocalDir(); dir != "" && u.repository() != dir {
+		shown = append(shown, "BindPaths="+dir+":"+u.repository())
+	} else if dir != "" {
+		writable = append(writable, dir)
 	}
 	props := []string{
 		"ProtectSystem=strict", "PrivateTmp=yes", "PrivateDevices=yes", "NoNewPrivileges=yes", "ProtectHome=read-only",
 		"ProtectKernelTunables=yes", "ProtectKernelModules=yes", "ProtectKernelLogs=yes", "ProtectControlGroups=yes",
 		"ProtectClock=yes", "ProtectHostname=yes", "RestrictRealtime=yes", "LockPersonality=yes", "UMask=0077",
-		"ReadWritePaths=" + strings.Join(append([]string{CacheDir}, u.Writable...), " "),
+		"ReadWritePaths=" + strings.Join(append(writable, u.Writable...), " "),
 	}
 	switch u.Priority {
 	case priorityRestore:
@@ -328,11 +345,11 @@ func (u unitRun) Command() system.Command {
 	for _, b := range u.Binds {
 		props = append(props, "BindReadOnlyPaths="+b.Path+":"+b.Source)
 	}
-	for _, p := range props {
+	for _, p := range append(props, shown...) {
 		args = append(args, "--property="+p)
 	}
 	args = append(args, "--", resticBinary())
-	args = append(args, u.Repo.resticFlags(u.SSHDir)...)
+	args = append(args, u.Repo.resticFlags(u.Dir)...)
 	args = append(args, u.Args...)
 	timeout := u.Timeout
 	if timeout == 0 {

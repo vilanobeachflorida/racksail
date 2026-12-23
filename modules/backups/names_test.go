@@ -1,6 +1,7 @@
 package backups
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"path"
@@ -359,6 +360,59 @@ func TestRestoresOfNamesThatArentText(t *testing.T) {
 		}
 	}
 	te.testPasses(t, dest.ID, 1)
+}
+
+// A folder is backed up to a destination on the same disk, as the ones that
+// name no other place are, although the snapshot of the folder's subvolume
+// is shown in the place of what holds the repository too. The backup leaves
+// the repository out, and errors name it by its own place.
+func TestBackupsBesideTheirDestination(t *testing.T) {
+	const media = "/srv/racksail/media"
+	te := newEnv(t)
+	te.key(t)
+	dest := te.destination(t, "disk")
+	files := te.Machine.Backend().Files
+	repository := LocalRepositories + "/disk"
+	te.write(t, media, map[string]string{"song.flac": "la"})
+	both, err := agent.SnapshotPaths.Call(ctx, te.Agent, agent.SnapshotPathsInput{Paths: []string{media, repository}, Label: labelRun + "1"}, agent.CallOptions{Check: true})
+	if err != nil || len(both.Snapshots) != 1 || both.Snapshots[0].Source != "/srv/racksail" {
+		t.Fatalf("the folder and the repository are in %+v, %v", both, err)
+	}
+	pol := te.policy(t, PolicySpec{Name: "media", Target: Target{Paths: []string{"/srv/racksail"}}, Frequency: FrequencyDaily, Destinations: []store.ID{dest.ID}})
+	if rec := te.run(t, pol); rec.Outcome != OutcomeSucceeded {
+		t.Fatalf("the backup = %+v", rec)
+	}
+	points := te.points(t, PointFilter{Source: SourceBackup})
+	kept, err := files.ReadDir(ctx, repository+"/snapshots")
+	if err != nil || len(points) != 1 || len(kept) != 1 {
+		t.Fatalf("%d backups are listed and %d in the repository, %v", len(points), len(kept), err)
+	}
+	repo, err := te.m.repoOf(ctx, te.Services, dest.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := ListFiles.Call(ctx, te.Agent, FilesInput{Repo: repo, Snapshot: points[0].Snapshot, Dir: "/srv/racksail", Recursive: true, Limit: 1000}, agent.CallOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range list.Entries {
+		names = append(names, e.Path)
+	}
+	if !slices.Contains(names, media+"/song.flac") || slices.ContainsFunc(names, func(p string) bool { return strings.HasPrefix(p, LocalRepositories+"/") }) {
+		t.Errorf("the backup holds %v", names)
+	}
+
+	if err := errors.Join(files.RemoveAll(ctx, repository+"/locks"), files.WriteFile(ctx, repository+"/locks", nil, 0o600, system.Owner{})); err != nil {
+		t.Fatal(err)
+	}
+	rec := te.run(t, pol)
+	if rec.Outcome != OutcomeFailed || !strings.Contains(rec.Message, "open "+repository+"/locks/") || strings.Contains(rec.Message, RunDir) {
+		t.Errorf("the backup to a damaged repository = %s: %s", rec.Outcome, rec.Message)
+	}
+	if left, err := files.ReadDir(ctx, RunDir); err != nil || len(left) != 0 {
+		t.Errorf("the runs left %v, %v", left, err)
+	}
 }
 
 // An account with hundreds of mailboxes or sites has a path or two for
