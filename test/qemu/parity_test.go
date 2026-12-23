@@ -7,7 +7,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -24,9 +27,12 @@ type parityPanel struct {
 	// the repair couldn't give it back, and quiet that the page doesn't say
 	// SnapRAID can't read its list of the pool's files. oneDisk says the
 	// panel leaves the pool's folders on one disk each, and again that it
-	// mounts the pool again.
+	// mounts the pool again. brings is what a restore brings back, when that
+	// isn't what was backed up, leaves what it leaves behind, and fails why
+	// it fails.
 	disk                        string
 	lost, quiet, oneDisk, again bool
+	brings, leaves, fails       string
 
 	made      []string
 	shares    []any
@@ -37,6 +43,7 @@ type parityPanel struct {
 	repaired  bool
 	failRead  bool
 	pageReads int
+	backup    string
 }
 
 func (p *parityPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -142,9 +149,52 @@ func (p *parityPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			p.page = p.look()
 		}
 		fmt.Fprintf(w, `{"id":"pool_1","spec":{"name":"array","type":"parity","scrubPercent":%v},"status":%s}`, share, p.page)
+	case "GET /modules/backups":
+		fmt.Fprint(w, `{"id":"backups","state":"off"}`)
+	case "POST /modules/backups/actions/turn_on":
+		p.made = append(p.made, "backups")
+		fmt.Fprint(w, `{"id":"chg_backups","state":"planned"}`)
+	case "POST /backups/key/ceremony":
+		fmt.Fprint(w, `{"ceremony":"cer_1","key":"7G2K-QW9D"}`)
+	case "POST /backups/key/ceremony/cer_1/confirm", "POST /backups/destinations", "POST /backups/policies", "POST /backups/restores":
+		kind := path.Base(r.URL.Path)
+		if kind == "restores" {
+			p.restore()
+		}
+		sent, _ := json.Marshal(body)
+		p.made = append(p.made, kind+" "+string(sent))
+		fmt.Fprintf(w, `{"id":"chg_%s","state":"applying","changes":[{"op":"create","id":"%s_1"}]}`, kind, kind)
+	case "GET /changesets/chg_backups", "GET /changesets/chg_confirm", "GET /changesets/chg_destinations", "GET /changesets/chg_policies", "GET /changesets/chg_restores":
+		fmt.Fprint(w, `{"id":"chg_done","state":"applied"}`)
+	case "POST /backups/policies/policies_1/actions/run":
+		films, _ := os.ReadFile(filepath.Join(p.state, "films"))
+		p.backup = string(films)
+		fmt.Fprint(w, `{"id":"chg_run","state":"applied","changes":[{"op":"action","id":"policies_1","output":{"job":"job_run"}}]}`)
+	case "GET /changesets/chg_run":
+		fmt.Fprint(w, `{"id":"chg_run","state":"applied","changes":[{"op":"action","id":"policies_1","output":{"job":"job_run"}}]}`)
+	case "GET /jobs/job_run":
+		fmt.Fprint(w, `{"id":"job_run","state":"succeeded"}`)
+	case "GET /backups/points":
+		fmt.Fprint(w, `{"points":[{"id":"backup:1"}]}`)
+	case "GET /backups/restores/restores_1":
+		if p.fails != "" {
+			fmt.Fprintf(w, `{"id":"restores_1","status":{"state":"failed","error":%q}}`, p.fails)
+			return
+		}
+		fmt.Fprint(w, `{"id":"restores_1","status":{"state":"done"}}`)
 	default:
 		problem(http.StatusNotFound, "", what)
 	}
+}
+
+// restore brings the pool's folder back.
+func (p *parityPanel) restore() {
+	brings := p.brings
+	if brings == "" {
+		brings = p.backup
+	}
+	os.WriteFile(filepath.Join(p.state, "films"), []byte(brings), 0o644)
+	os.WriteFile(filepath.Join(p.state, "left"), []byte(p.leaves), 0o644)
 }
 
 // look is what the panel finds of the pool, for its page.
@@ -213,6 +263,10 @@ case "$*" in
 	"# Keeps the pool's folders on one disk."*) touch "$STATE/one-disk"; echo 4242 >"$STATE/mergerfs"; cat "$STATE/mergerfs" ;;
 	"# Tells the pool's mergerfs from another."*) cat "$STATE/mergerfs" ;;
 	"# Fills one of the pool's disks."*) if [ -e "$STATE/one-disk" ]; then echo "a folder whose disk is full takes no files:"; exit 1; fi ;;
+	"# Fills a folder of the pool."*) echo "a film" >"$STATE/films" ;;
+	"# Lists what is in that folder of the pool."*) cat "$STATE/films" ;;
+	"# Loses that folder of the pool, and leaves the staging little room."*) rm "$STATE/films"; touch "$STATE/little-room" ;;
+	"# Lists what a restore to the pool left behind."*) cat "$STATE/left"; rm "$STATE/little-room" ;;
 	*) echo "not a script of the check" >&2; exit 1 ;;
 	esac ;;
 "-n sed -n s/^content //p /etc/snapraid/racksail-array.conf")
@@ -271,7 +325,12 @@ func TestCheckParity(t *testing.T) {
 	if err := check(p, time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"storage", `array {"disks":[{"role":"data","serial":"racksail1"},{"role":"data","serial":"racksail2"},{"role":"parity","serial":"racksail3"}],"fileSystem":"xfs","name":"array","type":"parity"}`}
+	want := []string{
+		"storage", `array {"disks":[{"role":"data","serial":"racksail1"},{"role":"data","serial":"racksail2"},{"role":"parity","serial":"racksail3"}],"fileSystem":"xfs","name":"array","type":"parity"}`,
+		"backups", `confirm {"key":"7G2K-QW9D"}`, `destinations {"scope":{"level":"server"},"spec":{"name":"trial","type":"local"}}`,
+		`policies {"scope":{"level":"server"},"spec":{"destinations":["destinations_1"],"frequency":"weekly","name":"films","paused":true,"target":{"paths":["/mnt/racksail/array/films"]}}}`,
+		`restores {"scope":{"level":"server"},"spec":{"noSnapshot":true,"paths":["/mnt/racksail/array/films"],"point":"backup:1","replace":false}}`,
+	}
 	if !slices.Equal(p.made, want) {
 		t.Errorf("asked the panel for\n%s\nwant\n%s", strings.Join(p.made, "\n"), strings.Join(want, "\n"))
 	}
@@ -287,6 +346,9 @@ func TestCheckParity(t *testing.T) {
 		if list, err := os.ReadFile(contentFile(p.state, slot)); string(list) != wholeList {
 			t.Errorf("the list on %s ends up %q, %v", slot, list, err)
 		}
+	}
+	if _, err := os.Stat(filepath.Join(p.state, "little-room")); err == nil {
+		t.Error("the staging was left with little room")
 	}
 
 	failures := []struct {
@@ -312,6 +374,74 @@ func TestCheckParity(t *testing.T) {
 		if err != nil && !strings.Contains(err.Error(), "the pool's runs and their notes:") {
 			t.Errorf("%s doesn't say what the pool's runs did: %v", tc.name, err)
 		}
+	}
+	t.Setenv("STUCK", "")
+	for name, tc := range map[string]struct {
+		panel *parityPanel
+		want  string
+	}{
+		"a restore the staging has no room for": {&parityPanel{fails: "no space left on device"}, "restoring a folder of the pool with little room in the staging: no space left on device"},
+		"a restore that lacks something":        {&parityPanel{brings: "half a film"}, "restoring a folder of the pool: it holds something else than what was backed up: -a film / +half a film"},
+		"a restore that leaves something":       {&parityPanel{leaves: "/mnt/racksail/array/.racksail-restore"}, "a restore to the pool left behind: /mnt/racksail/array/.racksail-restore"},
+	} {
+		if err := check(tc.panel, time.Minute); err == nil || err.Error() != tc.want {
+			t.Errorf("%s: %v, not %s", name, err, tc.want)
+		}
+	}
+}
+
+// The scripts for the pool's folder do what they say with the tools a server
+// has, but for what only root may.
+func TestTheFolderOfThePool(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the scripts are for the tools of a Linux server")
+	}
+	t.Setenv("TZ", "UTC")
+	installStubs(t, map[string]string{"chown": "#!/bin/sh\nexit 0\n", "mount": "#!/bin/sh\necho mount >>\"$DID\"\n", "umount": "#!/bin/sh\necho umount >>\"$DID\"\n"})
+	root := t.TempDir()
+	did := filepath.Join(root, "did")
+	t.Setenv("DID", did)
+	run := func(script string) string {
+		t.Helper()
+		cmd := exec.Command("sh", "-s", "--")
+		cmd.Stdin = strings.NewReader(strings.NewReplacer("150M", "1M", "/mnt/racksail", root+"/mnt/racksail", " /var/lib", " "+root+"/var/lib").Replace(script))
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v: %s", title(script), err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	run(filmsScript)
+	holds := run(poolHoldsScript)
+	for _, line := range []string{`\nd 2770 \S+ 2019-03-01\+12:34:56\.789012345\d* \./one\n`, `\nf 640 \S+ 2019-03-01\+12:34:56\.789012345\d* \./one/film\.mkv\n`, `\n2 \./one/film\.mkv\n2 \./two/film\.mkv\n1 \./two/notes\.txt\n`, `\nrating 5$`} {
+		if !regexp.MustCompile(line).MatchString(holds) {
+			t.Errorf("the folder's list has no %q:\n%s", line, holds)
+		}
+	}
+	if again := run(poolHoldsScript); again != holds {
+		t.Errorf("listing the folder twice differs: %s", differ(holds, again))
+	}
+	run(loseFilmsScript)
+	if _, err := os.Stat(root + poolFolder); !os.IsNotExist(err) {
+		t.Errorf("the lost folder: %v", err)
+	}
+	if left := run(leftOnPoolScript); left != "" {
+		t.Errorf("without a restore, %q is left of it", left)
+	}
+	want := []string{root + "/var/lib/racksail/backups/staging/restore-1a2b", root + "/mnt/racksail/array.disk1/.racksail-restore", root + "/mnt/racksail/array/.racksail-restore"}
+	for _, p := range want {
+		if err := os.MkdirAll(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	left := strings.Split(run(leftOnPoolScript), "\n")
+	slices.Sort(left)
+	slices.Sort(want)
+	if !slices.Equal(left, want) {
+		t.Errorf("%q is left of a restore, not %q", left, want)
+	}
+	if said, err := os.ReadFile(did); string(said) != "mount\numount\numount\n" {
+		t.Errorf("the staging's small disk: %q, %v", said, err)
 	}
 }
 

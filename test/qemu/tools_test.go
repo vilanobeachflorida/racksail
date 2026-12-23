@@ -628,7 +628,7 @@ func TestWhatProgramsFailAt(t *testing.T) {
 // What a trial runs on its servers is at least something that their shell and
 // Python can read.
 func TestTheScriptsOfTrials(t *testing.T) {
-	scripts := []string{updateScript, clusterScript, replicaScript, serviceScript, discoveryScript, fillScript, holdsScript, emptyScript, loseScript, changeScript, leftScript, snapshotsScript, tailscaleScript, leaveScript, joinScript, talkScript}
+	scripts := []string{updateScript, clusterScript, replicaScript, serviceScript, discoveryScript, fillScript, holdsScript, emptyScript, loseScript, changeScript, leftScript, snapshotsScript, filmsScript, poolHoldsScript, loseFilmsScript, leftOnPoolScript, tailscaleScript, leaveScript, joinScript, talkScript}
 	titles := map[string]bool{}
 	python := 0
 	for _, script := range scripts {

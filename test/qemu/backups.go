@@ -29,11 +29,12 @@ const (
 )
 
 // fillScript changes what is in that folder: a folder in a folder, owners the
-// server has no names for, other modes, a file from years ago, a link, and
-// more random data than restic packs into one of its files. One folder is a
-// Btrfs subvolume where that can be, which a snapshot of what is around it
-// doesn't hold. Every second time its name keeps the backup from reading it
-// from a snapshot of its own. The script says what filesystem it is on.
+// server has no names for, other modes, something noted beside a file's data,
+// a file from years ago, a link, and more random data than restic packs into
+// one of its files. One folder is a Btrfs subvolume where that can be, which a
+// snapshot of what is around it doesn't hold. Every second time its name keeps
+// the backup from reading it from a snapshot of its own. The script says what
+// filesystem it is on.
 const fillScript = `# Changes the folder that is backed up.
 set -e
 mkdir -p "` + trialFolder + `/Filme"
@@ -42,6 +43,7 @@ file=` + trialFileQuoted + `
 mkdir -p "${file%/*}"
 printf 'So war es beim %s. Mal.\n' "$1" >"$file"
 echo "$1" >>journal
+python3 -I -c 'import os, sys; os.setxattr("journal", "user.note", os.fsencode(sys.argv[1]))' "gelesen $1"
 chown 1234:2345 journal "${file%/*}"
 chmod 640 journal
 chmod 2770 "${file%/*}"
@@ -70,13 +72,15 @@ echo "$on"
 func readsLive(on string, times int) bool { return on != "btrfs" || times%2 == 0 }
 
 // holdsScript lists what is in the folder: of each thing the type, the mode,
-// the owner, when it last changed and where a link leads, and of each file
-// the checksum. It goes by their paths, the fifth field and what follows.
+// the owner, when it last changed and where a link leads, of each file the
+// checksum, and of one what is noted beside its data. It goes by their paths,
+// the fifth field and what follows.
 const holdsScript = `# Lists what is in the folder that is backed up.
 set -e
 cd "` + trialFolder + `"
 find . -printf '%y %m %U:%G %T+ %p %l\n' | LC_ALL=C sort -k 5
 find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum
+python3 -I -c 'import os; print("journal:", os.getxattr("journal", "user.note").decode())'
 `
 
 // folderTime is when a folder last changed, as holdsScript lists it: losing
@@ -97,13 +101,14 @@ rm -r "${file%/*}"
 `
 )
 
-// changeScript changes what a restore puts back: contents, owners, modes and
-// a link. Nothing is lost or added, which neither would undo.
+// changeScript changes what a restore puts back: contents, owners, modes, a
+// note and a link. Nothing is lost or added, which neither would undo.
 const changeScript = `# Changes what was backed up.
 set -e
 cd "` + trialFolder + `"
 file=` + trialFileQuoted + `
 echo "Nicht so." >>journal
+python3 -I -c 'import os; os.setxattr("journal", "user.note", b"nicht so")'
 echo "Nicht so." >"$file"
 chown 0:0 journal "${file%/*}"
 chmod 600 journal

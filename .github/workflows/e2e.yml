@@ -112,7 +112,9 @@ jobs:
           # SnapRAID, the real one, finds a file that went bad on a data
           # disk of a parity pool, and the pool's repair gives it back. Then
           # its list of the pool's files goes bad on every disk, and parity
-          # built from scratch gives the file back too.
+          # built from scratch gives the file back too. The pool also goes
+          # on with one of its disks full, and gets a folder back from a
+          # backup that the staging has no room for.
           - name: amd64, a parity pool that loses a file and repairs it
             arch: amd64
             runner: ubuntu-24.04

@@ -132,7 +132,7 @@ func TestTheFolderThatIsBackedUp(t *testing.T) {
 		t.Error("the folder is the same after it was filled again")
 	}
 	for _, line := range []string{`\nd 2770 \S+ \S+ \./Fotos/`, `\nd 2750 \S+ \S+ \./Filme/Film-3 `, `\nf 640 \S+ \S+ \./journal `,
-		`\nf 644 \S+ 2019-03-03\+12:34:56\.789012345\d* \./Fotos/3\.raw `, `\nl \S+ \S+ \S+ \./latest ` + regexp.QuoteMeta(trialFile) + `\n`} {
+		`\nf 644 \S+ 2019-03-03\+12:34:56\.789012345\d* \./Fotos/3\.raw `, `\nl \S+ \S+ \S+ \./latest ` + regexp.QuoteMeta(trialFile) + `\n`, `\njournal: gelesen 3$`} {
 		if !regexp.MustCompile(line).MatchString(held["3"]) {
 			t.Errorf("the folder's list has no %q:\n%s", line, held["3"])
 		}

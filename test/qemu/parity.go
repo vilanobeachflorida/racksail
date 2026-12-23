@@ -38,9 +38,10 @@ const (
 // The pool's own scrubs check only blocks a day old or more, so that scrub
 // is the parity-run the pool's services run, over SSH. Then SnapRAID's list
 // of the pool's files is damaged, on one disk and on all of them, and the
-// parity built from scratch must give the file back once more. Last, one of
-// the data disks fills up, and the pool must go on on the other. The admin's
-// password goes in passwordFile. All of it must finish within timeout.
+// parity built from scratch must give the file back once more. Then one of
+// the data disks fills up, and the pool must go on on the other. Last, a
+// folder of the pool is backed up, lost and restored. The admin's password
+// goes in passwordFile. All of it must finish within timeout.
 func checkParity(ctx context.Context, s SSH, panel string, serials [3]string, passwordFile string, timeout, every time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -60,7 +61,9 @@ func checkParity(ctx context.Context, s SSH, panel string, serials [3]string, pa
 	if err := useParity(ctx, s, p, id, every); err != nil {
 		return errors.Join(err, parityLogs(ctx, s))
 	}
-	return nil
+	return restoreToPool(ctx, &appServer{
+		session: p, trialServers: trialServers{host: &host{ssh: s, url: panel}}, scope: map[string]string{"level": "server"}, trialTimes: trialTimes{every: every},
+	})
 }
 
 // useParity has the pool's parity give a file back, before and after it is
@@ -108,6 +111,68 @@ func useBothDisks(ctx context.Context, s SSH, p *session, id string, every time.
 		return fmt.Errorf("with one of the pool's disks full: %w: %s", err, bytes.TrimSpace(out))
 	}
 	log.Print("with one of the pool's disks full, new files, folders and moves went on on the other")
+	return nil
+}
+
+// restoreToPool backs a folder of the pool up, loses it and restores it while
+// the backups' staging has less room than the folder takes: what goes to a
+// pool is brought back there from the start. All of it must come back as it
+// was, and nothing be left beside it.
+func restoreToPool(ctx context.Context, a *appServer) error {
+	if err := a.turnOn(ctx, "backups", a.every); err != nil {
+		return err
+	}
+	if err := a.makeBackupKey(ctx); err != nil {
+		return fmt.Errorf("making the key backups are encrypted with: %w", err)
+	}
+	b := &backupTrial{appServer: a}
+	var err error
+	if b.destination, err = a.create(ctx, "/backups/destinations", map[string]any{"scope": a.scope, "spec": map[string]any{"name": "trial", "type": "local"}}); err != nil {
+		return fmt.Errorf("adding a place for backups: %w", err)
+	}
+	if b.policy, err = a.create(ctx, "/backups/policies", map[string]any{"scope": a.scope, "spec": map[string]any{
+		"name": "films", "target": map[string]any{"paths": []string{poolFolder}}, "frequency": "weekly", "paused": true, "destinations": []string{b.destination},
+	}}); err != nil {
+		return fmt.Errorf("adding a backup policy: %w", err)
+	}
+	if _, err := a.script(ctx, filmsScript); err != nil {
+		return fmt.Errorf("filling a folder of the pool: %w", err)
+	}
+	was, err := a.script(ctx, poolHoldsScript)
+	if err != nil {
+		return fmt.Errorf("listing the folder of the pool: %w", err)
+	}
+	if err := a.finish(ctx, "/backups/policies/"+b.policy+"/actions/run"); err != nil {
+		return fmt.Errorf("backing up a folder of the pool: %w", err)
+	}
+	points, err := b.points(ctx)
+	if err != nil {
+		return err
+	}
+	if len(points) != 1 {
+		return fmt.Errorf("the panel lists the backups %q of the pool's folder, not one", points)
+	}
+	if _, err := a.script(ctx, loseFilmsScript); err != nil {
+		return fmt.Errorf("losing the folder of the pool: %w", err)
+	}
+	if _, err := b.restore(ctx, points[0], poolFolder, false); err != nil {
+		return fmt.Errorf("restoring a folder of the pool with little room in the staging: %w", err)
+	}
+	holds, err := a.script(ctx, poolHoldsScript)
+	if err != nil {
+		return fmt.Errorf("listing the restored folder of the pool: %w", err)
+	}
+	if err := differs(was, holds); err != nil {
+		return fmt.Errorf("restoring a folder of the pool: %w", err)
+	}
+	left, err := a.script(ctx, leftOnPoolScript)
+	if err != nil {
+		return fmt.Errorf("looking for what a restore to the pool left behind: %w", err)
+	}
+	if left != "" {
+		return fmt.Errorf("a restore to the pool left behind%s", quote(strings.Split(left, "\n")))
+	}
+	log.Print("a folder of the pool came back as it was, with less room in the staging than it takes")
 	return nil
 }
 
@@ -413,6 +478,57 @@ fi
 ln next/spread/first names/first || wrong "a file on the full disk got no second name in a folder of the other"
 rm -r next names
 `
+
+// poolFolder is the folder of the pool that is backed up and restored.
+const poolFolder = "/mnt/racksail/" + parityPool + "/films"
+
+// filmsScript makes that folder: a film with a second name in another folder
+// and something noted beside its data, owners the server has no names for,
+// other modes, and dates from years ago. poolHoldsScript lists all of that.
+const (
+	filmsScript = `# Fills a folder of the pool.
+set -e
+mkdir -p "` + poolFolder + `/one" "` + poolFolder + `/two"
+cd "` + poolFolder + `"
+head -c 150M /dev/urandom >one/film.mkv
+ln one/film.mkv two/film.mkv
+echo "Seen." >two/notes.txt
+python3 -I -c 'import os; os.setxattr("one/film.mkv", "user.rating", b"5")'
+chown 1234:2345 one one/film.mkv
+chmod 2770 one
+chmod 640 one/film.mkv
+touch --date="2019-03-01 12:34:56.789012345 UTC" one/film.mkv two/notes.txt one two
+`
+	poolHoldsScript = `# Lists what is in that folder of the pool.
+set -e
+cd "` + poolFolder + `"
+find . -printf '%y %m %U:%G %T+ %p\n' | LC_ALL=C sort -k 5
+find . -type f -printf '%n %p\n' | LC_ALL=C sort -k 2
+find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum
+python3 -I -c 'import os; print("rating", os.getxattr("one/film.mkv", "user.rating").decode())'
+`
+)
+
+// loseFilmsScript loses that folder, and has the backups' staging be too
+// small for it. leftOnPoolScript gives the staging its room back, and lists
+// what a restore left there and on the pool.
+const (
+	loseFilmsScript = `# Loses that folder of the pool, and leaves the staging little room.
+set -e
+rm -r "` + poolFolder + `"
+mkdir -p -m 700 /var/lib/racksail/backups/staging
+mount -t tmpfs -o size=64m,mode=700 tmpfs /var/lib/racksail/backups/staging
+`
+	leftOnPoolScript = `# Lists what a restore to the pool left behind.
+set -e
+for left in /var/lib/racksail/backups/staging/* /mnt/racksail/` + parityPool + `*/.racksail-restore; do
+	if [ -e "$left" ]; then
+		echo "$left"
+	fi
+done
+umount /var/lib/racksail/backups/staging
+`
+)
 
 // damageScript changes 64 bytes of the file at path, 300,800 bytes in, in
 // its second block, keeping its size and times, so SnapRAID can't take it
