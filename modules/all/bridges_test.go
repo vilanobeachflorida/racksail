@@ -46,6 +46,24 @@ func running(t *testing.T, e *modulestest.Env) {
 	}
 }
 
+// recorded returns once the network module has recorded the server's names and
+// addresses, which it does in the background after it is turned on. Its
+// configuration goes on the server with them, in the place of what a test
+// put there itself before.
+func recorded(t *testing.T, e *modulestest.Env) {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(time.Millisecond) {
+		list, _, err := network.Settings.List(context.Background(), e.Store, store.Query{Limit: 1})
+		if err == nil && len(list) == 1 && list[0].Status.Phase == store.PhaseReady {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the network module didn't record the server's addresses")
+		}
+	}
+	e.Settle(t)
+}
+
 // A machine on the network module's own bridges leaves the bridge of a
 // card it drops at once, which goes with it when nothing else is on it,
 // and stays on the bridges of the cards it keeps. Without cards it leaves
@@ -386,6 +404,7 @@ func TestAMachineOnTheLocalNetworkLeavesTheServerItsAddress(t *testing.T) {
 		network.New(), vms.New())
 	running(t, e)
 	e.TurnOn(t, "vms")
+	recorded(t, e)
 	files, err := system.NetworkConfig{Networks: []system.NetworkFile{{Name: "installed", MatchName: "enp1s0", DHCP: "yes"}}}.Render()
 	if err != nil {
 		t.Fatal(err)

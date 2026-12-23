@@ -260,22 +260,17 @@ func TestWhatARestoreStoppedRunsAgain(t *testing.T) {
 				_, err := m.Backend().Files.Stat(ctx, runningFile(slug, "blog"))
 				return err == nil && len(te.awaiting(t)) == 0
 			})
-			te.Settle(t)
-			obj, err := Restore.Get(ctx, te.Store, id)
-			if tc.done {
-				if err != nil || obj.Status.State != StateDone || obj.Status.Error != "" {
-					t.Errorf("the restore = %+v, %v", obj, err)
-				}
+			if !tc.done && tc.says == "" {
+				eventually(t, "the deleted restore being gone", func() bool {
+					_, err := Restore.Get(ctx, te.Store, id)
+					return store.ErrNotFound.Is(err)
+				})
 				return
 			}
-			if tc.says == "" {
-				if !store.ErrNotFound.Is(err) {
-					t.Errorf("the deleted restore = %+v, %v", obj, err)
-				}
-				return
-			}
-			if err != nil || obj.Status.State != StateFailed || !strings.Contains(obj.Status.Error, tc.says) {
-				t.Errorf("the restore = %+v, %v", obj, err)
+			// The status follows what the job recorded a moment later.
+			st := statusOf(t, te, Restore, id, "the restore's end", func(st RestoreStatus) bool { return ended(st.State) })
+			if tc.done && (st.State != StateDone || st.Error != "") || !tc.done && (st.State != StateFailed || !strings.Contains(st.Error, tc.says)) {
+				t.Errorf("the restore = %+v", st)
 			}
 		})
 	}
