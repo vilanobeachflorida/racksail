@@ -3,7 +3,7 @@ kind: app
 id: heimdall
 name: Heimdall
 # renovate: datasource=docker depName=ghcr.io/linuxserver/heimdall
-version: "2.8.5"
+version: "2.8.8"
 summary: A start page for your server, with a tile for each of your apps and sites.
 description: >-
   Heimdall is a start page: a tile for each of your apps and sites, sorted with tags, and a search box on
@@ -49,8 +49,8 @@ resources:
       name: heimdall
       description: Heimdall start page
       # renovate: datasource=docker depName=ghcr.io/linuxserver/heimdall
-      image: ghcr.io/linuxserver/heimdall:2.8.5
-      digest: sha256:05814ef2ee0ad03643050133f447983b31a9f9ac87cfed1bff8ec8e21415ac88
+      image: ghcr.io/linuxserver/heimdall:2.8.8
+      digest: sha256:12a63c9f3dd4258711e264d7b1b549800ae29bea6f27303f030954837ceb887d
       updates: {policy: manual}
       env:
         TZ: "${inputs.timezone}"
