@@ -127,7 +127,10 @@ var phpExtensions = []Extension{
 	}},
 	{Name: "grpc", Summary: "gRPC client", Builds: []ExtensionBuild{
 		peclBuild("5.5", "5.6", pecl("grpc", "1.33.1", "aa26eb1fb0d66216f709105d2605a8a72b20407076d1e9bb0bd7cb17a277582c", 3998366), []string{"zlib1g-dev"}),
-		peclBuild("7.0", "", pecl("grpc", "1.84.0", "555716233a5cc9a6baa605719f87b7688a88fb8bfdd9b4493396276244d56625", 7130388), []string{"zlib1g-dev"}, LibraryNeed{"gcc", "8"}),
+		{From: "7.0", Packages: []string{"zlib1g-dev"}, Needs: []LibraryNeed{{"gcc", "8"}}, PECL: []PECLRelease{
+			pecl("grpc", "1.86.1", "53f6c04acb54089b625086158cf388fd38320623c0aa131768e8668f6d2d063f", 7414737),
+			pecl("grpc", "1.84.0", "555716233a5cc9a6baa605719f87b7688a88fb8bfdd9b4493396276244d56625", 7130388),
+		}},
 	}},
 	{Name: "igbinary", Summary: "Compact binary serializer", Builds: []ExtensionBuild{
 		peclBuild("5.4", "5.6", pecl("igbinary", "2.0.8", "bacbab1172e073b1857dc07a486bfdaca6d60fbed678ce0f4b37cd018ef5b680", 76708), nil),
