@@ -3,7 +3,7 @@ kind: app
 id: youtrack
 name: YouTrack
 # renovate: datasource=docker depName=jetbrains/youtrack
-version: "2026.3.21549"
+version: "2026.3.22691"
 summary: "Plans and tracks a team's work: issues, boards, time, a help desk and a knowledge base."
 description: >-
   YouTrack, by JetBrains, tracks a team's work in issues you find and change with short commands, on Scrum
@@ -53,8 +53,8 @@ resources:
       name: youtrack
       description: YouTrack project management
       # renovate: datasource=docker depName=jetbrains/youtrack
-      image: jetbrains/youtrack:2026.3.21549
-      digest: sha256:3931a871532facd6ee19c55f1dd668564937810ccb2854a982fd45e78c665a67
+      image: jetbrains/youtrack:2026.3.22691
+      digest: sha256:23221fee4a00386a8711640ab79b55a47cf763974fb36d3323186fa02bd4cca3
       updates: {policy: manual}
       # The app's volumes are root's when made, and the image runs YouTrack as
       # jetbrains, 13001, who couldn't write to them. The container starts as
