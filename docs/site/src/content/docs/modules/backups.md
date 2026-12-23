@@ -71,6 +71,8 @@ Data on Btrfs is read from a read-only snapshot taken for the backup, so a backu
 
 Backups run at the lowest CPU and disk priority, in a sandbox that can only write to the backups' own folders, so sites and services always come first. They are spread out: each policy's hourly backup has a minute of its own within the hour, and daily and weekly backups a moment of their own within the backup window, from 01:00 UTC for five hours unless the settings say otherwise, so they never all start at once and the same policy starts at the same time every day. The settings also say how many backups run at once, one unless you raise it.
 
+A backup asks each of its destinations whether it answers before it starts. One that doesn't is left out, and one that stops answering halfway gets nothing more of that backup, which its page says with the reason. The other destinations get all of it, and the next backup asks again.
+
 ### Hosting plans
 
 On a server with [hosting plans](../hosting/), an account's plan says how often its account is backed up and how many backups are kept. A policy that takes accounts on a plan backs them up no more often, and keeps no more of their backups, than their plan allows; an account whose plan takes no backups is left out. Turn on **Follow the hosting plans** and the policy backs each account up exactly as its plan says. Changing a policy to ask more of an account than its plan allows is refused, saying which plan leaves it out. An account's own people see their plan's backup policy on their overview.

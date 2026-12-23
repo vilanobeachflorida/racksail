@@ -198,6 +198,8 @@ type destinationAccess struct {
 	Object *store.Object[DestinationSpec, DestinationStatus]
 	Repo   Repo
 	Run    *DestinationRun
+	// lost are the servers it stopped answering during the run.
+	lost map[store.ID]bool
 }
 
 // backup does the work of a backup run.
@@ -227,24 +229,32 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 		out.Outcome = rec.Outcome
 		return out, nil
 	}
+	if err := m.withRestic(ctx, svc, "", svc.Agent); err != nil {
+		return out, err
+	}
 	acc := access{rd: svc.Store, sec: svc.Secrets, hooks: hooksRegistry(svc), caps: svc.Capabilities}
-	var dests []*destinationAccess
+	// open are those of the destinations whose repository opens.
+	var dests, open []*destinationAccess
 	for _, id := range pol.Spec.Destinations {
 		d, err := Destination.Get(ctx, svc.Store, id)
 		if err != nil {
 			continue
 		}
-		da := &destinationAccess{Object: d, Run: &DestinationRun{Destination: d.ID, Name: d.Spec.Name, Outcome: OutcomeRunning}}
+		da := &destinationAccess{Object: d, Run: &DestinationRun{Destination: d.ID, Name: d.Spec.Name, Outcome: OutcomeRunning}, lost: map[store.ID]bool{}}
 		rec.Destinations = append(rec.Destinations, *da.Run)
 		repo, _, err := acc.repo(ctx, d, false)
-		if err == nil && !d.Status.ready() {
-			err = fmt.Errorf("the destination isn't ready: %s", firstNonEmpty(d.Status.Message, "it hasn't been set up yet"))
+		if err == nil {
+			err = opens(ctx, svc.Agent, d, repo)
+		}
+		if err := ctx.Err(); err != nil {
+			return out, err
 		}
 		if err != nil {
 			da.Run.Outcome, da.Run.Message = OutcomeFailed, i18n.From(err).Message
 			r.Log(slog.LevelWarn, "Skipping a destination that can't be reached", "destination", d.Spec.Name, "error", da.Run.Message)
 		} else {
 			da.Repo = repo
+			open = append(open, da)
 		}
 		dests = append(dests, da)
 	}
@@ -278,7 +288,11 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 	for _, w := range work {
 		parts = append(parts, byServer(w)...)
 	}
-	total := int64(len(parts) * len(dests))
+	if len(open) == 0 {
+		// Nothing is dumped or paused for backups that go nowhere.
+		parts = nil
+	}
+	total := int64(len(parts) * len(open))
 	step := int64(0)
 	// Work that turns out to hold nothing, such as the server's on a
 	// server whose panel keeps its state elsewhere, is left out.
@@ -299,32 +313,33 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 			err = m.withRestic(ctx, svc, w.Server, client)
 		}
 		if err != nil {
-			for _, d := range dests {
+			for _, d := range open {
 				problem(d, w.Slug+": "+i18n.From(err).Message)
 			}
 			r.Log(slog.LevelError, "Couldn't back up what runs on another server of the cluster", "of", w.Slug, "server", serverName(ctx, svc, w.Server), "error", i18n.From(err).Message)
-			step += int64(len(dests))
+			step += int64(len(open))
 			continue
 		}
 		// What runs on another server goes to the destinations it reaches.
-		to := dests
-		if w.Server != "" {
-			to = nil
-			for _, d := range dests {
-				if d.Object.Spec.Type != TypeLocal {
-					to = append(to, d)
-					continue
-				}
+		var to []*destinationAccess
+		for _, d := range open {
+			switch {
+			case w.Server != "" && d.Object.Spec.Type == TypeLocal:
 				for _, res := range w.Resources {
 					problem(d, w.Slug+": "+i18n.From(localElsewhere(ctx, svc, kindTitle(svc.Kinds, res.Resource.Kind)+" "+res.Title, w.Server, d.Object.Spec.Name)).Message)
 				}
 				r.Log(slog.LevelWarn, "Leaving what runs on another server of the cluster out of a local destination", "of", w.Slug,
 					"server", serverName(ctx, svc, w.Server), "destination", d.Object.Spec.Name)
-				step++
-			}
-			if len(to) == 0 {
+			case d.lost[w.Server]:
+				problem(d, w.Slug+": not backed up, since the destination stopped answering")
+			default:
+				to = append(to, d)
 				continue
 			}
+			step++
+		}
+		if len(to) == 0 {
+			continue
 		}
 		host, ok := hosts[w.Server]
 		if !ok {
@@ -353,15 +368,16 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 		for _, d := range to {
 			step++
 			r.Progress(step, total, "Backing up "+w.Slug+" to "+d.Object.Spec.Name)
-			if d.Repo.Location == "" || d.Run.Outcome == OutcomeFailed && d.Run.Snapshots == 0 && d.Run.Message != "" {
-				continue
-			}
 			res, err := Backup.Call(ctx, client, BackupInput{
 				Repo: d.Repo, Paths: paths, Exclude: slices.Concat(w.excludes(pol.Spec.Target.Exclude), own, took.Leave), Tags: runTags(pol.ID, w.Scope, w.Server), Host: host, Binds: took.Binds,
 			}, agent.CallOptions{Owner: pol.ID})
 			if err != nil {
 				d.Run.Problems = appendProblem(d.Run.Problems, w.Slug+": "+i18n.From(err).Message)
 				r.Log(slog.LevelError, "A backup failed", "of", w.Slug, "to", d.Object.Spec.Name, "error", i18n.From(err).Message)
+				if err := opens(ctx, client, d.Object, d.Repo); err != nil {
+					d.lost[w.Server] = true
+					r.Log(slog.LevelError, "The destination stopped answering, so the rest isn't backed up there", "destination", d.Object.Spec.Name, "error", i18n.From(err).Message)
+				}
 				continue
 			}
 			d.Run.Snapshots++
@@ -388,8 +404,8 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 	}
 	// Each destination keeps what the policy's retention, or an
 	// account's plan, says.
-	for _, d := range dests {
-		if d.Repo.Location == "" || d.Run.Snapshots == 0 {
+	for _, d := range open {
+		if d.Run.Snapshots == 0 {
 			continue
 		}
 		if m.others(shared("destination", d.Object.ID)) {
@@ -499,6 +515,22 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// opens checks that a destination's repository is there and opens with the
+// key, which a backup asks before it does anything else. restic tries for many
+// minutes to reach a server that doesn't answer, which is long enough once.
+// What the last look at the destination found doesn't count: a disk that was
+// out, or a server that was off, may be back since.
+func opens(ctx context.Context, client agent.Client, d *store.Object[DestinationSpec, DestinationStatus], repo Repo) error {
+	if d.Status.Repository == "" {
+		return ErrNotSetUp.New("reason", d.Status.Message)
+	}
+	res, err := InitRepository.Call(ctx, client, RepoInput{Repo: repo}, agent.CallOptions{Check: true, Owner: d.ID})
+	if err == nil && res.Changed {
+		err = ErrNoRepository.New("destination", d.Spec.Name)
+	}
+	return err
 }
 
 // ready reports whether a destination was set up and works.

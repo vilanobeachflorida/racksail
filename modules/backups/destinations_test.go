@@ -1,8 +1,10 @@
 package backups
 
 import (
+	"context"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,6 +15,8 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
 // A local destination on a storage pool gets a volume of its own there,
@@ -204,4 +208,140 @@ func (te *testEnv) destinationAt(t *testing.T, name, dir string) *store.Object[D
 		t.Fatalf("destination %s = %+v, %v", name, d, err)
 	}
 	return d
+}
+
+// away has a destination answer nothing until back is called, as a server
+// that is switched off does, and counts what is asked of it.
+func away(t *testing.T, name string) (asked func(action string) int, back func()) {
+	t.Helper()
+	var mu sync.Mutex
+	tries, off := map[string]int{}, true
+	for _, action := range []string{"open", "backup", "forget"} {
+		insteadOf(t, action, name, func(ctx context.Context, m *sim.Machine, u sim.TransientUnit) (system.Output, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			if tries[action]++; off {
+				return simExitCode(1, "Fatal: unable to open repository: connection refused")
+			}
+			return simRestic(ctx, m, u)
+		})
+	}
+	asked = func(action string) int {
+		mu.Lock()
+		defer mu.Unlock()
+		return tries[action]
+	}
+	return asked, func() {
+		mu.Lock()
+		defer mu.Unlock()
+		off = false
+	}
+}
+
+// A destination that was away when it was last looked at is asked again by
+// the next backup, which goes there once it is back. While it is away nothing
+// is dumped or paused for it, and the backup says why it failed.
+func TestBackupsGoToADestinationThatIsBack(t *testing.T) {
+	te := newEnv(t)
+	te.key(t)
+	scope, _ := te.account(t)
+	te.site(t, scope, "blog", map[string]string{"index.html": "hello"})
+	te.database(t, scope, "blog")
+	dest := te.remote(t, "offsite")
+	pol := te.policy(t, PolicySpec{Name: "nightly", Target: Target{Accounts: []store.ID{scope.ID}}, Frequency: FrequencyDaily, Destinations: []store.ID{dest.ID}})
+
+	asked, back := away(t, "offsite")
+	if err := te.Runner.Reconcile(ctx, dest.ID, nil); err == nil {
+		t.Fatal("the destination opens while it is away")
+	}
+	statusOf(t, te, Destination, dest.ID, "the destination's failure in its status", func(st DestinationStatus) bool { return st.Phase == store.PhaseFailed })
+	te.Machine.ResetCalls()
+	rec := te.run(t, pol)
+	if rec.Outcome != OutcomeFailed || !strings.Contains(rec.Message, "connection refused") {
+		t.Errorf("the backup to a destination that is away = %s: %s", rec.Outcome, rec.Message)
+	}
+	if te.did("files.write", func(p string) bool { return strings.HasSuffix(p, "/dump.sql") }) >= 0 || asked("backup") != 0 {
+		t.Error("the backup dumped a database, or went on, with nowhere to go")
+	}
+
+	back()
+	if rec := te.run(t, pol); rec.Outcome != OutcomeSucceeded {
+		t.Errorf("the backup to a destination that is back = %s: %s", rec.Outcome, rec.Message)
+	}
+	statusOf(t, te, Destination, dest.ID, "the destination being ready again in its status", func(st DestinationStatus) bool { return st.Phase == store.PhaseReady })
+}
+
+// Backups to a destination that has no repository yet say so.
+func TestBackupsToADestinationNotSetUpYet(t *testing.T) {
+	te := newEnv(t)
+	te.key(t)
+	away(t, "offsite")
+	id := store.NewID(Destination.Info().Prefix)
+	if cs, err := te.Submit(t, changeset.Request{Title: "Add offsite", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Destination.Name(), ID: id, Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, DestinationSpec{Name: "offsite", Type: TypeREST, REST: &RESTTarget{URL: "https://backup.example.com:8000/offsite"}}),
+	}}}); err == nil && cs.State != changeset.StateFailed {
+		t.Fatalf("setting the destination up while it is away = %s", cs.State)
+	}
+	scope, _ := te.account(t)
+	te.site(t, scope, "blog", map[string]string{"index.html": "hello"})
+	pol := te.policy(t, PolicySpec{Name: "nightly", Target: Target{Accounts: []store.ID{scope.ID}}, Frequency: FrequencyDaily, Destinations: []store.ID{id}})
+	if rec := te.run(t, pol); rec.Outcome != OutcomeFailed || !strings.Contains(rec.Message, "has no repository yet") || !strings.Contains(rec.Message, "connection refused") {
+		t.Errorf("the backup = %s: %s", rec.Outcome, rec.Message)
+	}
+}
+
+// A destination that stops answering while a backup goes on is left alone for
+// the rest of it, rather than tried with each thing the backup takes, and the
+// others get all of it.
+func TestBackupsGiveUpOnADestinationThatIsGone(t *testing.T) {
+	te := newEnv(t)
+	te.key(t)
+	var accounts []store.ID
+	for range 4 {
+		scope, _ := te.account(t)
+		te.site(t, scope, "blog", map[string]string{"index.html": "hello"})
+		accounts = append(accounts, scope.ID)
+	}
+	offsite, disk := te.remote(t, "offsite"), te.destination(t, "disk")
+	pol := te.policy(t, PolicySpec{Name: "nightly", Target: Target{Accounts: accounts}, Frequency: FrequencyDaily, Destinations: []store.ID{offsite.ID, disk.ID}})
+	tries, gone := 0, func(ctx context.Context, m *sim.Machine, u sim.TransientUnit) (system.Output, error) {
+		return simExitCode(1, "Fatal: unable to open repository: connection refused")
+	}
+	insteadOf(t, "backup", "offsite", func(ctx context.Context, m *sim.Machine, u sim.TransientUnit) (system.Output, error) {
+		if tries++; tries == 1 {
+			return simRestic(ctx, m, u)
+		}
+		insteadOf(t, "open", "offsite", gone)
+		return gone(ctx, m, u)
+	})
+	rec := te.run(t, pol)
+	if rec.Outcome != OutcomePartial || len(rec.Destinations) != 2 {
+		t.Fatalf("the backup = %+v", rec)
+	}
+	if d := rec.Destinations[0]; d.Outcome != OutcomePartial || d.Snapshots != 1 || len(d.Problems) < 3 || !strings.Contains(d.Problems[0], "connection refused") {
+		t.Errorf("at offsite = %+v", d)
+	}
+	if d := rec.Destinations[1]; d.Outcome != OutcomeSucceeded || d.Snapshots != 4 {
+		t.Errorf("at disk = %+v", d)
+	}
+	if tries != 2 {
+		t.Errorf("offsite was tried %d times", tries)
+	}
+}
+
+// The first backup after an update that brings a new restic installs it.
+func TestBackupsInstallANewRestic(t *testing.T) {
+	te := newEnv(t)
+	te.key(t)
+	scope, _ := te.account(t)
+	te.site(t, scope, "blog", map[string]string{"index.html": "hello"})
+	dest := te.destination(t, "disk")
+	pol := te.policy(t, PolicySpec{Name: "nightly", Target: Target{Accounts: []store.ID{scope.ID}}, Frequency: FrequencyDaily, Destinations: []store.ID{dest.ID}})
+	if err := te.Machine.Backend().Files.RemoveAll(ctx, resticDir()); err != nil {
+		t.Fatal(err)
+	}
+	if rec := te.run(t, pol); rec.Outcome != OutcomeSucceeded {
+		t.Errorf("the backup = %s: %s", rec.Outcome, rec.Message)
+	}
 }

@@ -30,6 +30,7 @@ var (
 	ErrRestic        = i18n.Define("backups.restic_failed", http.StatusBadGateway, "restic couldn't {action} at {destination}: {reason}")
 	ErrWrongKey      = i18n.Define("backups.wrong_key", http.StatusConflict, "The repository at {destination} opens with another key. Give the destination a location of its own, or the key it was made with.")
 	ErrLocked        = i18n.Define("backups.repository_locked", http.StatusConflict, "Something else is using the repository at {destination}. Try again once it is done, or unlock it if nothing is.")
+	ErrNotSetUp      = i18n.Define("backups.not_set_up", http.StatusConflict, "The destination has no repository yet, which is made once it can be reached. {reason}")
 	ErrNoRepository  = i18n.Define("backups.no_repository", http.StatusNotFound, "There's no repository at {destination}.")
 	ErrHostKey       = i18n.Define("backups.host_key", http.StatusUnprocessableEntity, "{host} answered with no key, or one that isn't valid: {reason}.")
 	ErrRunning       = i18n.Define("backups.running", http.StatusConflict, "The {what} is running already. Wait for it to end.")

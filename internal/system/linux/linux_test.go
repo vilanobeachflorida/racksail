@@ -762,6 +762,39 @@ func TestInstallCompressedProgram(t *testing.T) {
 	}
 }
 
+// Two that install the same archive at once both have it installed, though
+// only the first to finish puts it in place.
+func TestInstallArchiveTwiceAtOnce(t *testing.T) {
+	const program = "ELF"
+	var asked sync.WaitGroup
+	asked.Add(2)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Neither is there yet when both ask for it.
+		asked.Done()
+		asked.Wait()
+		io.WriteString(w, program)
+	}))
+	defer srv.Close()
+	root := testRoot(t)
+	b := NewWith(Options{Root: root, Runner: &fakeRunner{}, Systemd: &fakeSystemd{}, HTTP: srv.Client()})
+	sum := sha256.Sum256([]byte(program))
+	a := system.Archive{URL: srv.URL + "/tool", SHA256: hex.EncodeToString(sum[:]), Size: int64(len(program)),
+		Format: system.FormatFile, Executable: true, Dest: "/opt/racksail/runtimes/tool/1.0.0"}
+	done := make(chan error, 2)
+	for range 2 {
+		go func() { done <- b.Packages.InstallArchive(context.Background(), a) }()
+	}
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Errorf("installing it twice at once: %v", err)
+		}
+	}
+	entries, err := os.ReadDir(filepath.Join(root, "opt/racksail/runtimes/tool"))
+	if err != nil || len(entries) != 1 {
+		t.Errorf("installing it left %v, %v", entries, err)
+	}
+}
+
 // testSubvolume is a subvolume of a disk: the ID of the one it is in, and its
 // path from that one.
 type testSubvolume struct {

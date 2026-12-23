@@ -446,9 +446,15 @@ func TestBackupsBesideTheirDestination(t *testing.T) {
 	if err := errors.Join(files.RemoveAll(ctx, repository+"/locks"), files.WriteFile(ctx, repository+"/locks", nil, 0o600, system.Owner{})); err != nil {
 		t.Fatal(err)
 	}
-	rec := te.run(t, pol)
-	if rec.Outcome != OutcomeFailed || !strings.Contains(rec.Message, "open "+repository+"/locks/") || strings.Contains(rec.Message, RunDir) {
-		t.Errorf("the backup to a damaged repository = %s: %s", rec.Outcome, rec.Message)
+	// Before the destination's status says that something is wrong, and after.
+	for range 2 {
+		rec := te.run(t, pol)
+		if rec.Outcome != OutcomeFailed || !strings.Contains(rec.Message, "open "+repository+"/locks/") || strings.Contains(rec.Message, RunDir) {
+			t.Errorf("the backup to a damaged repository = %s: %s", rec.Outcome, rec.Message)
+		}
+		if err := te.Runner.Reconcile(ctx, dest.ID, nil); err == nil {
+			t.Error("the damaged repository opens")
+		}
 	}
 	if left, err := files.ReadDir(ctx, RunDir); err != nil || len(left) != 0 {
 		t.Errorf("the runs left %v, %v", left, err)

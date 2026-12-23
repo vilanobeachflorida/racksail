@@ -71,7 +71,12 @@ func (p *packages) InstallArchive(ctx context.Context, a system.Archive) error {
 	if err := os.Chmod(staging, 0o755); err != nil {
 		return err
 	}
-	return mapErr("install archive", a.Dest, os.Rename(staging, dest))
+	err = os.Rename(staging, dest)
+	if _, there := os.Lstat(dest); err != nil && there == nil {
+		// Something else installed the same archive meanwhile.
+		return nil
+	}
+	return mapErr("install archive", a.Dest, err)
 }
 
 // unpack unpacks the downloaded archive into the staging directory, both

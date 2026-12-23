@@ -49,15 +49,13 @@ func (m *Module) reach(ctx context.Context, svc *modules.Services, server store.
 	return client, nil
 }
 
-// withRestic installs restic on another server of the cluster the first
-// time a backup or a restore there needs it; the panel's own has it from
-// its first destination. Servers are upgraded after the panel, and until
-// then their agents take no restic but the release their own Racksail has,
-// which is the one they run.
+// withRestic installs restic on a server the first time a backup or a
+// restore there needs it, and its new release after an update brought one: on
+// the panel's own server a job that goes on right after the update may be
+// ahead of the destinations, which install it too. Servers are upgraded after
+// the panel, and until then their agents take no restic but the release their
+// own Racksail has, which is the one they run.
 func (m *Module) withRestic(ctx context.Context, svc *modules.Services, server store.ID, client agent.Client) error {
-	if server == "" {
-		return nil
-	}
 	facts, err := agent.GetFacts.Call(ctx, client, agent.Empty{}, agent.CallOptions{})
 	if err != nil {
 		return err
@@ -66,7 +64,7 @@ func (m *Module) withRestic(ctx context.Context, svc *modules.Services, server s
 	if err != nil {
 		return err
 	}
-	if _, err = agent.Execute(ctx, client, steps, agent.CallOptions{}, nil); !agent.ErrInvalidInput.Is(err) {
+	if _, err = agent.Execute(ctx, client, steps, agent.CallOptions{}, nil); server == "" || !agent.ErrInvalidInput.Is(err) {
 		return err
 	}
 	list, err := agent.ListDir.Call(ctx, client, agent.PathInput{Path: modules.RuntimeDir("restic", "")}, agent.CallOptions{})
