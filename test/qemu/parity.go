@@ -499,8 +499,11 @@ chmod 2770 one
 chmod 640 one/film.mkv
 touch --date="2019-03-01 12:34:56.789012345 UTC" one/film.mkv two/notes.txt one two
 `
-	poolHoldsScript = `# Lists what is in that folder of the pool.
+	poolHoldsScript = `# Lists what is in that folder of the pool. mergerfs lets the kernel keep
+# what it said about a file for a second, and for each of its names apart: a
+# change made through the other name shows only then.
 set -e
+sleep 1.5
 cd "` + poolFolder + `"
 find . -printf '%y %m %U:%G %T+ %p\n' | LC_ALL=C sort -k 5
 find . -type f -printf '%n %p\n' | LC_ALL=C sort -k 2
