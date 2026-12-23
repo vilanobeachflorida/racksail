@@ -72,14 +72,26 @@ type RandomReader interface {
 	Size() int64
 }
 
-// CleanTreeName checks a name inside a tree and returns it cleaned. Absolute
-// names and names that climb out with ".." are refused rather than cleaned
-// up, since nothing legitimate needs them.
+// CleanTreeName checks a name inside a tree that someone gives and returns
+// it cleaned. Absolute names and names that climb out with ".." are refused
+// rather than cleaned up, since nothing legitimate needs them, and so is a
+// backslash, which elsewhere separates directories.
 func CleanTreeName(name string) (string, error) {
+	if strings.ContainsRune(name, '\\') {
+		return "", fmt.Errorf("name %q: %w", name, ErrInvalid)
+	}
+	return TreeName(name)
+}
+
+// TreeName is CleanTreeName for the name of what is in a tree already, as
+// its directories list it. That may hold a backslash, a character like any
+// other in a file's name here: one such file, as archives made on Windows
+// leave, must not keep the directory it is in from being copied.
+func TreeName(name string) (string, error) {
 	if name == "" || name == "." {
 		return ".", nil
 	}
-	if strings.ContainsRune(name, 0) || strings.ContainsRune(name, '\\') {
+	if strings.ContainsRune(name, 0) {
 		return "", fmt.Errorf("name %q: %w", name, ErrInvalid)
 	}
 	if path.IsAbs(name) || slices.Contains(strings.Split(name, "/"), "..") {

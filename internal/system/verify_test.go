@@ -261,6 +261,11 @@ func TestTreeNames(t *testing.T) {
 		if _, err := CleanTreeName(bad); !errors.Is(err, ErrInvalid) {
 			t.Errorf("CleanTreeName(%q) should fail: %v", bad, err)
 		}
+		// A name a directory lists may hold a backslash, and nothing else
+		// that a name someone gives may not.
+		if got, err := TreeName(bad); bad == "a\\b" && (err != nil || got != bad) || bad != "a\\b" && !errors.Is(err, ErrInvalid) {
+			t.Errorf("TreeName(%q) = %q, %v", bad, got, err)
+		}
 	}
 	for _, tc := range []struct {
 		name, target string

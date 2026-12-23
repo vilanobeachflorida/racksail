@@ -242,7 +242,11 @@ func (l *logins) unmaskUserManager(ctx context.Context, uid int) error {
 // without following symbolic links, as views of what accounts can change
 // do. The caller closes it.
 func (h *host) openBelow(root, dir string) (*fdDir, error) {
-	parts, err := nameParts(dir)
+	clean, err := system.CleanTreeName(dir)
+	if err != nil {
+		return nil, err
+	}
+	parts, err := nameParts(clean)
 	if err != nil {
 		return nil, err
 	}

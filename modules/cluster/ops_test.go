@@ -66,6 +66,22 @@ func TestPlaceCopyOnTheSimulatedServer(t *testing.T) {
 	if err := files.Symlink(ctx, "/etc/shadow", copyRoot+"/acme/shadow"); err != nil {
 		t.Fatal(err)
 	}
+	// Names and owners as rootless containers and archives from elsewhere
+	// leave them: a backslash, and IDs nobody on the server has.
+	const upload, volume = `wp-content\uploads\logo.png`, "volume of an app"
+	write(t, files, copyRoot+"/acme/"+upload, "logo", 0o644, acme)
+	mkdirs(t, files, copyRoot+"/acme/"+volume, acme)
+	write(t, files, copyRoot+"/acme/"+volume+"/rows.db", "rows", 0o600, acme)
+	tree, err := files.OpenTree(ctx, copyRoot+"/acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tree.Close()
+	for _, name := range []string{volume, volume + "/rows.db"} {
+		if err := tree.(system.TreeOwners).SetOwnerIDs(name, 1065536, 1065637); err != nil {
+			t.Fatal(err)
+		}
+	}
 	dest := "/srv/racksail/accounts/acme"
 	mkdirs(t, files, dest+"/site", acme)
 	write(t, files, dest+"/site/index.php", "<?php echo 'stale';\n", 0o600, acme)
@@ -86,8 +102,16 @@ func TestPlaceCopyOnTheSimulatedServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Files != 3 || res.Skipped != 1 || res.Bytes != int64(len("<?php echo 'copy';\n")+len("body{}\n")) {
-		t.Errorf("placed = %+v, want 2 files and a link, one link left out", res)
+	if res.Files != 5 || res.Skipped != 1 || res.Bytes != int64(len("<?php echo 'copy';\n")+len("body{}\n")+len("logorows")) {
+		t.Errorf("placed = %+v, want 4 files and a link, one link left out", res)
+	}
+	if got := read(t, files, dest+"/"+upload); got != "logo" {
+		t.Errorf("%s = %q", upload, got)
+	}
+	for _, name := range []string{volume, volume + "/rows.db"} {
+		if info, err := files.Stat(ctx, dest+"/"+name); err != nil || info.UID != 1065536 || info.GID != 1065637 {
+			t.Errorf("%s = %+v, %v; want 1065536:1065637's", name, info, err)
+		}
 	}
 	if got := read(t, files, dest+"/site/index.php"); got != "<?php echo 'copy';\n" {
 		t.Errorf("index.php = %q", got)

@@ -198,7 +198,7 @@ func (t *tree) Create(name string, r io.Reader, perm fs.FileMode, owner system.O
 // Symlink creates a link that stays inside the tree by its name alone, for
 // the programs that will follow it; the tree itself never does.
 func (t *tree) Symlink(target, name string, owner system.Owner) error {
-	clean, err := system.CleanTreeName(name)
+	clean, err := system.TreeName(name)
 	if err != nil {
 		return err
 	}

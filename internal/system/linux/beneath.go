@@ -82,10 +82,11 @@ func (d *fdDir) close() { unix.Close(d.fd) }
 
 func (d *fdDir) full(name string) string { return path.Join(d.path, name) }
 
-// nameParts checks a slash-separated name relative to a directory and
-// splits it. "." is the directory itself and has no parts.
+// nameParts checks a slash-separated name relative to a directory, as the
+// directories on the way list it, and splits it. "." is the directory
+// itself and has no parts.
 func nameParts(name string) ([]string, error) {
-	clean, err := system.CleanTreeName(name)
+	clean, err := system.TreeName(name)
 	if err != nil {
 		return nil, err
 	}

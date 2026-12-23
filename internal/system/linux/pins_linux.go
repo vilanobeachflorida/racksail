@@ -28,7 +28,11 @@ const maxStacked = 64
 // itself. The caller closes the descriptor.
 func (p *pins) source(root, rel string) (int, unix.Stat_t, error) {
 	var st unix.Stat_t
-	parts, err := nameParts(rel)
+	clean, err := system.CleanTreeName(rel)
+	if err != nil {
+		return -1, st, err
+	}
+	parts, err := nameParts(clean)
 	if err != nil {
 		return -1, st, err
 	}

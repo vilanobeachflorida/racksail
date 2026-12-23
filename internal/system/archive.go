@@ -588,13 +588,19 @@ func (u *unpacker) allow(name string, replaced *FileInfo) error {
 }
 
 // target maps an archive entry to a name in the tree, or "" when the entry
-// is stripped away.
+// is stripped away. A tar has the names its files had, a backslash in one
+// included; in a zip that is how some programs separate directories, which
+// is refused rather than unpacked as files with odd names.
 func (u *unpacker) target(entry string) (string, error) {
 	entry = strings.TrimSuffix(entry, "/")
 	if entry == "" || entry == "." {
 		return "", nil
 	}
-	clean, err := CleanTreeName(entry)
+	check := TreeName
+	if u.spec.Format == FormatZip {
+		check = CleanTreeName
+	}
+	clean, err := check(entry)
 	if err != nil {
 		return "", err
 	}

@@ -107,7 +107,7 @@ type simTree struct {
 }
 
 func (t *simTree) full(name string) (string, error) {
-	name, err := system.CleanTreeName(name)
+	name, err := system.TreeName(name)
 	if err != nil {
 		return "", err
 	}
