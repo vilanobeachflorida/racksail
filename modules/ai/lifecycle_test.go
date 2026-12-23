@@ -3,8 +3,10 @@ package ai
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
@@ -148,6 +150,25 @@ func TestModelDownloadResumesAndVerifies(t *testing.T) {
 		if !strings.Contains(args, want) {
 			t.Errorf("the speed test runs without %s: %s", want, args)
 		}
+	}
+	// It has the models where the service has them, whose user can't reach
+	// the panel's directory they are in.
+	units, err := llamaUnitFiles(serviceSettings{ModelPath: in.Path, ContextLength: 4096, Threads: 4, MemoryMax: 2 << 30, CPUPercent: 400, Idle: time.Minute, Binary: "/usr/bin/racksail"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shown []string
+	for line := range strings.Lines(string(units[llamaBase+".service"])) {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "TemporaryFileSystem=") || strings.HasPrefix(line, "BindReadOnlyPaths=") && strings.Contains(line, system.StateDir) {
+			shown = append(shown, line)
+			if !slices.Contains(cmd.Args, "--property="+line) {
+				t.Errorf("the speed test runs without the service's %s: %s", line, args)
+			}
+		}
+	}
+	if len(shown) != 2 {
+		t.Errorf("the service has the models through %q", shown)
 	}
 	if _, err := SpeedTest.Call(ctx, e.Agent, SpeedInput{Path: in.Path, Threads: 4}, agent.CallOptions{}); err == nil {
 		t.Error("a speed test without the service's caps ran")

@@ -438,7 +438,8 @@ const benchUnit = "racksail-ai-llama-bench"
 // benchCommand is systemd-run running llama.cpp's benchmark as a unit of
 // its own: as the local service's user, within the service's memory and
 // CPU caps, and at the lowest CPU and disk priority, so a test on a busy
-// server waits for what the sites leave over as the service does.
+// server waits for what the sites leave over as the service does. It reaches
+// the models as the service does too, which its user can't on its own.
 func benchCommand(in SpeedInput, unit string) system.Command {
 	dir := llamaDir()
 	args := []string{"--quiet", "--wait", "--pipe", "--collect", "--unit=" + unit,
@@ -449,6 +450,7 @@ func benchCommand(in SpeedInput, unit string) system.Command {
 		"--property=CPUQuota=" + strconv.Itoa(in.CPUPercent) + "%",
 		"--property=MemoryMax=" + strconv.FormatInt(in.MemoryMax, 10), "--property=MemorySwapMax=0",
 		"--property=NoNewPrivileges=yes", "--property=PrivateTmp=yes", "--property=ProtectSystem=strict", "--property=ProtectHome=yes",
+		"--property=TemporaryFileSystem=" + system.StateDir + ":ro", "--property=BindReadOnlyPaths=" + modelDir,
 		"--setenv=LD_LIBRARY_PATH=" + dir, "--working-directory=" + dir,
 		"--", dir + "/llama-bench", "-m", in.Path, "-p", "128", "-n", "64", "-r", "2", "-t", strconv.Itoa(in.Threads), "-o", "json"}
 	return system.Command{Path: systemdRun, Args: args, Timeout: 10 * time.Minute, MaxOutput: 1 << 20}
