@@ -23,7 +23,8 @@ import (
 func (m *Module) Backups() []modules.Backup {
 	return []modules.Backup{
 		{
-			Kind: Database.Name(),
+			Kind:     Database.Name(),
+			DumpLast: true,
 			Paths: func(ctx context.Context, r *store.Resource) ([]string, error) {
 				return nil, nil
 			},

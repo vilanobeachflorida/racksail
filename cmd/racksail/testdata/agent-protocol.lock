@@ -1,6 +1,6 @@
 # The agent protocol as a panel calls it, recorded at its version by
 # go test ./cmd/racksail -run TestAgentProtocolVersion -update
-version 4.13.0
+version 4.14.0
 GET /v1/events in
 GET /v1/events out by drift drift.kind! drift.owner drift.reason! drift.target! fingerprint message time! token type! undone
 GET /v1/health in
@@ -743,7 +743,7 @@ POST /v1/ops/mail.ListQueue in ?Racksail-Owner ?check
 POST /v1/ops/mail.ListQueue out messages! messages[].arrived! messages[].id! messages[].queue! messages[].recipients! messages[].recipients[].address! messages[].recipients[].reason messages[].sender! messages[].size!
 POST /v1/ops/mail.MailboxUsage in ?Racksail-Owner ?check addresses!
 POST /v1/ops/mail.MailboxUsage out mailboxes! mailboxes{}.limitKB mailboxes{}.usedKB! stats! stats.logins stats.sent stats.updated!
-POST /v1/ops/mail.OnlyInstalled in ?Racksail-Owner ?check steps! steps[].input! steps[].op! steps[].title
+POST /v1/ops/mail.OnlyInstalled in ?Racksail-Owner ?check steps! steps[].always steps[].input! steps[].op! steps[].title
 POST /v1/ops/mail.OnlyInstalled out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/mail.ProbeSMTP in ?Racksail-Owner ?check host!
 POST /v1/ops/mail.ProbeSMTP out detail reachable!

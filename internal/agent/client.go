@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -116,34 +117,69 @@ type StepResult struct {
 	Result *Result `json:"result,omitempty"`
 }
 
-// Execute runs the steps of a plan in order and stops at the first error.
-// progress, when not nil, is called before each step. In check mode nothing
-// changes and the results say what would.
+// alwaysFor is how long a step marked Always may take once the steps before it
+// failed or were stopped.
+const alwaysFor = 5 * time.Minute
+
+// Execute runs the steps of a plan in order and stops at the first error. The
+// steps after it that are marked Always run all the same, also when ctx ended;
+// the error says when one of those fails too, and the results are those of the
+// steps before the error. progress, when not nil, is called before each step.
+// In check mode nothing changes and the results say what would.
 func Execute(ctx context.Context, c Client, steps []Step, opts CallOptions, progress func(i int, s Step)) ([]StepResult, error) {
 	results := make([]StepResult, 0, len(steps))
-	for i, s := range steps {
-		if err := ctx.Err(); err != nil {
+	for i := range steps {
+		err := ctx.Err()
+		left := steps[i:]
+		if err == nil {
+			var r StepResult
+			if r, err = execute(ctx, c, i, steps[i], opts, progress); err == nil {
+				results = append(results, r)
+				continue
+			}
+			left = steps[i+1:]
+		}
+		if opts.Check {
 			return results, err
 		}
-		if progress != nil {
-			progress(i, s)
+		errs := []error{err}
+		for j, s := range left {
+			if !s.Always {
+				continue
+			}
+			ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), alwaysFor)
+			if _, err := execute(ctx, c, len(steps)-len(left)+j, s, opts, progress); err != nil {
+				errs = append(errs, err)
+			}
+			stop()
 		}
-		input, err := json.Marshal(s.Input)
-		if err != nil {
-			return results, fmt.Errorf("step %d (%s): encoding input: %w", i+1, s.Op, err)
+		if len(errs) == 1 {
+			return results, err
 		}
-		out, err := c.Call(ctx, s.Op, input, opts)
-		if err != nil {
-			return results, fmt.Errorf("step %d (%s): %w", i+1, s.Op, err)
-		}
-		r := StepResult{Step: s, Output: out}
-		var res Result
-		if json.Unmarshal(out, &res) == nil && (res.Changed || len(res.Effects) > 0) {
-			r.Result = &res
-		}
-		results = append(results, r)
+		return results, errors.Join(errs...)
 	}
 	return results, nil
+}
+
+// execute runs one step, the one at i of its plan.
+func execute(ctx context.Context, c Client, i int, s Step, opts CallOptions, progress func(i int, s Step)) (StepResult, error) {
+	if progress != nil {
+		progress(i, s)
+	}
+	input, err := json.Marshal(s.Input)
+	if err != nil {
+		return StepResult{}, fmt.Errorf("step %d (%s): encoding input: %w", i+1, s.Op, err)
+	}
+	out, err := c.Call(ctx, s.Op, input, opts)
+	if err != nil {
+		return StepResult{}, fmt.Errorf("step %d (%s): %w", i+1, s.Op, err)
+	}
+	r := StepResult{Step: s, Output: out}
+	var res Result
+	if json.Unmarshal(out, &res) == nil && (res.Changed || len(res.Effects) > 0) {
+		r.Result = &res
+	}
+	return r, nil
 }
 
 // PlannedEffects describes what steps would change, from each operation's

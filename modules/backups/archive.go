@@ -164,9 +164,10 @@ func (m *Module) exportAccount(ctx context.Context, svc *modules.Services, scope
 		}
 	}
 	if withData {
-		out.Steps = append(append(quiesce, out.Steps...), resume...)
+		// What was paused goes on also when the archive can't be made.
+		out.Steps = slices.Concat(quiesce, out.Steps, agent.Always(resume))
 		for _, a := range out.Away {
-			a.Steps = append(append(a.quiesce, a.Steps...), a.resume...)
+			a.Steps = slices.Concat(a.quiesce, a.Steps, agent.Always(a.resume))
 		}
 	}
 	return out, nil

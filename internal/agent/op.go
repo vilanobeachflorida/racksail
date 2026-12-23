@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -211,6 +212,18 @@ type Step struct {
 	// Title describes the step in progress logs.
 	Title string `json:"title,omitempty" doc:"What the step does, for progress logs"`
 	Input any    `json:"input" doc:"The operation's input"`
+	// Always has the step run also when one before it failed or the work was
+	// stopped, as the one that lets an app go on that was paused does.
+	Always bool `json:"always,omitempty" doc:"Whether the step runs even when one before it failed, as one that lets a paused app go on does"`
+}
+
+// Always has steps run whatever comes of those before them.
+func Always(steps []Step) []Step {
+	out := slices.Clone(steps)
+	for i := range out {
+		out[i].Always = true
+	}
+	return out
 }
 
 // Entry is the untyped view of a registered operation.

@@ -50176,6 +50176,8 @@ export interface components {
             problems?: string[] | null;
         };
         Step: {
+            /** @description Whether the step runs even when one before it failed, as one that lets a paused app go on does */
+            always?: boolean;
             /** @description The operation's input */
             input: unknown;
             /** @description Operation name */

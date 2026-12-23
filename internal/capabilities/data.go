@@ -39,12 +39,19 @@ type Backup struct {
 	// each path relative to the directory it is under.
 	Exclude []string
 	// Quiesce and Resume return steps that pause and resume writes around a
-	// snapshot, such as locking a database's tables. Either may be nil.
+	// snapshot, such as pausing an app's container. Either may be nil. What
+	// was asked to pause is asked to resume whatever comes of the snapshot,
+	// also when pausing it failed, so Resume does no harm to what runs.
 	Quiesce func(ctx context.Context, r *store.Resource) ([]agent.Step, error)
 	Resume  func(ctx context.Context, r *store.Resource) ([]agent.Step, error)
 	// Dump returns steps that write a consistent dump under dir, for data
-	// that isn't plain files, such as databases. It may be nil.
+	// that isn't plain files, such as databases. It may be nil. Nothing is
+	// paused while dumps are written.
 	Dump func(ctx context.Context, r *store.Resource, dir string) ([]agent.Step, error)
+	// DumpLast has backups dump the resource after the others, right before
+	// files are snapshotted, as a database is, which names files that apps
+	// and sites keep beside it.
+	DumpLast bool
 	// Restore returns steps that load a dump Dump wrote under dir back
 	// into a resource. It is set whenever Dump is.
 	Restore func(ctx context.Context, r *store.Resource, dir string) ([]agent.Step, error)

@@ -635,11 +635,10 @@ type prepared struct {
 }
 
 // prepare puts together what a scope's backup takes beside its files: the
-// settings of an account's resources, the panel's state, and the dumps of
-// what isn't plain files, with writes paused around them as each module
-// says. It then takes read-only snapshots of the subvolumes the scope's
-// data is on, which the backup reads in their place. All of it happens on
-// the server the work's resources run on, through client.
+// dumps of what isn't plain files, the settings of an account's resources and
+// the panel's state. It then takes read-only snapshots of the subvolumes the
+// scope's data is on, which the backup reads in their place. All of it happens
+// on the server the work's resources run on, through client.
 func (m *Module) prepare(ctx context.Context, svc *modules.Services, client agent.Client, w scopeWork, label string, r jobs.Reporter) (prepared, error) {
 	var out prepared
 	dir := stagingOf(w.Scope)
@@ -649,6 +648,21 @@ func (m *Module) prepare(ctx context.Context, svc *modules.Services, client agen
 	}
 	if _, err := agent.Execute(ctx, client, steps, agent.CallOptions{}, nil); err != nil {
 		return out, err
+	}
+	// The dumps come before the snapshots, so the files that a database
+	// names are there with it, and take as long as they take with nothing
+	// paused for them.
+	for _, res := range w.dumped() {
+		into := dumpDir(w.Scope, res.Resource.ID)
+		dump, err := res.Backup.Dump(ctx, res.Resource, into)
+		if err != nil {
+			return out, fmt.Errorf("dumping %s: %w", res.Title, err)
+		}
+		dump = append([]agent.Step{agent.EnsureDir.Titled("Make the dumps' directory of "+res.Title, agent.EnsureDirInput{Path: into, Mode: 0o700, Parents: true})}, dump...)
+		if _, err := agent.Execute(ctx, client, dump, agent.CallOptions{}, nil); err != nil {
+			return out, err
+		}
+		out.Staged = true
 	}
 	if w.Scope.Level == store.ScopeAccount {
 		if err := m.writeManifest(ctx, svc, client, w, dir); err != nil {
@@ -663,67 +677,12 @@ func (m *Module) prepare(ctx context.Context, svc *modules.Services, client agen
 		}
 		out.Staged = true
 	}
-	var dumps, quiesce, resume []agent.Step
-	for _, res := range w.Resources {
-		b := res.Backup
-		if b.Dump == nil {
-			continue
-		}
-		into := dumpDir(w.Scope, res.Resource.ID)
-		dumps = append(dumps, agent.EnsureDir.Titled("Make the dumps' directory of "+res.Title, agent.EnsureDirInput{Path: into, Mode: 0o700, Parents: true}))
-		s, err := b.Dump(ctx, res.Resource, into)
-		if err != nil {
-			return out, fmt.Errorf("dumping %s: %w", res.Title, err)
-		}
-		dumps = append(dumps, s...)
-		out.Staged = true
-	}
-	for _, res := range w.Resources {
-		if q := res.Backup.Quiesce; q != nil {
-			s, err := q(ctx, res.Resource)
-			if err != nil {
-				return out, err
-			}
-			quiesce = append(quiesce, s...)
-		}
-		if rs := res.Backup.Resume; rs != nil {
-			s, err := rs(ctx, res.Resource)
-			if err != nil {
-				return out, err
-			}
-			resume = append(resume, s...)
-		}
-	}
-	paths := w.allPaths(false)
 	var snaps agent.SnapshotResult
-	runQuiesced := func() error {
-		if len(quiesce) > 0 {
-			if _, err := agent.Execute(ctx, client, quiesce, agent.CallOptions{}, nil); err != nil {
-				return err
-			}
+	if paths := w.allPaths(false); len(paths) > 0 && labelPattern.MatchString(label) {
+		var err error
+		if snaps, err = m.snapshotPaused(ctx, svc, client, w, agent.SnapshotPathsInput{Paths: paths, Label: label}, r); err != nil {
+			return out, err
 		}
-		var errs []error
-		if len(dumps) > 0 {
-			if _, err := agent.Execute(ctx, client, dumps, agent.CallOptions{}, nil); err != nil {
-				errs = append(errs, err)
-			}
-		}
-		if len(paths) > 0 && labelPattern.MatchString(label) {
-			var err error
-			if snaps, err = agent.SnapshotPaths.Call(ctx, client, agent.SnapshotPathsInput{Paths: paths, Label: label}, agent.CallOptions{}); err != nil {
-				errs = append(errs, err)
-			}
-		}
-		if len(resume) > 0 {
-			if _, err := agent.Execute(context.WithoutCancel(ctx), client, resume, agent.CallOptions{}, nil); err != nil {
-				errs = append(errs, err)
-			}
-		}
-		return errors.Join(errs...)
-	}
-	if err := runQuiesced(); err != nil {
-		out.Binds = snaps.Snapshots
-		return out, err
 	}
 	// What isn't read from its snapshot is read live, so the snapshot goes
 	// at once rather than pin what it holds.
@@ -742,6 +701,65 @@ func (m *Module) prepare(ctx context.Context, svc *modules.Services, client agen
 		out.Leave = append(out.Leave, patternOf(p)+"/*")
 	}
 	return out, nil
+}
+
+// snapshotPaused takes the snapshots of a scope's paths. What their modules
+// can pause, such as apps, is paused for just as long, and goes on whatever
+// comes of the snapshots, also when the backup is stopped meanwhile. Nothing
+// is paused whose files no snapshot holds, as on a disk that isn't Btrfs: those
+// are read later, while they are in use.
+func (m *Module) snapshotPaused(ctx context.Context, svc *modules.Services, client agent.Client, w scopeWork, in agent.SnapshotPathsInput, r jobs.Reporter) (agent.SnapshotResult, error) {
+	pausing := slices.DeleteFunc(slices.Clone(w.Resources), func(res workResource) bool { return res.Backup.Quiesce == nil })
+	if len(pausing) > 0 {
+		would, err := agent.SnapshotPaths.Call(ctx, client, in, agent.CallOptions{Check: true})
+		if err != nil {
+			return would, err
+		}
+		pausing = slices.DeleteFunc(pausing, func(res workResource) bool {
+			return !slices.ContainsFunc(res.Paths, func(p string) bool {
+				return slices.ContainsFunc(would.Snapshots, func(s agent.Snapshot) bool {
+					_, holds := snapshotLocation(s, p)
+					return holds || strings.HasPrefix(s.Source, p+"/")
+				})
+			})
+		})
+	}
+	for _, res := range pausing {
+		if res.Backup.Resume != nil {
+			defer m.goOn(ctx, svc, client, res, r)
+		}
+		steps, err := res.Backup.Quiesce(ctx, res.Resource)
+		if err == nil {
+			_, err = agent.Execute(ctx, client, steps, agent.CallOptions{}, nil)
+		}
+		if ctx.Err() != nil {
+			return agent.SnapshotResult{}, ctx.Err()
+		}
+		if err != nil {
+			// Its files are those of one moment all the same, as after a
+			// power cut.
+			r.Log(slog.LevelWarn, "Couldn't pause what writes to files while they are snapshotted", "of", res.Title, "error", i18n.From(err).Message)
+		}
+	}
+	return agent.SnapshotPaths.Call(ctx, client, in, agent.CallOptions{})
+}
+
+// goOn has a resource go on that was paused for a snapshot. If it doesn't,
+// its own reconcile is asked for, which starts it again or says why not.
+func (m *Module) goOn(ctx context.Context, svc *modules.Services, client agent.Client, res workResource, r jobs.Reporter) {
+	ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+	defer stop()
+	steps, err := res.Backup.Resume(ctx, res.Resource)
+	if err == nil {
+		_, err = agent.Execute(ctx, client, agent.Always(steps), agent.CallOptions{}, nil)
+	}
+	if err == nil {
+		return
+	}
+	r.Log(slog.LevelError, "Couldn't have it go on after its files were snapshotted", "of", res.Title, "error", i18n.From(err).Message)
+	if svc.Modules != nil {
+		svc.Modules.Enqueue(res.Resource.ID, "it was paused for a backup and didn't go on")
+	}
 }
 
 // shownSnapshots splits the snapshots of a backup's paths into those restic

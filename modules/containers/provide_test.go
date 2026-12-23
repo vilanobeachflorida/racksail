@@ -110,6 +110,51 @@ func TestBackupsCoverAppData(t *testing.T) {
 	}
 }
 
+// An app that is still paused, as when the panel stopped while a snapshot of
+// its data was taken, goes on once it is reconciled. One that is to stop or to
+// be made again then ends on its own rather than being killed.
+func TestAppsLeftPausedGoOn(t *testing.T) {
+	e := newEnv(t, newFakes())
+	ctx := context.Background()
+	spec := AppSpec{Name: "media", Image: "jellyfin/jellyfin:10.10", Volumes: []AppVolume{{Name: "config", Path: "/config"}}}
+	id := create(t, e, AppKind.Name(), store.ServerScope(), spec, nil)
+	after := func(what string, do func(), state string, ops ...string) {
+		t.Helper()
+		if _, err := ControlContainer.Call(ctx, e.Agent, ControlInput{Engine: docker, Name: "media", Verb: "pause"}, agent.CallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if c, _ := e.Machine.ContainerState(docker, "media"); c.State != "paused" {
+			t.Fatalf("the app is %s before %s", c.State, what)
+		}
+		e.Machine.ResetCalls()
+		do()
+		var got []string
+		for _, c := range e.Machine.Calls() {
+			if c.Area == "containers" && c.Target == "media" && slices.Contains([]string{"unpause", "start", "stop", "remove", "create"}, c.Op) {
+				got = append(got, c.Op)
+			}
+		}
+		if !slices.Equal(got, ops) {
+			t.Errorf("%s: the engine did %v, want %v", what, got, ops)
+		}
+		if c, _ := e.Machine.ContainerState(docker, "media"); c.State != state {
+			t.Errorf("after %s the app is %s, want %s", what, c.State, state)
+		}
+	}
+	after("its reconcile", func() {
+		if err := e.Runner.Reconcile(ctx, id, nil); err != nil {
+			t.Error(err)
+		}
+	}, "running", "unpause")
+	after("a change of its settings", func() {
+		spec.Env = map[string]string{"TZ": "UTC"}
+		e.MustApply(t, changeset.Request{Title: "Change media", Changes: []changeset.Change{{
+			Op: changeset.OpUpdate, Kind: AppKind.Name(), ID: id, Spec: modulestest.JSON(t, spec),
+		}}})
+	}, "running", "unpause", "stop", "remove", "create", "start")
+	after("stopping it", func() { action(t, e, AppKind.Name(), id, "stop", nil) }, "exited", "unpause", "stop")
+}
+
 func TestMonitoringTargetsAndSamples(t *testing.T) {
 	f := newFakes()
 	e := newEnv(t, f)

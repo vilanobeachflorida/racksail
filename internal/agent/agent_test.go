@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -1037,6 +1038,85 @@ func TestExecuteAndPlannedEffects(t *testing.T) {
 	}
 	if _, err := c.Call(ctx, "WriteFile", json.RawMessage(`{"path":"/srv/racksail/x","mode":"0644","content":"","extra":1}`), CallOptions{}); !errors.Is(err, ErrInvalidInput) {
 		t.Errorf("unknown fields must be refused: %v", err)
+	}
+}
+
+// A step that must always run, as one that lets an app go on that was paused,
+// runs once one before it failed or the work was stopped, unlike the others,
+// and what fails among them is told as well.
+func TestExecuteRunsWhatMustAlwaysRun(t *testing.T) {
+	ctx := context.Background()
+	dir := "/srv/racksail/accounts/shop"
+	write := func(name string) Step {
+		return WriteFile.Step(WriteFileInput{Path: dir + "/" + name, Content: []byte(name), Mode: 0o644})
+	}
+	steps := slices.Concat(
+		[]Step{EnsureDir.Step(EnsureDirInput{Path: dir, Mode: 0o750, Parents: true}), write("paused"), write("work"), write("more")},
+		Always([]Step{write("first"), write("second"), write("third")}),
+	)
+	for name, tc := range map[string]struct {
+		fail    []string
+		stopped bool
+		check   bool
+		want    []string
+		results int
+	}{
+		"nothing fails":       {want: []string{"first", "more", "paused", "second", "third", "work"}, results: 7},
+		"a step fails":        {fail: []string{"work"}, want: []string{"first", "paused", "second", "third"}, results: 2},
+		"one of them too":     {fail: []string{"work", "second"}, want: []string{"first", "paused", "third"}, results: 2},
+		"only one of them":    {fail: []string{"first"}, want: []string{"more", "paused", "second", "third", "work"}, results: 4},
+		"stopped before":      {stopped: true, want: []string{}},
+		"nothing in checking": {fail: []string{"work"}, check: true, want: []string{}, results: 7},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, c := newLocal(t)
+			for _, f := range tc.fail {
+				m.FailNext("files.write", dir+"/"+f, errors.New("disk full"))
+			}
+			ctx, stop := context.WithCancel(ctx)
+			defer stop()
+			if tc.stopped {
+				// The directory is there, and what is to run always still does.
+				if _, err := EnsureDir.Call(ctx, c, EnsureDirInput{Path: dir, Mode: 0o750, Parents: true}, CallOptions{}); err != nil {
+					t.Fatal(err)
+				}
+				stop()
+				tc.want = []string{"first", "second", "third"}
+			}
+			results, err := Execute(ctx, c, steps, CallOptions{Check: tc.check}, nil)
+			switch {
+			case tc.stopped:
+				if !errors.Is(err, context.Canceled) {
+					t.Errorf("stopped: %v", err)
+				}
+			case len(tc.fail) == 0 || tc.check:
+				if err != nil {
+					t.Error(err)
+				}
+			default:
+				for _, f := range tc.fail {
+					n := slices.IndexFunc(steps, func(s Step) bool {
+						in, ok := s.Input.(WriteFileInput)
+						return ok && in.Path == dir+"/"+f
+					}) + 1
+					if !errors.Is(err, ErrFailed) || !strings.Contains(err.Error(), fmt.Sprintf("step %d (WriteFile)", n)) {
+						t.Errorf("the error doesn't say %s failed: %v", f, err)
+					}
+				}
+			}
+			if len(results) != tc.results {
+				t.Errorf("%d results, want %d", len(results), tc.results)
+			}
+			got := []string{}
+			entries, _ := m.Backend().Files.ReadDir(context.Background(), dir)
+			for _, e := range entries {
+				got = append(got, strings.TrimPrefix(e.Path, dir+"/"))
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("the steps that ran are %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 

@@ -168,7 +168,7 @@ var _ capabilities.SnapshotRequests = (*snapshotRequests)(nil)
 // Before implements capabilities.SnapshotRequests: writes are paused as
 // the resource's module says, its dumps are written and the subvolumes
 // that hold its files snapshotted, and the restore point is described,
-// before writes resume.
+// before writes resume, which they do whether or not all that worked.
 func (s *snapshotRequests) Before(ctx context.Context, rd store.Reader, req capabilities.SnapshotRequest) ([]agent.Step, error) {
 	m := s.m
 	svc := m.services()
@@ -230,7 +230,7 @@ func (s *snapshotRequests) Before(ctx context.Context, rd store.Reader, req capa
 		if err != nil {
 			return nil, err
 		}
-		steps = append(steps, r...)
+		steps = append(steps, agent.Always(r)...)
 	}
 	return steps, nil
 }

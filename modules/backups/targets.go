@@ -75,6 +75,15 @@ func (w scopeWork) excludes(own []string) []string {
 	return dedupe(out)
 }
 
+// dumped are the resources that are dumped, in the order a backup does it:
+// those whose dumps name files of others, such as databases, come last, right
+// before the files are snapshotted.
+func (w scopeWork) dumped() []workResource {
+	out := slices.DeleteFunc(slices.Clone(w.Resources), func(r workResource) bool { return r.Backup.Dump == nil })
+	slices.SortStableFunc(out, func(a, b workResource) int { return boolCmp(a.Backup.DumpLast, b.Backup.DumpLast) })
+	return out
+}
+
 // points describes the resources of the work as a restore point does.
 func (w scopeWork) points(withDumps bool) []PointResource {
 	out := make([]PointResource, 0, len(w.Resources))

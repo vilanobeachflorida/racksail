@@ -507,16 +507,22 @@ func stopContainers(ctx context.Context, env *agent.Env, e system.EngineRef) ([]
 		if env.Check {
 			continue
 		}
-		if ctr.State == "paused" {
-			if err := c.UnpauseContainer(ctx, e, ctr.Name); err != nil && !errors.Is(err, system.ErrNotFound) {
-				return effects, engineErr(e, err)
-			}
-		}
-		if err := c.StopContainer(ctx, e, ctr.Name, 0); err != nil && !errors.Is(err, system.ErrNotFound) {
+		if err := halt(ctx, c, e, ctr, 0); err != nil && !errors.Is(err, system.ErrNotFound) {
 			return effects, engineErr(e, err)
 		}
 	}
 	return effects, nil
+}
+
+// halt stops a container that runs or is paused. One that is paused goes on
+// first, since frozen processes can't end by themselves and would be killed.
+func halt(ctx context.Context, c system.Containers, e system.EngineRef, ctr system.ContainerInfo, timeout time.Duration) error {
+	if ctr.State == "paused" {
+		if err := c.UnpauseContainer(ctx, e, ctr.Name); err != nil {
+			return err
+		}
+	}
+	return c.StopContainer(ctx, e, ctr.Name, timeout)
 }
 
 // StopEngine stops an engine, as turning the module off does.
@@ -1269,8 +1275,8 @@ var EnsureContainer = agent.Register(agent.Def[EnsureContainerInput, ContainerRe
 					return ContainerResult{}, err
 				}
 				if exists {
-					if current.Running() {
-						if err := c.StopContainer(ctx, e, spec.Name, stopTimeout(spec)); err != nil && !errors.Is(err, system.ErrNotFound) {
+					if current.Running() || current.State == "paused" {
+						if err := halt(ctx, c, e, current, stopTimeout(spec)); err != nil && !errors.Is(err, system.ErrNotFound) {
 							return ContainerResult{}, engineErr(e, err)
 						}
 					}
@@ -1298,7 +1304,17 @@ var EnsureContainer = agent.Register(agent.Def[EnsureContainerInput, ContainerRe
 			}
 		}
 		running := same && current.Running()
+		// One that is still paused, as when the panel stopped while a snapshot
+		// of its data was taken, goes on where it was.
+		paused := same && current.State == "paused"
 		switch {
+		case in.Running && paused:
+			effects = append(effects, system.Effect{Type: system.EffectProcess, Action: "unpause", Target: "container " + spec.Name})
+			if !env.Check {
+				if err := c.UnpauseContainer(ctx, e, spec.Name); err != nil {
+					return ContainerResult{}, engineErr(e, err)
+				}
+			}
 		case in.Running && !running:
 			effects = append(effects, system.Effect{Type: system.EffectProcess, Action: "start", Target: "container " + spec.Name})
 			if !env.Check {
@@ -1306,10 +1322,10 @@ var EnsureContainer = agent.Register(agent.Def[EnsureContainerInput, ContainerRe
 					return ContainerResult{}, engineErr(e, err)
 				}
 			}
-		case !in.Running && running:
+		case !in.Running && (running || paused):
 			effects = append(effects, system.Effect{Type: system.EffectProcess, Action: "stop", Target: "container " + spec.Name})
 			if !env.Check {
-				if err := c.StopContainer(ctx, e, spec.Name, stopTimeout(spec)); err != nil {
+				if err := halt(ctx, c, e, current, stopTimeout(spec)); err != nil {
 					return ContainerResult{}, engineErr(e, err)
 				}
 			}
@@ -1569,12 +1585,7 @@ var ControlContainer = agent.Register(agent.Def[ControlInput, agent.Result]{
 		case "start":
 			err = c.StartContainer(ctx, e, in.Name)
 		case "stop":
-			if info.State == "paused" {
-				if err := c.UnpauseContainer(ctx, e, in.Name); err != nil {
-					return agent.Result{}, engineErr(e, err)
-				}
-			}
-			err = c.StopContainer(ctx, e, in.Name, timeout)
+			err = halt(ctx, c, e, info, timeout)
 		case "restart":
 			err = c.RestartContainer(ctx, e, in.Name, timeout)
 		case "pause":

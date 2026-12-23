@@ -3202,6 +3202,10 @@
       "Step": {
         "additionalProperties": false,
         "properties": {
+          "always": {
+            "description": "Whether the step runs even when one before it failed, as one that lets a paused app go on does",
+            "type": "boolean"
+          },
           "input": {
             "description": "The operation's input"
           },
