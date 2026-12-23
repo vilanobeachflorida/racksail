@@ -490,22 +490,27 @@ func simCPU(opts Options) system.CPUInfo {
 	return c
 }
 
-// pathOwner resolves an Owner to numeric IDs. The caller holds m.mu.
+// pathOwner resolves an Owner to numeric IDs, an ID nobody has from its
+// number. The caller holds m.mu.
 func (m *Machine) pathOwner(o system.Owner) (int, int, error) {
 	uid, gid := 0, 0
 	if o.User != "" {
-		u, ok := m.users[o.User]
-		if !ok {
+		if u, ok := m.users[o.User]; ok {
+			uid, gid = u.UID, u.GID
+		} else if id, ok := system.NamelessID(o.User, m.userName); ok && o.Group != "" {
+			uid = id
+		} else {
 			return 0, 0, notFound("user " + o.User)
 		}
-		uid, gid = u.UID, u.GID
 	}
 	if o.Group != "" {
-		g, ok := m.groups[o.Group]
-		if !ok {
+		if g, ok := m.groups[o.Group]; ok {
+			gid = g.GID
+		} else if id, ok := system.NamelessID(o.Group, m.groupName); ok {
+			gid = id
+		} else {
 			return 0, 0, notFound("group " + o.Group)
 		}
-		gid = g.GID
 	}
 	return uid, gid, nil
 }

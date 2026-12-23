@@ -3,7 +3,9 @@ package system
 import (
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
+	"strconv"
 	"strings"
 )
 
@@ -92,9 +94,28 @@ var (
 )
 
 // Owner names the user and group that own a file. Empty fields mean root.
+//
+// A file may belong to an ID no user or group here has, such as one that
+// came from another server or one a rootless container's processes run as.
+// Its FileInfo shows such an ID as its number, and the number stands for
+// the ID here too, so a file can be given the owner another one shows. A
+// number is never another way to name a user or a group there is, and a
+// user given by number needs the group beside it, having none of its own.
 type Owner struct {
 	User  string `json:"user,omitempty" doc:"The user; root when empty"`
 	Group string `json:"group,omitempty" doc:"The group; the user's own when empty"`
+}
+
+// NamelessID returns the ID that name stands for when it is the number of
+// one no user, or no group, here has, which is how a FileInfo shows it.
+// nameOf is how the server names an ID: by its number when nobody has it.
+func NamelessID(name string, nameOf func(id int) string) (int, bool) {
+	id, err := strconv.ParseUint(name, 10, 32)
+	// The highest one tells chown to leave an owner as it is.
+	if err != nil || id == math.MaxUint32 || nameOf(int(id)) != name {
+		return 0, false
+	}
+	return int(id), true
 }
 
 // Signal names a process signal without the SIG prefix, such as "TERM".

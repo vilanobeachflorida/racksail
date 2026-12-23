@@ -79,7 +79,8 @@ func (h *host) accounts() (*accountDB, error) {
 }
 
 // lookupIDs resolves an owner to numeric IDs from the account files. An
-// empty owner means the root account.
+// empty owner means the root account, and an ID nobody has is its number,
+// as system.Owner says.
 func (h *host) lookupIDs(o system.Owner) (int, int, error) {
 	db, err := h.accounts()
 	if err != nil {
@@ -90,18 +91,22 @@ func (h *host) lookupIDs(o system.Owner) (int, int, error) {
 		uid, gid = root.UID, root.GID
 	}
 	if o.User != "" {
-		u, ok := db.user(o.User)
-		if !ok {
+		if u, ok := db.user(o.User); ok {
+			uid, gid = u.UID, u.GID
+		} else if id, ok := system.NamelessID(o.User, db.userName); ok && o.Group != "" {
+			uid = id
+		} else {
 			return 0, 0, fmt.Errorf("user %s: %w", o.User, system.ErrNotFound)
 		}
-		uid, gid = u.UID, u.GID
 	}
 	if o.Group != "" {
-		g, ok := db.group(o.Group)
-		if !ok {
+		if g, ok := db.group(o.Group); ok {
+			gid = g.GID
+		} else if id, ok := system.NamelessID(o.Group, db.groupName); ok {
+			gid = id
+		} else {
 			return 0, 0, fmt.Errorf("group %s: %w", o.Group, system.ErrNotFound)
 		}
-		gid = g.GID
 	}
 	return uid, gid, nil
 }
