@@ -404,14 +404,17 @@ func (u *Updater) Confirm(ctx context.Context) error {
 		return err
 	}
 	st := out.State
+	// A server whose USB stick started an earlier image doesn't run what it
+	// was updated to last, so there is nothing to roll back or to announce.
+	runs := st != nil && st.To == u.opts.Build.Version
 	u.setStatus(ctx, func(s *SettingsStatus) {
-		s.Last, s.CanRollBack, s.Running = st, out.CanRollBack, u.opts.Build.Version
+		s.Last, s.CanRollBack, s.Running = st, out.CanRollBack && runs, u.opts.Build.Version
 	})
 	if st == nil {
 		return nil
 	}
 	switch {
-	case st.State == StateInstalled && st.To == u.opts.Build.Version:
+	case st.State == StateInstalled && runs:
 		deadline := u.opts.Now().Add(u.opts.ConfirmWithin)
 		interval := min(5*time.Second, u.opts.ConfirmWithin/4)
 		var last error
@@ -443,7 +446,7 @@ func (u *Updater) Confirm(ctx context.Context) error {
 			u.opts.Hooks.Notify(ctx, hooks.CoreUpdateAfter, systemActor, UpdateHookData{From: st.From, To: st.To, Tag: st.Tag})
 		}
 		u.announce(ctx, st, EventInstalled, "Racksail was updated from "+st.From+" to "+st.To+".")
-	case st.State == StateConfirmed:
+	case st.State == StateConfirmed && runs:
 		u.announce(ctx, st, EventInstalled, "Racksail was updated from "+st.From+" to "+st.To+".")
 	case st.State == StateRolledBack:
 		u.announce(ctx, st, EventRolledBack, "The update to Racksail "+st.To+" was rolled back: "+st.Reason)
@@ -548,9 +551,9 @@ func (u *Updater) automatic(ctx context.Context) {
 	if !s.Spec.Window.Open(u.opts.Now()) {
 		return
 	}
-	// A release that was rolled back here waits for an admin, or for the one
+	// A release the server went back from waits for an admin, or for the one
 	// after it, rather than being tried again every night.
-	if last := s.Status.Last; last != nil && last.State == StateRolledBack && last.Tag == s.Status.Available.Tag {
+	if v := s.Status.Available.Version; v == rolledBack(s.Status.Last) || u.leftWithImage(ctx, v) {
 		return
 	}
 	input, _ := json.Marshal(UpdateInput{Version: s.Status.Available.Version})
@@ -561,6 +564,26 @@ func (u *Updater) automatic(ctx context.Context) {
 	if err != nil {
 		u.opts.Logger.Warn("installing an update by itself", "error", err)
 	}
+}
+
+// rolledBack is the version whose update was rolled back, if that is what
+// became of the last one.
+func rolledBack(last *UpdateState) string {
+	if last == nil || last.State != StateRolledBack {
+		return ""
+	}
+	return last.To
+}
+
+// leftWithImage reports whether someone had the server's USB stick start an
+// earlier image instead of one with a version of Racksail.
+func (u *Updater) leftWithImage(ctx context.Context, version string) bool {
+	st, err := agent.StickStatus.Call(ctx, u.opts.Agent, agent.Empty{}, agent.CallOptions{})
+	if err != nil {
+		u.opts.Logger.Warn("reading which image the server went back from", "error", err)
+		return false
+	}
+	return st.WentBack.Left(version)
 }
 
 // Reconciler returns the reconciler of core.update_settings, whose actions

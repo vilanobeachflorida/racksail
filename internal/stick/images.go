@@ -115,15 +115,15 @@ func (s *Service) follow(ctx context.Context) {
 
 // wanted says how the server takes the image that was found by itself, if
 // it does: whole, or without its Racksail when that is newer and people
-// want to update Racksail themselves. An image the server went back from
-// isn't tried again unless someone asks for it.
+// want to update Racksail themselves, or went back from that one. An image
+// the server went back from isn't tried again unless someone asks for it.
 func wanted(st USBStickStatus, policy updates.ImagePolicy) (UseImageInput, bool) {
 	have := st.Image
 	if st.Next != "" {
 		have = st.Next
 	}
 	in, target := UseImageInput{Version: st.Available.Version}, st.Available.Version
-	if st.Available.Racksail != policy.Running && !policy.Racksail {
+	if r := st.Available.Racksail; r != policy.Running && (!policy.Racksail || r == policy.RolledBack || st.WentBack.Left(r)) {
 		in.KeepRacksail = true
 		target = policy.Running + "+" + usb.DebianDate(st.Available.Version)
 		if usb.DebianDate(target) <= usb.DebianDate(have) {

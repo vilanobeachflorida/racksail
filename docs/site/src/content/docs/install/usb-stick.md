@@ -77,15 +77,15 @@ Racksail writes every service's configuration again at each start. So a file you
 
 ## Updates
 
-**Racksail** updates itself in place, as [on every server](../updates/), without a restart. Once the new release has proved itself, the stick gets it too.
+**Racksail** updates itself in place, as [on every server](../updates/), without a restart. Once the new release has proved itself, the stick gets it too. **Roll back** takes it off the stick again.
 
 **Debian's updates** come as a new image, since what is installed into memory would be gone after a restart. Images come out with every release of Racksail, and within a day when Debian fixes a security hole in something they have. **Settings → Updates** shows them under **System image**:
 
 1. The server looks for a new image every day, and an hour after a look that failed. **Put it on the stick** downloads what the stick lacks of it, checks its signature and writes it beside the one the server runs. **Only Debian's updates** does the same but keeps the Racksail you have.
 2. The next restart tries the new image. If it doesn't work, or doesn't start at all, the server goes back to the image before by itself, after 15 minutes at most. Should it stand still before that, switch it off and on again, which has the same effect.
-3. **Go back to** the image before is there afterwards as well. If that one has an older Racksail, the panel has its settings from before the update again.
+3. **Go back to** the image before is there afterwards as well. If that one has an older Racksail, the panel has its settings from before the update again, and the newer Racksail waits until you install it.
 
-With **Install Debian's security updates as they come out** on, the server does the first step by itself, and it restarts into the new image when **Reboot by itself when an update needs it** is on, at the time set there. It takes a new Racksail that way only with **Install new releases by themselves** on.
+With **Install Debian's security updates as they come out** on, the server does the first step by itself, and it restarts into the new image when **Reboot by itself when an update needs it** is on, at the time set there. It takes a new Racksail that way only with **Install new releases by themselves** on, and not one you went back from.
 
 The stick's own menu, on the server's screen for three seconds at each start, lists both images. One picked there runs until the next restart, and **Keep this image** in the panel makes it stay.
 

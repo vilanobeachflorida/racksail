@@ -1,6 +1,7 @@
 package usb
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -224,6 +225,23 @@ func (s *Stick) Try(ctx context.Context, version string) error {
 	})
 }
 
+// Leave has the stick not try an image after all, and takes it off again.
+func (s *Stick) Leave(ctx context.Context, version string) error {
+	return s.change(ctx, func(on OnStick) ([]put, []string, error) {
+		if on.Trial.Trying != version {
+			return nil, nil, nil
+		}
+		others := make([]string, 0, len(on.Images))
+		for _, i := range on.Images {
+			if i.Version != version {
+				others = append(others, i.Version)
+			}
+		}
+		puts, err := starts(on.Choice, Trial{})
+		return puts, on.others(others...), err
+	})
+}
+
 // keepProgram puts the Racksail that a server was updated to without a
 // restart on the stick, as an image to try at the next start: the newest
 // one the stick has, with another Racksail in it.
@@ -266,7 +284,14 @@ func keepProgram(ctx context.Context, sys *system.Backend, st State) error {
 	if err != nil {
 		return err
 	}
-	return noteNext(ctx, sys, stick, version)
+	if err := noteNext(ctx, sys, stick, version); err != nil {
+		return err
+	}
+	// It may have been rolled back while it was packed.
+	if rec, err = ReadRecord(ctx, sys.Files); err != nil || rec.WentBack == nil || rec.WentBack.Image != version {
+		return err
+	}
+	return errors.Join(stick.Leave(ctx, version), removeAll(ctx, sys.Files, nextFile))
 }
 
 // putProgram makes an image of another one with a program in the place of
@@ -319,6 +344,67 @@ func Next(ctx context.Context, files system.Files) (version string, needed bool,
 	return version, ok && DebianDate(st.Image) != DebianDate(version), err
 }
 
+// leaveImageFile names an image the stick has, or is about to get, and
+// doesn't know yet that it isn't to be tried.
+const leaveImageFile = RunDir + "/leave-image"
+
+// RollBack says that a Racksail the server was updated to without a restart
+// goes again, so the stick isn't to try it at the next start either. While
+// the stick is pulled out the data pool knows, and Keep tells the stick once
+// it is back; the error is ErrNoStick then.
+func RollBack(ctx context.Context, sys *system.Backend, version string) error {
+	st, ok, err := ReadState(ctx, sys.Files)
+	if err != nil || !ok || st.Phase != PhaseReady {
+		return err
+	}
+	image, err := imageWith(ctx, sys.Files, st, version)
+	if err != nil || image == st.Image {
+		return err
+	}
+	if err := note(ctx, sys.Files, func(r *Record) { r.WentBack = &WentBack{Image: image, ByHand: true} }); err != nil {
+		return err
+	}
+	if err := sys.Files.WriteFile(ctx, leaveImageFile, []byte(image+"\n"), 0o644, system.Owner{}); err != nil {
+		return err
+	}
+	return lacking(ctx, sys.Files, leaveImage(ctx, sys, st))
+}
+
+// imageWith is the image the stick gets once a version of Racksail that the
+// server was updated to works: the one that waits for the next start, or
+// the one that runs, with that Racksail in it.
+func imageWith(ctx context.Context, files system.Files, st State, version string) (string, error) {
+	next, _, err := Next(ctx, files)
+	return version + "+" + DebianDate(cmp.Or(next, st.Image)), err
+}
+
+// leaveImage tells the stick what RollBack couldn't.
+func leaveImage(ctx context.Context, sys *system.Backend, st State) error {
+	raw, err := sys.Files.ReadFile(ctx, leaveImageFile, 256)
+	if errors.Is(err, system.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	image := strings.TrimSpace(string(raw))
+	stick, err := Open(sys, st.Stick)
+	if err != nil {
+		return err
+	}
+	if err := stick.Leave(ctx, image); err != nil {
+		return err
+	}
+	if next, _, err := Next(ctx, sys.Files); err != nil {
+		return err
+	} else if next == image {
+		if err := removeAll(ctx, sys.Files, nextFile); err != nil {
+			return err
+		}
+	}
+	return removeAll(ctx, sys.Files, leaveImageFile)
+}
+
 // Offer puts an image on the stick, whose files are in from as far as the
 // stick lacks them, and has the next start try it, whatever became of it
 // before. On a server with ZFS the image gets that first, compiled for its
@@ -335,6 +421,11 @@ func Offer(ctx context.Context, sys *system.Backend, i Image, from string, log f
 	}
 	stick, err := Open(sys, st.Stick)
 	if err != nil {
+		return err
+	}
+	// Someone may want the very image that the stick was to leave while it
+	// was away.
+	if err := leaveImage(ctx, sys, st); err != nil {
 		return err
 	}
 	err = withZFS(ctx, sys, stick, st, i, from, log, func(i Image, from ...string) error {

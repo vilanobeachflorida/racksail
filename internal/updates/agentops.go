@@ -645,6 +645,14 @@ var RollbackRelease = agent.Register(agent.Def[RollbackReleaseInput, agent.Resul
 		if reason == "" {
 			reason = "rolled back by an admin"
 		}
+		// The next start isn't to bring the release back. A stick that is
+		// away or busy hears of it later, which holds nothing up here.
+		short, cancel := context.WithTimeout(ctx, time.Minute)
+		err = usb.RollBack(short, env.System, st.To)
+		cancel()
+		if err != nil && env.Log != nil {
+			env.Log.Warn("having the USB stick forget the release that is rolled back", "release", st.Tag, "error", err)
+		}
 		was := *st
 		// The guard, which is the replaced binary's own, only undoes an update
 		// that waits to be confirmed, so one that was is made to wait again.

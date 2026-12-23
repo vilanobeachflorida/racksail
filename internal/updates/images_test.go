@@ -6,10 +6,13 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 	"github.com/vilanobeachflorida/racksail/internal/updates/sigstore/sigstoretest"
@@ -365,6 +368,173 @@ func TestInstallImageRefuses(t *testing.T) {
 	}
 	if err := s.updater.InstallImage(t.Context(), found, false, agent.CallOptions{}); err != nil {
 		t.Errorf("after all that: %v", err)
+	}
+}
+
+// clock is the time a server has.
+type clock struct{ atomic.Pointer[time.Time] }
+
+func (s *server) clock(day, hour int) *clock {
+	c := &clock{}
+	c.set(day, hour)
+	s.updater.opts.Now = func() time.Time { return *c.Load() }
+	return c
+}
+
+func (c *clock) set(day, hour int) {
+	at := time.Date(2026, time.December, day, hour, 30, 0, 0, time.UTC)
+	c.Store(&at)
+}
+
+// updateTo installs the release there is on a server that runs from a stick,
+// and has the panel start again on it and confirm it. The stick gets it
+// then, as the stick's own service sees to.
+func (s *server) updateTo(t *testing.T, g *github, version string) *server {
+	t.Helper()
+	noteScheduled(s.machine)
+	if _, err := s.action(t, "check", nil); err != nil {
+		t.Fatal(err)
+	}
+	if cs, err := s.action(t, "install", UpdateInput{Version: version}); err != nil || cs.State != changeset.StateApplied {
+		t.Fatalf("update: %v %s", err, mustJSON(cs))
+	}
+	running(t, version)
+	next := s.restartAs(t, g, version, nil)
+	if err := next.updater.Confirm(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	s.machine.SetProgram(usb.DataDir+"/programs/racksail-"+version, func(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+		return system.Output{}, m.Backend().Files.Mkdir(ctx, cmd.Args[len(cmd.Args)-1], 0o755, system.Owner{})
+	})
+	s.keep(t)
+	return next
+}
+
+// startAgain turns a server that runs from a stick off and on, into an
+// image with the version of Racksail given.
+func (s *server) startAgain(t *testing.T, version string) {
+	t.Helper()
+	s.machine.Reboot()
+	files := s.machine.Backend().Files
+	if err := errors.Join(mkdirAll(t.Context(), files, "/usr/local/bin"),
+		files.WriteFile(t.Context(), binaryPath, []byte("racksail "+version), 0o755, system.Owner{})); err != nil {
+		t.Fatal(err)
+	}
+	running(t, version)
+}
+
+func (s *server) keep(t *testing.T) {
+	t.Helper()
+	if err := usb.Keep(t.Context(), s.machine.Backend()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A release that was rolled back stays away: neither the image the stick
+// got of it nor the settings that let releases install bring it back.
+func TestRollBackOnAStick(t *testing.T) {
+	g := newGitHub(t, release{"v1.1.0", []byte("racksail 1.1.0")})
+	s := newStickServer(t, g)
+	now := s.clock(22, 12)
+	updated := s.updateTo(t, g, "1.1.0")
+	if st := s.stick(t); st.Next != "1.1.0+20261215" {
+		t.Fatalf("the stick is %+v", st)
+	}
+	if cs, err := updated.action(t, "rollback", nil); err != nil || cs.State != changeset.StateApplied {
+		t.Fatalf("rollback: %v %s", err, mustJSON(cs))
+	}
+	if st := s.stick(t); st.Next != "" || st.Pending || st.WentBack == nil || *st.WentBack != (usb.WentBack{Image: "1.1.0+20261215", ByHand: true}) {
+		t.Errorf("the stick is %+v", st)
+	}
+	if rolled, err := Guard(t.Context(), s.machine.Backend(), true); err != nil || !rolled {
+		t.Fatalf("guard: %v, %v", rolled, err)
+	}
+	s.keep(t)
+	s.startAgain(t, "1.0.0")
+	if st := s.stick(t); st.Image != "1.0.0+20261215" || st.Trial || st.Failed != "" {
+		t.Errorf("after a restart the server is %+v", st)
+	}
+	old := s.restartAs(t, g, "1.0.0", nil)
+	if err := old.updater.Confirm(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := old.updater.ImagePolicy(t.Context()); err != nil || p.Running != "1.0.0" || p.RolledBack != "1.1.0" || !p.Racksail {
+		t.Errorf("new images come as %+v, %v", p, err)
+	}
+
+	// An admin who wants it after all gets it, on the stick too.
+	now.set(22, 13)
+	s.updateTo(t, g, "1.1.0")
+	if st := s.stick(t); st.Next != "1.1.0+20261215" || st.WentBack != nil {
+		t.Errorf("the stick is %+v", st)
+	}
+}
+
+// Whoever goes back to an image with an earlier Racksail doesn't find the
+// newer one installed the next morning.
+func TestGoingBackToAnImageKeepsItsRacksail(t *testing.T) {
+	g := newGitHub(t, release{"v1.1.0", []byte("racksail 1.1.0")})
+	s := newStickServer(t, g)
+	now := s.clock(22, 12)
+	updated := s.updateTo(t, g, "1.1.0")
+	set, err := updated.updater.Settings(t.Context())
+	if err != nil || !set.Status.CanRollBack {
+		t.Fatalf("the server can't roll the update back: %+v, %v", set.Status, err)
+	}
+	s.startAgain(t, "1.1.0")
+	if _, err := agent.ConfirmImage.Call(t.Context(), s.agent, agent.ConfirmImageInput{}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agent.GoBackToImage.Call(t.Context(), s.agent, agent.Empty{}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	s.startAgain(t, "1.0.0")
+	if st := s.stick(t); st.Image != "1.0.0+20261215" || st.WentBack == nil || !st.WentBack.ByHand {
+		t.Fatalf("the server is %+v", st)
+	}
+	// The panel has its database from before the update again, which knows
+	// nothing of it.
+	if err := updated.updater.setStatus(t.Context(), func(st *SettingsStatus) { st.Reported = "" }); err != nil {
+		t.Fatal(err)
+	}
+	told := func() int {
+		return len(slices.DeleteFunc(s.eventTypes(), func(t string) bool { return t != EventInstalled.Name }))
+	}
+	was := told()
+	now.set(23, 3)
+	old := s.restartAs(t, g, "1.0.0", nil)
+	if err := old.updater.Confirm(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if was != 1 || told() != was {
+		t.Errorf("a server that went back says %d times that it was updated, after %d", told(), was)
+	}
+	if out, err := old.updater.Check(t.Context()); err != nil || out.Available == nil || out.Available.Version != "1.1.0" {
+		t.Fatalf("found %+v, %v", out.Available, err)
+	}
+	if set, err = old.updater.Settings(t.Context()); err != nil || !set.Spec.Automatic || !set.Spec.Window.Open(*now.Load()) || set.Status.CanRollBack {
+		t.Fatalf("the settings are %+v, and the status is %+v, %v", set.Spec, set.Status, err)
+	}
+	installs := func() int { return strings.Count(s.journal(t), "--unit="+RestartUnit) }
+	before := installs()
+	tonight := func() {
+		t.Helper()
+		old.updater.automatic(t.Context())
+		waitFor(t, "the change set is done", func() bool {
+			list, _, err := s.jobs.List(t.Context(), jobs.Filter{})
+			return err == nil && !slices.ContainsFunc(list, func(j *jobs.Job) bool { return !j.State.Done() })
+		})
+	}
+	if tonight(); installs() != before {
+		t.Error("the Racksail that was left is installed again by itself")
+	}
+	// The release after it does.
+	g.publish("v1.1.1", []byte("racksail 1.1.1"))
+	if _, err := old.updater.Check(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if tonight(); installs() != before+1 {
+		t.Error("the release after it isn't installed")
 	}
 }
 

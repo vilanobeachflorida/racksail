@@ -201,6 +201,47 @@ func TestImagesKeepRacksail(t *testing.T) {
 	}
 }
 
+// A Racksail that was rolled back doesn't come back in an image either, and
+// neither does one that someone went back from with the image before.
+func TestImagesLeaveOutARacksailThatWasLeft(t *testing.T) {
+	p := newKept(t)
+	p.images.policy = updates.ImagePolicy{Install: true, Racksail: true, Running: "1.0.0", RolledBack: "1.1.0"}
+	p.images.newest = "1.1.0+20261215"
+	p.turn(0)
+	if st := p.status(); st.Next != "" || st.Available == nil {
+		t.Fatalf("the stick is %+v", st)
+	}
+	p.images.newest = "1.1.0+20261222"
+	p.turn(imageDay)
+	if st := p.status(); st.Next != "1.0.0+20261222" || st.Available == nil || st.Available.Version != "1.1.0+20261222" {
+		t.Fatalf("the stick is %+v", st)
+	}
+	// The release after it is welcome.
+	p.images.newest = "1.2.0+20261222"
+	p.turn(imageDay)
+	if st := p.status(); st.Next != "1.2.0+20261222" {
+		t.Fatalf("the stick is %+v", st)
+	}
+	p.Machine.Reboot()
+	p.images.policy.Running, p.images.policy.RolledBack = "1.2.0", ""
+	p.turn(time.Minute)
+	if cs, err := p.act("go_back", struct{}{}); err != nil || cs.State != changeset.StateApplied {
+		t.Fatalf("going back: %+v, %v", cs, err)
+	}
+	p.Machine.Reboot()
+	p.images.policy.Running = "1.0.0"
+	p.images.newest = "1.2.0+20261229"
+	p.turn(imageDay)
+	if st := p.status(); st.Image != "1.0.0+20261215" || st.Next != "1.0.0+20261229" {
+		t.Errorf("the stick is %+v", st)
+	}
+	p.images.newest = "1.3.0+20261229"
+	p.turn(imageDay)
+	if st := p.status(); st.Next != "1.3.0+20261229" {
+		t.Errorf("the stick is %+v", st)
+	}
+}
+
 // A new image counts once the panel works and people can reach it.
 func TestAnImageProvesItself(t *testing.T) {
 	p := newKept(t)

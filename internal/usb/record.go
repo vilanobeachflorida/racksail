@@ -59,6 +59,12 @@ type WentBack struct {
 	ByHand bool `json:"byHand,omitempty" doc:"Whether someone asked for it"`
 }
 
+// Left reports whether someone went back from an image with a version of
+// Racksail, which they don't want again without asking for it.
+func (w *WentBack) Left(version string) bool {
+	return w != nil && w.ByHand && RacksailVersion(w.Image) == version
+}
+
 // RecordFile is the record on the pool the server runs with. The folders
 // beside it hold the programs and the panel's databases.
 const (
@@ -129,6 +135,15 @@ func settle(ctx context.Context, sys *system.Backend, st *State, log func(string
 	}
 	if rec.Works != "" && rec.Works == st.Failed {
 		return errNotTold
+	}
+	if st.Trial && rec.WentBack != nil && rec.WentBack.Image == st.Image {
+		// The stick was away when this image's Racksail was rolled back.
+		err := leaveTrial(ctx, sys, *st)
+		if err == nil {
+			return ErrStartAgain
+		}
+		// A stick that can't be written would only try it again.
+		log("having the stick start the image before " + st.Image + ": " + err.Error())
 	}
 	before := rec
 	if st.Failed != "" && (rec.WentBack == nil || rec.WentBack.Image != st.Failed) {
@@ -437,15 +452,35 @@ func dropPrograms(ctx context.Context, sys *system.Backend, rec Record) error {
 // ProveProgram says that the program UseProgram put in place works. The
 // stick gets an image with it, for the next start.
 func ProveProgram(ctx context.Context, sys *system.Backend) error {
-	err := note(ctx, sys.Files, func(r *Record) {
-		if r.Program != nil {
-			p := *r.Program
-			p.Proved = true
-			r.Program = &p
-		}
-	})
+	rec, err := ReadRecord(ctx, sys.Files)
 	if err != nil {
 		return err
 	}
+	if rec.Program != nil {
+		p := *rec.Program
+		p.Proved = true
+		if err := wantAgain(ctx, sys, &rec, p.Version); err != nil {
+			return err
+		}
+		rec.Program = &p
+		if err := writeRecord(ctx, sys.Files, rec); err != nil {
+			return err
+		}
+	}
 	return removeAll(ctx, sys.Files, ProvingFile)
+}
+
+// wantAgain has the stick take a Racksail that RollBack kept off it, since
+// someone installed that one once more.
+func wantAgain(ctx context.Context, sys *system.Backend, rec *Record, version string) error {
+	st, _, err := ReadState(ctx, sys.Files)
+	if err != nil {
+		return err
+	}
+	image, err := imageWith(ctx, sys.Files, st, version)
+	if err != nil || rec.WentBack == nil || !rec.WentBack.ByHand || rec.WentBack.Image != image {
+		return err
+	}
+	rec.WentBack = nil
+	return removeAll(ctx, sys.Files, leaveImageFile)
 }

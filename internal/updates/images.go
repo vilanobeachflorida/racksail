@@ -273,9 +273,11 @@ type ImagePolicy struct {
 	// Install has it put them on the stick now: they bring Debian's
 	// security updates, so they come with those, in the window.
 	Install bool
-	// Racksail lets them bring a newer Racksail than the one in Running.
-	Racksail bool
-	Running  string
+	// Racksail lets them bring a newer Racksail than the one in Running,
+	// but not the one that was RolledBack last.
+	Racksail   bool
+	Running    string
+	RolledBack string
 }
 
 // ImagePolicy reads it.
@@ -284,7 +286,10 @@ func (u *Updater) ImagePolicy(ctx context.Context) (ImagePolicy, error) {
 	if err != nil || s == nil {
 		return ImagePolicy{}, err
 	}
-	return ImagePolicy{Install: s.Spec.packages().Security && s.Spec.Window.Open(u.opts.Now()), Racksail: s.Spec.Automatic, Running: u.opts.Build.Version}, nil
+	return ImagePolicy{
+		Install: s.Spec.packages().Security && s.Spec.Window.Open(u.opts.Now()), Racksail: s.Spec.Automatic,
+		Running: u.opts.Build.Version, RolledBack: rolledBack(s.Status.Last),
+	}, nil
 }
 
 // InstallImageInput names the system image to put on the server's stick.

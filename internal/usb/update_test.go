@@ -339,6 +339,215 @@ func TestUpdateWithoutARestart(t *testing.T) {
 	}
 }
 
+// updateTo updates a server without a restart to a Racksail that works, as
+// the agent does.
+func (m *machine) updateTo(version string) {
+	m.t.Helper()
+	m.reply = func(line string) (string, error) {
+		if f := strings.Fields(line); f[0] == progMksquashfs {
+			m.write(f[2], "the packed racksail "+version)
+		}
+		return "", nil
+	}
+	m.write("/srv/racksail", "the program of "+version)
+	m.write("/srv/before.db", m.read(panelDatabase))
+	if err := UseProgram(m.t.Context(), m.sys, NewProgram{File: "/srv/racksail", Version: version, Database: "/srv/before.db"}); err != nil {
+		m.t.Fatal(err)
+	}
+	m.write(panelDatabase, "as "+version+" has it")
+	if err := ProveProgram(m.t.Context(), m.sys); err != nil {
+		m.t.Fatal(err)
+	}
+}
+
+// guard puts the Racksail from before the update in place again, as that
+// one does itself.
+func (m *machine) guard(version string) {
+	m.t.Helper()
+	m.write("/srv/previous", "the program of "+version)
+	m.write(panelDatabase, "as "+version+" had it")
+	if err := UseProgram(m.t.Context(), m.sys, NewProgram{File: "/srv/previous", Version: version, Proved: true}); err != nil {
+		m.t.Fatal(err)
+	}
+}
+
+// The stick has a Racksail soon after the server was updated to it, and must
+// not bring it back after it was rolled back.
+func TestRollBack(t *testing.T) {
+	m := updated(t)
+	keep := func() {
+		t.Helper()
+		if err := Keep(t.Context(), m.sys); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.updateTo("1.3.0")
+	keep()
+	if _, on := m.images("1.3.0+20261215"); on.Trial != (Trial{Trying: "1.3.0+20261215"}) {
+		t.Fatalf("the stick tries %+v", on.Trial)
+	}
+	if err := RollBack(t.Context(), m.sys, "1.3.0"); err != nil {
+		t.Fatal(err)
+	}
+	// The stick is told at once, and stays so while the Racksail that goes
+	// still runs.
+	for range 2 {
+		_, on := m.stick()
+		if _, ok := on.Image("1.3.0+20261215"); ok || on.Trial != (Trial{}) || on.Choice != (Choice{Image: "1.2.3+20261215"}) {
+			t.Errorf("the stick starts %+v and tries %+v of %+v", on.Choice, on.Trial, on.Images)
+		}
+		if next, _, err := Next(t.Context(), m.sys.Files); err != nil || next != "" {
+			t.Errorf("the next start tries %q, %v", next, err)
+		}
+		keep()
+	}
+	m.guard("1.2.3")
+	keep()
+	m, st := m.powerOn()
+	if st.Phase != PhaseReady || st.Image != "1.2.3+20261215" || st.Trial || st.Failed != "" || m.read(panelDatabase) != "as 1.2.3 had it" {
+		t.Errorf("after a restart the server is %+v with the database %q", st, m.read(panelDatabase))
+	}
+	if rec, err := ReadRecord(t.Context(), m.sys.Files); err != nil || rec.Program != nil || rec.WentBack == nil || *rec.WentBack != (WentBack{Image: "1.3.0+20261215", ByHand: true}) {
+		t.Errorf("the pool notes %+v, %v", rec, err)
+	}
+
+	// Someone installs it once more, and the stick gets it after all.
+	m.updateTo("1.3.0")
+	keep()
+	if _, on := m.images("1.3.0+20261215"); on.Trial != (Trial{Trying: "1.3.0+20261215"}) {
+		t.Errorf("the stick tries %+v", on.Trial)
+	}
+	if m, st = m.powerOn(); st.Image != "1.3.0+20261215" || !st.Trial || m.read(panelDatabase) != "as 1.3.0 has it" {
+		t.Errorf("after a restart the server is %+v with the database %q", st, m.read(panelDatabase))
+	}
+	if err := ProveImage(t.Context(), m.sys); err != nil {
+		t.Fatal(err)
+	}
+
+	// The image that runs has it by now, so the one before comes from the
+	// pool from now on, and the stick has nothing to unlearn.
+	if err := RollBack(t.Context(), m.sys, "1.3.0"); err != nil {
+		t.Fatal(err)
+	}
+	m.guard("1.2.3")
+	keep()
+	if rec, err := ReadRecord(t.Context(), m.sys.Files); err != nil || rec.WentBack != nil || rec.Program == nil || rec.Program.Version != "1.2.3" {
+		t.Errorf("the pool notes %+v, %v", rec, err)
+	}
+	program := Program{Version: "1.2.3"}.path()
+	if m, st = m.powerOn(); st.Image != "1.3.0+20261215" || !slices.Contains(m.ran, "/usr/bin/mount -t none -o bind -- "+program+" "+programFile) || m.read(panelDatabase) != "as 1.2.3 had it" {
+		t.Errorf("after a restart the server is %+v with the database %q:\n%s", st, m.read(panelDatabase), strings.Join(m.ran, "\n"))
+	}
+}
+
+// A stick that was away when the update was rolled back hears of it once it
+// is back, or at the next start.
+func TestRollBackWithoutTheStick(t *testing.T) {
+	for _, running := range []bool{true, false} {
+		m := updated(t)
+		m.updateTo("1.3.0")
+		if err := Keep(t.Context(), m.sys); err != nil {
+			t.Fatal(err)
+		}
+		away := filepath.Join(t.TempDir(), "stick")
+		if err := os.Rename(m.path(testDevice), away); err != nil {
+			t.Fatal(err)
+		}
+		if err := RollBack(t.Context(), m.sys, "1.3.0"); !errors.Is(err, ErrNoStick) {
+			t.Fatalf("without the stick: %v", err)
+		}
+		m.guard("1.2.3")
+		if err := Keep(t.Context(), m.sys); !errors.Is(err, ErrNoStick) || !Pending(t.Context(), m.sys.Files) {
+			t.Errorf("nothing waits for the stick: %v", err)
+		}
+		if err := os.Rename(away, m.path(testDevice)); err != nil {
+			t.Fatal(err)
+		}
+		if running {
+			if err := Keep(t.Context(), m.sys); err != nil {
+				t.Fatal(err)
+			}
+			if _, on := m.stick(); on.Trial != (Trial{}) || Pending(t.Context(), m.sys.Files) {
+				t.Errorf("the stick tries %+v", on.Trial)
+			}
+			if next, _, err := Next(t.Context(), m.sys.Files); err != nil || next != "" {
+				t.Errorf("the next start tries %q, %v", next, err)
+			}
+		} else {
+			off := m
+			var st State
+			var err error
+			if m, st, err = off.tryPowerOn(); !errors.Is(err, ErrStartAgain) || st.Phase != PhaseWaiting || st.Image != "1.3.0+20261215" {
+				t.Fatalf("the image that was rolled back starts as %+v, %v", st, err)
+			}
+		}
+		m, st := m.powerOn()
+		if st.Phase != PhaseReady || st.Image != "1.2.3+20261215" || st.Trial || st.Failed != "" || m.read(panelDatabase) != "as 1.2.3 had it" {
+			t.Errorf("then the server is %+v with the database %q", st, m.read(panelDatabase))
+		}
+	}
+}
+
+// Whoever asks for the very image that was rolled back gets it, even when
+// the stick has only just come back.
+func TestRollBackThenAskForTheImage(t *testing.T) {
+	m := updated(t)
+	m.updateTo("1.3.0")
+	if err := Keep(t.Context(), m.sys); err != nil {
+		t.Fatal(err)
+	}
+	away := filepath.Join(t.TempDir(), "stick")
+	if err := os.Rename(m.path(testDevice), away); err != nil {
+		t.Fatal(err)
+	}
+	if err := RollBack(t.Context(), m.sys, "1.3.0"); !errors.Is(err, ErrNoStick) {
+		t.Fatalf("without the stick: %v", err)
+	}
+	m.guard("1.2.3")
+	if err := os.Rename(away, m.path(testDevice)); err != nil {
+		t.Fatal(err)
+	}
+	i := download(t, m, "/srv/next", "1.3.0+20261215", "debian", "racksail 1.3.0")
+	if err := Offer(t.Context(), m.sys, i, "/srv/next", func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Keep(t.Context(), m.sys); err != nil {
+		t.Fatal(err)
+	}
+	if _, on := m.images("1.3.0+20261215"); on.Trial != (Trial{Trying: "1.3.0+20261215"}) {
+		t.Errorf("the stick tries %+v", on.Trial)
+	}
+	if m, st := m.powerOn(); st.Phase != PhaseReady || st.Image != "1.3.0+20261215" || !st.Trial {
+		t.Errorf("after a restart the server is %+v, with %+v", st, m.ran)
+	}
+}
+
+// Packing a Racksail for the stick takes a while, in which someone may roll
+// it back.
+func TestRollBackWhileTheStickGetsIt(t *testing.T) {
+	m := updated(t)
+	m.updateTo("1.3.0")
+	packs := m.reply
+	m.reply = func(line string) (string, error) {
+		if strings.Fields(line)[0] == progMksquashfs {
+			if err := RollBack(t.Context(), m.sys, "1.3.0"); err != nil {
+				t.Error(err)
+			}
+		}
+		return packs(line)
+	}
+	if err := Keep(t.Context(), m.sys); err != nil {
+		t.Fatal(err)
+	}
+	_, on := m.stick()
+	if _, ok := on.Image("1.3.0+20261215"); ok || on.Trial != (Trial{}) {
+		t.Errorf("the stick tries %+v, and has %+v", on.Trial, on.Images)
+	}
+	if next, _, err := Next(t.Context(), m.sys.Files); err != nil || next != "" {
+		t.Errorf("the next start tries %q, %v", next, err)
+	}
+}
+
 // A server that can't use its data has no other Racksail to go back to, and
 // must not restart over and over.
 func TestProgramOfAFailedStart(t *testing.T) {

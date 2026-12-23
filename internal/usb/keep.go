@@ -20,10 +20,11 @@ const onStickFile = RunDir + "/on-stick"
 const pendingFile = RunDir + "/pending"
 
 // Keep brings the stick up to date with the server: its users and settings,
-// which go to the data pool too, the image that proved itself, and the
-// Racksail the server was updated to without a restart. The stick is left
-// alone unless it lacks something. On a server whose data has no place yet
-// there is nothing to keep, since it forgets everything when it stops.
+// which go to the data pool too, the image that proved itself, the one that
+// isn't to be tried any more, and the Racksail the server was updated to
+// without a restart. The stick is left alone unless it lacks something. On a
+// server whose data has no place yet there is nothing to keep, since it
+// forgets everything when it stops.
 //
 // With the stick pulled out, ErrNoStick says so and Pending too, until Keep
 // runs again with the stick back.
@@ -41,7 +42,7 @@ func Keep(ctx context.Context, sys *system.Backend) error {
 	if st.Phase == PhaseReady {
 		// Packing a program takes a while. Nothing says what changed
 		// meanwhile once this is done, so it looks again.
-		steps = append(steps, keepImage, keepProgram, keepServer)
+		steps = append(steps, keepImage, leaveImage, keepProgram, keepServer)
 	}
 	for _, step := range steps {
 		if err = step(ctx, sys, st); err != nil {

@@ -240,6 +240,15 @@ func tellStick(ctx context.Context, sys *system.Backend, st State) error {
 	return stick.Keep(ctx, st.Failed)
 }
 
+// leaveTrial has the stick give up on the image it tries now.
+func leaveTrial(ctx context.Context, sys *system.Backend, st State) error {
+	stick, err := Open(sys, st.Stick)
+	if err != nil {
+		return err
+	}
+	return stick.Leave(ctx, st.Image)
+}
+
 // setUp reports whether the stick brought settings, readable or not.
 func setUp(ctx context.Context, sys *system.Backend) bool {
 	return slices.ContainsFunc([]string{ConfigFile, damagedFile}, func(p string) bool {

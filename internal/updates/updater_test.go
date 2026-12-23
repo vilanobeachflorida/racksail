@@ -220,6 +220,13 @@ const binaryPath = "/usr/local/bin/racksail"
 func newServer(t *testing.T, g *github, version string, configure func(*Options)) *server {
 	t.Helper()
 	machine := sim.New(sim.Options{})
+	noteScheduled(machine)
+	return newServerOn(t, g, machine, version, configure)
+}
+
+// noteScheduled has a machine write to its journal what is scheduled on it,
+// rather than run it.
+func noteScheduled(machine *sim.Machine) {
 	machine.SetProgram("/usr/bin/systemd-run", func(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
 		var unit string
 		for _, a := range cmd.Args {
@@ -230,7 +237,6 @@ func newServer(t *testing.T, g *github, version string, configure func(*Options)
 		m.Log(unit+".service", 6, "scheduled: "+strings.Join(cmd.Args, " "))
 		return system.Output{}, nil
 	})
-	return newServerOn(t, g, machine, version, configure)
 }
 
 func newServerOn(t *testing.T, g *github, machine *sim.Machine, version string, configure func(*Options)) *server {
