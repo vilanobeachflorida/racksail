@@ -537,6 +537,7 @@ var replaysNothingElsewhere = map[string]string{
 	"restoreInboxItem":              "an inbox item the person dismissed",
 	"restoreSnapshotStorageVolume":  "a volume's data from one of its own snapshots",
 	"restoreVmsMachine":             "a machine's disks from one of its own snapshots",
+	"retryBackupsRestore":           "the rest of a restore's data, whose settings came back when it was made, which asked",
 	"rollBackContainersApp":         "the image the app ran before, or a digest of the image it names, and its own data",
 	"rollBackContainersStack":       "the images the services ran before, or a digest of the image one names, and their own data",
 	"rollBackPerformanceComparison": "only the performance settings the compared change made, where they still hold its values",

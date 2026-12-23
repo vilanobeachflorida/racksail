@@ -122,7 +122,7 @@ func (m *Module) Events() []events.Type {
 		{Name: EventCheckFailed, Description: "A destination's integrity check found something wrong.", Severity: events.SeverityError, Data: TestEvent{}},
 		{Name: EventTestPassed, Description: "A restore test restored what it should have.", Severity: events.SeverityInfo, Data: TestEvent{}, Ends: []string{EventTestFailed}},
 		{Name: EventTestFailed, Description: "A restore test couldn't restore what it should have.", Severity: events.SeverityError, Data: TestEvent{}},
-		{Name: EventRestoreCompleted, Description: "A restore put its data back.", Severity: events.SeverityNotice, Data: RestoreEvent{}},
+		{Name: EventRestoreCompleted, Description: "A restore put its data back.", Severity: events.SeverityNotice, Data: RestoreEvent{}, Ends: []string{EventRestoreFailed}},
 		{Name: EventRestoreFailed, Description: "A restore stopped before it put all its data back.", Severity: events.SeverityError, Data: RestoreEvent{}},
 		{Name: EventReplicaSent, Description: "A copy went to a standby server.", Severity: events.SeverityInfo, Data: ReplicaEvent{}, Ends: []string{EventReplicaFailed}},
 		{Name: EventReplicaFailed, Description: "A copy to a standby server failed.", Severity: events.SeverityError, Data: ReplicaEvent{}},

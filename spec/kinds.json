@@ -4116,14 +4116,25 @@
         "update": "low",
         "delete": "low"
       },
-      "actions": [],
+      "actions": [
+        {
+          "name": "retry",
+          "title": "Try again",
+          "summary": "Put back what a restore that failed couldn't",
+          "description": "Tries a restore that failed again, and answers with the job that does it. What it put back already stays as it is now; the rest is put back as it would have been the first time.",
+          "risk": "high",
+          "event": "backups.restore.retried",
+          "long": true
+        }
+      ],
       "indexes": [],
       "events": [
         "backups.restore.created",
         "backups.restore.updated",
         "backups.restore.deleted",
         "backups.restore.failed",
-        "backups.restore.drifted"
+        "backups.restore.drifted",
+        "backups.restore.retried"
       ],
       "ui": {
         "icon": "history",
@@ -4436,6 +4447,22 @@
           }
         },
         "type": "object"
+      },
+      "outputs": {
+        "retry": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "job": {
+              "description": "The job that does it, whose progress and log can be followed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "job"
+          ],
+          "type": "object"
+        }
       }
     },
     {

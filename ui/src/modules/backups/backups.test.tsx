@@ -532,6 +532,49 @@ describe("the backups screens", () => {
     });
   });
 
+  it("try a restore that failed again, or forget it", async () => {
+    const asked: string[] = [];
+    const user = userEvent.setup();
+    const restore = (id: string, status: object) =>
+      resource(
+        id,
+        "backups.restore",
+        { point: point.id, paths: ["/srv/racksail/media"] },
+        { phase: "ready", ...status },
+      );
+    renderShell({
+      modules: [backups],
+      messages,
+      path: "/backups/restores",
+      api: api({
+        "GET /api/v1/backups/restores": () =>
+          json({
+            items: [
+              restore("bkrst_1", { state: "failed", files: 3, bytes: 9, error: "One isn't back." }),
+              restore("bkrst_2", { state: "done", files: 1, bytes: 9 }),
+              restore("bkrst_3", { state: "running" }),
+            ],
+          }),
+        "POST /api/v1/backups/restores/bkrst_1/actions/retry": (request) => {
+          asked.push(`retry ${new URL(request.url).searchParams.get("dryRun")}`);
+          return json(changeSet({ id: "chg_again", title: "Once more", risk: "high" }));
+        },
+        "DELETE /api/v1/backups/restores/bkrst_1": (request) => {
+          asked.push(`delete ${new URL(request.url).searchParams.get("dryRun")}`);
+          return json(changeSet({ id: "chg_gone", title: "No more", risk: "low" }));
+        },
+      }),
+    });
+    expect(await screen.findByText("3 files, 9 B")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("What came back already stays as it is now.");
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent("isn't tried again");
+    await waitFor(() => expect(asked).toEqual(["retry true", "delete true"]));
+  });
+
   it("name a database's dump in the time browser by the database, not its ID", async () => {
     const user = userEvent.setup();
     const dumps = "/var/lib/racksail/backups/staging/acct1/dumps/db1";

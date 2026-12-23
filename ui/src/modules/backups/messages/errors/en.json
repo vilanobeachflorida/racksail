@@ -21,6 +21,8 @@
   "error.backups.no_room": "What the restore brings back takes {size}, and the disk {path} is on has room for {room} while it keeps {kept} free. Free some space there, or restore less at a time.",
   "error.backups.no_servers": "Replication reaches other servers through Multi-server, which is off. Turn on Multi-server to replicate.",
   "error.backups.no_standby": "{server} isn't a server of the cluster. Choose one of the servers that joined it.",
+  "error.backups.not_all_back": "Not everything is back. {what} couldn't be restored: {reason}.",
+  "error.backups.not_failed": "Only a restore that failed can be tried again.",
   "error.backups.not_in_point": "The restore point {point} doesn't hold {what}.",
   "error.backups.not_set_up": "The destination has no repository yet, which is made once it can be reached. {reason}",
   "error.backups.not_stopped": "{what} couldn't be stopped, so nothing was put in the place of its files: {reason}.",

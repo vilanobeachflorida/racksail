@@ -266,7 +266,7 @@ func TestReplicationWithoutAPool(t *testing.T) {
 func TestRestoresToAPoolThatIsntMounted(t *testing.T) {
 	te := withTank(t)
 	dest := te.destination(t, "offsite")
-	pol := te.policy(t, PolicySpec{Name: "files", Target: Target{Paths: []string{photos}}, Frequency: FrequencyDaily, Destinations: []store.ID{dest.ID}})
+	pol := te.policy(t, PolicySpec{Name: "files", Target: Target{Paths: []string{photos, media}}, Frequency: FrequencyDaily, Destinations: []store.ID{dest.ID}})
 	te.run(t, pol)
 	point := te.points(t, PointFilter{Source: SourceBackup})[0]
 	back := te.takeOut(t, tank)
@@ -274,7 +274,21 @@ func TestRestoresToAPoolThatIsntMounted(t *testing.T) {
 	if r.Status.State != StateFailed || !strings.Contains(r.Status.Error, "The storage pool tank isn't mounted") {
 		t.Errorf("a restore without the pool = %+v", r.Status)
 	}
+	// What goes elsewhere comes back all the same, and the rest once the pool
+	// is there.
+	te.write(t, media, map[string]string{"list.txt": "nothing"})
+	both := te.restore(t, store.ServerScope(), RestoreSpec{Point: point.ID, Paths: []string{photos, media}, Replace: true}, nil)
+	if want := "Not everything is back. " + photos + " couldn't be restored: The storage pool tank isn't mounted"; both.Status.State != StateFailed || !strings.HasPrefix(both.Status.Error, want) {
+		t.Errorf("a restore of more without the pool = %+v", both.Status)
+	}
+	if got := te.read(t, media+"/list.txt"); got != "all of it" {
+		t.Errorf("what isn't on the pool has %q", got)
+	}
 	back()
+	te.write(t, photos, map[string]string{"beach.jpg": "a lake"})
+	if st := te.retried(t, both.ID); st.State != StateDone || te.read(t, photos+"/beach.jpg") != "sand" {
+		t.Errorf("that restore with the pool again = %+v", st)
+	}
 	te.write(t, photos, map[string]string{"beach.jpg": "a lake"})
 	r = te.restore(t, store.ServerScope(), RestoreSpec{Point: point.ID, Paths: []string{photos}, Replace: true}, nil)
 	if r.Status.State != StateDone || te.read(t, photos+"/beach.jpg") != "sand" {

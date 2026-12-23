@@ -45,15 +45,16 @@ func (r restores) Awaiting(ctx context.Context, rd store.Reader) (map[store.ID]b
 		if err != nil {
 			return nil, err
 		}
-		if ended(obj.Status.State) {
+		if obj.Status.State == StateDone {
 			continue
 		}
+		// One that failed may be tried again, which its facts say first.
 		f, ok, err := factsOf[restoreFacts](ctx, r.m.records(), obj.ID)
 		if err != nil {
 			return nil, err
 		}
 		// One that was deleted while it ran is stopped before its facts go.
-		if ok && ended(f.State) || !ok && obj.Deleted() {
+		if ok && ended(f.State) || !ok && (obj.Deleted() || ended(obj.Status.State)) {
 			continue
 		}
 		for _, id := range awaitedBy(obj, f) {
@@ -66,11 +67,14 @@ func (r restores) Awaiting(ctx context.Context, rd store.Reader) (map[store.ID]b
 // ended reports whether a restore in a state is over.
 func ended(state string) bool { return state == StateDone || state == StateFailed }
 
-// awaitedBy are the resources that wait for a restore: those it puts the
-// data of back, and those it stopped.
+// awaitedBy are the resources that wait for a restore: those it stopped, and
+// those it puts the data of back and hasn't yet.
 func awaitedBy(obj *store.Object[RestoreSpec, RestoreStatus], f restoreFacts) []store.ID {
 	out := slices.Clone(f.Stopped)
 	for _, rr := range obj.Spec.Resources {
+		if slices.Contains(f.Back, nameOf(rr)) {
+			continue
+		}
 		if rr.Into != "" {
 			out = append(out, rr.Into)
 		} else {
@@ -93,6 +97,7 @@ func (m *Module) letGo(ctx context.Context, id store.ID) {
 		return
 	}
 	f, _, _ := factsOf[restoreFacts](ctx, m.records(), id)
+	f.Back = nil
 	m.refreshAll(awaitedBy(obj, f))
 }
 

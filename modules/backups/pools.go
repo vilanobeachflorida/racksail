@@ -193,10 +193,12 @@ func (p pools) holds(dir string) bool {
 // keepPools has a restore on one server go without the places on its pools
 // that still have files in them, and returns those. Such a place stays as a
 // whole: older files between newer ones would ruin what a program keeps there.
-func keepPools(ctx context.Context, client agent.Client, p pools, w *serverRestore) ([]string, error) {
+// What is where the restore has begun to put files, before it was tried again,
+// is its own.
+func keepPools(ctx context.Context, client agent.Client, p pools, w *serverRestore, begun []string) ([]string, error) {
 	var on []string
 	for _, pl := range w.places {
-		if p.holds(pl.To) {
+		if p.holds(pl.To) && !slices.Contains(begun, pl.To) {
 			on = append(on, pl.To)
 		}
 	}

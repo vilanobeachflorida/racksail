@@ -92,8 +92,16 @@ func (r *restoreReconciler) Plan(ctx context.Context, obj *store.Object[RestoreS
 	if obj.Deleted() || obj.Status.State != "" && obj.Status.State != StatePending {
 		return reconcile.Plan{}, nil
 	}
+	return reconcile.Plan{Effects: restoreEffects(obj, nil)}, nil
+}
+
+// restoreEffects are what a restore does, but for the pieces that are back.
+func restoreEffects(obj *store.Object[RestoreSpec, RestoreStatus], back []string) []system.Effect {
 	var effects []system.Effect
 	for _, p := range obj.Spec.Paths {
+		if slices.Contains(back, p) {
+			continue
+		}
 		target := p
 		if obj.Spec.To != "" {
 			target = restoreTarget(obj, p, "")
@@ -101,6 +109,9 @@ func (r *restoreReconciler) Plan(ctx context.Context, obj *store.Object[RestoreS
 		effects = append(effects, system.Effect{Type: system.EffectFile, Action: "restore", Target: target, Detail: "from " + obj.Spec.Point, Destructive: obj.Spec.Replace})
 	}
 	for _, res := range obj.Spec.Resources {
+		if slices.Contains(back, nameOf(res)) {
+			continue
+		}
 		into := res.Into
 		if into == "" {
 			into = res.ID
@@ -110,12 +121,13 @@ func (r *restoreReconciler) Plan(ctx context.Context, obj *store.Object[RestoreS
 	if !obj.Spec.NoSnapshot {
 		effects = append(effects, system.Effect{Type: system.EffectStorage, Action: "snapshot", Target: "what the restore replaces", Detail: "kept as a restore point"})
 	}
-	return reconcile.Plan{Effects: effects}, nil
+	return effects
 }
 
 // Apply starts the restore's job the first time, and shows where the
-// restore is from what its job recorded. A restore is given one job and
-// never another: one that ended before it started the restore fails it.
+// restore is from what its job recorded. A restore is given another job only
+// when it is tried again: one that ended before it started the restore fails
+// it.
 func (r *restoreReconciler) Apply(ctx context.Context, obj *store.Object[RestoreSpec, RestoreStatus], plan reconcile.Plan, ex reconcile.Executor) (RestoreStatus, error) {
 	st := obj.Status
 	if obj.Deleted() {
@@ -150,18 +162,7 @@ func (r *restoreReconciler) Apply(ctx context.Context, obj *store.Object[Restore
 	}
 	switch {
 	case f.Job == "":
-		job, err := svc.Jobs.Enqueue(ctx, jobRestore, restoreArgs{Restore: obj.ID}, jobs.Options{
-			Title: "Restore from " + obj.Spec.Point, Actor: actorOf(ctx), Scope: obj.Scope, Resource: obj.ID,
-		})
-		if err != nil {
-			return st, err
-		}
-		// The job may have started and claimed the restore already.
-		if err := updateFacts(ctx, rec, obj.ID, func(f *restoreFacts) {
-			if f.Job == "" {
-				f.State, f.Job = StatePending, job.ID
-			}
-		}); err != nil {
+		if _, err := r.m.startRestore(ctx, svc, obj); err != nil {
 			return st, err
 		}
 	case !ended(f.State):
@@ -190,6 +191,70 @@ func (r *restoreReconciler) Apply(ctx context.Context, obj *store.Object[Restore
 	st.ObservedGeneration, st.Phase, st.Message, st.Code, st.Params = obj.Generation, store.PhaseReady, "", "", nil
 	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Started", ObservedGeneration: obj.Generation}, r.m.clock())
 	return st, nil
+}
+
+// startRestore starts the job of a restore that has none.
+func (m *Module) startRestore(ctx context.Context, svc *modules.Services, obj *store.Object[RestoreSpec, RestoreStatus]) (*jobs.Job, error) {
+	job, err := svc.Jobs.Enqueue(ctx, jobRestore, restoreArgs{Restore: obj.ID}, jobs.Options{
+		Title: "Restore from " + obj.Spec.Point, Actor: actorOf(ctx), Scope: obj.Scope, Resource: obj.ID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	// The job may have started and claimed the restore already.
+	return job, updateFacts(ctx, m.records(), obj.ID, func(f *restoreFacts) {
+		if f.Job == "" {
+			f.State, f.Job = StatePending, job.ID
+		}
+	})
+}
+
+// PlanAction implements reconcile.ActionPlanner. A restore that failed is
+// tried again for what isn't back.
+func (r *restoreReconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
+	obj, err := Restore.Decode(req.Resource)
+	if err != nil {
+		return reconcile.ActionPlan{}, err
+	}
+	f := factsOr(ctx, r.m.records(), obj.ID, restoreFactsOf(obj.Status))
+	if f.State != StateFailed {
+		return reconcile.ActionPlan{}, ErrNotFailed.New()
+	}
+	return reconcile.ActionPlan{Plan: reconcile.Plan{Effects: restoreEffects(obj, f.Back)}}, nil
+}
+
+// ApplyAction implements reconcile.ActionApplier: it starts the job that
+// tries the restore again.
+func (r *restoreReconciler) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
+	obj, err := Restore.Decode(req.Resource)
+	if err != nil {
+		return nil, err
+	}
+	svc := r.m.services()
+	if svc == nil {
+		return nil, i18n.ErrUnavailable.New("what", "Backups")
+	}
+	if _, err := currentFacts(ctx, r.m.records(), obj.ID, restoreFactsOf(obj.Status)); err != nil {
+		return nil, err
+	}
+	failed := false
+	if err := updateFacts(ctx, r.m.records(), obj.ID, func(f *restoreFacts) {
+		if failed = f.State == StateFailed; failed {
+			// What it stopped the last time was started again.
+			f.State, f.Job, f.Error, f.Finished, f.Stopped = StatePending, "", "", time.Time{}, nil
+		}
+	}); err != nil {
+		return nil, err
+	}
+	if !failed {
+		return nil, ErrNotFailed.New()
+	}
+	job, err := r.m.startRestore(ctx, svc, obj)
+	if err != nil {
+		return nil, err
+	}
+	r.m.refresh(obj.ID, "it is tried again")
+	return RunOutput{Job: job.ID}, nil
 }
 
 // stopRestore has a restore that is deleted stop, if it runs or waits to,
@@ -224,16 +289,19 @@ type restoreArgs struct {
 // or the first that starts when the restore has none yet, as when the
 // panel stopped between queuing it and recording it. Any other finds the
 // restore claimed and does nothing.
-func (m *Module) claimRestore(ctx context.Context, id, job store.ID, now time.Time) (bool, error) {
-	claimed := false
+func (m *Module) claimRestore(ctx context.Context, id, job store.ID, now time.Time) (restoreFacts, bool, error) {
+	var claimed restoreFacts
+	ok := false
 	err := updateFacts(ctx, m.records(), id, func(f *restoreFacts) {
 		if f.State != "" && f.State != StatePending || f.Job != "" && f.Job != job {
 			return
 		}
-		claimed = true
+		ok = true
 		f.State, f.Job, f.Started, f.Error = StateRunning, job, now, ""
+		f.Tries++
+		claimed = *f
 	})
-	return claimed, err
+	return claimed, ok, err
 }
 
 // restoreTarget is where a restored path goes: its own place, or below the
@@ -276,7 +344,7 @@ func (m *Module) runRestore(ctx context.Context, job *jobs.Job, raw json.RawMess
 	}
 	defer release()
 	started := m.clock()
-	claimed, err := m.claimRestore(ctx, obj.ID, job.ID, started)
+	before, claimed, err := m.claimRestore(ctx, obj.ID, job.ID, started)
 	if err != nil {
 		return nil, err
 	}
@@ -287,12 +355,15 @@ func (m *Module) runRestore(ctx context.Context, job *jobs.Job, raw json.RawMess
 	m.refresh(obj.ID, "its restore started")
 	// Whatever comes of the restore, what waited for it goes on.
 	defer m.letGo(ctx, obj.ID)
-	res, err := m.restore(ctx, svc, obj, r)
+	res, err := m.restore(ctx, svc, obj, before, r)
 	if stopped := jobs.Stopped(ctx); err != nil && stopped != nil {
 		err = stopped
 	}
 	finished := m.clock()
-	lacking, kept := res.lacking(), someAtMost(res.Kept)
+	// What it put back before counts too when it was tried again.
+	res.Files, res.Bytes = res.Files+before.Files, res.Bytes+before.Bytes
+	res.Snapshot = firstNonEmpty(before.Snapshot, res.Snapshot)
+	lacking, kept := someAtMost(slices.Concat(before.Lacking, res.lacking())), someAtMost(slices.Concat(before.Kept, res.Kept))
 	ev := RestoreEvent{Restore: obj.ID, Point: obj.Spec.Point, Files: res.Files, Bytes: res.Bytes, Lacking: lacking, Kept: kept}
 	if err != nil {
 		msg := i18n.From(err).Message
@@ -300,6 +371,7 @@ func (m *Module) runRestore(ctx context.Context, job *jobs.Job, raw json.RawMess
 		found(ctx, m, obj.ID, func(f *restoreFacts) {
 			f.State, f.Finished, f.Error, f.Files, f.Bytes = StateFailed, finished, msg, res.Files, res.Bytes
 			f.Snapshot, f.Lacking, f.Kept = res.Snapshot, lacking, kept
+			f.Back = dedupe(append(f.Back, res.Back...))
 		})
 		publish(context.WithoutCancel(ctx), svc, events.Event{Type: EventRestoreFailed, Severity: events.SeverityError, Subject: obj.ID, Kind: Restore.Name(),
 			Scope: obj.Scope, Actor: job.Actor, Message: "A restore from " + obj.Spec.Point + " stopped: " + msg}, ev)
@@ -308,6 +380,7 @@ func (m *Module) runRestore(ctx context.Context, job *jobs.Job, raw json.RawMess
 	found(ctx, m, obj.ID, func(f *restoreFacts) {
 		f.State, f.Finished, f.Files, f.Bytes = StateDone, finished, res.Files, res.Bytes
 		f.Snapshot, f.Lacking, f.Kept = res.Snapshot, lacking, kept
+		f.Back, f.Begun = nil, nil
 	})
 	msg := "A restore from " + obj.Spec.Point + " put its data back."
 	if len(lacking) > 0 {
@@ -362,6 +435,37 @@ type restored struct {
 	Missing  []string
 	Empty    []string
 	Kept     []string
+	// Back are the pieces that are all back, and Failed those that couldn't
+	// be put back, which kept no other from coming back.
+	Back   []string
+	Failed []notBack
+}
+
+// notBack is a piece a restore couldn't put back, and why.
+type notBack struct {
+	piece
+	err error
+}
+
+// failure says what a restore of so many pieces couldn't put back, if there
+// is something. When none of them came back for the same reason, as one that is
+// the only one, that says it all.
+func (r restored) failure(asked int) error {
+	if len(r.Failed) == 0 {
+		return nil
+	}
+	first := r.Failed[0].err
+	reason := i18n.From(first).Message
+	var names []string
+	same := len(r.Failed) == asked
+	for _, f := range r.Failed {
+		names = append(names, f.what)
+		same = same && i18n.From(f.err).Message == reason
+	}
+	if same {
+		return first
+	}
+	return ErrNotAllBack.Wrap(first, "what", someOf(names), "reason", strings.TrimRight(reason, "."))
 }
 
 // maxLacking is how many paths a restore lists that its restore point holds
@@ -389,19 +493,32 @@ func someOf(paths []string) string {
 	return strings.Join(paths[:named], ", ") + " and " + strconv.Itoa(len(paths)-named) + " more"
 }
 
+// piece is one of the things a restore was asked for: a resource's data, or a
+// file or folder. name is how the restore's spec has it, and what how people
+// call it.
+type piece struct{ name, what string }
+
+// nameOf is how a restore's spec has a resource whose data it puts back.
+func nameOf(rr RestoreResource) string {
+	if rr.Into == "" {
+		return string(rr.ID)
+	}
+	return string(rr.ID) + ">" + string(rr.Into)
+}
+
 // placement is one path a restore puts back: from where in the point to
-// where on the server, and as whom.
+// where on the server, and as whom. of names the piece it is part of.
 type placement struct {
-	From  string
-	To    string
-	Owner system.Owner
+	DataPlace
+	of string
 }
 
 // restore does the work of a restore. Data goes back on the server each
 // resource runs on now, the files of an account's on the account's: from
 // a backup through restic on that server, and from a snapshot only on the
-// server the snapshot is on.
-func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.Object[RestoreSpec, RestoreStatus], r jobs.Reporter) (restored, error) {
+// server the snapshot is on. before is how far it came until it was tried
+// again: what is back stays as it is.
+func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.Object[RestoreSpec, RestoreStatus], before restoreFacts, r jobs.Reporter) (restored, error) {
 	var out restored
 	point, err := m.pointOf(ctx, svc, svc.Store, obj.Spec.Point)
 	if err != nil {
@@ -435,7 +552,11 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 		work[server] = w
 		return w
 	}
+	asked := len(obj.Spec.Paths) + len(obj.Spec.Resources)
 	for _, p := range obj.Spec.Paths {
+		if slices.Contains(before.Back, p) {
+			continue
+		}
 		if !pointHoldsPath(point, p) {
 			return out, ErrNotInPoint.New("point", point.ID, "what", p)
 		}
@@ -444,11 +565,16 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 		}
 		server, what := m.pathServer(ctx, svc, point, acct, p)
 		w := on(server)
+		w.pieces = append(w.pieces, piece{p, p})
 		w.asked = append(w.asked, p)
-		w.places = append(w.places, placement{From: p, To: restoreTarget(obj, p, home), Owner: owner})
+		w.places = append(w.places, placement{DataPlace{From: p, To: restoreTarget(obj, p, home), Owner: owner}, p})
 		w.what = firstNonEmpty(w.what, what)
 	}
 	for _, rr := range obj.Spec.Resources {
+		name := nameOf(rr)
+		if slices.Contains(before.Back, name) {
+			continue
+		}
 		pr, ok := point.Holds(rr.ID)
 		if !ok {
 			return out, ErrNotInPoint.New("point", point.ID, "what", string(rr.ID))
@@ -457,22 +583,31 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 		if into == "" {
 			into = rr.ID
 		}
+		// One that is gone, or whose pool is, keeps nothing else from coming
+		// back.
+		what := kindTitle(svc.Kinds, pr.Kind) + " " + firstNonEmpty(pr.Title, string(into))
 		target, err := svc.Store.Get(ctx, into)
 		if err != nil {
-			return out, err
+			r.Log(slog.LevelError, "Couldn't put it back", "what", what, "error", i18n.From(err).Message)
+			out.Failed = append(out.Failed, notBack{piece{name, what}, err})
+			continue
 		}
 		b, ok := data.Backup(target.Kind)
 		if !ok {
 			return out, ErrRestoreTo.New("reason", target.Kind+" holds no data of its own")
 		}
+		what = resourceWhat(svc, target)
 		var targetPaths []string
 		if b.Paths != nil {
 			if targetPaths, err = b.Paths(ctx, target); err != nil {
-				return out, err
+				r.Log(slog.LevelError, "Couldn't put it back", "what", what, "error", i18n.From(err).Message)
+				out.Failed = append(out.Failed, notBack{piece{name, what}, err})
+				continue
 			}
 		}
 		w := on(target.Server)
-		w.what = firstNonEmpty(w.what, resourceWhat(svc, target))
+		w.pieces = append(w.pieces, piece{name, what})
+		w.what = firstNonEmpty(w.what, what)
 		for i, from := range pr.Paths {
 			to := from
 			if into != rr.ID {
@@ -481,33 +616,33 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 				}
 				to = targetPaths[i]
 			}
-			w.places = append(w.places, placement{From: from, To: to})
+			w.places = append(w.places, placement{DataPlace{From: from, To: to}, name})
 		}
 		if pr.Dumps != "" && b.Restore != nil {
-			w.loads = append(w.loads, load{Resource: target, Backup: b, Dumps: pr.Dumps})
+			w.loads = append(w.loads, load{Resource: target, Backup: b, Dumps: pr.Dumps, of: name})
 		}
+	}
+	if len(work) == 0 {
+		return out, out.failure(asked)
 	}
 	// Where the data comes from is checked on every server before any of
 	// them changes.
-	var repo Repo
-	local := false
+	from := restoreFrom{point: point}
 	if point.Source == SourceBackup {
-		d, err := Destination.Get(ctx, svc.Store, point.Destination)
-		if err != nil {
+		if from.dest, err = Destination.Get(ctx, svc.Store, point.Destination); err != nil {
 			return out, err
 		}
-		if repo, err = m.repoOf(ctx, svc, point.Destination, r); err != nil {
+		if from.repo, err = m.repoOf(ctx, svc, point.Destination, r); err != nil {
 			return out, err
 		}
-		local = d.Spec.Type == TypeLocal
 	}
 	servers := sortedServers(work)
 	for _, server := range servers {
 		w := work[server]
 		switch {
 		case point.Source == SourceBackup:
-			if local && server != "" {
-				return out, localElsewhere(ctx, svc, w.what, server, repo.Name)
+			if from.dest.Spec.Type == TypeLocal && server != "" {
+				return out, localElsewhere(ctx, svc, w.what, server, from.repo.Name)
 			}
 		default:
 			for _, pl := range w.places {
@@ -526,15 +661,13 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 	}
 	for i, server := range servers {
 		client, err := m.reach(ctx, svc, server)
-		if err != nil {
-			return out, err
+		if err == nil && point.Source == SourceBackup {
+			err = m.withRestic(ctx, svc, server, client)
 		}
-		if point.Source == SourceBackup {
-			if err := m.withRestic(ctx, svc, server, client); err != nil {
-				return out, err
-			}
+		var got restored
+		if err == nil {
+			got, err = m.restoreOn(ctx, svc, client, server, obj, before, from, work[server], r, i, len(servers))
 		}
-		got, err := m.restoreOn(ctx, svc, client, server, obj, point, repo, work[server], r, i, len(servers))
 		out.Files += got.Files
 		out.Bytes += got.Bytes
 		out.Snapshot = firstNonEmpty(out.Snapshot, got.Snapshot)
@@ -542,9 +675,23 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 		out.Missing = append(out.Missing, got.Missing...)
 		out.Empty = append(out.Empty, got.Empty...)
 		out.Kept = append(out.Kept, got.Kept...)
+		out.Back = append(out.Back, got.Back...)
+		out.Failed = append(out.Failed, got.Failed...)
 		if err != nil {
-			return out, err
+			if ctx.Err() != nil || len(servers) == 1 {
+				return out, err
+			}
+			// The cluster's other servers get what is theirs.
+			r.Log(slog.LevelError, "Couldn't restore on a server; the rest goes on", "server", serverName(ctx, svc, server), "error", i18n.From(err).Message)
+			for _, t := range work[server].pieces {
+				if !slices.Contains(got.Back, t.name) && !slices.ContainsFunc(got.Failed, func(f notBack) bool { return f.piece == t }) {
+					out.Failed = append(out.Failed, notBack{t, err})
+				}
+			}
 		}
+	}
+	if err := out.failure(asked); err != nil {
+		return out, err
 	}
 	// Whoever asks for a file that isn't in the backup, or for a folder that
 	// has none there, isn't told that it was restored.
@@ -559,21 +706,121 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 	return out, nil
 }
 
+// restoreFrom is where a restore gets its data: a restore point, and for a
+// backup the destination it is at.
+type restoreFrom struct {
+	point Point
+	dest  *store.Object[DestinationSpec, DestinationStatus]
+	repo  Repo
+}
+
 // serverRestore is what a restore puts back on one server: files, and
-// dumps to load. asked are the paths the restore names itself, rather than a
-// resource's. what names the first of it, for messages.
+// dumps to load. pieces are what it was asked for there, and asked the paths
+// among them. what names the first of it, for messages.
 type serverRestore struct {
+	pieces []piece
 	places []placement
 	asked  []string
 	loads  []load
 	what   string
 }
 
-// load is a resource's dumps a restore loads back.
+// load is a resource's dumps a restore loads back. of names the piece they
+// are part of.
 type load struct {
 	Resource *store.Resource
 	Backup   capabilities.Backup
 	Dumps    string
+	of       string
+}
+
+// without has the rest of what a restore puts back on a server go on without
+// some pieces.
+func (w *serverRestore) without(names ...string) {
+	gone := func(name string) bool { return slices.Contains(names, name) }
+	w.pieces = slices.DeleteFunc(w.pieces, func(t piece) bool { return gone(t.name) })
+	w.places = slices.DeleteFunc(w.places, func(pl placement) bool { return gone(pl.of) })
+	w.asked = slices.DeleteFunc(w.asked, gone)
+	w.loads = slices.DeleteFunc(w.loads, func(l load) bool { return gone(l.of) })
+}
+
+// apart splits what a restore puts back on a server into what can come back
+// on its own: each piece, together with those whose folders lie in one
+// another, which nothing may put back side by side. What goes to private
+// directories stays together too, since the agent keeps that aside for one
+// run of the restore at a time.
+func (w *serverRestore) apart() []*serverRestore {
+	group := map[string]string{}
+	var of func(name string) string
+	of = func(name string) string {
+		if up, ok := group[name]; ok && up != name {
+			group[name] = of(up)
+			return group[name]
+		}
+		return name
+	}
+	private := ""
+	for _, pl := range w.places {
+		if agent.ReachesPrivate(pl.To) {
+			private = firstNonEmpty(private, pl.of)
+			group[of(pl.of)] = of(private)
+		}
+	}
+	for _, at := range []func(placement) string{func(pl placement) string { return pl.From }, func(pl placement) string { return pl.To }} {
+		// A folder comes right before all that is below it when its name ends
+		// before any other character.
+		sorted := slices.Clone(w.places)
+		slices.SortStableFunc(sorted, func(a, b placement) int {
+			return strings.Compare(strings.ReplaceAll(at(a), "/", "\x00"), strings.ReplaceAll(at(b), "/", "\x00"))
+		})
+		var above []placement
+		for _, pl := range sorted {
+			for len(above) > 0 && !underAny(at(pl), []string{at(above[len(above)-1])}) {
+				above = above[:len(above)-1]
+			}
+			if len(above) > 0 {
+				group[of(pl.of)] = of(above[len(above)-1].of)
+			}
+			above = append(above, pl)
+		}
+	}
+	var out []*serverRestore
+	at := map[string]int{}
+	for _, t := range w.pieces {
+		i, ok := at[of(t.name)]
+		if !ok {
+			i = len(out)
+			at[of(t.name)] = i
+			out = append(out, &serverRestore{what: t.what})
+		}
+		out[i].pieces = append(out[i].pieces, t)
+	}
+	for _, pl := range w.places {
+		p := out[at[of(pl.of)]]
+		p.places = append(p.places, pl)
+	}
+	for _, p := range w.asked {
+		part := out[at[of(p)]]
+		part.asked = append(part.asked, p)
+	}
+	for _, l := range w.loads {
+		p := out[at[of(l.of)]]
+		p.loads = append(p.loads, l)
+	}
+	return out
+}
+
+// together is what several parts of a restore put back on a server.
+func together(parts []*serverRestore) *serverRestore {
+	out := &serverRestore{}
+	for _, p := range parts {
+		out.pieces = append(out.pieces, p.pieces...)
+		out.places = append(out.places, p.places...)
+		out.asked = append(out.asked, p.asked...)
+		out.loads = append(out.loads, p.loads...)
+		out.what = firstNonEmpty(out.what, p.what)
+	}
+	return out
 }
 
 // pathServer is the server a restored path goes back on, with what it
@@ -601,9 +848,20 @@ func (m *Module) pathServer(ctx context.Context, svc *modules.Services, point Po
 }
 
 // restoreOn puts back what a restore restores on one server, step of
-// steps, through its agent.
-func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client agent.Client, server store.ID, obj *store.Object[RestoreSpec, RestoreStatus], point Point, repo Repo, w *serverRestore, r jobs.Reporter, step, steps int) (restored, error) {
+// steps, through its agent. What can't be put back keeps nothing else from
+// coming back.
+func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client agent.Client, server store.ID, obj *store.Object[RestoreSpec, RestoreStatus], before restoreFacts, from restoreFrom, w *serverRestore, r jobs.Reporter, step, steps int) (restored, error) {
 	var out restored
+	point, repo := from.point, from.repo
+	leave := func(pieces []piece, err error) {
+		var names []string
+		for _, t := range pieces {
+			r.Log(slog.LevelError, "Couldn't put it back", "what", t.what, "error", i18n.From(err).Message)
+			out.Failed = append(out.Failed, notBack{t, err})
+			names = append(names, t.name)
+		}
+		w.without(names...)
+	}
 	where := ""
 	if server != "" {
 		where = " on " + serverName(ctx, svc, server)
@@ -616,11 +874,22 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 	if err != nil {
 		return out, err
 	}
-	if err := p.missing(into...); err != nil {
-		return out, err
+	for _, t := range slices.Clone(w.pieces) {
+		var to []string
+		for _, pl := range w.places {
+			if pl.of == t.name {
+				to = append(to, pl.To)
+			}
+		}
+		if err := p.missing(to...); err != nil {
+			leave([]piece{t}, err)
+		}
+	}
+	if len(w.pieces) == 0 {
+		return out, nil
 	}
 	if obj.Spec.KeepPools {
-		if out.Kept, err = keepPools(ctx, client, p, w); err != nil {
+		if out.Kept, err = keepPools(ctx, client, p, w, before.Begun); err != nil {
 			return out, err
 		}
 		out.Held += len(out.Kept)
@@ -639,7 +908,11 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 			targets = append(targets, pl.To)
 		}
 		if len(targets) > 0 {
-			label := requestLabel(obj.ID, obj.Generation, "before restore"+string(server))
+			reason := "before restore" + string(server)
+			if before.Tries > 1 {
+				reason += " " + strconv.Itoa(before.Tries)
+			}
+			label := requestLabel(obj.ID, obj.Generation, reason)
 			res, err := TakeSnapshot.Call(ctx, client, TakeSnapshotInput{Label: label, Point: PointFile{
 				Scope: obj.Scope, Reason: "Before restoring from " + pointReason(point), Paths: existingParents(targets),
 				Keep: int64(m.settingsOf(ctx).SnapshotKeepDays) * 24 * 3600,
@@ -689,12 +962,49 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 				return out, err
 			}
 		}
+		// What is asked for comes back at once, unless something keeps that from
+		// working: then it comes back in halves, down to the one piece that can't
+		// be read in the backup or doesn't fit. When the backup can't be reached
+		// any more, nothing else is tried.
+		var sum RestoreSummary
+		var lost error
+		var bring func(parts []*serverRestore) error
+		bring = func(parts []*serverRestore) error {
+			err := lost
+			if err == nil {
+				var brought []DataPlace
+				var some RestoreSummary
+				if brought, some, err = bringBack(ctx, client, obj.ID, repo, point.Snapshot, staging, together(parts)); err == nil {
+					data = append(data, brought...)
+					sum.add(some)
+					return nil
+				}
+				if ctx.Err() != nil {
+					return err
+				}
+				if len(parts) > 1 {
+					if lost = m.opens(ctx, client, from.dest, repo, r); lost == nil {
+						r.Log(slog.LevelWarn, "Couldn't bring it back all at once, so less is tried at a time", "error", i18n.From(err).Message)
+						half := len(parts) / 2
+						if err := bring(parts[:half]); err != nil {
+							return err
+						}
+						return bring(parts[half:])
+					}
+				}
+			}
+			for _, part := range parts {
+				leave(part.pieces, err)
+			}
+			return nil
+		}
 		r.Progress(int64(3*step), int64(3*steps), "Bringing the data back from "+repo.Name+where)
-		brought, sum, err := bringBack(ctx, client, obj.ID, repo, point.Snapshot, staging, w)
-		if err != nil {
+		if err := bring(w.apart()); err != nil {
 			return out, err
 		}
-		data = brought
+		if len(w.pieces) == 0 {
+			return out, nil
+		}
 		r.Log(slog.LevelInfo, "Brought the data back", "files", sum.FilesRestored, "bytes", sum.BytesRestored)
 		for _, pl := range w.places {
 			sources[pl.From] = staging + pl.From
@@ -732,7 +1042,7 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 			// snapshots, and comes after what was around it.
 			for _, mt := range snapshotsBelow(point, server, pl.From) {
 				sources[mt.Source] = mt.Path
-				if inner := (placement{From: mt.Source, To: pl.To + strings.TrimPrefix(mt.Source, pl.From), Owner: pl.Owner}); !slices.Contains(w.places, inner) {
+				if inner := (placement{DataPlace{From: mt.Source, To: pl.To + strings.TrimPrefix(mt.Source, pl.From), Owner: pl.Owner}, pl.of}); !slices.Contains(w.places, inner) {
 					w.places = append(w.places, inner)
 				}
 			}
@@ -782,53 +1092,100 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 			r.Log(slog.LevelWarn, "Left out links that lead elsewhere, and what is neither a file, a folder nor a link", "path", to, "count", p.Skipped)
 		}
 	}
-	if len(data) > 0 {
-		res, err := PlaceData.Call(ctx, client, PlaceDataInput{Target: staging, Places: data, Replace: obj.Spec.Replace}, agent.CallOptions{Owner: obj.ID})
-		if err != nil {
-			return out, err
+	place := func(part *serverRestore) error {
+		var some []DataPlace
+		for _, pl := range part.places {
+			if slices.Contains(data, pl.DataPlace) {
+				some = append(some, pl.DataPlace)
+			}
 		}
-		for i, p := range res.Places {
-			placed(data[i].From, data[i].To, p)
+		if len(some) > 0 {
+			res, err := PlaceData.Call(ctx, client, PlaceDataInput{Target: staging, Places: some, Replace: obj.Spec.Replace}, agent.CallOptions{Owner: obj.ID})
+			if err != nil {
+				return err
+			}
+			for i, p := range res.Places {
+				placed(some[i].From, some[i].To, p)
+			}
+		}
+		for _, pl := range part.places {
+			if slices.Contains(data, pl.DataPlace) {
+				continue
+			}
+			st, err := agent.StatPath.Call(ctx, client, agent.PathInput{Path: sources[pl.From]}, agent.CallOptions{})
+			if err != nil && !isGone(err) {
+				return err
+			}
+			if err != nil || !st.Exists {
+				placed(pl.From, pl.To, PlacedData{})
+				continue
+			}
+			res, err := PlaceFiles.Call(ctx, client, PlaceInput{From: sources[pl.From], To: pl.To, Replace: obj.Spec.Replace, Owner: pl.Owner}, agent.CallOptions{Owner: obj.ID})
+			if err != nil {
+				return err
+			}
+			placed(pl.From, pl.To, PlacedData{Held: true, Files: res.Files, Bytes: res.Bytes, Kept: res.Kept, Skipped: res.Skipped, Logs: res.Logs})
+		}
+		return nil
+	}
+	if obj.Spec.KeepPools {
+		// What is on a pool from here on may be the restore's own.
+		if err := updateFacts(ctx, m.records(), obj.ID, func(f *restoreFacts) {
+			for _, pl := range w.places {
+				if p.holds(pl.To) {
+					f.Begun = append(f.Begun, pl.To)
+				}
+			}
+			f.Begun = dedupe(f.Begun)
+		}); err != nil {
+			return out, err
 		}
 	}
-	for _, pl := range w.places {
-		if slices.Contains(data, DataPlace(pl)) {
+	for _, part := range w.apart() {
+		if err := place(part); err != nil {
+			if ctx.Err() != nil {
+				return out, err
+			}
+			leave(part.pieces, err)
 			continue
 		}
-		st, err := agent.StatPath.Call(ctx, client, agent.PathInput{Path: sources[pl.From]}, agent.CallOptions{})
-		if err != nil && !errors.Is(err, system.ErrNotFound) && !agent.ErrNotFound.Is(err) {
-			return out, err
+		for _, t := range part.pieces {
+			if !slices.ContainsFunc(w.loads, func(l load) bool { return l.of == t.name }) {
+				out.Back = append(out.Back, t.name)
+			}
 		}
-		if err != nil || !st.Exists {
-			placed(pl.From, pl.To, PlacedData{})
-			continue
-		}
-		res, err := PlaceFiles.Call(ctx, client, PlaceInput{From: sources[pl.From], To: pl.To, Replace: obj.Spec.Replace, Owner: pl.Owner}, agent.CallOptions{Owner: obj.ID})
-		if err != nil {
-			return out, err
-		}
-		placed(pl.From, pl.To, PlacedData{Held: true, Files: res.Files, Bytes: res.Bytes, Kept: res.Kept, Skipped: res.Skipped, Logs: res.Logs})
 	}
 	for _, p := range asked {
-		if !slices.Contains(out.Missing, p) && !slices.ContainsFunc(filled, func(from string) bool { return underAny(from, []string{p}) }) {
+		if slices.Contains(w.asked, p) && !slices.Contains(out.Missing, p) && !slices.ContainsFunc(filled, func(from string) bool { return underAny(from, []string{p}) }) {
 			r.Log(slog.LevelWarn, "The restore point holds a folder without any files in it", "path", p)
 			out.Empty = append(out.Empty, p)
 		}
 	}
 	out.Held += len(w.loads)
 	r.Progress(int64(3*step+2), int64(3*steps), "Loading the dumps"+where)
-	for _, l := range w.loads {
-		steps, err := l.Backup.Restore(ctx, l.Resource, sources[l.Dumps])
-		if err != nil {
-			return out, err
+	for _, l := range slices.Clone(w.loads) {
+		if err := loadDumps(ctx, client, l, sources[l.Dumps], r); err != nil {
+			if ctx.Err() != nil {
+				return out, err
+			}
+			leave([]piece{{l.of, resourceWhat(svc, l.Resource)}}, err)
+			continue
 		}
-		if _, err := agent.Execute(ctx, client, steps, agent.CallOptions{Owner: l.Resource.ID}, func(i int, s agent.Step) {
-			r.Log(slog.LevelInfo, firstNonEmpty(s.Title, s.Op))
-		}); err != nil {
-			return out, err
-		}
+		out.Back = append(out.Back, l.of)
 	}
 	return out, nil
+}
+
+// loadDumps loads a resource's dumps back from where they were brought to.
+func loadDumps(ctx context.Context, client agent.Client, l load, from string, r jobs.Reporter) error {
+	steps, err := l.Backup.Restore(ctx, l.Resource, from)
+	if err != nil {
+		return err
+	}
+	_, err = agent.Execute(ctx, client, steps, agent.CallOptions{Owner: l.Resource.ID}, func(i int, s agent.Step) {
+		r.Log(slog.LevelInfo, firstNonEmpty(s.Title, s.Op))
+	})
+	return err
 }
 
 // bringBack restores what a restore puts back on one server from a backup:
@@ -839,7 +1196,7 @@ func bringBack(ctx context.Context, client agent.Client, restore store.ID, repo 
 	var data []DataPlace
 	for _, pl := range w.places {
 		if isData(pl.To) {
-			data = append(data, DataPlace(pl))
+			data = append(data, pl.DataPlace)
 		}
 	}
 	if len(data) > 0 {
@@ -860,7 +1217,7 @@ func bringBack(ctx context.Context, client agent.Client, restore store.ID, repo 
 	// reaches.
 	putBack := false
 	for _, pl := range w.places {
-		if !slices.Contains(data, DataPlace(pl)) {
+		if !slices.Contains(data, pl.DataPlace) {
 			include = append(include, pl.From)
 			putBack = putBack || agent.ReachesPrivate(pl.To)
 		}

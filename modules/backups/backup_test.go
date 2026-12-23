@@ -428,8 +428,8 @@ func TestRestoringPutsPrivateDirectoriesBack(t *testing.T) {
 	obj := &store.Object[RestoreSpec, RestoreStatus]{Meta: store.Meta{ID: store.NewID(Restore.Info().Prefix), Scope: store.ServerScope()},
 		Spec: RestoreSpec{Replace: true, NoSnapshot: true}}
 	point := Point{ID: "backup:" + string(dest.ID) + ":" + res.Summary.SnapshotID, Source: SourceBackup, Scope: store.ServerScope(), Snapshot: res.Summary.SnapshotID}
-	w := &serverRestore{places: []placement{{From: keptKeys, To: keptKeys}}}
-	out, err := te.m.restoreOn(ctx, te.Services, te.Agent, "", obj, point, repo, w, quietReporter{}, 0, 1)
+	w := &serverRestore{pieces: []piece{{keptKeys, keptKeys}}, places: []placement{{DataPlace{From: keptKeys, To: keptKeys}, keptKeys}}}
+	out, err := te.m.restoreOn(ctx, te.Services, te.Agent, "", obj, restoreFacts{}, restoreFrom{point: point, repo: repo}, w, quietReporter{}, 0, 1)
 	if err != nil {
 		t.Fatalf("the restore: %v", err)
 	}

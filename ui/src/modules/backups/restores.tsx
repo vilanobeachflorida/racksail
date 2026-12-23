@@ -1,8 +1,8 @@
 import { Link } from "@tanstack/react-router";
-import { History, Undo2 } from "lucide-react";
+import { History, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import { type MessageDescriptor, useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
-import { createResource } from "@/app/screens/resources/api";
+import { createResource, deleteResource, runAction } from "@/app/screens/resources/api";
 import { Button } from "@/design/components/ui/button";
 import { EmptyState, type Status, StatusDot } from "@/design/components/ui/states";
 import {
@@ -121,6 +121,27 @@ function Restores() {
       send: (options) => createResource(api, kind, { spec, scope }, options),
     });
   };
+  // One that failed is tried again for what isn't back yet, or forgotten.
+  const tryAgain = (r: RestoreJob) => {
+    const kind = restores.kind;
+    if (kind) {
+      change.launch({
+        title: intl.formatMessage(m("backups.restores.againTitle")),
+        description: intl.formatMessage(m("backups.restores.againHelp")),
+        send: (options) => runAction(api, kind, r.id, "retry", undefined, options),
+      });
+    }
+  };
+  const forget = (r: RestoreJob) => {
+    const kind = restores.kind;
+    if (kind) {
+      change.launch({
+        title: intl.formatMessage(m("backups.restores.deleteTitle")),
+        description: intl.formatMessage(m("backups.restores.deleteHelp")),
+        send: (options) => deleteResource(api, kind, r.id, r.resource.revision, options),
+      });
+    }
+  };
   return (
     <Gate
       pending={restores.pending}
@@ -206,7 +227,7 @@ function Restores() {
                     </span>
                   </TableCell>
                   <TableCell className="tabular-nums">
-                    {r.status?.state === "done"
+                    {r.status?.state === "done" || r.status?.files
                       ? intl.formatMessage(m("backups.tests.files"), {
                           count: r.status.files ?? 0,
                           size: f.bytes(r.status.bytes ?? 0),
@@ -222,12 +243,24 @@ function Restores() {
                           </Link>
                         </Button>
                       ) : null}
-                      {r.status?.state === "done" &&
+                      {r.status?.state === "failed" && allowed("backups.restore.delete") ? (
+                        <Button size="sm" variant="ghost" onClick={() => forget(r)}>
+                          <Trash2 aria-hidden="true" />
+                          {intl.formatMessage(m("backups.restores.delete"))}
+                        </Button>
+                      ) : null}
+                      {(r.status?.state === "done" || r.status?.state === "failed") &&
                       r.status.snapshot &&
                       allowed("backups.restore.create") ? (
                         <Button size="sm" variant="outline" onClick={() => void putBack(r)}>
                           <Undo2 aria-hidden="true" />
                           {intl.formatMessage(m("backups.restores.putBack"))}
+                        </Button>
+                      ) : null}
+                      {r.status?.state === "failed" && allowed("backups.restore.retry") ? (
+                        <Button size="sm" variant="outline" onClick={() => tryAgain(r)}>
+                          <RotateCcw aria-hidden="true" />
+                          {intl.formatMessage(m("backups.restores.again"))}
                         </Button>
                       ) : null}
                     </span>

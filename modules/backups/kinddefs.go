@@ -165,6 +165,12 @@ var Restore = store.Define[RestoreSpec, RestoreStatus](store.KindInfo{
 		"An account's people restore from their own account's restore points.",
 	Risks:  store.Risks{Create: store.RiskHigh, Update: store.RiskLow, Delete: store.RiskLow},
 	Backup: store.Backup{Exclude: true, Reason: "A restore records what was put back; what it restored is backed up with the resources that hold it."},
+	Actions: []store.Action{{
+		Name: "retry", Title: "Try again", ChangeTitle: "Try a restore again", Summary: "Put back what a restore that failed couldn't",
+		Description: "Tries a restore that failed again, and answers with the job that does it. What it put back already stays as it is now; " +
+			"the rest is put back as it would have been the first time.",
+		Risk: store.RiskHigh, Output: RunOutput{}, Long: true, Past: "retried",
+	}},
 	UI: store.UIHints{
 		Icon: "history", TitleField: "point", SubtitleField: "description",
 		Columns: []store.Column{{Field: "spec.point"}, {Field: "status.state", Format: "badge"}, {Field: "status.files"}, {Field: "status.bytes", Format: "bytes"}, {Field: "status.finished", Format: "date"}},

@@ -87659,6 +87659,93 @@
         "x-racksail-risk": "low"
       }
     },
+    "/api/v1/backups/restores/{id}/actions/retry": {
+      "post": {
+        "description": "Tries a restore that failed again, and answers with the job that does it. What it put back already stays as it is now; the rest is put back as it would have been the first time. It runs as a job: the answer is 202 with the change set, whose job reports progress.",
+        "operationId": "retryBackupsRestore",
+        "parameters": [
+          {
+            "description": "The restore's ID, which starts with bkrst_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job carries out the action"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Put back what a restore that failed couldn't",
+        "tags": [
+          "Backups"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "backups.restore",
+        "x-racksail-long": true,
+        "x-racksail-operation": "retry",
+        "x-racksail-output": {
+          "$ref": "#/components/schemas/BackupsRunOutput"
+        },
+        "x-racksail-permission": "backups.restore.retry",
+        "x-racksail-risk": "high"
+      }
+    },
     "/api/v1/backups/restores/{id}/history": {
       "get": {
         "description": "Returns every recorded version of the restore's settings, oldest first, with the change set that wrote it and who made the change.",
