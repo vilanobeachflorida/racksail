@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -778,8 +779,8 @@ func TestSubvolumesSayWhenSnapshotsWereTaken(t *testing.T) {
 			return system.Output{}, fmt.Errorf("unexpected: %s", args)
 		}
 	})
-	write(t, root, "/proc/self/mountinfo", "23 22 0:21 /@srv /srv/racksail rw,noatime shared:2 - btrfs /dev/sda2 rw,subvol=/@srv\n"+
-		"24 22 0:21 /@snapshots /.snapshots rw,noatime shared:3 - btrfs /dev/sda2 rw,subvol=/@snapshots\n")
+	write(t, root, "/proc/self/mountinfo", "23 22 0:21 /@srv /srv/racksail rw,noatime shared:2 - btrfs /dev/sda2 rw,subvolid=256,subvol=/@srv\n"+
+		"24 22 0:21 /@snapshots /.snapshots rw,noatime shared:3 - btrfs /dev/sda2 rw,subvolid=257,subvol=/@snapshots\n")
 	svs, err := b.Btrfs.Subvolumes(t.Context(), "/srv/racksail")
 	if err != nil || len(svs) != 2 {
 		t.Fatalf("subvolumes = %+v, %v", svs, err)
@@ -792,13 +793,113 @@ func TestSubvolumesSayWhenSnapshotsWereTaken(t *testing.T) {
 	}
 }
 
+// btrfs lists what is in the subvolume it is asked about by the paths from
+// that one, and everything else by the paths from the top of the filesystem.
+// Whichever mount is asked about, each has the path where it can be reached.
+func TestWhereSubvolumesAre(t *testing.T) {
+	type subvolume struct {
+		id, in     uint64
+		path, live string
+	}
+	disks := map[string][]subvolume{
+		"/dev/vda3": {
+			{256, 5, "@", "/"},
+			{257, 5, "@log", "/var/log"},
+			{258, 5, "@srv", "/srv/racksail"},
+			{259, 5, "@snapshots", "/.snapshots"},
+			{260, 256, "var/lib/machines", "/var/lib/machines"},
+			{261, 258, "accounts/blog", "/srv/racksail/accounts/blog"},
+			{262, 261, "Filme/Film.[1080p] 2", "/srv/racksail/accounts/blog/Filme/Film.[1080p] 2"},
+			{263, 262, "a/b", "/srv/racksail/accounts/blog/Filme/Film.[1080p] 2/a/b"},
+			{264, 259, "racksail/bkrun_1/srv-racksail-abdff825", "/.snapshots/racksail/bkrun_1/srv-racksail-abdff825"},
+			// These two read the same in a list from /srv/racksail.
+			{265, 258, "@snapshots/films", "/srv/racksail/@snapshots/films"},
+			{266, 259, "films", "/.snapshots/films"},
+			{267, 5, "@old", "/@old"},
+			{268, 267, "accounts/blog", "/@old/accounts/blog"},
+		},
+		"/dev/vdb": {
+			{256, 5, "films", "/mnt/racksail/tank/films"},
+			{257, 256, "old", "/mnt/racksail/tank/films/old"},
+			{258, 5, ".snapshots/racksail/bkrun_1/films-1", "/mnt/racksail/tank/.snapshots/racksail/bkrun_1/films-1"},
+		},
+		"/dev/vdc": {
+			{300, 5, "a, b", "/mnt/racksail/named"},
+			{301, 300, "c", "/mnt/racksail/named/c"},
+		},
+	}
+	mounts := map[string]struct {
+		device string
+		id     uint64
+		subvol string
+	}{
+		"/": {"/dev/vda3", 256, "/@"}, "/var/log": {"/dev/vda3", 257, "/@log"}, "/srv/racksail": {"/dev/vda3", 258, "/@srv"},
+		"/.snapshots": {"/dev/vda3", 259, "/@snapshots"}, "/mnt/racksail/tank": {"/dev/vdb", 5, "/"}, "/mnt/racksail/named": {"/dev/vdc", 300, `/a,\040b`},
+	}
+	// list is what btrfs lists of a disk when asked about one subvolume.
+	list := func(disk []subvolume, asked uint64) string {
+		var out strings.Builder
+		for _, sv := range disk {
+			full, in := sv.path, sv.in
+			for in != asked && in != 5 {
+				up := disk[slices.IndexFunc(disk, func(o subvolume) bool { return o.id == in })]
+				full, in = up.path+"/"+full, up.in
+			}
+			fmt.Fprintf(&out, "ID %d gen 40 top level %d parent_uuid - received_uuid - uuid 11111111-0000-0000-0000-%012d path %s\n", sv.id, sv.in, sv.id, full)
+		}
+		return out.String()
+	}
+	b, _, _, root := newTestBackend(t, func(cmd system.Command) (system.Output, error) {
+		m, ok := mounts[cmd.Args[len(cmd.Args)-1]]
+		if !ok {
+			return system.Output{}, fmt.Errorf("unexpected: %q", cmd.Args)
+		}
+		if len(cmd.Args) != 7 || cmd.Args[2] != "-q" {
+			return system.Output{}, nil
+		}
+		return system.Output{Stdout: []byte(list(disks[m.device], m.id))}, nil
+	})
+	var info strings.Builder
+	for i, target := range slices.Sorted(maps.Keys(mounts)) {
+		m := mounts[target]
+		fmt.Fprintf(&info, "%d 22 0:21 %s %s rw,noatime shared:2 - btrfs %s rw,compress=zstd:1,subvolid=%d,subvol=%s\n", 23+i, m.subvol, target, m.device, m.id, m.subvol)
+	}
+	write(t, root, "/proc/self/mountinfo", info.String()+"40 22 259:1 / /boot/efi rw,relatime shared:3 - vfat /dev/vda2 rw\n")
+	for asked, device := range map[string]string{
+		"/": "/dev/vda3", "/srv/racksail": "/dev/vda3", "/srv/racksail/accounts": "/dev/vda3", "/srv/racksail/accounts/blog/Filme": "/dev/vda3", "/.snapshots": "/dev/vda3",
+		"/.snapshots/racksail/bkrun_1": "/dev/vda3", "/var/log": "/dev/vda3", "/mnt/racksail/tank": "/dev/vdb", "/mnt/racksail/tank/films": "/dev/vdb", "/mnt/racksail/named": "/dev/vdc",
+	} {
+		svs, err := b.Btrfs.Subvolumes(t.Context(), asked)
+		if err != nil || len(svs) != len(disks[device]) {
+			t.Fatalf("asked about %s: %+v, %v", asked, svs, err)
+		}
+		for i, want := range disks[device] {
+			if svs[i].ID != want.id || svs[i].Path != want.live {
+				t.Errorf("asked about %s, subvolume %d is at %q, not %q", asked, want.id, svs[i].Path, want.live)
+			}
+		}
+	}
+	if _, err := b.Btrfs.Subvolumes(t.Context(), "/boot/efi"); !errors.Is(err, system.ErrInvalid) {
+		t.Errorf("asked about a disk that isn't Btrfs: %v", err)
+	}
+	write(t, root, "/proc/self/mountinfo", "23 22 0:21 /@srv /srv/racksail rw,noatime shared:2 - btrfs /dev/vda3 rw\n")
+	if svs, err := b.Btrfs.Subvolumes(t.Context(), "/srv/racksail"); err == nil {
+		t.Errorf("without knowing which subvolume is mounted, there are %+v", svs)
+	}
+	// A list that leads in a circle ends.
+	circle := parseSubvolumeList([]byte("ID 300 gen 1 top level 301 parent_uuid - received_uuid - uuid - path a\nID 301 gen 1 top level 300 parent_uuid - received_uuid - uuid - path b\n"))
+	if fromTop(circle, 258, "/@srv"); len(circle) != 2 || circle[0].Path != "a" {
+		t.Errorf("a list that leads in a circle: %+v", circle)
+	}
+}
+
 func TestBtrfsParsing(t *testing.T) {
-	mounts := parseMountinfo([]byte(`22 1 0:21 /@ / rw,noatime shared:1 - btrfs /dev/nvme0n1p2 rw,compress=zstd:1,subvol=/@
-23 22 0:21 /@srv /srv/racksail rw,noatime shared:2 - btrfs /dev/nvme0n1p2 rw,subvol=/@srv
+	mounts := parseMountinfo([]byte(`22 1 0:21 /@ / rw,noatime shared:1 - btrfs /dev/nvme0n1p2 rw,compress=zstd:1,subvolid=256,subvol=/@
+23 22 0:21 /@srv /srv/racksail rw,noatime shared:2 - btrfs /dev/nvme0n1p2 rw,subvolid=258,subvol=/@srv
 24 22 259:1 / /boot/efi rw,relatime shared:3 - vfat /dev/nvme0n1p1 rw
-25 22 0:21 /@data /mnt/racksail/my\040data rw shared:4 - btrfs /dev/nvme0n1p2 rw,subvol=/@data
+25 22 0:21 /@data /mnt/racksail/my\040data rw shared:4 - btrfs /dev/nvme0n1p2 rw,subvolid=259,subvol=/@data
 `))
-	if len(mounts) != 4 || mounts[3].Target != "/mnt/racksail/my data" || mounts[1].Root != "/@srv" {
+	if len(mounts) != 4 || mounts[3].Target != "/mnt/racksail/my data" || mounts[1].Root != "/@srv" || mounts[1].Subvolume != 258 || mounts[1].SubvolumeRoot != "/@srv" {
 		t.Fatalf("mountinfo = %+v", mounts)
 	}
 	svs := parseSubvolumeList([]byte("ID 256 gen 10 top level 5 parent_uuid -                                    uuid 11111111-0000-0000-0000-000000000001 path @\nID 260 gen 12 top level 258 parent_uuid 11111111-0000-0000-0000-000000000002 uuid 11111111-0000-0000-0000-000000000003 path @srv/accounts/blog\n"))

@@ -27,6 +27,10 @@ type mountEntry struct {
 	FSType  string
 	Source  string
 	Options []string
+	// Subvolume is the ID of the Btrfs subvolume that Root is in, and
+	// SubvolumeRoot where that one is in the filesystem.
+	Subvolume     uint64
+	SubvolumeRoot string
 }
 
 // parseMountinfo reads /proc/self/mountinfo.
@@ -44,13 +48,21 @@ func parseMountinfo(data []byte) []mountEntry {
 		if len(f) < 10 || sep < 0 || sep+2 >= len(f) {
 			return
 		}
-		out = append(out, mountEntry{
+		m := mountEntry{
 			Root:    unescapeMount(f[3]),
 			Target:  unescapeMount(f[4]),
 			Options: strings.Split(f[5], ","),
 			FSType:  f[sep+1],
 			Source:  unescapeMount(f[sep+2]),
-		})
+		}
+		if m.FSType == "btrfs" && sep+3 < len(f) {
+			// These two come last, and the path may have a comma in it.
+			_, last, _ := strings.Cut(f[sep+3], ",subvolid=")
+			id, root, _ := strings.Cut(last, ",subvol=")
+			m.Subvolume, _ = strconv.ParseUint(id, 10, 64)
+			m.SubvolumeRoot = unescapeMount(root)
+		}
+		out = append(out, m)
 	})
 	return out
 }

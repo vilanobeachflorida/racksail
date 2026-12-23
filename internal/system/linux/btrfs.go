@@ -16,7 +16,7 @@ import (
 
 type btrfs struct{ h *host }
 
-var subvolLine = lazyregexp.New(`^ID (\d+) gen \d+ top level \d+ parent_uuid (\S+)\s+(?:received_uuid (\S+)\s+)?uuid (\S+) path (.+)$`)
+var subvolLine = lazyregexp.New(`^ID (\d+) gen \d+ top level (\d+) parent_uuid (\S+)\s+(?:received_uuid (\S+)\s+)?uuid (\S+) path (.+)$`)
 
 // snapshotLine is a snapshot with when it was taken, as btrfs lists them.
 var snapshotLine = lazyregexp.New(`^ID (\d+) gen \d+ cgen \d+ top level \d+ otime (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) `)
@@ -33,57 +33,96 @@ func (b *btrfs) Subvolumes(ctx context.Context, mount string) ([]system.Subvolum
 	if err := checkPath(mount); err != nil {
 		return nil, err
 	}
-	all, err := b.h.exec(ctx, progBtrfs, "subvolume", "list", "-q", "-R", "-u", "--", mount)
-	if err != nil {
-		return nil, fmt.Errorf("listing subvolumes of %s: %w", mount, err)
-	}
-	ro, err := b.h.exec(ctx, progBtrfs, "subvolume", "list", "-r", "-q", "-u", "--", mount)
-	if err != nil {
-		return nil, fmt.Errorf("listing read-only subvolumes of %s: %w", mount, err)
-	}
-	// btrfs tells the time in the time zone it is given.
-	snaps, err := b.h.run.Run(ctx, system.Command{Path: progBtrfs, Args: []string{"subvolume", "list", "-s", "--", mount}, Env: []string{"TZ=UTC"}})
-	if err != nil {
-		return nil, fmt.Errorf("listing snapshots of %s: %w", mount, err)
-	}
-	taken := parseSnapshotTimes(snaps.Stdout)
 	mounts, err := b.mountinfo()
 	if err != nil {
 		return nil, err
 	}
+	m, ok := holdingMount(mounts, mount)
+	switch {
+	case !ok || m.FSType != "btrfs":
+		return nil, fmt.Errorf("%s is not on a Btrfs filesystem: %w", mount, system.ErrInvalid)
+	case m.Subvolume == 0 || m.SubvolumeRoot == "":
+		return nil, fmt.Errorf("the kernel doesn't say which subvolume is mounted at %s", m.Target)
+	}
+	// Whichever mount of the filesystem btrfs is asked about, it lists all of
+	// them. This one's subvolume is known.
+	all, err := b.h.exec(ctx, progBtrfs, "subvolume", "list", "-q", "-R", "-u", "--", m.Target)
+	if err != nil {
+		return nil, fmt.Errorf("listing subvolumes of %s: %w", mount, err)
+	}
+	ro, err := b.h.exec(ctx, progBtrfs, "subvolume", "list", "-r", "-q", "-u", "--", m.Target)
+	if err != nil {
+		return nil, fmt.Errorf("listing read-only subvolumes of %s: %w", mount, err)
+	}
+	// btrfs tells the time in the time zone it is given.
+	snaps, err := b.h.run.Run(ctx, system.Command{Path: progBtrfs, Args: []string{"subvolume", "list", "-s", "--", m.Target}, Env: []string{"TZ=UTC"}})
+	if err != nil {
+		return nil, fmt.Errorf("listing snapshots of %s: %w", mount, err)
+	}
+	taken := parseSnapshotTimes(snaps.Stdout)
 	readOnly := map[uint64]bool{}
 	for _, sv := range parseSubvolumeList(ro) {
 		readOnly[sv.ID] = true
 	}
-	device := ""
-	if m, ok := holdingMount(mounts, mount); ok && m.FSType == "btrfs" {
-		device = m.Source
-	}
-	svs := parseSubvolumeList(all)
-	for i := range svs {
-		svs[i].ReadOnly = readOnly[svs[i].ID]
-		svs[i].CreatedAt = taken[svs[i].ID]
-		svs[i].Path = livePath(mounts, device, svs[i].Path)
+	listed := parseSubvolumeList(all)
+	fromTop(listed, m.Subvolume, m.SubvolumeRoot)
+	svs := make([]system.Subvolume, 0, len(listed))
+	for _, sv := range listed {
+		sv.ReadOnly = readOnly[sv.ID]
+		sv.CreatedAt = taken[sv.ID]
+		sv.Path = livePath(mounts, m.Source, sv.Path)
+		svs = append(svs, sv.Subvolume)
 	}
 	return svs, nil
 }
 
-func parseSubvolumeList(out []byte) []system.Subvolume {
-	var svs []system.Subvolume
+// listedSubvolume is a subvolume as btrfs lists it, and the ID of the one it
+// is in.
+type listedSubvolume struct {
+	system.Subvolume
+	in uint64
+}
+
+// fromTop gives subvolumes that btrfs listed the paths they have from the top
+// of their filesystem. Those in the one it was asked about, however deep, it
+// lists by their paths from there, and all the rest by their paths from the
+// top. root is where the one it was asked about is.
+func fromTop(svs []listedSubvolume, asked uint64, root string) {
+	in := make(map[uint64]uint64, len(svs))
+	for _, sv := range svs {
+		in[sv.ID] = sv.in
+	}
+	for i := range svs {
+		// A name with a line break in it can make the list say anything, but
+		// none is deeper than there are others.
+		id := svs[i].in
+		for n := 0; id != 0 && n < len(svs); n++ {
+			if id == asked {
+				svs[i].Path = path.Join(root, svs[i].Path)
+				break
+			}
+			id = in[id]
+		}
+	}
+}
+
+func parseSubvolumeList(out []byte) []listedSubvolume {
+	var svs []listedSubvolume
 	eachLine(out, func(line string) {
 		m := subvolLine.FindStringSubmatch(line)
 		if m == nil {
 			return
 		}
 		id, _ := strconv.ParseUint(m[1], 10, 64)
-		sv := system.Subvolume{ID: id, UUID: m[4], Path: m[5]}
-		if m[2] != "-" {
-			sv.ParentUUID = m[2]
+		in, _ := strconv.ParseUint(m[2], 10, 64)
+		sv := system.Subvolume{ID: id, UUID: m[5], Path: m[6]}
+		if m[3] != "-" {
+			sv.ParentUUID = m[3]
 		}
-		if m[3] != "" && m[3] != "-" {
-			sv.ReceivedUUID = m[3]
+		if m[4] != "" && m[4] != "-" {
+			sv.ReceivedUUID = m[4]
 		}
-		svs = append(svs, sv)
+		svs = append(svs, listedSubvolume{Subvolume: sv, in: in})
 	})
 	return svs
 }
