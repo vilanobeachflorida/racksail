@@ -101,6 +101,15 @@ func monthlyDue(id string, last, created time.Time, s settings) time.Time {
 	return at
 }
 
+// again is when work that is still due after it was tried, since it failed or
+// was stopped, is tried again: the next day, at its own moment.
+func again(id string, tried time.Time, s settings) time.Time {
+	if tried.IsZero() {
+		return tried
+	}
+	return nextDue(FrequencyDaily, id, tried, tried, s)
+}
+
 // schedule looks at what is due every minute until ctx ends.
 func (m *Module) schedule(ctx context.Context) {
 	svc := m.services()
@@ -203,7 +212,7 @@ func (m *Module) tick(ctx context.Context, svc *modules.Services, now time.Time)
 		if f.Check != nil {
 			lastCheck = f.Check.At
 		}
-		if s.RestoreTests && !now.Before(monthlyDue(string(d.ID), lastCheck, d.CreatedAt, s)) {
+		if s.RestoreTests && !now.Before(monthlyDue(string(d.ID), lastCheck, d.CreatedAt, s)) && !now.Before(again(string(d.ID)+"/check", f.CheckTried, s)) {
 			_, err := m.enqueueCheck(ctx, svc, d, false, nil)
 			log("starting a check", err)
 			continue
@@ -214,7 +223,7 @@ func (m *Module) tick(ctx context.Context, svc *modules.Services, now time.Time)
 				last = d.CreatedAt
 			}
 			due := nextDue(FrequencyDaily, string(d.ID)+"/prune", last.Add(time.Duration(s.PruneDays-1)*24*time.Hour), d.CreatedAt, s)
-			if !now.Before(due) {
+			if !now.Before(due) && !now.Before(again(string(d.ID)+"/prune", f.PruneTried, s)) {
 				_, err := m.enqueuePrune(ctx, svc, d, nil)
 				log("starting a prune", err)
 			}

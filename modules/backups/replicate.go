@@ -87,7 +87,7 @@ func (m *Module) runReplicate(ctx context.Context, job *jobs.Job, raw json.RawMe
 	if err != nil {
 		return nil, err
 	}
-	release, err := m.acquire(ctx, r, "replication:"+string(rp.ID))
+	release, err := m.acquire(ctx, r, alone("replication", rp.ID))
 	if err != nil {
 		return nil, err
 	}

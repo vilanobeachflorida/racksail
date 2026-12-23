@@ -430,7 +430,7 @@
   "backups.settings.fields.testSampleMB": "Most a restore test restores, in MB",
   "backups.settings.fields.windowHours": "Hours the backup window lasts",
   "backups.settings.fields.windowStart": "Hour the backup window starts, in UTC",
-  "backups.settings.help.concurrency": "How many backups, checks and restore tests run at once.",
+  "backups.settings.help.concurrency": "How many backups, checks and restore tests run at once. One that has taken three hours no longer counts.",
   "backups.settings.help.windowStart": "The hour, in UTC, from which daily and weekly backups start.",
   "backups.settings.help.windowHours": "How many hours daily and weekly backups are spread over.",
   "backups.settings.help.pruneDays": "How often each destination gives back the space of backups no longer kept, in days.",

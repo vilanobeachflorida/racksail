@@ -219,10 +219,14 @@ func (m *Module) runRestore(ctx context.Context, job *jobs.Job, raw json.RawMess
 	if err != nil {
 		return nil, err
 	}
-	// Someone waits for a restore, so it doesn't wait for the slots
-	// backups and checks share; restic itself waits for a prune of the
-	// repository it reads.
-	release, err := m.hold(ctx, r, "restore:"+string(obj.ID))
+	// Someone waits for a restore, so it doesn't wait for the slots backups
+	// and checks share, and a prune of the repository it reads makes way for
+	// it.
+	uses := []use{alone("restore", obj.ID)}
+	if p, err := m.records().Point(ctx, obj.Spec.Point); err == nil && p.Destination != "" {
+		uses = append(uses, shared("destination", p.Destination))
+	}
+	release, err := m.hold(ctx, r, uses...)
 	if err != nil {
 		return nil, err
 	}

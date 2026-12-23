@@ -96,7 +96,7 @@ func (m *Module) runBackup(ctx context.Context, job *jobs.Job, raw json.RawMessa
 	if err != nil {
 		return nil, err
 	}
-	release, err := m.acquire(ctx, r, "policy:"+string(pol.ID))
+	release, pol, err := m.acquirePolicy(ctx, svc, pol, r)
 	if err != nil {
 		return nil, err
 	}
@@ -127,6 +127,31 @@ func (m *Module) runBackup(ctx context.Context, job *jobs.Job, raw json.RawMessa
 		return nil, err
 	}
 	return out, nil
+}
+
+// acquirePolicy waits until a policy can be backed up, and returns the policy
+// as it is then, since that may take days. release lets other work go on.
+func (m *Module) acquirePolicy(ctx context.Context, svc *modules.Services, pol *store.Object[PolicySpec, PolicyStatus], r jobs.Reporter) (release func(), now *store.Object[PolicySpec, PolicyStatus], err error) {
+	for {
+		uses := []use{alone("policy", pol.ID)}
+		for _, id := range pol.Spec.Destinations {
+			uses = append(uses, shared("destination", id))
+		}
+		release, err := m.acquire(ctx, r, uses...)
+		if err != nil {
+			return nil, nil, err
+		}
+		now, err := Policy.Get(ctx, svc.Store, pol.ID)
+		if err != nil {
+			release()
+			return nil, nil, err
+		}
+		if slices.Equal(now.Spec.Destinations, pol.Spec.Destinations) {
+			return release, now, nil
+		}
+		release()
+		pol = now
+	}
 }
 
 // backupEnded records a backup the panel stopped under, or one canceled
@@ -365,6 +390,13 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 	// account's plan, says.
 	for _, d := range dests {
 		if d.Repo.Location == "" || d.Run.Snapshots == 0 {
+			continue
+		}
+		if m.others(shared("destination", d.Object.ID)) {
+			// restic only forgets while nothing else uses the repository. The
+			// next backup, or the destination's next prune, does it.
+			r.Log(slog.LevelInfo, "Keeping old backups until the next one, since something else uses the destination", "destination", d.Object.Spec.Name)
+			m.destinationBackedUp(ctx, d.Object.ID)
 			continue
 		}
 		groups := forgetGroups(pol.ID, work, pol.Spec.Keep, keep)

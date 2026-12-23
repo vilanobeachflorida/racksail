@@ -375,7 +375,7 @@ func (u unitRun) Command() system.Command {
 	args = append(append(args, "--"), command...)
 	timeout := u.Timeout
 	if timeout == 0 {
-		timeout = 24 * time.Hour
+		timeout = longestJob
 	}
 	return system.Command{Path: programSystemdRun, Args: args, Timeout: timeout + 5*time.Minute, MaxOutput: 64 << 20}
 }

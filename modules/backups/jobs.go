@@ -3,7 +3,7 @@ package backups
 import (
 	"context"
 	"log/slog"
-	"strings"
+	"slices"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
@@ -26,8 +26,19 @@ const (
 	jobServerRestore = "backups.server_restore"
 )
 
-// longestJob is how long the longest of the module's jobs may run.
-const longestJob = 48 * time.Hour
+// longestJob is how long the module's jobs that move data may run. Bringing a
+// server's disks back over a slow line takes weeks, and so does the first
+// backup of them, so it is only there for what hangs.
+const longestJob = 60 * 24 * time.Hour
+
+// longestAlone is how long a prune may have a destination for itself, since
+// everything else there waits for it.
+const longestAlone = 48 * time.Hour
+
+// slotHeld is how long work holds one of the slots there are for work at once.
+// What takes longer, such as the first backup of a large disk, goes on beside
+// the rest, which would otherwise not run for days.
+const slotHeld = 3 * time.Hour
 
 var jobTypes = []string{jobRun, jobSnapshot, jobCheck, jobPrune, jobReplicate, jobRestore, jobArchive, jobImport, jobServerRestore}
 
@@ -40,14 +51,14 @@ func (m *Module) handleJobs(svc *modules.Services) error {
 		return nil
 	}
 	types := []jobs.Type{
-		{Name: jobRun, Timeout: 24 * time.Hour, Run: m.runBackup, Ended: m.backupEnded},
+		{Name: jobRun, Timeout: longestJob, Run: m.runBackup, Ended: m.backupEnded},
 		{Name: jobSnapshot, Timeout: 30 * time.Minute, Run: m.runSnapshot},
-		{Name: jobCheck, Timeout: 24 * time.Hour, Run: m.runCheck},
-		{Name: jobPrune, Timeout: 24 * time.Hour, Run: m.runPrune},
-		{Name: jobReplicate, Timeout: 24 * time.Hour, Run: m.runReplicate, Ended: m.replicateEnded},
+		{Name: jobCheck, Timeout: longestJob, Run: m.runCheck},
+		{Name: jobPrune, Timeout: longestJob, Run: m.runPrune},
+		{Name: jobReplicate, Timeout: longestJob, Run: m.runReplicate, Ended: m.replicateEnded},
 		{Name: jobRestore, Timeout: longestJob, Run: m.runRestore, Ended: m.restoreEnded},
-		{Name: jobArchive, Timeout: 24 * time.Hour, Run: m.runArchive, Ended: m.archiveEnded},
-		{Name: jobImport, Timeout: 24 * time.Hour, Run: m.runImport},
+		{Name: jobArchive, Timeout: longestJob, Run: m.runArchive, Ended: m.archiveEnded},
+		{Name: jobImport, Timeout: longestJob, Run: m.runImport},
 		{Name: jobServerRestore, Timeout: longestJob, Run: m.runServerRestore, Ended: m.serverRestoreEnded},
 	}
 	for _, t := range types {
@@ -59,61 +70,179 @@ func (m *Module) handleJobs(svc *modules.Services) error {
 	return nil
 }
 
-// acquire waits for one of the slots the module's settings allow for
-// work at once, and for the keys, such as a destination, to be free of
-// other work. release gives both back.
-func (m *Module) acquire(ctx context.Context, r jobs.Reporter, keys ...string) (release func(), err error) {
-	return m.wait(ctx, r, true, keys)
+// thing is what work keeps for as long as it goes on, such as a policy or a
+// destination.
+type thing struct {
+	what string
+	id   store.ID
 }
 
-// hold waits only for the keys to be free, taking no slot: for work
-// someone waits for, such as a restore, which goes before backups and
-// checks rather than after them.
-func (m *Module) hold(ctx context.Context, r jobs.Reporter, keys ...string) (release func(), err error) {
-	return m.wait(ctx, r, false, keys)
+// use is how work keeps a thing. What shares a destination goes on beside
+// everything else that does, such as other backups, restores and checks. A
+// prune has it for itself: restic removes nothing while something else uses a
+// repository, and lets nothing else use it meanwhile.
+type use struct {
+	thing
+	shared bool
+	// job is one that is stopped when work that goes first needs the thing.
+	job store.ID
 }
 
-func (m *Module) wait(ctx context.Context, r jobs.Reporter, slotted bool, keys []string) (release func(), err error) {
+func alone(what string, id store.ID) use { return use{thing: thing{what, id}} }
+
+func shared(what string, id store.ID) use { return use{thing: thing{what, id}, shared: true} }
+
+// yielding is a use that ends when work that goes first needs the thing, since
+// the job it is for is stopped then.
+func (u use) yielding(job store.ID) use {
+	u.job = job
+	return u
+}
+
+// inUse is what the work that goes on now keeps.
+type inUse struct {
+	// slots are when the work that took one of the slots began.
+	slots map[store.ID]time.Time
+	// uses count the work that shares each thing; it is aloneUse for what
+	// one keeps for itself.
+	uses map[thing]int
+	// yields are the jobs to stop for the things they keep for themselves.
+	yields map[thing]store.ID
+	// wanted counts the work that waits to share a thing and goes first,
+	// before any that wants it for itself.
+	wanted map[thing]int
+}
+
+const aloneUse = -1
+
+// free reports whether nothing else keeps what the uses are of, or goes first.
+func (n *inUse) free(uses []use) bool {
+	return !slices.ContainsFunc(uses, func(u use) bool {
+		if u.shared {
+			return n.uses[u.thing] == aloneUse
+		}
+		return n.uses[u.thing] != 0 || n.wanted[u.thing] != 0
+	})
+}
+
+// want has work that waits for what the uses share go before any that wants it
+// for itself, until enough is called. It returns the jobs to stop for it.
+func (n *inUse) want(uses []use) (stop []store.ID, enough func()) {
+	if n.wanted == nil {
+		n.wanted = map[thing]int{}
+	}
+	for _, u := range uses {
+		if !u.shared {
+			continue
+		}
+		n.wanted[u.thing]++
+		if job := n.yields[u.thing]; job != "" {
+			stop = append(stop, job)
+		}
+	}
+	return stop, func() {
+		for _, u := range uses {
+			if !u.shared {
+				continue
+			}
+			if n.wanted[u.thing]--; n.wanted[u.thing] == 0 {
+				delete(n.wanted, u.thing)
+			}
+		}
+	}
+}
+
+// slotsTaken counts the slots that work which hasn't gone on for long holds.
+func (n *inUse) slotsTaken(now time.Time) int {
+	taken := 0
+	for _, began := range n.slots {
+		if now.Sub(began) < slotHeld {
+			taken++
+		}
+	}
+	return taken
+}
+
+// take keeps what the uses are of, and a slot if one is asked for, until what
+// it returns is called.
+func (n *inUse) take(uses []use, slotted bool, now time.Time) (release func()) {
+	if n.slots == nil {
+		n.slots, n.uses, n.yields = map[store.ID]time.Time{}, map[thing]int{}, map[thing]store.ID{}
+	}
+	slot := store.NewID("bkslot")
+	if slotted {
+		n.slots[slot] = now
+	}
+	for _, u := range uses {
+		if u.shared {
+			n.uses[u.thing]++
+			continue
+		}
+		n.uses[u.thing] = aloneUse
+		if u.job != "" {
+			n.yields[u.thing] = u.job
+		}
+	}
+	return func() {
+		delete(n.slots, slot)
+		for _, u := range uses {
+			if n.uses[u.thing]--; !u.shared || n.uses[u.thing] == 0 {
+				delete(n.uses, u.thing)
+				delete(n.yields, u.thing)
+			}
+		}
+	}
+}
+
+// acquire waits for one of the slots the module's settings allow for work at
+// once, and until nothing else keeps what the work uses, such as a
+// destination. release gives both back.
+func (m *Module) acquire(ctx context.Context, r jobs.Reporter, uses ...use) (release func(), err error) {
+	return m.wait(ctx, r, true, uses)
+}
+
+// hold waits only until nothing else keeps what the work uses, taking no
+// slot: for work someone waits for, such as a restore. It goes before backups
+// and checks rather than after them, and a prune that has what it needs is
+// stopped, since it could take hours over a slow line.
+func (m *Module) hold(ctx context.Context, r jobs.Reporter, uses ...use) (release func(), err error) {
+	m.mu.Lock()
+	stop, enough := m.inUse.want(uses)
+	m.mu.Unlock()
+	defer m.locked(enough)()
+	if svc := m.services(); svc != nil && svc.Jobs != nil {
+		for _, id := range stop {
+			if stopped, err := svc.Jobs.Cancel(ctx, id); err == nil && stopped && r != nil {
+				r.Log(slog.LevelInfo, "Stopped giving back space at the destination, which is tried again tomorrow")
+			}
+		}
+	}
+	return m.wait(ctx, r, false, uses)
+}
+
+// locked is fn with the module's lock held.
+func (m *Module) locked(fn func()) func() {
+	return func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		fn()
+	}
+}
+
+func (m *Module) wait(ctx context.Context, r jobs.Reporter, slotted bool, uses []use) (release func(), err error) {
 	limit := m.settingsOf(ctx).Concurrency
 	waiting := false
 	for {
+		now := m.clock()
 		m.mu.Lock()
-		running := 0
-		for k, busy := range m.busy {
-			if busy && strings.HasPrefix(k, "slot:") {
-				running++
-			}
-		}
-		free := !slotted || running < limit
-		for _, k := range keys {
-			if m.busy[k] {
-				free = false
-			}
-		}
-		if free {
-			slot := ""
-			if slotted {
-				slot = "slot:" + string(store.NewID("bkslot"))
-				m.busy[slot] = true
-			}
-			for _, k := range keys {
-				m.busy[k] = true
-			}
+		if m.inUse.free(uses) && (!slotted || m.inUse.slotsTaken(now) < limit) {
+			release := m.inUse.take(uses, slotted, now)
 			m.mu.Unlock()
-			return func() {
-				m.mu.Lock()
-				defer m.mu.Unlock()
-				if slot != "" {
-					delete(m.busy, slot)
-				}
-				for _, k := range keys {
-					delete(m.busy, k)
-				}
-			}, nil
+			return m.locked(release), nil
 		}
 		m.mu.Unlock()
 		if !waiting && r != nil {
-			r.Log(slog.LevelInfo, "Waiting for other backups to end first")
+			r.Log(slog.LevelInfo, "Waiting for other work on backups to end first")
 			waiting = true
 		}
 		select {
@@ -122,6 +251,13 @@ func (m *Module) wait(ctx context.Context, r jobs.Reporter, slotted bool, keys [
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+// others reports whether other work shares a thing with the work that asks.
+func (m *Module) others(u use) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.inUse.uses[u.thing] > 1
 }
 
 // running reports whether a job of a type works on a resource now, or

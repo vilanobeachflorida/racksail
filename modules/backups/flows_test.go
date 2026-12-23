@@ -23,14 +23,23 @@ import (
 // for that job.
 func (te *testEnv) actionJob(t *testing.T, kind, action string, id store.ID) store.ID {
 	t.Helper()
-	cs := te.MustApply(t, changeset.Request{Title: action, Changes: []changeset.Change{{Op: changeset.OpAction, Action: action, Kind: kind, ID: id}}})
+	job := te.actionStarts(t, kind, action, id)
+	if j := te.wait(t, job); j.Error != nil {
+		t.Fatalf("%s's job failed: %s", action, j.Error.Message)
+	}
+	return job
+}
+
+// actionStarts runs an action that starts a job of the module's.
+func (te *testEnv) actionStarts(t *testing.T, kind, action string, id store.ID) store.ID {
+	t.Helper()
+	cs, err := te.Submit(t, changeset.Request{Title: action, Changes: []changeset.Change{{Op: changeset.OpAction, Action: action, Kind: kind, ID: id}}})
+	if err != nil || cs.State != changeset.StateApplied {
+		t.Fatalf("%s = %+v, %v", action, cs, err)
+	}
 	var out RunOutput
 	if err := json.Unmarshal(cs.Changes[0].Output, &out); err != nil || out.Job == "" {
 		t.Fatalf("%s answered %s, %v", action, cs.Changes[0].Output, err)
-	}
-	j := te.wait(t, out.Job)
-	if j.Error != nil {
-		t.Fatalf("%s's job failed: %s", action, j.Error.Message)
 	}
 	return out.Job
 }

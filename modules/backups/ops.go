@@ -61,6 +61,11 @@ func installed(ctx context.Context, env *agent.Env) (bool, error) {
 // errNotInstalled is what a run answers before restic is installed.
 var errNotInstalled = errors.New("restic isn't installed yet")
 
+// noLock has restic read a repository without locking it. A prune has the
+// repository for itself for as long as it takes, and restic refuses what else
+// wants a lock meanwhile. A lock for reading keeps nothing out but that.
+const noLock = "--no-lock"
+
 // runRestic runs restic as u says and turns restic's exit codes into
 // errors people can act on. Restic's output comes back even when it fails.
 func runRestic(ctx context.Context, env *agent.Env, u unitRun) (system.Output, error) {
@@ -353,7 +358,7 @@ type RepositoryResult struct {
 func readConfig(ctx context.Context, env *agent.Env, r Repo) (RepositoryResult, error) {
 	out, err := runRestic(ctx, env, unitRun{
 		Unit: newUnit("open", r.Name), Description: "Open the backup repository " + r.Name, Repo: r,
-		Args: []string{"cat", "config"}, Priority: priorityRestore, Timeout: 10 * time.Minute,
+		Args: []string{"cat", noLock, "config"}, Priority: priorityRestore, Timeout: 10 * time.Minute,
 	})
 	if err != nil {
 		return RepositoryResult{}, err
@@ -802,9 +807,16 @@ var Prune = agent.Register(agent.Def[RepoInput, agent.Result]{
 		if env.Check {
 			return agent.Changed(effect), nil
 		}
+		args := []string{"prune", "--max-unused=5%"}
+		if in.Repo.LocalDir() == "" {
+			// What it repacks goes over the line twice while backups wait for
+			// it, and a prune that is cut off did nothing. So it leaves the
+			// rest to the next one.
+			args = append(args, "--max-repack-size=200G")
+		}
 		_, err := runRestic(ctx, env, unitRun{
 			Unit: newUnit("prune", in.Repo.Name), Description: "Give back space at " + in.Repo.Name, Repo: in.Repo,
-			Args: []string{"prune", "--max-unused=5%"}, Priority: priorityIdle,
+			Args: args, Priority: priorityIdle,
 		})
 		return agent.Changed(effect), err
 	},
@@ -846,7 +858,10 @@ var Check = agent.Register(agent.Def[CheckInput, CheckResult]{
 		"at the lowest CPU and disk priority. It changes nothing.",
 	ReadOnly: true, Sensitive: true,
 	Run: func(ctx context.Context, env *agent.Env, in CheckInput) (CheckResult, error) {
-		args := []string{"check", "--retry-lock=5m"}
+		// restic lists the backups before it reads the index, so those that
+		// come meanwhile are nothing to it, and they can go on. The panel
+		// removes nothing while it checks.
+		args := []string{"check", noLock}
 		if in.ReadData != "" {
 			args = append(args, "--read-data-subset="+in.ReadData)
 		}
@@ -905,7 +920,7 @@ var ListSnapshots = agent.Register(agent.Def[SnapshotsInput, SnapshotsResult]{
 	Description: "Lists the backups in a restic repository, with their tags, what they hold and what taking them did.",
 	ReadOnly:    true, Sensitive: true,
 	Run: func(ctx context.Context, env *agent.Env, in SnapshotsInput) (SnapshotsResult, error) {
-		args := []string{"snapshots"}
+		args := []string{"snapshots", noLock}
 		if len(in.Tags) > 0 {
 			args = append(args, "--tag="+strings.Join(in.Tags, ","))
 		}
@@ -966,7 +981,7 @@ var ListFiles = agent.Register(agent.Def[FilesInput, FilesResult]{
 	Description: "Lists the files and directories a backup holds in a directory, or below it, with their sizes and when they last changed.",
 	ReadOnly:    true, Sensitive: true,
 	Run: func(ctx context.Context, env *agent.Env, in FilesInput) (FilesResult, error) {
-		args := []string{"ls", "--long"}
+		args := []string{"ls", noLock, "--long"}
 		if in.Recursive {
 			args = append(args, "--recursive")
 		}
@@ -1167,7 +1182,7 @@ var RepositoryStats = agent.Register(agent.Def[RepoInput, StatsResult]{
 	Run: func(ctx context.Context, env *agent.Env, in RepoInput) (StatsResult, error) {
 		out, err := runRestic(ctx, env, unitRun{
 			Unit: newUnit("stats", in.Repo.Name), Description: "Measure the backups at " + in.Repo.Name, Repo: in.Repo,
-			Args: []string{"stats", "--mode=raw-data"}, Priority: priorityIdle, Timeout: time.Hour,
+			Args: []string{"stats", noLock, "--mode=raw-data"}, Priority: priorityIdle, Timeout: time.Hour,
 		})
 		if err != nil {
 			return StatsResult{}, err

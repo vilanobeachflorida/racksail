@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -21,9 +22,9 @@ import (
 // brought back.
 
 const (
-	// leftAfter is how old what is only there while work goes on is when no
-	// work can be at it any more.
-	leftAfter = longestJob + 24*time.Hour
+	// leftAfter is how old what is only there while work goes on is when it
+	// was left behind, unless a job that was there before it still goes on.
+	leftAfter = 72 * time.Hour
 	// unlistedAfter is how long a snapshot people were to restore from is
 	// kept when no restore point lists it. The panel's own data may have
 	// been put back from before it was taken, and someone may look for what
@@ -31,16 +32,53 @@ const (
 	unlistedAfter = 30 * 24 * time.Hour
 )
 
+// leftBefore is when what is only there while work goes on was left behind if
+// it is older. A job may take weeks, so nothing newer than the oldest one that
+// isn't over counts as left behind.
+func (m *Module) leftBefore(ctx context.Context, svc *modules.Services, now time.Time) (time.Time, error) {
+	before := now.Add(-leftAfter)
+	if svc.Jobs == nil {
+		return before, nil
+	}
+	for _, typ := range jobTypes {
+		for _, state := range []jobs.State{jobs.StateQueued, jobs.StateRunning} {
+			f := jobs.Filter{Type: typ, State: state}
+			for {
+				list, next, err := svc.Jobs.List(ctx, f)
+				if err != nil {
+					return time.Time{}, err
+				}
+				for _, j := range list {
+					if j.CreatedAt.Before(before) {
+						before = j.CreatedAt
+					}
+				}
+				if f.Cursor = next; next == "" {
+					break
+				}
+			}
+		}
+	}
+	return before, nil
+}
+
 // sweep deletes what work that was cut off left behind, on this server and
 // on the cluster's others that answer.
 func (m *Module) sweep(ctx context.Context, svc *modules.Services, now time.Time) {
+	before, err := m.leftBefore(ctx, svc, now)
+	if err != nil {
+		if svc.Log != nil && ctx.Err() == nil {
+			svc.Log.Warn("backups: finding what work that was cut off left behind", "error", err)
+		}
+		return
+	}
 	for _, server := range append([]store.ID{""}, joinedServers(ctx, svc)...) {
 		var snapshots, dirs int
 		client, err := agentOn(ctx, svc, server)
 		if err == nil {
 			var serr, derr error
-			snapshots, serr = m.sweepSnapshots(ctx, svc, client, now)
-			dirs, derr = sweepDirs(ctx, client, now)
+			snapshots, serr = m.sweepSnapshots(ctx, svc, client, now, before)
+			dirs, derr = sweepDirs(ctx, client, before)
 			err = errors.Join(serr, derr)
 		}
 		if svc.Log == nil || ctx.Err() != nil {
@@ -57,7 +95,7 @@ func (m *Module) sweep(ctx context.Context, svc *modules.Services, now time.Time
 
 // sweepSnapshots deletes the snapshots left behind on a server, and says how
 // many.
-func (m *Module) sweepSnapshots(ctx context.Context, svc *modules.Services, client agent.Client, now time.Time) (int, error) {
+func (m *Module) sweepSnapshots(ctx context.Context, svc *modules.Services, client agent.Client, now, before time.Time) (int, error) {
 	taken, err := agent.TakenSnapshots(ctx, client)
 	if err != nil {
 		return 0, err
@@ -71,7 +109,7 @@ func (m *Module) sweepSnapshots(ctx context.Context, svc *modules.Services, clie
 	var errs []error
 	var dirs []string
 	for _, label := range slices.Sorted(maps.Keys(labels)) {
-		left, err := m.leftBehind(ctx, svc, client, label, labels[label], now)
+		left, err := m.leftBehind(ctx, svc, client, label, labels[label], now, before)
 		if err != nil {
 			errs = append(errs, err)
 		}
@@ -98,10 +136,11 @@ func (m *Module) sweepSnapshots(ctx context.Context, svc *modules.Services, clie
 // doesn't go from, and those for restore points that nothing lists. A
 // schedule this panel doesn't know is another server's, which the disk came
 // from, and its snapshots stay.
-func (m *Module) leftBehind(ctx context.Context, svc *modules.Services, client agent.Client, label string, snaps []agent.TakenSnapshot, now time.Time) (bool, error) {
-	older := func(age time.Duration) bool {
-		return !slices.ContainsFunc(snaps, func(s agent.TakenSnapshot) bool { return s.Taken.IsZero() || now.Sub(s.Taken) <= age })
+func (m *Module) leftBehind(ctx context.Context, svc *modules.Services, client agent.Client, label string, snaps []agent.TakenSnapshot, now, before time.Time) (bool, error) {
+	takenBefore := func(t time.Time) bool {
+		return !slices.ContainsFunc(snaps, func(s agent.TakenSnapshot) bool { return s.Taken.IsZero() || !s.Taken.Before(t) })
 	}
+	unlisted := now.Add(-unlistedAfter)
 	// of is what a label names after how it starts: a backup, a schedule
 	// or a replication.
 	of := func(start, prefix string) store.ID {
@@ -114,9 +153,9 @@ func (m *Module) leftBehind(ctx context.Context, svc *modules.Services, client a
 		if err != nil && !store.ErrNotFound.Is(err) {
 			return false, err
 		}
-		return err == nil && rec.Outcome != OutcomeRunning || older(leftAfter), nil
+		return err == nil && rec.Outcome != OutcomeRunning || takenBefore(before), nil
 	case strings.HasPrefix(label, labelReplica):
-		if !older(leftAfter) {
+		if !takenBefore(before) {
 			return false, nil
 		}
 		id := of(labelReplica, Replication.Info().Prefix)
@@ -133,7 +172,7 @@ func (m *Module) leftBehind(ctx context.Context, svc *modules.Services, client a
 			return slices.ContainsFunc(snaps, func(s agent.TakenSnapshot) bool { return s.Path == st.Copy })
 		}), err
 	case strings.HasPrefix(label, labelSchedule):
-		if !older(unlistedAfter) {
+		if !takenBefore(unlisted) {
 			return false, nil
 		}
 		id := of(labelSchedule, Schedule.Info().Prefix)
@@ -145,7 +184,7 @@ func (m *Module) leftBehind(ctx context.Context, svc *modules.Services, client a
 		points, _, err := m.records().Points(ctx, PointFilter{Source: SourceSnapshot, Origin: id, Snapshot: label, Limit: 1})
 		return err == nil && len(points) == 0, err
 	case strings.HasPrefix(label, labelRequest):
-		if !older(unlistedAfter) {
+		if !takenBefore(unlisted) {
 			return false, nil
 		}
 		if _, err := m.records().Point(ctx, SourceRequest+":"+label); !ErrNoPoint.Is(err) {
@@ -170,7 +209,7 @@ func pointDescribed(ctx context.Context, client agent.Client, label string) (boo
 // sweepDirs deletes the directories of work that was cut off on a server: what
 // a backup had put together, what a restore or a check had brought back, and
 // the dumps of a snapshot that never came to be. It says how many.
-func sweepDirs(ctx context.Context, client agent.Client, now time.Time) (int, error) {
+func sweepDirs(ctx context.Context, client agent.Client, before time.Time) (int, error) {
 	n := 0
 	var errs []error
 	old := func(e system.FileInfo) bool {
@@ -180,7 +219,7 @@ func sweepDirs(ctx context.Context, client agent.Client, now time.Time) (int, er
 		if e.ChangeTime.After(last) {
 			last = e.ChangeTime
 		}
-		return e.IsDir() && now.Sub(last) > leftAfter
+		return e.IsDir() && last.Before(before)
 	}
 	each := func(parent string, left func(name string) (bool, error)) {
 		list, err := agent.ListDir.Call(ctx, client, agent.PathInput{Path: parent}, agent.CallOptions{})

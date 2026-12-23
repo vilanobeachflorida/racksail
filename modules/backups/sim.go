@@ -173,14 +173,14 @@ func simRestic(ctx context.Context, m *sim.Machine, u sim.TransientUnit) (system
 	if !ok {
 		return simExitCode(exitWrongKey, "Fatal: wrong password or no key found")
 	}
-	if cmd != "unlock" && cmd != "cat" && cmd != "snapshots" && cmd != "ls" && cmd != "stats" && cmd != "key" {
+	if cmd != "unlock" && !slices.Contains(rest, noLock) {
 		if locked, _ := repo.locked(ctx); locked {
 			return simExitCode(exitLocked, "Fatal: unable to create lock in backend: repository is already locked exclusively by PID 4242 on localhost")
 		}
 	}
 	switch cmd {
 	case "cat":
-		if len(rest) != 1 || rest[0] != "config" {
+		if _, what := flagValues(rest); !slices.Equal(what, []string{"config"}) {
 			return simExitCode(1, "Fatal: only cat config is simulated")
 		}
 		cfg, _ := repo.config(ctx)

@@ -92,7 +92,7 @@ Racksail also snapshots on its own before risky work: before a change that delet
 
 By default only what is missing comes back and everything else stays as it is; **Replace what is there** puts it all back as it was. What comes back has the date, the owner and the permissions it had. A folder never makes way for a file. A restore that finds nothing in the backup at what you ask for, or a folder without any files in it, fails and says so. One that finds part of it puts that back, and **Backups → Restores** names what the restore point holds nothing of, such as the files on another disk that was mounted in a folder when the folder's snapshot was taken. **Restore to another folder** brings files back below another folder, keeping the paths they had, so you can compare before replacing anything.
 
-Where the data is on Btrfs, every restore first snapshots what it replaces, so it can be put back too: **Backups → Restores** lists every restore with how far it is, and **Put back** on a finished one brings back what it replaced. A restore runs as a job you can follow, above the backups' priority, since someone waits for it, and it never waits for a backup to finish first.
+Where the data is on Btrfs, every restore first snapshots what it replaces, so it can be put back too: **Backups → Restores** lists every restore with how far it is, and **Put back** on a finished one brings back what it replaced. A restore runs as a job you can follow, above the backups' priority, since someone waits for it, and it never waits for a backup to finish first. If the destination is giving back space just then, that stops for the restore and is tried again the next day.
 
 A restore brings everything back and checks it before it puts any of it in place. What goes to a shared folder or a storage pool is brought back on the disk it belongs on, so a folder larger than the system's disk comes back too. That disk needs room for it beside what is there until it is in place. A restore that doesn't fit is refused before it writes anything and says how much room there is: free some space, or restore less at a time.
 
@@ -116,7 +116,7 @@ Archives are deleted after a week, or as the settings say. **Import an archive**
 
 ## Restore tests
 
-A backup is only as good as its restore. Once a month, at a quiet time of its own, every destination's repository is checked, part of its data read back, and a sample of its newest backup restored into a scratch folder and compared with what the backup says it holds. **Backups → Restore tests** lists every check and test with what it found wrong. A failure goes to the attention inbox and your notification channels, as a failed backup does.
+A backup is only as good as its restore. Once a month, at a quiet time of its own, every destination's repository is checked, part of its data read back, and a sample of its newest backup restored into a scratch folder and compared with what the backup says it holds. Each month's check reads back another twelfth of the destination, so a year reads all of it, but no more than about 200 GB at once of one that isn't on the server. Backups and restores go on beside a check. **Backups → Restore tests** lists every check and test with what it found wrong. A failure goes to the attention inbox and your notification channels, as a failed backup does.
 
 ## Replication to a standby
 
@@ -148,7 +148,7 @@ Under **Settings → Backups**:
 
 | Setting | What it does |
 |---|---|
-| Backups that run at once | How many backups, checks and restore tests run at the same time, from 1 to 4; 1 unless changed |
+| Backups that run at once | How many backups, checks and restore tests run at the same time, from 1 to 4; 1 unless changed. One that has taken three hours, such as the first backup of a large disk, no longer keeps others waiting |
 | Hour the backup window starts, in UTC | The hour daily and weekly backups start from, 1 unless changed |
 | Hours the backup window lasts | How many hours daily and weekly backups are spread over, from 1 to 24; 5 unless changed |
 | Days between giving back space | How often each destination gives back the space of backups no longer kept, from 1 to 90 days; 7 unless changed |

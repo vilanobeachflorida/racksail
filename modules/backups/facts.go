@@ -17,14 +17,17 @@ import (
 // whether a backup is due or a restore still has to run, read the facts.
 
 // destinationFacts are what backups, prunes and checks found of a
-// destination.
+// destination. PruneTried and CheckTried are when one last started, which one
+// that failed or was stopped waits from rather than starting again at once.
 type destinationFacts struct {
 	LastBackup time.Time    `json:"lastBackup,omitzero"`
 	LastPrune  time.Time    `json:"lastPrune,omitzero"`
+	PruneTried time.Time    `json:"pruneTried,omitzero"`
 	SizeBytes  int64        `json:"sizeBytes,omitempty"`
 	Snapshots  int          `json:"snapshots,omitempty"`
 	MeasuredAt time.Time    `json:"measuredAt,omitzero"`
 	Check      *TestSummary `json:"check,omitempty"`
+	CheckTried time.Time    `json:"checkTried,omitzero"`
 	Test       *TestSummary `json:"test,omitempty"`
 }
 

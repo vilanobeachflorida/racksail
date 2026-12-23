@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
@@ -20,10 +21,26 @@ import (
 )
 
 // Once a month, at a moment of its own, each destination is checked: restic
-// checks the repository's structure and reads a twelfth of its data back,
-// a different twelfth each month, so a year reads it all; then a sample of
-// the newest backup is restored into a scratch directory and every file
-// read back and compared with what the repository says it holds.
+// checks the repository's structure and reads part of its data back, a
+// different part each month; then a sample of the newest backup is restored
+// into a scratch directory and every file read back and compared with what the
+// repository says it holds.
+
+// readBackMost is how much of a destination that isn't on the server a check
+// reads back at most, which takes a day over a slow line.
+const readBackMost = 200 << 30
+
+// checkPart is the part of a destination's data a check reads back, as
+// restic's --read-data-subset takes it: a twelfth, so a year reads it all, or
+// less of a large one elsewhere. restic tells no more than 256 parts apart.
+func checkPart(d *store.Object[DestinationSpec, DestinationStatus], size int64, at time.Time) string {
+	parts := int64(12)
+	if d.Spec.Type != TypeLocal {
+		parts = min(max(parts, (size+readBackMost-1)/readBackMost), 256)
+	}
+	month := int64(at.Year())*12 + int64(at.Month()) - 1
+	return strconv.FormatInt(month%parts+1, 10) + "/" + strconv.FormatInt(parts, 10)
+}
 
 // checkArgs are what a check job checks.
 type checkArgs struct {
@@ -59,7 +76,7 @@ func (m *Module) runCheck(ctx context.Context, job *jobs.Job, raw json.RawMessag
 	if err != nil {
 		return nil, err
 	}
-	release, err := m.acquire(ctx, r, "destination:"+string(d.ID))
+	release, err := m.acquire(ctx, r, shared("destination", d.ID))
 	if err != nil {
 		return nil, err
 	}
@@ -69,10 +86,19 @@ func (m *Module) runCheck(ctx context.Context, job *jobs.Job, raw json.RawMessag
 		return nil, err
 	}
 	started := m.clock()
-	part := strconv.Itoa(int(started.Month())) + "/12"
+	part := checkPart(d, factsOr(ctx, m.records(), d.ID, destinationFactsOf(d.Status)).SizeBytes, started)
+	found(ctx, m, d.ID, func(f *destinationFacts) { f.CheckTried = started })
 	r.Progress(0, 2, "Checking "+d.Spec.Name+" and reading part "+part+" of its data back")
 	check := TestRecord{ID: store.NewID("bktest"), Destination: d.ID, Kind: TestCheck, Started: started, Job: job.ID, Manual: args.Manual}
 	res, err := Check.Call(ctx, svc.Agent, CheckInput{Repo: repo, ReadData: part}, agent.CallOptions{Owner: d.ID})
+	if stopped := jobs.Stopped(ctx); stopped != nil && !i18n.ErrTimeout.Is(stopped) {
+		// It found nothing out, and is still due.
+		return nil, stopped
+	} else if stopped != nil {
+		err = stopped
+	}
+	// What it found is kept even if it ran out of time.
+	record := context.WithoutCancel(ctx)
 	if err != nil {
 		check.Passed, check.Message = false, i18n.From(err).Message
 	} else {
@@ -82,11 +108,17 @@ func (m *Module) runCheck(ctx context.Context, job *jobs.Job, raw json.RawMessag
 		}
 	}
 	check.Finished = m.clock()
-	if err := m.recordTest(ctx, svc, d, check); err != nil {
+	if err := m.recordTest(record, svc, d, check); err != nil {
 		return nil, err
+	}
+	if stopped := jobs.Stopped(ctx); stopped != nil {
+		return nil, stopped
 	}
 	r.Progress(1, 2, "Restoring a sample of the newest backup")
 	test := m.restoreTest(ctx, svc, d, repo, job, args.Manual, r)
+	if stopped := jobs.Stopped(ctx); stopped != nil {
+		return nil, stopped
+	}
 	if err := m.recordTest(ctx, svc, d, test); err != nil {
 		return nil, err
 	}
@@ -255,11 +287,14 @@ func (m *Module) runPrune(ctx context.Context, job *jobs.Job, raw json.RawMessag
 	if err != nil {
 		return nil, err
 	}
-	release, err := m.acquire(ctx, r, "destination:"+string(d.ID))
+	release, err := m.acquire(ctx, r, alone("destination", d.ID).yielding(job.ID))
 	if err != nil {
 		return nil, err
 	}
 	defer release()
+	// How long it waited for that doesn't count.
+	ctx, stop := context.WithTimeoutCause(ctx, longestAlone, i18n.ErrTimeout.Wrap(context.DeadlineExceeded, "what", job.Title))
+	defer stop()
 	repo, err := m.repoOf(ctx, svc, d.ID)
 	if err != nil {
 		return nil, err
@@ -268,6 +303,8 @@ func (m *Module) runPrune(ctx context.Context, job *jobs.Job, raw json.RawMessag
 	if err != nil {
 		return nil, err
 	}
+	started := m.clock()
+	found(ctx, m, d.ID, func(f *destinationFacts) { f.PruneTried = started })
 	removed := 0
 	for i, pol := range policies {
 		if pol.Deleted() {

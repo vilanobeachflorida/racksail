@@ -33,9 +33,9 @@ type Module struct {
 	queue jobs.Queue
 	// ceremonies are keys shown once, waiting to be typed back.
 	ceremonies *ceremonies
-	// busy holds the slots of work running now, which the module's
-	// concurrency limits, and the destinations and policies it runs at.
-	busy map[string]bool
+	// inUse is what the work that goes on now keeps, and the slots it holds,
+	// which the module's concurrency limits.
+	inUse inUse
 	// following stops following the change sets applied, which start the
 	// jobs of imports applied from their previews.
 	following func()
@@ -54,7 +54,7 @@ type Module struct {
 
 // New returns the module.
 func New() *Module {
-	return &Module{Base: modules.NewBase(manifest), ceremonies: newCeremonies(), busy: map[string]bool{}, now: time.Now}
+	return &Module{Base: modules.NewBase(manifest), ceremonies: newCeremonies(), now: time.Now}
 }
 
 func init() {
@@ -73,9 +73,6 @@ func (m *Module) use(svc *modules.Services) {
 	m.svc = svc
 	if m.ceremonies == nil {
 		m.ceremonies = newCeremonies()
-	}
-	if m.busy == nil {
-		m.busy = map[string]bool{}
 	}
 	if m.now == nil {
 		m.now = time.Now

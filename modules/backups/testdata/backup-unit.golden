@@ -44,4 +44,4 @@
   --tag=policy:bkpol_1
   --
   /srv/racksail/accounts/acme
-timeout 24h5m0s
+timeout 1440h5m0s

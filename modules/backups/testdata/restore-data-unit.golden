@@ -29,7 +29,7 @@
   --property=IOSchedulingPriority=7
   --property=CPUWeight=50
   --property=IOWeight=50
-  --property=RuntimeMaxSec=172800
+  --property=RuntimeMaxSec=5184000
   --property=BindPaths=/mnt/racksail/films/.racksail-restore/restore-01:/run/racksail-backups/racksail-backup-restore-offsite-0a1b2c3d/into
   --
   /bin/sh
@@ -49,4 +49,4 @@
   --verify
   --retry-lock=6h
   --include=/mnt/racksail/films/media
-timeout 48h5m0s
+timeout 1440h5m0s

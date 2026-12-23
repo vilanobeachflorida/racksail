@@ -100,7 +100,7 @@ func (te *testEnv) waitingRestore(t *testing.T) (*store.Object[RestoreSpec, Rest
 	te.actionJob(t, Schedule.Name(), "snapshot", sched)
 	points := te.points(t, PointFilter{Source: SourceSnapshot, Origin: sched})
 	id := store.NewID(Restore.Info().Prefix)
-	held, err := te.m.hold(ctx, nil, "restore:"+string(id))
+	held, err := te.m.hold(ctx, nil, alone("restore", id))
 	if err != nil {
 		t.Fatal(err)
 	}

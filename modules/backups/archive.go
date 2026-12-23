@@ -377,7 +377,7 @@ func (m *Module) runArchive(ctx context.Context, job *jobs.Job, raw json.RawMess
 	if err != nil {
 		return nil, err
 	}
-	release, err := m.acquire(ctx, r, "archive:"+string(arc.ID))
+	release, err := m.acquire(ctx, r, alone("archive", arc.ID))
 	if err != nil {
 		return nil, err
 	}
