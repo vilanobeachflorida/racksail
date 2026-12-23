@@ -91,7 +91,7 @@ func (e *Engine) snapshot(ctx context.Context, cs *ChangeSet, check bool) ([]age
 				}
 			}
 			if len(res.Unprotected) > 0 {
-				e.opts.Log.Info("some of what a change removes isn't on Btrfs, so no snapshot keeps it", "changeSet", cs.ID, "server", server, "paths", res.Unprotected)
+				e.opts.Log.Info("no snapshot keeps some of what a change removes, as what isn't on Btrfs", "changeSet", cs.ID, "server", server, "paths", res.Unprotected)
 			}
 		}
 	}

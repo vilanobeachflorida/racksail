@@ -392,7 +392,8 @@ func (b simBtrfs) Snapshot(ctx context.Context, source, dest string, readOnly bo
 		return err
 	}
 	// Like Btrfs, a snapshot doesn't descend into nested subvolumes; they
-	// show up as empty directories.
+	// show up as empty directories, with nothing of whose they are and when
+	// they last changed.
 	copies := map[string]*node{}
 	for fp, n := range m.files {
 		if !isUnder(fp, source) {
@@ -403,7 +404,7 @@ func (b simBtrfs) Snapshot(ctx context.Context, source, dest string, readOnly bo
 			if _, isSub := m.subvols[fp]; !isSub {
 				continue
 			}
-			c = &node{mode: n.mode, uid: n.uid, gid: n.gid, modTime: n.modTime}
+			c = &node{mode: fs.ModeDir | 0o755, modTime: m.now()}
 		}
 		rel := strings.TrimPrefix(fp, source)
 		if source == "/" {

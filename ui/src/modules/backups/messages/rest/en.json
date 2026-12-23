@@ -264,7 +264,7 @@
   "backups.kinds.schedule.status.last": "Last snapshot",
   "backups.kinds.schedule.status.next": "Next snapshot",
   "backups.kinds.schedule.status.snapshots": "Snapshots kept",
-  "backups.kinds.schedule.status.unprotected": "Not on Btrfs",
+  "backups.kinds.schedule.status.unprotected": "Not in the snapshots",
   "backups.kinds.schedule.actions.snapshot.output.job": "Job",
   "backups.kinds.archive.help.description": "What the archive is for",
   "backups.kinds.archive.help.recipients": "age recipients or SSH public keys the secrets are encrypted to; the backup key's when left out",

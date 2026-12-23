@@ -54,7 +54,7 @@ type SnapshotEvent struct {
 	Snapshots int      `json:"snapshots" doc:"How many subvolumes it snapshotted"`
 	Removed   int      `json:"removed,omitempty" doc:"How many older snapshots it deleted as the schedule's retention says"`
 	Message   string   `json:"message,omitempty" doc:"What went wrong"`
-	Skipped   []string `json:"skipped,omitempty" doc:"Paths no snapshot covers, as they aren't on Btrfs"`
+	Skipped   []string `json:"skipped,omitempty" doc:"Paths no snapshot covers, such as those that aren't on Btrfs"`
 }
 
 // TestEvent says how a check or a restore test went.

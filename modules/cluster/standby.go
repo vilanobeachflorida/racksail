@@ -935,6 +935,24 @@ func inCopy(subvolumes []CopiedSubvolume, p string) string {
 	return path.Join(s.Copy, strings.TrimPrefix(p, s.Source))
 }
 
+// copiesOf is what puts a path of the primary in place from the last copy on
+// the standby: the copy of the subvolume that held it, and then those of the
+// subvolumes that were below it, which the first has as empty directories.
+func copiesOf(subvolumes []CopiedSubvolume, p string) []PlaceCopyInput {
+	from := inCopy(subvolumes, p)
+	if from == "" {
+		return nil
+	}
+	out := []PlaceCopyInput{{From: from, To: p}}
+	for _, s := range subvolumes {
+		if strings.HasPrefix(s.Source, p+"/") {
+			out = append(out, PlaceCopyInput{From: s.Copy, To: s.Source})
+		}
+	}
+	slices.SortFunc(out, func(a, b PlaceCopyInput) int { return strings.Compare(a.To, b.To) })
+	return out
+}
+
 // failover runs a pair's primary's accounts and database servers on the
 // standby from the last copy and sends their traffic there.
 func (m *Module) failover(ctx context.Context, id store.ID, rep jobs.Reporter) error {
@@ -1080,15 +1098,13 @@ func (m *Module) failoverWith(ctx context.Context, id store.ID, in FailoverInput
 	}
 	progress(2, 5, "Putting the last copy's files in place")
 	for _, p := range paths {
-		from := inCopy(pair.Status.Subvolumes, p)
-		if from == "" {
-			continue
-		}
-		if st, err := agent.StatPath.Call(ctx, standby, agent.PathInput{Path: from}, agent.CallOptions{Owner: id}); err != nil || !st.Exists {
-			continue
-		}
-		if _, err := PlaceCopy.Call(ctx, standby, PlaceCopyInput{From: from, To: p}, agent.CallOptions{Owner: id}); err != nil {
-			return err
+		for _, c := range copiesOf(pair.Status.Subvolumes, p) {
+			if st, err := agent.StatPath.Call(ctx, standby, agent.PathInput{Path: c.From}, agent.CallOptions{Owner: id}); err != nil || !st.Exists {
+				continue
+			}
+			if _, err := PlaceCopy.Call(ctx, standby, c, agent.CallOptions{Owner: id}); err != nil {
+				return err
+			}
 		}
 	}
 	progress(3, 5, "Loading the databases' dumps")

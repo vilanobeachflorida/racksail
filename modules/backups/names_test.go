@@ -14,6 +14,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // oddNames are files as people name them, with what each holds: with
@@ -106,6 +107,71 @@ func (te *testEnv) subvolumes(t *testing.T, files map[string]string) {
 	}
 }
 
+// A folder's backup has what is in subvolumes of their own below it, such as
+// a pool's volumes, which a snapshot of the folder's own subvolume holds as
+// empty directories. Where one can't be read from its snapshot, all of it is
+// read as it is, without the snapshots other programs keep there.
+func TestBackupsHoldSubvolumesBelowAFolder(t *testing.T) {
+	const media = "/srv/racksail/media"
+	for name, more := range map[string]map[string]string{
+		"from snapshots": {},
+		"live":           {media + "/tv shows/pilot.mkv": "pilot"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			te := newEnv(t)
+			te.key(t)
+			dest := te.destination(t, "offsite")
+			te.write(t, media, map[string]string{"list.txt": "all of it"})
+			files := map[string]string{media + "/photos/beach.jpg": "sand", media + "/photos/2026/snow.jpg": "snow"}
+			maps.Copy(files, more)
+			te.subvolumes(t, files)
+			te.write(t, media+"/.snapshots", map[string]string{"1/info.xml": "taken by snapper"})
+			if err := te.Machine.Backend().Btrfs.Snapshot(ctx, media+"/photos", media+"/.snapshots/1/snapshot", true); err != nil {
+				t.Fatal(err)
+			}
+			files[media+"/list.txt"] = "all of it"
+
+			pol := te.policy(t, PolicySpec{Name: "media", Target: Target{Paths: []string{media}}, Frequency: FrequencyDaily, Destinations: []store.ID{dest.ID}})
+			rec := te.run(t, pol)
+			if rec.Outcome != OutcomeSucceeded || rec.Destinations[0].Files != int64(len(files)+1) {
+				t.Fatalf("the backup = %+v", rec)
+			}
+			te.noRunSnapshots(t)
+			lines, err := te.Services.Jobs.LogsAfter(ctx, rec.Job, 0, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			live := map[string]any{}
+			for _, l := range lines {
+				if l.Message == "Reading files as they are, not from a snapshot" {
+					live = l.Attrs
+				}
+			}
+			if want := map[string]any{"live": "/srv/racksail, " + media + "/tv shows"}[name]; live["in"] != want {
+				t.Errorf("the job's log says it read %v as it is, not %v", live["in"], want)
+			}
+			p := te.points(t, PointFilter{Source: SourceBackup})[0]
+			for f := range files {
+				list, _, err := te.m.pointFiles(ctx, te.Services, p, path.Dir(f), 100)
+				if err != nil || !slices.ContainsFunc(list, func(e FileEntry) bool { return e.Path == f }) {
+					t.Errorf("the backup holds %+v in the folder of %s, %v", list, f, err)
+				}
+			}
+			for f := range files {
+				te.write(t, path.Dir(f), map[string]string{path.Base(f): "broken"})
+			}
+			if r := te.restore(t, store.ServerScope(), RestoreSpec{Point: p.ID, Paths: []string{media}, Replace: true}, nil); r.Status.State != StateDone {
+				t.Fatalf("the restore = %+v", r.Status)
+			}
+			for f, content := range files {
+				if got := te.read(t, f); got != content {
+					t.Errorf("%s came back as %q", f, got)
+				}
+			}
+		})
+	}
+}
+
 // noRunSnapshots checks that no backup's snapshot is left.
 func (te *testEnv) noRunSnapshots(t *testing.T) {
 	t.Helper()
@@ -116,6 +182,57 @@ func (te *testEnv) noRunSnapshots(t *testing.T) {
 	for _, sv := range svs {
 		if strings.Contains(sv.Path, "/"+labelRun) {
 			t.Errorf("a backup left its snapshot %s", sv.Path)
+		}
+	}
+}
+
+// A schedule's snapshots of a folder hold the subvolumes below it too, and
+// restoring the folder from them brings those back in place.
+func TestSnapshotSchedulesHoldSubvolumesBelowAFolder(t *testing.T) {
+	te := newEnv(t)
+	const media = "/srv/racksail/media"
+	te.write(t, media, map[string]string{"list.txt": "all of it"})
+	files := map[string]string{media + "/photos/beach.jpg": "sand", media + "/photos/2026/snow.jpg": "snow", media + "/tv shows/pilot.mkv": "pilot"}
+	te.subvolumes(t, files)
+	files[media+"/list.txt"] = "all of it"
+	id := store.NewID(Schedule.Info().Prefix)
+	te.MustApply(t, changeset.Request{Title: "Snapshot hourly", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Schedule.Name(), ID: id, Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, ScheduleSpec{Name: "hourly", Target: Target{Paths: []string{media}}, Keep: Retention{Last: 2}}),
+	}}})
+	te.actionJob(t, Schedule.Name(), "snapshot", id)
+	points := te.points(t, PointFilter{Source: SourceSnapshot, Origin: id})
+	if len(points) != 1 || len(points[0].Mounts) != 4 {
+		t.Fatalf("the schedule's snapshots = %+v", points)
+	}
+	for f := range files {
+		te.write(t, path.Dir(f), map[string]string{path.Base(f): "broken"})
+	}
+	// One file of a subvolume, then all of the folder, here and elsewhere.
+	pilot := media + "/tv shows/pilot.mkv"
+	for _, spec := range []RestoreSpec{
+		{Paths: []string{pilot}, Replace: true},
+		{Paths: []string{media}, Replace: true},
+		{Paths: []string{media}, To: "/srv/racksail/earlier"},
+	} {
+		spec.Point = points[0].ID
+		want := int64(len(files))
+		if spec.Paths[0] == pilot {
+			want = 1
+		}
+		if r := te.restore(t, store.ServerScope(), spec, nil); r.Status.State != StateDone || r.Status.Files != want {
+			t.Fatalf("restoring %s to %q = %+v", spec.Paths, spec.To, r.Status)
+		}
+		if got := te.read(t, pilot); got != "pilot" {
+			t.Errorf("after restoring %s, the pilot is %q", spec.Paths, got)
+		}
+	}
+	for f, content := range files {
+		if got := te.read(t, f); got != content {
+			t.Errorf("%s came back as %q", f, got)
+		}
+		if got := te.read(t, "/srv/racksail/earlier"+f); got != content {
+			t.Errorf("the copy of %s is %q", f, got)
 		}
 	}
 }
@@ -132,6 +249,80 @@ func (te *testEnv) testPasses(t *testing.T, dest store.ID, files int) {
 	if !tests[0].Passed || tests[0].Files != int64(files) {
 		t.Errorf("the restore test = %+v, not of %d files", tests[0], files)
 	}
+}
+
+// A folder of the server's own is backed up and restored whatever it is
+// called, with the owners its files had: also IDs that nobody here has, as
+// on a disk from another server or in a rootless container's data. One that
+// is a subvolume, whose snapshot a unit's properties couldn't name, is read
+// as it is, and its snapshot goes.
+func TestServersFoldersKeepNamesAndOwners(t *testing.T) {
+	te := newEnv(t)
+	te.key(t)
+	dest := te.destination(t, "offsite")
+	files := te.Machine.Backend().Files
+	const media = "/srv/racksail/media"
+	shows, films := media+"/TV Shows [HD]", media+"/Films"
+	te.write(t, shows, map[string]string{"Pilot (2019).mkv": "pilot"})
+	te.write(t, films, map[string]string{"Das Boot.mkv": "boat", "app/data.db": "rows"})
+	subvolume := media + "/Home Videos"
+	if err := te.Machine.Backend().Btrfs.CreateSubvolume(ctx, subvolume); err != nil {
+		t.Fatal(err)
+	}
+	te.write(t, subvolume, map[string]string{"first steps.mp4": "steps"})
+	owners := map[string][2]int{
+		shows + "/Pilot (2019).mkv": {99, 98}, shows: {99, 98}, films + "/Das Boot.mkv": {99, 0}, films + "/app": {1065636, 1065637},
+		films + "/app/data.db": {1065636, 1065637}, films: {0, 98}, subvolume + "/first steps.mp4": {4711, 4712},
+	}
+	give := func(p string, ids [2]int) {
+		t.Helper()
+		tr, err := files.OpenTree(ctx, path.Dir(p))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tr.Close()
+		if err := tr.(system.TreeOwners).SetOwnerIDs(path.Base(p), ids[0], ids[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for p, ids := range owners {
+		give(p, ids)
+	}
+	paths := []string{shows, films, subvolume}
+	pol := te.policy(t, PolicySpec{Name: "media", Target: Target{Paths: paths, Exclude: []string{"*.größe", "/srv/racksail/media/*/[ab]?"}}, Frequency: FrequencyDaily, Destinations: []store.ID{dest.ID}})
+	if rec := te.run(t, pol); rec.Outcome != OutcomeSucceeded {
+		t.Fatalf("the backup = %+v", rec)
+	}
+	te.noRunSnapshots(t)
+	points := te.points(t, PointFilter{Source: SourceBackup})
+	if len(points) != 1 || !slices.Equal(points[0].Paths, paths) {
+		t.Fatalf("restore points = %+v", points)
+	}
+	for _, p := range []string{shows, films, subvolume + "/first steps.mp4"} {
+		if err := files.RemoveAll(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := te.restore(t, store.ServerScope(), RestoreSpec{Point: points[0].ID, Paths: paths}, nil)
+	if r.Status.State != StateDone || r.Status.Files != 4 {
+		t.Fatalf("the restore = %+v", r.Status)
+	}
+	for p, content := range map[string]string{shows + "/Pilot (2019).mkv": "pilot", films + "/Das Boot.mkv": "boat", films + "/app/data.db": "rows", subvolume + "/first steps.mp4": "steps"} {
+		if got := te.read(t, p); got != content {
+			t.Errorf("%s came back as %q", p, got)
+		}
+	}
+	for p, ids := range owners {
+		// The folders a restore is given are made for it when they are gone.
+		if p == shows || p == films {
+			continue
+		}
+		info, err := files.Stat(ctx, p)
+		if err != nil || info.UID != ids[0] || info.GID != ids[1] {
+			t.Errorf("%s came back as %d:%d's, not %v's: %v", p, info.UID, info.GID, ids, err)
+		}
+	}
+	te.testPasses(t, dest.ID, 4)
 }
 
 // A name that isn't text can't be asked for by itself, and the panel says

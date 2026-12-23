@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -185,9 +186,15 @@ type Snapshot struct {
 type SnapshotResult struct {
 	Result
 	Snapshots []Snapshot `json:"snapshots" doc:"The snapshots, one per subvolume"`
-	// Unprotected paths aren't on a Btrfs filesystem Racksail manages, or
-	// are snapshots themselves, so no snapshot covers them.
-	Unprotected []string `json:"unprotected,omitempty" doc:"Paths no snapshot covers, because they aren't on Btrfs"`
+	// Unprotected are paths no snapshot covers whole: given ones that aren't
+	// on a Btrfs filesystem Racksail manages, are snapshots themselves or
+	// hold more subvolumes than one call takes, and what is below a given
+	// one and can't be snapshotted, such as another filesystem.
+	Unprotected []string `json:"unprotected,omitempty" doc:"Paths no snapshot covers, because they aren't on Btrfs, can't be snapshotted or hold too many subvolumes; also those below the paths given"`
+	// Left are the read-only subvolumes below the paths given. They are
+	// snapshots or copies of others, and a snapshot of what is around them
+	// shows them as empty directories.
+	Left []string `json:"left,omitempty" doc:"Read-only subvolumes below the paths, such as other snapshots, which were left out"`
 }
 
 // SnapshotDir is where pre-change snapshots of the system disk's subvolumes
@@ -212,95 +219,278 @@ func systemSnapshot(p string) bool {
 	return ok && snapshotLabelPattern.MatchString(label) && snapshotNamePattern.MatchString(name)
 }
 
-var snapshotNamePattern = lazyregexp.New(`^[A-Za-z0-9_.-]{1,200}-[0-9a-f]{8}$`)
+// snapshotNamePattern is what snapshotName makes of any subvolume's path,
+// one with spaces or umlauts included.
+var snapshotNamePattern = lazyregexp.New(`^[^/]{1,200}-[0-9a-f]{8}$`)
 
-// SnapshotPaths snapshots the subvolumes that hold the given paths, once each,
-// so data a change removes can be brought back. Snapshots of the system disk
-// go to /.snapshots/racksail/<label>, or /.snapshots/racksail-system/<label>
-// for the system's own subvolumes, others next to their filesystem. Taking
-// them again does nothing.
+// SnapshotPaths snapshots the subvolumes that hold the given paths and those
+// below them, once each, so data a change removes can be brought back.
+// Snapshots of the system disk go to /.snapshots/racksail/<label>, or
+// /.snapshots/racksail-system/<label> for the system's own subvolumes, others
+// next to their filesystem. Taking them again does nothing, and a call that
+// fails leaves none it took.
 var SnapshotPaths = Register(Def[SnapshotPathsInput, SnapshotResult]{
 	Name:    "SnapshotPaths",
 	Summary: "Snapshot what a change is about to remove",
-	Description: "Takes read-only Btrfs snapshots of the subvolumes holding the given paths, once per subvolume, " +
-		"before a risky change removes data under them. Paths that aren't on Btrfs are reported as unprotected. " +
-		"Snapshots of the system's own subvolumes, such as the root filesystem, go where only the agent reaches them.",
+	Description: "Takes read-only Btrfs snapshots of the subvolumes holding the given paths and of those below them, once per subvolume, " +
+		"before a risky change removes data under them. Paths that aren't on Btrfs are reported as unprotected, as are other filesystems below them. " +
+		"Snapshots of the system's own subvolumes, such as the root filesystem, go where only the agent reaches them, without what is below the paths there.",
 	Run: func(ctx context.Context, env *Env, in SnapshotPathsInput) (SnapshotResult, error) {
-		out := SnapshotResult{Snapshots: []Snapshot{}}
 		mounts, err := env.System.Mounts.List(ctx)
 		if err != nil {
-			return out, err
+			return SnapshotResult{}, err
 		}
-		onSystemDisk := systemDiskOf(mounts)
-		subvolumes := map[string][]system.Subvolume{}
-		taken := map[string]bool{}
-		for _, p := range in.Paths {
-			mt, ok := mountOf(mounts, p)
-			if !ok || mt.FSType != "btrfs" || strings.Contains(p+"/", "/.snapshots/") {
-				out.Unprotected = append(out.Unprotected, p)
-				continue
-			}
-			svs, ok := subvolumes[mt.Target]
-			if !ok {
-				if svs, err = env.System.Btrfs.Subvolumes(ctx, mt.Target); err != nil {
-					return out, err
-				}
-				subvolumes[mt.Target] = svs
-			}
-			source := ""
-			for _, sv := range svs {
-				if (p == sv.Path || strings.HasPrefix(p, strings.TrimSuffix(sv.Path, "/")+"/")) && len(sv.Path) > len(source) {
-					source = sv.Path
-				}
-			}
-			// A subvolume Racksail may read in full is snapshotted where
-			// Racksail reads; the system's own, and those that hold a
-			// private directory, are kept from the panel.
-			systemDisk := onSystemDisk(mt)
-			sealed := source != "" && (checkRead(source) != nil || holdsPrivate(source))
-			dir := path.Join(SnapshotDir, in.Label)
-			switch {
-			case !systemDisk && sealed:
-				source = ""
-			case !systemDisk:
-				dir = path.Join(mt.Target, ".snapshots", "racksail", in.Label)
-			case sealed:
-				dir = path.Join(SystemSnapshotDir, in.Label)
-			}
-			if source == "" || (!sealed && checkWrite(dir) != nil) {
-				out.Unprotected = append(out.Unprotected, p)
-				continue
-			}
-			if taken[source] {
-				continue
-			}
-			taken[source] = true
-			dest := path.Join(dir, snapshotName(source))
-			out.Snapshots = append(out.Snapshots, Snapshot{Source: source, Path: dest})
-			files, err := snapshotView(env, dest, systemDisk)
-			if err != nil {
-				return out, err
-			}
-			if _, err := files.Stat(ctx, dest); err == nil {
-				continue
-			} else if !errors.Is(err, system.ErrNotFound) {
-				return out, err
-			}
-			out.Changed = true
-			out.Effects = append(out.Effects, system.Effect{Type: system.EffectStorage, Action: "snapshot", Target: dest, Detail: source})
-			if env.Check {
-				continue
-			}
-			if err := makeSnapshotDir(ctx, files, dir, systemDisk); err != nil {
-				return out, err
-			}
-			if err := env.System.Btrfs.Snapshot(ctx, source, dest, true); err != nil {
-				return out, err
-			}
+		t := snapshotTaker{
+			env: env, label: in.Label, mounts: mounts, onSystemDisk: systemDiskOf(mounts),
+			subvolumes: map[string][]system.Subvolume{}, taken: map[string]bool{}, out: SnapshotResult{Snapshots: []Snapshot{}},
 		}
-		return out, nil
+		err = t.takeAll(ctx, in.Paths)
+		if err != nil {
+			t.undo(context.WithoutCancel(ctx))
+		}
+		return t.out, err
 	},
 })
+
+// maxBelow is how many subvolumes below one path a call snapshots. A path
+// with more holds what a program keeps, such as the layers of containers,
+// whose snapshots every hour would slow the filesystem down.
+const maxBelow = 256
+
+// localFilesystems are the types of the filesystems that keep files on this
+// server's disks, unlike the kernel's own and those programs make.
+var localFilesystems = []string{"ext2", "ext3", "ext4", "xfs", "zfs", "f2fs", "bcachefs", "jfs", "ntfs3", "fuseblk", "exfat", "vfat", "fuse.mergerfs"}
+
+// snapshotTaker takes the snapshots of one call of SnapshotPaths.
+type snapshotTaker struct {
+	env          *Env
+	label        string
+	mounts       []system.Mount
+	onSystemDisk func(system.Mount) bool
+	// subvolumes are those of each Btrfs filesystem, by what it is mounted
+	// from.
+	subvolumes map[string][]system.Subvolume
+	taken      map[string]bool
+	// made are the snapshots this call made, rather than found.
+	made []string
+	out  SnapshotResult
+}
+
+func (t *snapshotTaker) takeAll(ctx context.Context, paths []string) error {
+	for _, p := range paths {
+		if err := t.take(ctx, p); err != nil {
+			return err
+		}
+	}
+	below, err := t.below(ctx, paths)
+	if err != nil {
+		return err
+	}
+	for _, p := range below {
+		err := t.take(ctx, p)
+		if err == nil {
+			continue
+		}
+		if ctx.Err() != nil {
+			return err
+		}
+		// One that went since it was listed has nothing to keep. One that
+		// is there and can't be snapshotted, as while the server swaps to a
+		// file in it, holds back none of the others.
+		if _, serr := t.env.System.Files.Beneath("/").Stat(ctx, p); !errors.Is(serr, system.ErrNotFound) {
+			t.out.Unprotected = append(t.out.Unprotected, p)
+			t.warn("a subvolume below what is snapshotted can't be", "subvolume", p, "error", err)
+		}
+	}
+	return nil
+}
+
+// take snapshots the subvolume that holds a path, once.
+func (t *snapshotTaker) take(ctx context.Context, p string) error {
+	mt, ok := mountOf(t.mounts, p)
+	if !ok || mt.FSType != "btrfs" || inSnapshots(p) {
+		t.out.Unprotected = append(t.out.Unprotected, p)
+		return nil
+	}
+	svs, err := t.list(ctx, mt)
+	if err != nil {
+		return err
+	}
+	source := ""
+	for _, sv := range svs {
+		if (p == sv.Path || strings.HasPrefix(p, strings.TrimSuffix(sv.Path, "/")+"/")) && len(sv.Path) > len(source) {
+			source = sv.Path
+		}
+	}
+	// A subvolume Racksail may read in full is snapshotted where
+	// Racksail reads; the system's own, and those that hold a
+	// private directory, are kept from the panel.
+	systemDisk := t.onSystemDisk(mt)
+	sealed := source != "" && (checkRead(source) != nil || holdsPrivate(source))
+	dir := path.Join(SnapshotDir, t.label)
+	switch {
+	case !systemDisk && sealed:
+		source = ""
+	case !systemDisk:
+		dir = path.Join(mt.Target, ".snapshots", "racksail", t.label)
+	case sealed:
+		dir = path.Join(SystemSnapshotDir, t.label)
+	}
+	if source == "" || (!sealed && checkWrite(dir) != nil) {
+		t.out.Unprotected = append(t.out.Unprotected, p)
+		return nil
+	}
+	if t.taken[source] {
+		return nil
+	}
+	t.taken[source] = true
+	dest := path.Join(dir, snapshotName(source))
+	files, err := snapshotView(t.env, dest, systemDisk)
+	if err != nil {
+		return err
+	}
+	if _, err := files.Stat(ctx, dest); errors.Is(err, system.ErrNotFound) {
+		if !t.env.Check {
+			if err := makeSnapshotDir(ctx, files, dir, systemDisk); err != nil {
+				return err
+			}
+			if err := t.env.System.Btrfs.Snapshot(ctx, source, dest, true); err != nil {
+				return err
+			}
+			t.made = append(t.made, dest)
+		}
+		t.out.Changed = true
+		t.out.Effects = append(t.out.Effects, system.Effect{Type: system.EffectStorage, Action: "snapshot", Target: dest, Detail: source})
+	} else if err != nil {
+		return err
+	}
+	t.out.Snapshots = append(t.out.Snapshots, Snapshot{Source: source, Path: dest})
+	return nil
+}
+
+// list lists the subvolumes of the Btrfs filesystem of a mount. Every mount
+// of a filesystem lists all of them.
+func (t *snapshotTaker) list(ctx context.Context, mt system.Mount) ([]system.Subvolume, error) {
+	if svs, ok := t.subvolumes[mt.Source]; ok {
+		return svs, nil
+	}
+	svs, err := t.env.System.Btrfs.Subvolumes(ctx, mt.Target)
+	if err != nil {
+		return nil, err
+	}
+	t.subvolumes[mt.Source] = svs
+	return svs, nil
+}
+
+// below lists the subvolumes below paths, which a snapshot of the one around
+// them shows as empty directories. It notes the read-only ones as left, and
+// what else is mounted there as unprotected. The system's own directories
+// are the system's: what programs keep in subvolumes there, such as the
+// machines and containers in /var/lib, is no part of a snapshot of it.
+func (t *snapshotTaker) below(ctx context.Context, paths []string) ([]string, error) {
+	given, above := map[string]bool{}, map[string]bool{}
+	for _, p := range paths {
+		if checkRead(p) == nil && !inSnapshots(p) {
+			given[p] = true
+		}
+		for d := p; d != "/"; d = path.Dir(d) {
+			above[d] = true
+		}
+	}
+	// within is the closest path given that p is below.
+	within := func(p string) string {
+		for p != "/" {
+			if p = path.Dir(p); given[p] {
+				return p
+			}
+		}
+		return ""
+	}
+	// The filesystems that matter are those a path is on and those mounted
+	// below one.
+	fss := map[string]system.Mount{}
+	for p := range given {
+		if mt, ok := mountOf(t.mounts, p); ok && mt.FSType == "btrfs" {
+			fss[mt.Source] = mt
+		}
+	}
+	var others []string
+	for _, mt := range t.mounts {
+		switch {
+		case within(mt.Target) == "":
+		case mt.FSType == "btrfs":
+			others = append(others, mt.Target)
+			if _, ok := fss[mt.Source]; !ok {
+				fss[mt.Source] = mt
+			}
+		case slices.Contains(localFilesystems, mt.FSType):
+			others = append(others, mt.Target)
+		}
+	}
+	found := map[string][]string{}
+	seen := map[string]bool{}
+	for _, source := range slices.Sorted(maps.Keys(fss)) {
+		svs, err := t.list(ctx, fss[source])
+		if err != nil {
+			return nil, err
+		}
+		for _, sv := range svs {
+			in := within(sv.Path)
+			if in == "" || seen[sv.Path] {
+				continue
+			}
+			seen[sv.Path] = true
+			switch {
+			case given[sv.Path]:
+			case !sv.ReadOnly && !inSnapshots(sv.Path):
+				found[in] = append(found[in], sv.Path)
+			case !above[sv.Path]:
+				t.out.Left = append(t.out.Left, sv.Path)
+			}
+		}
+	}
+	// A mount that is no subvolume is another filesystem, or a directory
+	// from elsewhere.
+	for _, p := range others {
+		if !seen[p] && !given[p] && !slices.Contains(t.out.Unprotected, p) {
+			t.out.Unprotected = append(t.out.Unprotected, p)
+		}
+	}
+	var out []string
+	for _, in := range slices.Sorted(maps.Keys(found)) {
+		if len(found[in]) > maxBelow {
+			if !slices.Contains(t.out.Unprotected, in) {
+				t.out.Unprotected = append(t.out.Unprotected, in)
+			}
+			continue
+		}
+		out = append(out, found[in]...)
+	}
+	slices.Sort(out)
+	slices.Sort(t.out.Left)
+	return out, nil
+}
+
+// undo deletes the snapshots a call that failed made, which nothing would
+// know of.
+func (t *snapshotTaker) undo(ctx context.Context) {
+	for _, p := range t.made {
+		if err := t.env.System.Btrfs.DeleteSubvolume(ctx, p); err != nil {
+			t.warn("deleting a snapshot of a call that failed", "path", p, "error", err)
+		}
+	}
+	t.out = SnapshotResult{}
+}
+
+func (t *snapshotTaker) warn(msg string, args ...any) {
+	if t.env.Log != nil {
+		t.env.Log.Warn(msg, args...)
+	}
+}
+
+// inSnapshots reports whether p is in or is a directory snapshots are kept
+// in.
+func inSnapshots(p string) bool { return strings.Contains(p+"/", "/.snapshots/") }
 
 // systemDiskOf tells the mounts of the disk with the system from others. A
 // server that runs from a USB stick has none: its pool with the server's own
@@ -347,6 +537,10 @@ func mountOf(mounts []system.Mount, p string) (system.Mount, bool) {
 // snapshots back finds the one of a path.
 func SnapshotOf(source string) string { return snapshotName(source) }
 
+// maxSnapshotName leaves room for the hash after a subvolume's path in the
+// 255 bytes a name may have.
+const maxSnapshotName = 200
+
 // snapshotName names the snapshot of a subvolume after its path, such as
 // srv-racksail-abdff825 for /srv/racksail and root-8a5edab2 for /. The hash
 // of the path keeps names apart that would otherwise read the same, such as
@@ -356,6 +550,9 @@ func snapshotName(source string) string {
 	name := strings.ReplaceAll(strings.Trim(source, "/"), "/", "-")
 	if name == "" {
 		name = "root"
+	}
+	if len(name) > maxSnapshotName {
+		name = strings.ToValidUTF8(name[:maxSnapshotName], "")
 	}
 	sum := sha256.Sum256([]byte(source))
 	return name + "-" + hex.EncodeToString(sum[:4])

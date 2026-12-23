@@ -225,8 +225,9 @@ type ScheduleStatus struct {
 	Last      time.Time `json:"last,omitzero" doc:"When the last snapshot was taken"`
 	Next      time.Time `json:"next,omitzero" doc:"When the next is due"`
 	Snapshots int       `json:"snapshots,omitempty" doc:"How many of its snapshots are kept"`
-	// Unprotected are paths no snapshot covers, as they aren't on Btrfs.
-	Unprotected []string `json:"unprotected,omitempty" doc:"What the schedule takes that no snapshot can, because it isn't on Btrfs"`
+	// Unprotected are paths no snapshot covers, such as those that aren't
+	// on Btrfs, what is below the schedule's own included.
+	Unprotected []string `json:"unprotected,omitempty" doc:"What the schedule takes that no snapshot holds, such as what isn't on Btrfs"`
 	Error       string   `json:"error,omitempty" doc:"Why the last snapshot failed"`
 }
 

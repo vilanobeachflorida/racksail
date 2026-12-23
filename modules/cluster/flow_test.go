@@ -246,6 +246,13 @@ func TestStandbyCopyFailoverAndFailback(t *testing.T) {
 	scope, page := accountWithPage(t, e, "# v1\n")
 	panelFiles, standbyFiles := e.Machine.Backend().Files, machine.Backend().Files
 	dir := pageDir(page)
+	// Part of the page is in a subvolume of its own, which a copy of the one
+	// around it holds as an empty directory.
+	photos := dir + "/photos"
+	if err := e.Machine.Backend().Btrfs.CreateSubvolume(ctx, photos); err != nil {
+		t.Fatal(err)
+	}
+	write(t, panelFiles, photos+"/beach.jpg", "sand", 0o644, system.Owner{})
 
 	// Paused, the pair copies only when asked, which keeps the test's
 	// copies its own.
@@ -266,11 +273,14 @@ func TestStandbyCopyFailoverAndFailback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pair.Status.LastCopy == nil || pair.Status.Copy == "" || len(pair.Status.Subvolumes) != 1 || pair.Status.Bytes == 0 {
+	if pair.Status.LastCopy == nil || pair.Status.Copy == "" || len(pair.Status.Subvolumes) != 2 || pair.Status.Bytes == 0 {
 		t.Fatalf("after the first copy: %+v", pair.Status)
 	}
 	if got := read(t, standbyFiles, inCopy(pair.Status.Subvolumes, dir+"/home.md")); got != "# v1\n" {
 		t.Errorf("the first copy holds %q", got)
+	}
+	if got := read(t, standbyFiles, inCopy(pair.Status.Subvolumes, photos+"/beach.jpg")); got != "sand" {
+		t.Errorf("the first copy holds a photo of %q", got)
 	}
 	first := pair.Status.Subvolumes[0].Snapshot
 
@@ -312,6 +322,9 @@ func TestStandbyCopyFailoverAndFailback(t *testing.T) {
 	if got := read(t, standbyFiles, dir+"/home.md"); got != "# v2\n" {
 		t.Errorf("the page on the standby = %q", got)
 	}
+	if got := read(t, standbyFiles, photos+"/beach.jpg"); got != "sand" {
+		t.Errorf("the photo on the standby = %q", got)
+	}
 	// A pair that failed over makes no copies until it fails back.
 	if err := m.copyStandby(ctx, id, nil); !ErrStandbyState.Is(err) {
 		t.Errorf("copying while failed over = %v", err)
@@ -340,6 +353,9 @@ func TestStandbyCopyFailoverAndFailback(t *testing.T) {
 	}
 	if got := read(t, panelFiles, dir+"/home.md"); got != "# v3\n" {
 		t.Errorf("the page on the panel's server after failing back = %q", got)
+	}
+	if got := read(t, panelFiles, photos+"/beach.jpg"); got != "sand" {
+		t.Errorf("the photo on the panel's server after failing back = %q", got)
 	}
 }
 

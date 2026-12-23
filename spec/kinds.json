@@ -4788,7 +4788,7 @@
             "type": "integer"
           },
           "unprotected": {
-            "description": "What the schedule takes that no snapshot can, because it isn't on Btrfs",
+            "description": "What the schedule takes that no snapshot holds, such as what isn't on Btrfs",
             "items": {
               "type": "string"
             },

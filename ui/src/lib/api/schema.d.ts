@@ -23234,7 +23234,7 @@ export interface components {
              * @description How many of its snapshots are kept
              */
             snapshots?: number;
-            /** @description What the schedule takes that no snapshot can, because it isn't on Btrfs */
+            /** @description What the schedule takes that no snapshot holds, such as what isn't on Btrfs */
             unprotected?: string[] | null;
         };
         /** @description New settings for a snapshot schedule. */

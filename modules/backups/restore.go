@@ -549,12 +549,20 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 			sources[l.Dumps] = staging + l.Dumps
 		}
 	default:
-		for _, pl := range w.places {
+		for _, pl := range slices.Clone(w.places) {
 			from, ok := inSnapshot(point, server, pl.From)
 			if !ok {
 				return out, ErrNotInPoint.New("point", point.ID, "what", pl.From)
 			}
 			sources[pl.From] = from
+			// What was in subvolumes of its own below the path is in their
+			// snapshots, and comes after what was around it.
+			for _, mt := range snapshotsBelow(point, server, pl.From) {
+				sources[mt.Source] = mt.Path
+				if inner := (placement{From: mt.Source, To: pl.To + strings.TrimPrefix(mt.Source, pl.From), Owner: pl.Owner}); !slices.Contains(w.places, inner) {
+					w.places = append(w.places, inner)
+				}
+			}
 		}
 		for _, l := range w.loads {
 			sources[l.Dumps] = l.Dumps
@@ -630,6 +638,19 @@ func inSnapshot(p Point, server store.ID, want string) (string, bool) {
 		}
 	}
 	return at, at != ""
+}
+
+// snapshotsBelow are a point's snapshots of what was below a directory on a
+// server, outermost first.
+func snapshotsBelow(p Point, server store.ID, dir string) []agent.Snapshot {
+	var out []agent.Snapshot
+	for _, mt := range p.Mounts {
+		if store.ID(mt.Server) == server && strings.HasPrefix(mt.Source, dir+"/") {
+			out = append(out, mt)
+		}
+	}
+	slices.SortFunc(out, func(a, b agent.Snapshot) int { return strings.Compare(a.Source, b.Source) })
+	return out
 }
 
 // snapshotServer is the server one of a point's snapshots of a path is on.

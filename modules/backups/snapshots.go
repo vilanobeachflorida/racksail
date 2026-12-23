@@ -46,7 +46,7 @@ type PointFile struct {
 	Taken       time.Time        `json:"taken,omitzero" doc:"When the snapshot was taken"`
 	Expires     time.Time        `json:"expires,omitzero" doc:"When it goes"`
 	Mounts      []agent.Snapshot `json:"mounts,omitempty" doc:"The snapshots of the subvolumes that hold its paths"`
-	Unprotected []string         `json:"unprotected,omitempty" doc:"Paths no snapshot covers, as they aren't on Btrfs"`
+	Unprotected []string         `json:"unprotected,omitempty" doc:"Paths no snapshot covers, such as those that aren't on Btrfs"`
 }
 
 // TakeSnapshotInput takes the snapshots of a restore point and describes

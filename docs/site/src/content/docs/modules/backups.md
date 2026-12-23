@@ -63,7 +63,7 @@ A policy says what is backed up, how often, where to and how long backups are ke
 
 Each backup takes every resource's data as its module says: a site's files without its caches, a mailbox's mail, an app's volumes, a VM's disks. Databases are dumped first, each with its engine's own tool, so a database comes back consistent rather than as files copied while they changed. The settings of an account's resources go with its backup too, so a site deleted since can be made again.
 
-Data on Btrfs is read from a read-only snapshot taken for the backup, so a backup sees every file as it was at one moment, and writes are paused only for the moment the snapshot takes, as each module asks, such as a database's tables locked while its files are snapshotted.
+Data on Btrfs is read from a read-only snapshot taken for the backup, so a backup sees every file as it was at one moment, and writes are paused only for the moment the snapshot takes, as each module asks, such as a database's tables locked while its files are snapshotted. Subvolumes inside a folder, such as the volumes of a pool, are snapshotted with it. A folder with something inside that can't be, such as another disk, is read as it is, which the log of the backup's job says.
 
 **Back up now** on a policy's page starts a backup beside its schedule. Its page lists the backups it ran, how each went at every destination, what it added, and what it couldn't take, such as a file that couldn't be read. **Pause** stops a policy's backups without forgetting any.
 
@@ -79,7 +79,7 @@ Where a plan's backups go is up to the policies that take its accounts. Choose *
 
 ## Snapshot schedules
 
-A snapshot schedule takes read-only Btrfs snapshots of what it targets every few minutes, every hour by default, and keeps 24 hourly and 7 daily ones unless you say otherwise. A snapshot takes no time and only the space of what changed since, so it's the quickest way back from a mistake: a file deleted ten minutes ago comes back from the last snapshot. Snapshots stay on the server's own disks, so they don't replace backups. Find them under **Backups → More → Snapshot schedules**.
+A snapshot schedule takes read-only Btrfs snapshots of what it targets every few minutes, every hour by default, and keeps 24 hourly and 7 daily ones unless you say otherwise. A snapshot takes no time and only the space of what changed since, so it's the quickest way back from a mistake: a file deleted ten minutes ago comes back from the last snapshot. Subvolumes inside what it targets are taken too, but not the snapshots other programs keep there. Snapshots stay on the server's own disks, so they don't replace backups. Find them under **Backups → More → Snapshot schedules**.
 
 Racksail also snapshots on its own before risky work: before a change that deletes something, before an app's update, before a restore replaces what is there. These snapshots are restore points too, kept for a week, or as long as the change is kept.
 
