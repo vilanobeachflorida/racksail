@@ -285,11 +285,14 @@ func (m *Module) restoreEnded(ctx context.Context, job *jobs.Job) {
 	})
 }
 
-// restored is what a restore put back.
+// restored is what a restore put back. Held counts what the restore point
+// has of what was asked for, and Missing are the paths it holds nothing at.
 type restored struct {
 	Files    int64
 	Bytes    int64
 	Snapshot string
+	Held     int
+	Missing  []string
 }
 
 // placement is one path a restore puts back: from where in the point to
@@ -439,9 +442,16 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 		out.Files += got.Files
 		out.Bytes += got.Bytes
 		out.Snapshot = firstNonEmpty(out.Snapshot, got.Snapshot)
+		out.Held += got.Held
+		out.Missing = append(out.Missing, got.Missing...)
 		if err != nil {
 			return out, err
 		}
+	}
+	// Whoever asks for a file that isn't in the backup isn't told that it
+	// was restored.
+	if out.Held == 0 && len(out.Missing) > 0 {
+		return out, ErrNotInPoint.New("point", point.ID, "what", out.Missing[0])
 	}
 	r.Progress(3, 3, "Restored")
 	return out, nil
@@ -578,15 +588,24 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 		}
 		if err != nil || !st.Exists {
 			r.Log(slog.LevelWarn, "The restore point holds nothing at a path", "path", pl.From)
+			out.Missing = append(out.Missing, pl.From)
 			continue
 		}
+		out.Held++
 		res, err := PlaceFiles.Call(ctx, client, PlaceInput{From: sources[pl.From], To: pl.To, Replace: obj.Spec.Replace, Owner: pl.Owner}, agent.CallOptions{Owner: obj.ID})
 		if err != nil {
 			return out, err
 		}
 		out.Files += res.Files
 		out.Bytes += res.Bytes
+		if res.Kept > 0 {
+			r.Log(slog.LevelInfo, "Files that were there stayed as they are", "path", pl.To, "files", res.Kept)
+		}
+		if res.Skipped > 0 {
+			r.Log(slog.LevelWarn, "Left out links that lead elsewhere, and what is neither a file, a folder nor a link", "path", pl.To, "count", res.Skipped)
+		}
 	}
+	out.Held += len(w.loads)
 	r.Progress(int64(3*step+2), int64(3*steps), "Loading the dumps"+where)
 	for _, l := range w.loads {
 		steps, err := l.Backup.Restore(ctx, l.Resource, sources[l.Dumps])

@@ -32,7 +32,7 @@ import (
 // would keep it, on the machine that stands for what the server's network
 // reaches (sim.LAN), or on its own disk when it is on none.
 // Backups hold the files they read, deduplicated by their contents;
-// restores write them back with their modes and owners; keys, retention,
+// restores write them back with their modes, owners and times; keys, retention,
 // checks and locks behave as restic's do, and so do its exit codes and its
 // JSON output. ssh-keyscan answers for every host with a key of the host's
 // own.
@@ -829,15 +829,17 @@ func (r simRepo) restore(ctx context.Context, args []string) (system.Output, err
 			return true
 		})
 	}
+	dates := map[string]time.Time{}
 	for _, e := range snap.Entries {
 		if !wanted(e.Path) {
 			continue
 		}
 		to := path.Join(target, e.Path)
+		dates[to] = e.MTime
 		owner := system.Owner{User: e.User, Group: e.Group}
 		switch e.Type {
 		case "dir":
-			if err := ensureDir(ctx, files, to, fs.FileMode(e.Mode).Perm()); err != nil {
+			if err := errors.Join(ensureDir(ctx, files, to, 0o700), files.Chmod(ctx, to, fs.FileMode(e.Mode))); err != nil {
 				return system.Output{}, err
 			}
 			_ = files.Chown(ctx, to, owner)
@@ -868,6 +870,11 @@ func (r simRepo) restore(ctx context.Context, args []string) (system.Output, err
 			sum.FilesRestored++
 			sum.TotalBytes += int64(len(data))
 			sum.BytesRestored += int64(len(data))
+		}
+	}
+	for p, at := range dates {
+		if err := r.m.SetModTime(p, at); err != nil {
+			return system.Output{}, err
 		}
 	}
 	line, _ := json.Marshal(struct {

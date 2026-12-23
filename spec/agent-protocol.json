@@ -47605,7 +47605,7 @@
     },
     "/v1/ops/backups.PlaceFiles": {
       "post": {
-        "description": "Copies files and directories a restore brought back into the backups' staging to where they belong, keeping or replacing what is there, with their modes and owners or the owner given. Symbolic links are copied as links, never followed, and those that would point outside are left out. The private directories, such as the VPN's keys, go back only in their place and only from what the restore kept aside of them in the agent's own state, with the owners and modes the backup holds: what the staging holds there is never put back.",
+        "description": "Copies files and directories a restore brought back into the backups' staging to where they belong, keeping or replacing what is there, with their modes, the times they last changed and their owners or the owner given. Symbolic links are copied as links, never followed, and those that would point outside are left out. The private directories, such as the VPN's keys, go back only in their place and only from what the restore kept aside of them in the agent's own state, with the owners and modes the backup holds: what the staging holds there is never put back.",
         "operationId": "backups.PlaceFiles",
         "parameters": [
           {

@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"path"
 	"slices"
 	"strconv"
@@ -89,7 +90,7 @@ var PlaceFiles = agent.Register(agent.Def[PlaceInput, PlaceResult]{
 	Name:    "backups.PlaceFiles",
 	Summary: "Put restored files in place",
 	Description: "Copies files and directories a restore brought back into the backups' staging to where they belong, keeping or replacing what is there, " +
-		"with their modes and owners or the owner given. Symbolic links are copied as links, never followed, and those that would point outside are left out. " +
+		"with their modes, the times they last changed and their owners or the owner given. Symbolic links are copied as links, never followed, and those that would point outside are left out. " +
 		"The private directories, such as the VPN's keys, go back only in their place and only from what the restore kept aside of them in the agent's own state, " +
 		"with the owners and modes the backup holds: what the staging holds there is never put back.",
 	Effects: func(in PlaceInput) []system.Effect {
@@ -135,7 +136,7 @@ var PlaceFiles = agent.Register(agent.Def[PlaceInput, PlaceResult]{
 			if len(private) > 0 {
 				return PlaceResult{}, fmt.Errorf("%s holds a private directory, which a file doesn't replace: %w", in.To, system.ErrInvalid)
 			}
-			if err := ensureDirOwned(ctx, dest, path.Dir(in.To), in.Owner); err != nil {
+			if err := ensureAbove(ctx, dest, staging, in.To, in.From, in.Owner); err != nil {
 				return PlaceResult{}, err
 			}
 			if _, err := dest.Stat(ctx, in.To); err == nil && !in.Replace {
@@ -151,13 +152,38 @@ var PlaceFiles = agent.Register(agent.Def[PlaceInput, PlaceResult]{
 			if err := dest.WriteFrom(ctx, in.To, counted, info.Perm(), ownerOf(info, in.Owner)); err != nil {
 				return PlaceResult{}, err
 			}
+			if err := datedAs(ctx, dest, in.To, info); err != nil {
+				return PlaceResult{}, err
+			}
 			res.Files, res.Bytes = 1, counted.n
 			effect.DiskBytes = counted.n
 			res.Result = agent.Changed(effect)
 			return res, nil
 		}
-		if err := ensureDirOwned(ctx, dest, in.To, in.Owner); err != nil {
+		made, empty := false, false
+		switch existing, err := dest.Stat(ctx, in.To); {
+		case err == nil && !existing.IsDir():
+			return PlaceResult{}, fmt.Errorf("%s isn't a directory: %w", in.To, system.ErrExists)
+		case err == nil:
+			// An empty directory has nothing to keep. One is there for each
+			// subvolume, too, which the snapshot around it holds as an empty
+			// directory: what was in it comes after what was around it.
+			entries, err := dest.ReadDir(ctx, in.To)
+			if err != nil {
+				return PlaceResult{}, err
+			}
+			empty = len(entries) == 0
+		case !errors.Is(err, system.ErrNotFound):
 			return PlaceResult{}, err
+		default:
+			if err := ensureAbove(ctx, dest, staging, in.To, in.From, in.Owner); err != nil {
+				return PlaceResult{}, err
+			}
+			mode, owner := dirOf(in.To, info, in.Owner)
+			if err := dest.Mkdir(ctx, in.To, mode, owner); err != nil {
+				return PlaceResult{}, err
+			}
+			made = true
 		}
 		from, err := staging.OpenTree(ctx, in.From)
 		if err != nil {
@@ -169,11 +195,18 @@ var PlaceFiles = agent.Register(agent.Def[PlaceInput, PlaceResult]{
 			return PlaceResult{}, err
 		}
 		defer to.Close()
-		if err := copyTree(ctx, from, to, ".", copyPlan{to: in.To, replace: in.Replace, owner: in.Owner, skipPrivate: len(private) > 0}, &res); err != nil {
+		plan := copyPlan{to: in.To, replace: in.Replace, owner: in.Owner, skipPrivate: len(private) > 0}
+		bare, err := copyTree(ctx, from, to, ".", plan, &res)
+		if err != nil {
 			return res, err
 		}
 		for _, p := range private {
 			if err := placePrivate(ctx, env, staging, dest, in, p, &res); err != nil {
+				return res, err
+			}
+		}
+		if made || empty || in.Replace && !standIn(info, bare) {
+			if err := plan.dirAs(to, ".", info, made); err != nil {
 				return res, err
 			}
 		}
@@ -198,9 +231,13 @@ func ownerOf(info system.FileInfo, owner system.Owner) system.Owner {
 	return system.Owner{User: info.Owner, Group: info.Group}
 }
 
-// ensureDirOwned makes dir and what is missing above it, owned by owner.
-func ensureDirOwned(ctx context.Context, files system.Files, dir string, owner system.Owner) error {
-	if info, err := files.Stat(ctx, dir); err == nil {
+// ensureAbove makes the directories missing above to, where what the source
+// holds at from goes. One called as the directory from is in is that one, or
+// its copy, and is made as it was. Any other gets the owner of the directory
+// it is made in. With an owner given, that one owns them all.
+func ensureAbove(ctx context.Context, dest, source system.Files, to, from string, owner system.Owner) error {
+	dir := path.Dir(to)
+	if info, err := dest.Stat(ctx, dir); err == nil {
 		if !info.IsDir() {
 			return fmt.Errorf("%s isn't a directory: %w", dir, system.ErrExists)
 		}
@@ -208,12 +245,22 @@ func ensureDirOwned(ctx context.Context, files system.Files, dir string, owner s
 	} else if !errors.Is(err, system.ErrNotFound) {
 		return err
 	}
-	if parent := path.Dir(dir); parent != dir {
-		if err := ensureDirOwned(ctx, files, parent, owner); err != nil {
+	was := ""
+	if path.Base(from) == path.Base(to) {
+		was = path.Dir(from)
+	}
+	if err := ensureAbove(ctx, dest, source, dir, was, owner); err != nil {
+		return err
+	}
+	info, err := source.Stat(ctx, was)
+	if err != nil || !info.IsDir() || path.Base(was) != path.Base(dir) {
+		if info, err = dest.Stat(ctx, path.Dir(dir)); err != nil {
 			return err
 		}
+		info.Mode = fs.ModeDir | 0o755
 	}
-	if err := files.Mkdir(ctx, dir, 0o755, owner); err != nil && !errors.Is(err, system.ErrExists) {
+	mode, owner := dirOf(dir, info, owner)
+	if err := dest.Mkdir(ctx, dir, mode, owner); err != nil && !errors.Is(err, system.ErrExists) {
 		return err
 	}
 	return nil
@@ -230,16 +277,87 @@ type copyPlan struct {
 	skipPrivate bool
 }
 
-// copyTree copies the directory name of from into to, keeping what is in
-// to unless the plan says to replace it.
-func copyTree(ctx context.Context, from, to system.Tree, name string, plan copyPlan, res *PlaceResult) error {
-	entries, err := from.ReadDir(name)
+// dirOf is the mode and owner a directory made at p gets, as info has them.
+// One that goes to the owner given loses the set-group-ID bit, as the group
+// it was to give to what is made in it isn't its own any more. One that
+// holds a private directory is root's, whatever was restored.
+func dirOf(p string, info system.FileInfo, owner system.Owner) (fs.FileMode, system.Owner) {
+	mode := system.SettableMode(info.Mode, true)
+	switch {
+	case holdsPrivate(p):
+		return mode.Perm() &^ 0o022, system.Owner{}
+	case owner.User != "":
+		mode &^= fs.ModeSetgid
+	}
+	return mode, ownerOf(info, owner)
+}
+
+// holdsPrivate reports whether there is a private directory in p. Whoever
+// could change p could move that one aside and put their own in its place,
+// so p stays root's.
+func holdsPrivate(p string) bool { return agent.ReachesPrivate(p) && !agent.IsPrivate(p) }
+
+// datedAs says of a file that it last changed when info says.
+func datedAs(ctx context.Context, files system.Files, p string, info system.FileInfo) error {
+	dir, err := files.OpenTree(ctx, path.Dir(p))
 	if err != nil {
 		return err
 	}
+	defer dir.Close()
+	return setTime(dir, path.Base(p), info)
+}
+
+// setTime says of name in a tree that it last changed when info says.
+func setTime(t system.Tree, name string, info system.FileInfo) error {
+	if times, ok := t.(system.TreeTimes); ok && !info.ModTime.IsZero() {
+		return times.SetModTime(name, info.ModTime)
+	}
+	return nil
+}
+
+// dirAs finishes a directory that everything below was copied into: it last
+// changed when the restored one did. One that wasn't made for it gets the
+// restored one's mode, too, and its owner when what is placed keeps each its
+// own.
+func (plan copyPlan) dirAs(to system.Tree, name string, info system.FileInfo, made bool) error {
+	if p := path.Join(plan.to, name); !made && !holdsPrivate(p) {
+		if owners, ok := to.(system.TreeOwners); ok && plan.owner.User == "" {
+			if err := owners.SetOwnerIDs(name, info.UID, info.GID); err != nil {
+				return err
+			}
+		}
+		if modes, ok := to.(system.TreeModes); ok {
+			mode, _ := dirOf(p, info, plan.owner)
+			if err := modes.SetMode(name, mode); err != nil {
+				return err
+			}
+		}
+	}
+	return setTime(to, name, info)
+}
+
+// standIn reports whether a directory a backup holds, bare when nothing is
+// in it, may only stand for the one there was: a Btrfs snapshot shows an
+// empty directory, everyone's to open, for each subvolume inside what it was
+// taken of, and backups were made from snapshots without taking those too.
+// So it says nothing of whose the one that is there now is, an account's
+// home say, and who may open it.
+func standIn(info system.FileInfo, bare bool) bool {
+	return bare && system.SettableMode(info.Mode, true) == 0o755
+}
+
+// copyTree copies the directory name of from into to, keeping what is in
+// to unless the plan says to replace it, and reports whether nothing is in
+// name. A directory is never replaced by a file or a link, as what is in it
+// may be nowhere else.
+func copyTree(ctx context.Context, from, to system.Tree, name string, plan copyPlan, res *PlaceResult) (bare bool, err error) {
+	entries, err := from.ReadDir(name)
+	if err != nil {
+		return false, err
+	}
 	for _, e := range entries {
 		if err := ctx.Err(); err != nil {
-			return err
+			return false, err
 		}
 		child := path.Join(name, path.Base(e.Path))
 		if plan.skipPrivate && agent.IsPrivate(path.Join(plan.to, child)) {
@@ -248,49 +366,71 @@ func copyTree(ctx context.Context, from, to system.Tree, name string, plan copyP
 		owner := ownerOf(e, plan.owner)
 		switch {
 		case e.IsDir():
-			if err := to.Mkdir(child, e.Perm(), owner); err != nil && !errors.Is(err, system.ErrExists) {
-				return err
+			// What is in a directory's place and isn't one stays, or goes for
+			// it.
+			existing, err := to.Lstat(child)
+			made := err != nil || !existing.IsDir()
+			if err == nil && made {
+				if !plan.replace {
+					res.Kept++
+					continue
+				}
+				if err := to.Remove(child); err != nil {
+					return false, err
+				}
 			}
-			if err := copyTree(ctx, from, to, child, plan, res); err != nil {
-				return err
+			if made {
+				mode, owner := dirOf(path.Join(plan.to, child), e, plan.owner)
+				if err := to.Mkdir(child, mode, owner); err != nil {
+					return false, err
+				}
+			}
+			bare, err := copyTree(ctx, from, to, child, plan, res)
+			if err != nil {
+				return false, err
+			}
+			if made || plan.replace && !standIn(e, bare) {
+				if err := plan.dirAs(to, child, e, made); err != nil {
+					return false, err
+				}
 			}
 		case e.IsSymlink():
 			if !system.LinkStaysInside(child, e.Target) {
 				res.Skipped++
 				continue
 			}
-			if _, err := to.Lstat(child); err == nil {
-				if !plan.replace {
+			if existing, err := to.Lstat(child); err == nil {
+				if !plan.replace || existing.IsDir() {
 					res.Kept++
 					continue
 				}
 				if err := to.Remove(child); err != nil {
-					return err
+					return false, err
 				}
 			}
 			if err := to.Symlink(e.Target, child, owner); err != nil {
-				return err
+				return false, err
+			}
+			if err := setTime(to, child, e); err != nil {
+				return false, err
 			}
 			res.Files++
 		case e.Mode.IsRegular():
-			if existing, err := to.Lstat(child); err == nil {
-				if !plan.replace {
-					res.Kept++
-					continue
-				}
-				if existing.IsDir() {
-					res.Kept++
-					continue
-				}
+			if existing, err := to.Lstat(child); err == nil && (!plan.replace || existing.IsDir()) {
+				res.Kept++
+				continue
 			}
 			r, err := from.Open(child)
 			if err != nil {
-				return err
+				return false, err
 			}
 			n, err := to.Create(child, r, e.Perm(), owner)
 			r.Close()
 			if err != nil {
-				return err
+				return false, err
+			}
+			if err := setTime(to, child, e); err != nil {
+				return false, err
 			}
 			res.Files++
 			res.Bytes += n
@@ -298,7 +438,7 @@ func copyTree(ctx context.Context, from, to system.Tree, name string, plan copyP
 			res.Skipped++
 		}
 	}
-	return nil
+	return len(entries) == 0, nil
 }
 
 // countingReader counts what is read through it.

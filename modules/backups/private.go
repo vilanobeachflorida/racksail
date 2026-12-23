@@ -117,9 +117,12 @@ func placePrivate(ctx context.Context, env *agent.Env, staging, dest system.File
 	}
 	switch {
 	case info.IsDir():
-		if err := dest.Mkdir(ctx, p, info.Perm(), ownerOf(info, system.Owner{})); err != nil && !errors.Is(err, system.ErrExists) {
+		mode, owner := dirOf(p, info, system.Owner{})
+		err := dest.Mkdir(ctx, p, mode, owner)
+		if err != nil && !errors.Is(err, system.ErrExists) {
 			return err
 		}
+		made := err == nil
 		from, err := kept.OpenTree(ctx, src)
 		if err != nil {
 			return err
@@ -130,7 +133,11 @@ func placePrivate(ctx context.Context, env *agent.Env, staging, dest system.File
 			return err
 		}
 		defer to.Close()
-		return copyTree(ctx, from, to, ".", copyPlan{to: p, replace: in.Replace}, res)
+		plan := copyPlan{to: p, replace: in.Replace}
+		if _, err := copyTree(ctx, from, to, ".", plan, res); err != nil || !made && !in.Replace {
+			return err
+		}
+		return plan.dirAs(to, ".", info, made)
 	case info.Mode.IsRegular():
 		if existing, err := dest.Stat(ctx, p); err == nil && (!in.Replace || existing.IsDir()) {
 			res.Kept++
@@ -145,6 +152,9 @@ func placePrivate(ctx context.Context, env *agent.Env, staging, dest system.File
 		if err := dest.WriteFrom(ctx, p, counted, info.Perm(), ownerOf(info, system.Owner{})); err != nil {
 			return err
 		}
+		if err := datedAs(ctx, dest, p, info); err != nil {
+			return err
+		}
 		res.Files++
 		res.Bytes += counted.n
 	default:
@@ -153,9 +163,9 @@ func placePrivate(ctx context.Context, env *agent.Env, staging, dest system.File
 	return nil
 }
 
-// ensurePrivateDir makes dir and what is missing above it as ensureDirOwned
-// does for root, but for the private directories among them, which get
-// the owner and mode the backup holds, or root's alone when it holds none.
+// ensurePrivateDir makes dir and what is missing above it for root, but for
+// the private directories among them, which get the owner and mode the
+// backup holds, or root's alone when it holds none.
 func ensurePrivateDir(ctx context.Context, dest, kept system.Files, aside, dir string) error {
 	if info, err := dest.Stat(ctx, dir); err == nil {
 		if !info.IsDir() {

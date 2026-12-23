@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -152,7 +153,13 @@ func TestBackUpWhatIsThere(t *testing.T) {
 // no operation reaches it by path but the backups' own.
 const keptKeys = system.ConfigDir + "/kept-keys"
 
-func init() { agent.KeepPrivate(keptKeys) }
+// deepKeys is kept private too, in a folder that isn't.
+const deepKeys = system.ConfigDir + "/deep/keys"
+
+func init() {
+	agent.KeepPrivate(keptKeys)
+	agent.KeepPrivate(deepKeys)
+}
 
 // Backups keep a secret the server made with the rest of its data, and a
 // restore puts it back, although the agent's file operations can neither
@@ -169,6 +176,12 @@ func TestBackUpAndRestorePrivateDirectories(t *testing.T) {
 	if err := files.WriteFile(ctx, key, []byte("the server's key\n"), 0o640, system.Owner{}); err != nil {
 		t.Fatal(err)
 	}
+	for i, p := range []string{keptKeys, key} {
+		if err := te.Machine.SetModTime(p, time.Date(2019, time.March, 1+i, 12, 0, 0, 0, time.UTC)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	was := te.looks(t, keptKeys)
 	repo, err := te.m.repoOf(ctx, te.Services, dest.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -177,7 +190,10 @@ func TestBackUpAndRestorePrivateDirectories(t *testing.T) {
 	if err != nil || res.Summary.SnapshotID == "" {
 		t.Fatalf("backing the keys up = %+v, %v", res, err)
 	}
-	if err := files.WriteFile(ctx, key, []byte("lost\n"), 0o640, system.Owner{}); err != nil {
+	if err := files.WriteFile(ctx, key, []byte("lost\n"), 0o600, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Chmod(ctx, keptKeys, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	staging := StagingDir + "/kept-keys"
@@ -190,8 +206,68 @@ func TestBackUpAndRestorePrivateDirectories(t *testing.T) {
 	if got := te.read(t, key); got != "the server's key\n" {
 		t.Errorf("the key is back as %q", got)
 	}
+	same(t, "after putting the keys back", te.looks(t, keptKeys), was)
 	if _, err := agent.ReadFile.Call(ctx, te.Agent, agent.ReadFileInput{Path: key}, agent.CallOptions{}); !errors.Is(err, agent.ErrInvalidInput) {
 		t.Errorf("reading the key with the file operations: %v", err)
+	}
+}
+
+// The folders that hold private ones stay root's, whatever the staging holds
+// of them, which is within the reach of the panel's file operations: whoever
+// they were given to could put keys of their own in the server's place.
+func TestFoldersAbovePrivateOnesStayRoots(t *testing.T) {
+	te := newEnv(t)
+	te.key(t)
+	dest := te.destination(t, "offsite")
+	files := te.Machine.Backend().Files
+	holder := path.Dir(deepKeys)
+	conf := holder + "/kept.conf"
+	for _, p := range []string{holder, deepKeys} {
+		if err := files.Mkdir(ctx, p, 0o700, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, p := range []string{conf, deepKeys + "/wg0.key"} {
+		if err := files.WriteFile(ctx, p, []byte("the server's\n"), 0o600, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo, err := te.m.repoOf(ctx, te.Services, dest.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Backup.Call(ctx, te.Agent, BackupInput{Repo: repo, Paths: []string{holder}, Tags: []string{"racksail"}, Host: "web1"}, agent.CallOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for when, lose := range map[string]func() error{
+		"in place":   func() error { return files.Remove(ctx, conf) },
+		"lost":       func() error { return files.RemoveAll(ctx, holder) },
+		"on the way": func() error { return files.RemoveAll(ctx, holder) },
+	} {
+		staging := StagingDir + "/restore-" + strings.ReplaceAll(when, " ", "-")
+		if _, err := RestoreFiles.Call(ctx, te.Agent, RestoreInput{Repo: repo, Snapshot: res.Summary.SnapshotID, Include: []string{holder}, Target: staging, PutBack: true}, agent.CallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := agent.EnsureDir.Call(ctx, te.Agent, agent.EnsureDirInput{Path: staging + holder, Mode: 0o777, Owner: system.Owner{User: "racksail", Group: "racksail"}}, agent.CallOptions{}); err != nil {
+			t.Fatalf("changing the staging with the file operations: %v", err)
+		}
+		if err := lose(); err != nil {
+			t.Fatal(err)
+		}
+		place := holder
+		if when == "on the way" {
+			place = conf
+		}
+		if _, err := PlaceFiles.Call(ctx, te.Agent, PlaceInput{From: staging + place, To: place, Replace: true}, agent.CallOptions{}); err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		if info, err := files.Stat(ctx, holder); err != nil || info.UID != 0 || info.GID != 0 || info.Mode.Perm()&0o022 != 0 {
+			t.Errorf("%s, %s is %+v, %v", when, holder, info, err)
+		}
+		if got := te.read(t, conf); got != "the server's\n" {
+			t.Errorf("%s, the settings are back as %q", when, got)
+		}
 	}
 }
 
@@ -215,6 +291,10 @@ func TestOnlyTheBackupGoesBackInAPrivateDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := files.WriteFile(ctx, conf, []byte("the server's settings\n"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	then := time.Date(2019, time.March, 1, 12, 0, 0, 0, time.UTC)
+	if err := te.Machine.SetModTime(key, then); err != nil {
 		t.Fatal(err)
 	}
 	repo, err := te.m.repoOf(ctx, te.Services, dest.ID)
@@ -245,7 +325,7 @@ func TestOnlyTheBackupGoesBackInAPrivateDirectory(t *testing.T) {
 			t.Fatalf("%s, the key is %q", when, got)
 		}
 		info, err := files.Stat(ctx, key)
-		if err != nil || info.Perm() != 0o640 || info.Owner != "root" && info.Owner != "" {
+		if err != nil || info.Perm() != 0o640 || info.Owner != "root" && info.Owner != "" || !info.ModTime.Equal(then) {
 			t.Fatalf("%s, the key is %+v, %v", when, info, err)
 		}
 	}
