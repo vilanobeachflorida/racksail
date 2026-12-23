@@ -400,6 +400,18 @@ func (r simRepo) snapshots(ctx context.Context) ([]simSnapshot, error) {
 
 // find returns the snapshot an ID or its start names.
 func (r simRepo) find(ctx context.Context, id string) (simSnapshot, bool, error) {
+	// A backup's file is called as its whole ID.
+	if snapshotIDPattern.MatchString(id) {
+		var s simSnapshot
+		data, err := r.files().ReadFile(ctx, r.root+"/snapshots/"+id, 256<<20)
+		if err == nil {
+			err = json.Unmarshal(data, &s)
+			return s, err == nil, err
+		}
+		if !errors.Is(err, system.ErrNotFound) {
+			return s, false, err
+		}
+	}
 	all, err := r.snapshots(ctx)
 	if err != nil {
 		return simSnapshot{}, false, err
@@ -777,12 +789,10 @@ func (r simRepo) ls(ctx context.Context, args []string) (system.Output, error) {
 		MessageType string `json:"message_type"`
 	}{snap.ResticSnapshot, "snapshot", "snapshot"})
 	b.Write(append(head, '\n'))
+	below := strings.TrimSuffix(dir, "/") + "/"
 	for _, e := range snap.Entries {
-		in := e.Path == dir || path.Dir(e.Path) == dir
-		if recursive {
-			in = e.Path == dir || strings.HasPrefix(e.Path, strings.TrimSuffix(dir, "/")+"/")
-		}
-		if !in {
+		rest, in := strings.CutPrefix(e.Path, below)
+		if e.Path != dir && (!in || !recursive && strings.Contains(rest, "/")) {
 			continue
 		}
 		line, _ := json.Marshal(map[string]any{
@@ -808,19 +818,37 @@ func (r simRepo) restore(ctx context.Context, args []string) (system.Output, err
 	}
 	target := flags["target"][0]
 	// restic restores what a pattern matches part by part, with everything
-	// below it and the directories on the way to it.
+	// below it and the directories on the way to it. A pattern without a
+	// character that stands for others is looked up: there may be thousands.
 	var includes [][]string
+	named, above := map[string]bool{}, map[string]bool{}
 	for _, inc := range flags["include"] {
 		if !wellFormed(inc) {
 			return simExitCode(1, "Fatal: --include: invalid pattern(s) provided:\n%s", inc)
 		}
-		includes = append(includes, strings.Split(strings.TrimSuffix(path.Clean(inc), "/"), "/"))
+		inc = strings.TrimSuffix(path.Clean(inc), "/")
+		if strings.ContainsAny(inc, `*?[\`) || !path.IsAbs(inc) {
+			includes = append(includes, strings.Split(inc, "/"))
+			continue
+		}
+		named[inc] = true
+		for dir := path.Dir(inc); !above[dir]; dir = path.Dir(dir) {
+			above[dir] = true
+		}
 	}
 	files := r.local()
 	var sum RestoreSummary
 	wanted := func(p string) bool {
+		if len(flags["include"]) == 0 || above[p] {
+			return true
+		}
+		for dir := p; dir != "/"; dir = path.Dir(dir) {
+			if named[dir] {
+				return true
+			}
+		}
 		parts := strings.Split(p, "/")
-		return len(includes) == 0 || slices.ContainsFunc(includes, func(inc []string) bool {
+		return slices.ContainsFunc(includes, func(inc []string) bool {
 			for i := range min(len(inc), len(parts)) {
 				if ok, _ := path.Match(inc[i], parts[i]); !ok {
 					return false

@@ -362,9 +362,8 @@ func TestRestoresOfNamesThatArentText(t *testing.T) {
 }
 
 // An account with hundreds of mailboxes or sites has a path or two for
-// each, and patterns beside them: all of it is snapshotted, backed up and
-// restored, and the restore test takes a sample from everywhere rather than
-// every small file by its name.
+// each, and patterns beside them: all of it is snapshotted, backed up,
+// tested and restored.
 func TestAccountsWithHundredsOfPaths(t *testing.T) {
 	te := newEnv(t)
 	te.key(t)
@@ -372,10 +371,6 @@ func TestAccountsWithHundredsOfPaths(t *testing.T) {
 	scope, slug := te.account(t)
 	const sites = 300
 	req := changeset.Request{Title: "Add sites"}
-	many := map[string]string{}
-	for i := range 2 * testSampleFiles {
-		many["mail/"+strconv.Itoa(i)] = strconv.Itoa(i)
-	}
 	for i := range sites {
 		name := fmt.Sprintf("site-%d", i)
 		req.Changes = append(req.Changes, changeset.Change{
@@ -384,14 +379,13 @@ func TestAccountsWithHundredsOfPaths(t *testing.T) {
 		te.write(t, siteDir(slug, name), map[string]string{"index.html": name})
 	}
 	te.MustApply(t, req)
-	te.site(t, scope, "archive", many)
 	pol := te.policy(t, PolicySpec{Name: "nightly", Target: Target{AllAccounts: true}, Frequency: FrequencyDaily, Destinations: []store.ID{dest.ID}})
 	rec := te.run(t, pol)
 	if rec.Outcome != OutcomeSucceeded {
 		t.Fatalf("the backup = %+v", rec)
 	}
 	p := te.points(t, PointFilter{Scopes: []store.Scope{scope}, Source: SourceBackup})[0]
-	if len(p.Resources) != sites+1 {
+	if len(p.Resources) != sites {
 		t.Errorf("the backup holds %d resources", len(p.Resources))
 	}
 	var resources []RestoreResource
@@ -399,16 +393,51 @@ func TestAccountsWithHundredsOfPaths(t *testing.T) {
 		resources = append(resources, RestoreResource{ID: r.ID})
 	}
 	te.write(t, siteDir(slug, "site-299"), map[string]string{"index.html": "broken"})
-	if r := te.restore(t, scope, RestoreSpec{Point: p.ID, Resources: resources, Replace: true}, owner(scope)); r.Status.State != StateDone || r.Status.Files != sites+2*testSampleFiles {
+	if r := te.restore(t, scope, RestoreSpec{Point: p.ID, Resources: resources, Replace: true}, owner(scope)); r.Status.State != StateDone || r.Status.Files != sites {
 		t.Errorf("the restore = %+v", r.Status)
 	}
 	if got := te.read(t, siteDir(slug, "site-299")+"/index.html"); got != "site-299" {
 		t.Errorf("the last site came back as %q", got)
 	}
+	te.testPasses(t, dest.ID, sites)
+}
+
+// The restore test takes a sample of an account's many small files, and
+// leaves room in it for its other paths, whichever comes first.
+func TestTheSampleOfManySmallFiles(t *testing.T) {
+	te := newEnv(t)
+	te.key(t)
+	dest := te.destination(t, "offsite")
+	scope, slug := te.account(t)
+	many := map[string]string{}
+	for i := range testSampleFiles + 500 {
+		many["mail/"+strconv.Itoa(i)] = strconv.Itoa(i)
+	}
+	te.site(t, scope, "archive", many)
+	for _, name := range []string{"aaa", "blog", "shop"} {
+		te.site(t, scope, name, map[string]string{"index.html": name})
+	}
+	if rec := te.run(t, te.policy(t, PolicySpec{Name: "nightly", Target: Target{AllAccounts: true}, Frequency: FrequencyDaily, Destinations: []store.ID{dest.ID}})); rec.Outcome != OutcomeSucceeded {
+		t.Fatalf("the backup = %+v", rec)
+	}
 	te.actionJob(t, Destination.Name(), "check", dest.ID)
 	tests, _, err := te.m.records().Tests(ctx, dest.ID, 1, TestRestore)
-	if err != nil || len(tests) != 1 || !tests[0].Passed || tests[0].Files <= sites || tests[0].Files > testSampleFiles {
-		t.Errorf("the restore test = %+v, %v", tests, err)
+	if err != nil || len(tests) != 1 || !tests[0].Passed || tests[0].Files <= testSampleShare || tests[0].Files > testSampleFiles {
+		t.Fatalf("the restore test = %+v, %v", tests, err)
+	}
+	sampled := map[string]int{}
+	for _, c := range te.Machine.Calls() {
+		if c.Area != "files" || c.Op != "write" || !strings.HasPrefix(c.Target, StagingDir+"/test-") {
+			continue
+		}
+		for _, name := range []string{"aaa", "archive", "blog", "shop"} {
+			if strings.Contains(c.Target, siteDir(slug, name)+"/") {
+				sampled[name]++
+			}
+		}
+	}
+	if sampled["aaa"] != 1 || sampled["blog"] != 1 || sampled["shop"] != 1 || int64(sampled["archive"]) != tests[0].Files-3 {
+		t.Errorf("the sample = %v of %d files", sampled, tests[0].Files)
 	}
 }
 
