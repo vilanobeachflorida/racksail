@@ -122,7 +122,7 @@ func placePrivate(ctx context.Context, env *agent.Env, staging brought, dest sys
 		defer to.Close()
 		plan := copyPlan{to: p, replace: in.Replace}
 		name := strings.TrimPrefix(p, "/")
-		if _, err := copyTree(ctx, kept.tree, name, to, ".", plan, res); err != nil || !made && !in.Replace {
+		if _, err := copyTree(ctx, kept.tree, name, to, ".", !made, plan, res); err != nil || !made && !in.Replace {
 			return err
 		}
 		return plan.dirAs(kept.tree, name, to, ".", info, made)

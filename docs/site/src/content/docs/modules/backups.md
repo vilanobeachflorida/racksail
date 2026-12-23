@@ -104,6 +104,8 @@ A restore brings everything back and checks it before it puts any of it in place
 
 An app, a stack or the mesh network whose files a restore puts back runs on until everything has been brought back and checked. Then it stops, what is there is replaced, and it starts again, also when the restore fails or you cancel it. One you stopped yourself stays stopped. An app that was deleted and is made again starts once its data is there, rather than on empty folders. If something that has the files open can't be stopped, the restore fails before it touches anything.
 
+A database that keeps a log beside its files, as the SQLite, PostgreSQL, MariaDB or MongoDB inside an app do, plays that log back when it starts. So with **Replace what is there**, a log that was written since the backup goes with the files it was written for, and the backup's own log comes back with them. An SQLite database you restore as a single file brings its log along.
+
 A backup of an account also offers **Restore the whole account**: everything of the account comes back as the backup has it, what was deleted since is made again from the settings the backup kept, what is still there gets the settings back that its module puts back, such as a zone's records, and every resource's data is put back, in one change you preview first.
 
 Every site, database, mailbox, app and VM has a **Backups** tab listing the moments it can be restored from, and the command bar offers **Restore … from a backup** on its page.

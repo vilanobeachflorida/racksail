@@ -750,6 +750,12 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 		if p.Kept > 0 {
 			r.Log(slog.LevelInfo, "Files that were there stayed as they are", "path", to, "files", p.Kept)
 		}
+		switch {
+		case p.Logs > 0 && obj.Spec.Replace:
+			r.Log(slog.LevelInfo, "Removed the logs of databases that were replaced, which they would have played back into what the backup holds", "path", to, "files", p.Logs)
+		case p.Logs > 0:
+			r.Log(slog.LevelInfo, "Set the logs aside that were there without their databases, which would have played them back into what the backup holds", "path", to, "files", p.Logs)
+		}
 		if p.Skipped > 0 {
 			r.Log(slog.LevelWarn, "Left out links that lead elsewhere, and what is neither a file, a folder nor a link", "path", to, "count", p.Skipped)
 		}
@@ -779,7 +785,7 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 		if err != nil {
 			return out, err
 		}
-		placed(pl.From, pl.To, PlacedData{Held: true, Files: res.Files, Bytes: res.Bytes, Kept: res.Kept, Skipped: res.Skipped})
+		placed(pl.From, pl.To, PlacedData{Held: true, Files: res.Files, Bytes: res.Bytes, Kept: res.Kept, Skipped: res.Skipped, Logs: res.Logs})
 	}
 	for _, p := range asked {
 		if !slices.Contains(out.Missing, p) && !slices.ContainsFunc(filled, func(from string) bool { return underAny(from, []string{p}) }) {

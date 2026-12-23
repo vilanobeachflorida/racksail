@@ -154,6 +154,18 @@ var RestoreData = agent.Register(agent.Def[DataInput, RestoreResult]{
 				return RestoreResult{}, err
 			}
 			res.Summary.add(sum)
+			// A database that is restored on its own comes with its log.
+			logs, err := st.logs()
+			if err != nil {
+				return RestoreResult{}, err
+			}
+			if len(logs) > 0 {
+				st.include = logs
+				if sum, err = run(st, "--verify"); err != nil {
+					return RestoreResult{}, err
+				}
+				res.Summary.add(sum)
+			}
 		}
 		effect.DiskBytes = res.Summary.BytesRestored
 		res.Result = agent.Changed(effect)
@@ -180,6 +192,7 @@ type PlacedData struct {
 	Bytes   int64 `json:"bytes" doc:"Bytes placed"`
 	Kept    int64 `json:"kept,omitempty" doc:"Files that were there already and stayed"`
 	Skipped int64 `json:"skipped,omitempty" doc:"Links that would have pointed outside where they were placed, which were left out"`
+	Logs    int64 `json:"logs,omitempty" doc:"Files of databases' logs that were there and were written for other files than those placed: gone with what was replaced, or set aside when nothing is"`
 }
 
 // PlaceDataResult is what became of what RestoreData brought back.
@@ -248,7 +261,7 @@ var PlaceData = agent.Register(agent.Def[PlaceDataInput, PlaceDataResult]{
 					return out, err
 				}
 			}
-			out.Places = append(out.Places, PlacedData{Held: true, Files: placed.Files, Bytes: placed.Bytes, Kept: placed.Kept, Skipped: placed.Skipped})
+			out.Places = append(out.Places, PlacedData{Held: true, Files: placed.Files, Bytes: placed.Bytes, Kept: placed.Kept, Skipped: placed.Skipped, Logs: placed.Logs})
 			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "restore", Target: p.To, Destructive: in.Replace, DiskBytes: placed.Bytes})
 		}
 		if err := all.flush(); err != nil {
@@ -289,6 +302,31 @@ func (st *stage) fill(ctx context.Context, env *agent.Env, in RestoreInput, opti
 	u := in.run(mark, options...)
 	u.Timeout = longestJob
 	return runRestore(ctx, env, u)
+}
+
+// logs are where the backup would have the logs of the SQLite databases that
+// were brought back as single files, which what was asked for is without.
+func (st *stage) logs() ([]string, error) {
+	var out []string
+	for _, p := range st.include {
+		name := st.name + p
+		if info, err := st.tree.Lstat(name); errors.Is(err, system.ErrNotFound) || err == nil && !info.Mode.IsRegular() {
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		if is, err := startsWith(st.tree, name, sqliteHeader); err != nil {
+			return nil, err
+		} else if !is {
+			continue
+		}
+		for _, l := range sqliteLogs {
+			if log := p + l.suffix; !slices.Contains(st.include, log) {
+				out = append(out, log)
+			}
+		}
+	}
+	return out, nil
 }
 
 // flush writes what was brought back out to the disk, the first time.

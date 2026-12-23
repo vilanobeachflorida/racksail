@@ -1287,6 +1287,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "logs": {
+            "description": "Files of databases' logs that were there and were written for other files than those placed: gone with what was replaced, or set aside when nothing is",
+            "format": "int64",
+            "type": "integer"
+          },
           "skipped": {
             "description": "Links that would have pointed outside where they were placed, which were left out",
             "format": "int64",
@@ -1319,6 +1324,11 @@
           },
           "kept": {
             "description": "Files that were there already and stayed",
+            "format": "int64",
+            "type": "integer"
+          },
+          "logs": {
+            "description": "Files of databases' logs that were there and were written for other files than those placed: gone with what was replaced, or set aside when nothing is",
             "format": "int64",
             "type": "integer"
           },

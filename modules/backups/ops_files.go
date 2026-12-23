@@ -81,6 +81,7 @@ type PlaceResult struct {
 	Bytes   int64 `json:"bytes" doc:"Bytes placed"`
 	Kept    int64 `json:"kept,omitempty" doc:"Files that were there already and stayed"`
 	Skipped int64 `json:"skipped,omitempty" doc:"Links that would have pointed outside where they were placed, which were left out"`
+	Logs    int64 `json:"logs,omitempty" doc:"Files of databases' logs that were there and were written for other files than those placed: gone with what was replaced, or set aside when nothing is"`
 }
 
 // PlaceFiles copies what a restore brought back into its place, through
@@ -240,7 +241,7 @@ func place(ctx context.Context, src brought, dest system.Files, in placing, priv
 			return err
 		}
 		defer to.Close()
-		return plan.file(src.tree, name, to, path.Base(in.to), info, res)
+		return plan.one(src.tree, name, to, path.Base(in.to), info, res)
 	}
 	empty := false
 	switch {
@@ -266,7 +267,7 @@ func place(ctx context.Context, src brought, dest system.Files, in placing, priv
 		return err
 	}
 	defer to.Close()
-	bare, err := copyTree(ctx, src.tree, name, to, ".", plan, res)
+	bare, err := copyTree(ctx, src.tree, name, to, ".", !missing && !empty, plan, res)
 	if err != nil {
 		return err
 	}
@@ -465,11 +466,26 @@ func standIn(info system.FileInfo, bare bool) bool {
 // copyTree copies what is in the directory src of from into the directory
 // name of to, keeping what is there unless the plan says to replace it, and
 // reports whether nothing is in src. A directory is never replaced by a file
-// or a link, as what is in it may be nowhere else.
-func copyTree(ctx context.Context, from system.Tree, src string, to system.Tree, name string, plan copyPlan, res *PlaceResult) (bare bool, err error) {
+// or a link, as what is in it may be nowhere else. used says that something
+// may be in name already.
+func copyTree(ctx context.Context, from system.Tree, src string, to system.Tree, name string, used bool, plan copyPlan, res *PlaceResult) (bare bool, err error) {
 	entries, err := from.ReadDir(src)
 	if err != nil {
 		return false, err
+	}
+	var logs logPlan
+	if used {
+		there, err := to.ReadDir(name)
+		if err != nil {
+			return false, err
+		}
+		if slices.ContainsFunc(entries, maybeLog) || slices.ContainsFunc(there, maybeLog) {
+			if logs, err = plan.logsIn(path.Join(plan.to, name), sideOf(from, src, entries), sideOf(to, name, there)); err != nil {
+				return false, err
+			}
+			// A disk lists what is in a directory in any order.
+			slices.SortFunc(entries, func(a, b system.FileInfo) int { return strings.Compare(path.Base(a.Path), path.Base(b.Path)) })
+		}
 	}
 	for _, e := range entries {
 		if err := ctx.Err(); err != nil {
@@ -504,7 +520,7 @@ func copyTree(ctx context.Context, from system.Tree, src string, to system.Tree,
 					return false, err
 				}
 			}
-			bare, err := copyTree(ctx, from, inner, to, child, plan, res)
+			bare, err := copyTree(ctx, from, inner, to, child, !made, plan, res)
 			if err != nil {
 				return false, err
 			}
@@ -535,6 +551,13 @@ func copyTree(ctx context.Context, from system.Tree, src string, to system.Tree,
 			}
 			res.Files++
 		case e.Mode.IsRegular():
+			if logs.left[path.Base(inner)] {
+				res.Kept++
+				continue
+			}
+			if err := plan.clear(to, name, logs.before[path.Base(inner)], res); err != nil {
+				return false, err
+			}
 			if err := plan.file(from, inner, to, child, e, res); err != nil {
 				return false, err
 			}
