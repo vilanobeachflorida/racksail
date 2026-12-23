@@ -1,0 +1,216 @@
+package main
+
+import (
+	"errors"
+	"io/fs"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// backedUpOn runs checkBackups on a stand-in of a server.
+func backedUpOn(t *testing.T, p *appPanel) error {
+	t.Helper()
+	if _, err := exec.LookPath("curl"); err != nil {
+		t.Skip("curl isn't installed")
+	}
+	installStubs(t, map[string]string{"ssh": trySSH, "sudo": trySudo})
+	p.t, p.on = t, map[string]bool{}
+	p.has = map[string]string{"22": "0.19.1"}
+	srv := httptest.NewTLSServer(p)
+	defer srv.Close()
+	p.engine()
+	return checkBackups(t.Context(), SSH{Key: "unused", Port: 22, User: "admin"}, srv.URL, filepath.Join(t.TempDir(), "panel-password"), time.Minute, time.Millisecond)
+}
+
+// What was backed up comes back, and on Btrfs so does what a restore
+// replaced.
+func TestCheckBackups(t *testing.T) {
+	restored := []string{
+		"turn on backups", `/backups/key/ceremony/cer_1/confirm {"key":"7G2K-QW9D"}`,
+		`/backups/destinations {"scope":{"level":"server"},"spec":{"name":"trial","type":"local"}}`,
+		`/backups/policies {"scope":{"level":"server"},"spec":{"destinations":["bkdest_1"],"frequency":"weekly","keep":{"last":3},"name":"trial","paused":true,"target":{"paths":["/srv/racksail/trial"]}}}`,
+		"back up file 1", "back up file 2", "prune", "verify", "restore point1", "restore point2", alone("point2"),
+	}
+	for disk, more := range map[string][]string{
+		"ext2/ext3": nil,
+		"btrfs":     {"back up file 3", "back up file 4", "restore point4 over what is there", "restore request:point4 over what is there"},
+	} {
+		p := &appPanel{toolServer: toolServer{disk: disk}}
+		if err := backedUpOn(t, p); err != nil {
+			t.Errorf("on %s: %v", disk, err)
+		}
+		p.wantDid(t, slices.Concat(restored, more)...)
+	}
+}
+
+func TestBackupsThatComeBackWrong(t *testing.T) {
+	const old = "ID 271 gen 58 cgen 58 top level 261 otime 2019-03-01 03:10:00 path @snapshots/racksail/bkreq_1a2b/srv-racksail-3c4d5e6f"
+	for name, tc := range map[string]struct{ broken, why, want string }{
+		"a backup that fails":                {"back up file 1", "no route to the repository", "backing up: its job failed: no route to the repository"},
+		"a restore that replaces too little": {"replace with point", "something else", "replacing what is there with the backup point4: it holds something else than what was backed up: -file 4 / +something else"},
+		"a restore without a snapshot":       {"snapshot", "x", "the panel doesn't say where what a restore replaced is"},
+		"a snapshot that lacks something":    {"replace with request:point", "file 4", "putting back what a restore replaced from request:point4: it holds something else than what was backed up: -something else / +file 4"},
+		"snapshots that stay":                {"leave", "/.snapshots/racksail/bkrun_1a2b_server", "backups and restores left behind: /.snapshots/racksail/bkrun_1a2b_server"},
+		"snapshots listed in another way":    {"list snapshots", "271 @snapshots/racksail/bkreq_1a2b", `btrfs lists a snapshot as "271 @snapshots/racksail/bkreq_1a2b", which the agent can't read`},
+		"snapshots with another time":        {"list snapshots", old, "btrfs says that the snapshot a restore just took is from 2019-03-01 03:10:00, which is "},
+		"no snapshots":                       {"list snapshots", strings.Replace(old, "bkreq_", "bksched_", 1), "btrfs lists none of the snapshots that restores took, only: ID 271 "},
+	} {
+		p := &appPanel{broken: map[string]string{tc.broken + " 0.19.1": tc.why}, toolServer: toolServer{disk: "btrfs"}}
+		if err := backedUpOn(t, p); err == nil || !strings.HasPrefix(err.Error(), tc.want) {
+			t.Errorf("%s: %v, not %s", name, err, tc.want)
+		}
+	}
+}
+
+// The scripts do what they say with the tools a server has, but for giving
+// files to other users and making subvolumes, which not everyone may.
+func TestTheFolderThatIsBackedUp(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the scripts are for the tools of a Linux server")
+	}
+	t.Setenv("TZ", "UTC")
+	installStubs(t, map[string]string{"chown": "#!/bin/sh\nexit 0\n", "btrfs": "#!/bin/sh\nmkdir \"$3\"\n"})
+	root := t.TempDir()
+	folder := root + trialFolder
+	run := func(script string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("sh", append([]string{"-s", "--"}, args...)...)
+		cmd.Stdin = strings.NewReader(strings.NewReplacer(trialFolder, folder, " /.snapshots", " "+root+"/.snapshots", " /var/lib", " "+root+"/var/lib").Replace(script))
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v: %s", title(script), err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	films := func() string {
+		t.Helper()
+		var names []string
+		entries, err := os.ReadDir(filepath.Join(folder, "Filme"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		return strings.Join(names, ", ")
+	}
+	reads := func(want string) {
+		t.Helper()
+		if got, err := os.ReadFile(filepath.Join(folder, trialFile)); string(got) != want {
+			t.Errorf("the file that comes back alone holds %q, %v, not %q", got, err, want)
+		}
+	}
+
+	held := map[string]string{}
+	for i, want := range []string{"Film-1", "Film-1, Film.[1080p] 2", "Film-3, Film.[1080p] 2"} {
+		n := string(rune('1' + i))
+		if on := run(fillScript, n); on == "" || strings.ContainsAny(on, " \n") {
+			t.Errorf("the folder is on %q", on)
+		}
+		if got := films(); got != want {
+			t.Errorf("after filling it %s times, the films are %s, not %s", n, got, want)
+		}
+		reads("So war es beim " + n + ". Mal.\n")
+		info, err := os.Stat(filepath.Join(folder, "Fotos", n+".raw"))
+		if want := time.Date(2019, time.March, i+1, 12, 34, 56, 789012345, time.UTC); err != nil || info.Size() != 20<<20 || !info.ModTime().Equal(want) {
+			t.Errorf("photo %s = %+v, %v", n, info, err)
+		}
+		held[n] = run(holdsScript)
+		if again := run(holdsScript); again != held[n] {
+			t.Errorf("listing the folder twice differs: %s", differ(held[n], again))
+		}
+	}
+	if differs(held["2"], held["3"]) == nil {
+		t.Error("the folder is the same after it was filled again")
+	}
+	for _, line := range []string{`\nd 2770 \S+ \S+ \./Fotos/`, `\nd 2750 \S+ \S+ \./Filme/Film-3 `, `\nf 640 \S+ \S+ \./journal `,
+		`\nf 644 \S+ 2019-03-03\+12:34:56\.789012345\d* \./Fotos/3\.raw `, `\nl \S+ \S+ \S+ \./latest ` + regexp.QuoteMeta(trialFile) + `\n`} {
+		if !regexp.MustCompile(line).MatchString(held["3"]) {
+			t.Errorf("the folder's list has no %q:\n%s", line, held["3"])
+		}
+	}
+
+	// The file's folder goes with it. Once both are back, nothing differs
+	// but when folders changed, not even the order of the list.
+	lost := filepath.Join(folder, trialFile)
+	was, err := os.Stat(lost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(loseScript)
+	if _, err := os.Stat(filepath.Dir(lost)); !os.IsNotExist(err) {
+		t.Errorf("the folder of the lost file: %v", err)
+	}
+	if films() != "Film-3, Film.[1080p] 2" {
+		t.Errorf("the films left are %s", films())
+	}
+	for line := range strings.Lines(folderTime.ReplaceAllString(held["3"], "$1")) {
+		kind, timed := line[:2], strings.Contains(line, "+")
+		if kind == "d " && timed || (kind == "f " || kind == "l ") && !timed {
+			t.Errorf("without the times of folders, the list has %q", line)
+		}
+	}
+	untimed := func(holds string) string { return folderTime.ReplaceAllString(holds, "$1") }
+	if differs(untimed(held["3"]), untimed(run(holdsScript))) == nil {
+		t.Error("the folder is the same without the file")
+	}
+	if err := errors.Join(os.Mkdir(filepath.Dir(lost), 0o700), os.Chmod(filepath.Dir(lost), 0o770|fs.ModeSetgid),
+		os.WriteFile(lost, []byte("So war es beim 3. Mal.\n"), 0o600), os.Chmod(lost, 0o644), os.Chtimes(lost, was.ModTime(), was.ModTime())); err != nil {
+		t.Fatal(err)
+	}
+	back := run(holdsScript)
+	if err := differs(untimed(held["3"]), untimed(back)); err != nil {
+		t.Errorf("once the file is back: %v", err)
+	}
+	if back == held["3"] {
+		t.Error("losing the file and bringing it back changed no folder")
+	}
+
+	before := run(holdsScript)
+	run(changeScript)
+	reads("Nicht so.\n")
+	if differs(before, run(holdsScript)) == nil {
+		t.Error("the folder is the same after it was changed")
+	}
+	run(emptyScript)
+	if _, err := os.Stat(folder); !os.IsNotExist(err) {
+		t.Errorf("the lost folder: %v", err)
+	}
+
+	if left := run(leftScript); left != "" {
+		t.Errorf("without backups, %q is left of them", left)
+	}
+	var want []string
+	for _, p := range []string{"/.snapshots/racksail/bkrun_1a2b_server", "/var/lib/racksail/backups/staging/restore-1a2b"} {
+		if err := os.MkdirAll(root+p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, root+p)
+	}
+	if left := run(leftScript); left != strings.Join(want, "\n") {
+		t.Errorf("%q is left of backups, not %q", left, want)
+	}
+}
+
+func TestBackupsFlag(t *testing.T) {
+	c, err := parseFlags([]string{"-iso", "racksail-1.2.3-amd64.iso", "-backups"})
+	if err != nil || !c.Backups {
+		t.Errorf("-backups = %+v, %v", c.Backups, err)
+	}
+	for args, want := range map[string]string{
+		"-usb-image racksail-1.2.3-amd64-usb.img.xz -backups":            "-site-mail, -backups, -kernel-errors",
+		"-iso racksail-1.2.3-amd64.iso -backups -app catalog/apps/notes": "it doesn't go with -site-mail or -backups",
+	} {
+		if _, err := parseFlags(strings.Fields(args)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q must fail with %q: %v", args, want, err)
+		}
+	}
+}

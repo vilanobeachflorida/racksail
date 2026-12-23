@@ -136,16 +136,28 @@ func (a *appServer) runs(ctx context.Context, service, program, release string) 
 
 // finish has a resource do something that a job does, and waits for the job.
 func (a *appServer) finish(ctx context.Context, path string) error {
-	var started struct{ Job string }
-	if err := a.act(ctx, path, struct{}{}, &started); err != nil {
+	job, err := a.start(ctx, path)
+	if err != nil {
 		return err
 	}
+	return a.done(ctx, job)
+}
+
+// start has a resource do something that a job does, and returns the job.
+func (a *appServer) start(ctx context.Context, path string) (string, error) {
+	var started struct{ Job string }
+	err := a.act(ctx, path, struct{}{}, &started)
+	return started.Job, err
+}
+
+// done waits for a job.
+func (a *appServer) done(ctx context.Context, id string) error {
 	return a.wait(ctx, func(ctx context.Context) (string, error) {
 		var job struct {
 			State string
 			Error struct{ Message string }
 		}
-		if err := a.call(ctx, http.MethodGet, "/jobs/"+started.Job, nil, &job); err != nil {
+		if err := a.call(ctx, http.MethodGet, "/jobs/"+id, nil, &job); err != nil {
 			return "", err
 		}
 		switch job.State {

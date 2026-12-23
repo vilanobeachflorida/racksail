@@ -90,11 +90,13 @@ jobs:
             runner: ubuntu-24.04
             image: racksail-0.0.0-dev-amd64.iso
             flags: -firmware secureboot
-          - name: amd64, BIOS
+          # restic, the real one, backs up a folder with Btrfs subvolumes in
+          # it, and every restore brings back what was there.
+          - name: amd64, BIOS, and backups that are restored
             arch: amd64
             runner: ubuntu-24.04
             image: racksail-0.0.0-dev-amd64.iso
-            flags: -firmware bios
+            flags: -firmware bios -backups
           - name: amd64, mirror on two SATA disks and a pool on a third
             arch: amd64
             runner: ubuntu-24.04

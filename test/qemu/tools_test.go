@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -93,11 +94,16 @@ type toolServer struct {
 	enough func()
 
 	// folder is what the folder that is backed up holds, points the backups,
-	// the newest first, and holds what is in each.
-	folder string
-	points []string
-	holds  map[string]string
-	made   int
+	// the newest first, and holds what is in each and in the snapshots that
+	// restores took. disk is the filesystem the folder is on, ext4 when it
+	// isn't set, live is set once a backup read it as it is, and snapshot is
+	// what the last restore took.
+	folder, disk string
+	points       []string
+	holds        map[string]string
+	made         int
+	live         bool
+	snapshot     string
 
 	// devices are the mesh network's.
 	devices []string
@@ -151,8 +157,20 @@ func (p *appPanel) script(port, what string, args []string) (string, error) {
 
 	case title(fillScript):
 		p.folder = "file " + args[0]
+		p.disk = cmp.Or(p.disk, "ext2/ext3")
+		p.live = p.disk != "btrfs" || slices.Contains([]string{"2", "4"}, args[0])
+		return p.disk, nil
 	case title(emptyScript):
 		p.folder = ""
+	case title(loseScript):
+		p.folder = "most of " + p.folder
+	case title(changeScript):
+		p.folder = "something else"
+	case title(leftScript):
+		return p.broken["leave "+release], nil
+	case title(snapshotsScript):
+		return cmp.Or(p.broken["list snapshots "+release], "ID 266 gen 41 cgen 41 top level 261 otime 2026-12-01 03:10:00 path @snapshots/racksail/bksched_1a2b/srv-racksail-3c4d5e6f\n"+
+			"ID 271 gen 58 cgen 58 top level 261 otime "+time.Now().UTC().Format(time.DateTime)+" path @snapshots/racksail/bkreq_1a2b/srv-racksail-3c4d5e6f"), nil
 	case title(holdsScript):
 		if p.folder == "" {
 			return "", errors.New("no such folder")
@@ -230,7 +248,18 @@ func (p *appPanel) useTool(w http.ResponseWriter, what string, body map[string]a
 		fmt.Fprintf(w, `{"id":"chg_1","state":"applied","changes":[{"op":"action","output":%s}]}`, p.output)
 	case "GET /jobs/job_1":
 		fmt.Fprintf(w, `{"state":%q,"error":{"message":%q}}`, state("succeeded"), p.why)
+	case "GET /jobs/job_1/logs":
+		lines := `{"seq":1,"message":"Backed up"}`
+		if p.live != (p.broken["log "+release] != "") {
+			lines = `{"seq":1,"message":"Reading files as they are, not from a snapshot"},{"seq":2,"message":"Backed up"}`
+		}
+		fmt.Fprintf(w, `{"lines":[%s]}`, lines)
 
+	case "POST /backups/destinations", "POST /backups/policies":
+		said, _ := json.Marshal(body)
+		p.did = append(p.did, strings.TrimPrefix(what, "POST ")+" "+string(said))
+		id := map[string]string{"POST /backups/destinations": "bkdest_1", "POST /backups/policies": "bkpol_1"}[what]
+		p.settle(w, "", `"changes":[{"op":"create","id":"`+id+`"}]`)
 	case "GET /backups/destinations":
 		fmt.Fprintf(w, `{"items":[{"id":"bkdest_1","status":{"restic":%q}}]}`, release)
 	case "GET /backups/policies":
@@ -257,13 +286,30 @@ func (p *appPanel) useTool(w http.ResponseWriter, what string, body map[string]a
 	case "POST /backups/destinations/bkdest_1/actions/check":
 		start("verify")
 	case "POST /backups/restores":
-		point := body["spec"].(map[string]any)["point"].(string)
-		p.folder = cmp.Or(p.broken["come back "+release], p.holds[point])
+		spec := body["spec"].(map[string]any)
+		point, path := spec["point"].(string), spec["paths"].([]any)[0].(string)
+		doing, before := "restore "+point, p.folder
+		p.folder, p.snapshot = cmp.Or(p.broken["come back "+release], p.holds[point]), ""
+		if path != trialFolder {
+			doing = "restore " + strings.TrimPrefix(path, trialFolder+"/") + " from " + point
+			p.folder = cmp.Or(p.broken["come back alone "+release], p.holds[point])
+		}
+		if spec["replace"] == true {
+			doing += " over what is there"
+			p.folder = cmp.Or(p.broken["replace with "+strings.TrimRight(point, "0123456789")+" "+release], p.holds[point])
+			if p.snapshot = "request:" + point; p.broken["snapshot "+release] != "" {
+				p.snapshot = ""
+			}
+			p.holds["request:"+point] = before
+		}
+		if spec["noSnapshot"] == spec["replace"] {
+			doing += ", with a snapshot first: " + fmt.Sprint(spec["noSnapshot"])
+		}
 		p.busy, p.why = 2, p.broken["restore "+release]
-		p.did = append(p.did, "restore "+point)
+		p.did = append(p.did, doing)
 		p.settle(w, "", `"changes":[{"op":"create","kind":"backups.restore","id":"bkres_1"}]`)
 	case "GET /backups/restores/bkres_1":
-		fmt.Fprintf(w, `{"status":{"state":%q,"error":%q}}`, state("done"), p.why)
+		fmt.Fprintf(w, `{"status":{"state":%q,"error":%q,"snapshot":%q}}`, state("done"), p.why, p.snapshot)
 
 	case "GET /home/meshes":
 		fmt.Fprint(w, `{"items":[{"id":"mesh_1","spec":{"host":"mesh.example.test"}}]}`)
@@ -338,6 +384,9 @@ func (p *appPanel) wantDid(t *testing.T, want ...string) {
 	}
 }
 
+// alone is that one file was restored from a backup.
+func alone(point string) string { return "restore " + trialFile + " from " + point }
+
 const updated = "update Racksail at 22 with http://10.0.2.2:1/racksail-newer racksail-agent.service racksail-panel.service racksail-edge.service"
 
 // What comes with Racksail is used at the release that servers have, then at
@@ -353,13 +402,13 @@ func TestTryingAProgramThatComesWithRacksail(t *testing.T) {
 	p.wantDid(t,
 		"turn on backups", `/backups/key/ceremony/cer_1/confirm {"key":"7G2K-QW9D"}`,
 		`install 0.19.1 {"level":"server"} null`, "check server-installations",
-		"back up file 1", "back up file 2", "prune", "verify", "restore point1", "restore point2",
+		"back up file 1", "back up file 2", "prune", "verify", "restore point1", "restore point2", alone("point2"),
 		updated,
-		"restore point1", "restore point2",
-		"back up file 3", "back up file 4", "prune", "verify", "restore point2", "restore point3", "restore point4",
+		"restore point1", "restore point2", alone("point2"),
+		"back up file 3", "back up file 4", "prune", "verify", "restore point2", "restore point3", "restore point4", alone("point4"),
 		"check server-installations", `uninstall {"keepData":false}`,
 		`install 0.20.0 {"level":"server"} null`, "check server-installations",
-		"back up file 1", "back up file 2", "prune", "verify", "restore point5", "restore point6",
+		"back up file 1", "back up file 2", "prune", "verify", "restore point5", "restore point6", alone("point6"),
 		`uninstall {"keepData":false}`)
 }
 
@@ -413,7 +462,7 @@ func TestAnEarlierReleaseThatDoesNotWork(t *testing.T) {
 		`install 0.19.1 {"level":"server"} null`, "check server-installations", "back up file 1",
 		updated, `uninstall {"keepData":false}`,
 		`install 0.20.0 {"level":"server"} null`, "check server-installations",
-		"back up file 1", "back up file 2", "prune", "verify", "restore point2", "restore point3",
+		"back up file 1", "back up file 2", "prune", "verify", "restore point2", "restore point3", alone("point3"),
 		`uninstall {"keepData":false}`)
 
 	// The second server gets the new Racksail all the same.
@@ -536,6 +585,9 @@ func TestWhatProgramsFailAt(t *testing.T) {
 		{program: "restic", name: "a check that fails", broken: map[string]string{"verify 2.0.0": "the repository is damaged"}, want: "having restic check the backups: its job failed: the repository is damaged"},
 		{program: "restic", name: "a restore that fails", broken: map[string]string{"restore 2.0.0": "no space left"}, want: "restoring the backup point1: no space left"},
 		{program: "restic", name: "files that come back changed", broken: map[string]string{"come back 2.0.0": "nothing"}, want: "restoring the backup point1: it holds something else than what was backed up: -file 1 / +nothing"},
+		{program: "restic", name: "a file that doesn't come back alone", broken: map[string]string{"come back alone 2.0.0": "most of file 2"}, want: "restoring one file of the backup point2: it holds something else than what was backed up: -file 2 / +most of file 2"},
+		{program: "restic", name: "a log that doesn't say how it read the folder", broken: map[string]string{"log 2.0.0": "x"}, want: "backing up: its log doesn't say that it read the folder as it is, on ext2/ext3"},
+		{program: "restic", name: "snapshots it doesn't read", broken: map[string]string{"log 2.0.0": "x"}, server: toolServer{disk: "btrfs"}, want: "backing up: it read the folder as it is, not from snapshots, on btrfs"},
 
 		{program: "headscale", name: "the release before", has: "1.9.0", never: true, want: "racksail-headscale.service runs /usr/bin/env /opt/racksail/runtimes/headscale/1.9.0/headscale serve, and nothing of /opt/racksail/runtimes/headscale/2.0.0/"},
 		{program: "headscale", name: "a service that is down", broken: map[string]string{"serve 2.0.0": "racksail-headscale.service doesn't run"}, never: true, want: "asking what racksail-headscale.service runs: exit status 22: racksail-headscale.service doesn't run"},
@@ -576,7 +628,7 @@ func TestWhatProgramsFailAt(t *testing.T) {
 // What a trial runs on its servers is at least something that their shell and
 // Python can read.
 func TestTheScriptsOfTrials(t *testing.T) {
-	scripts := []string{updateScript, clusterScript, replicaScript, serviceScript, discoveryScript, fillScript, holdsScript, emptyScript, tailscaleScript, leaveScript, joinScript, talkScript}
+	scripts := []string{updateScript, clusterScript, replicaScript, serviceScript, discoveryScript, fillScript, holdsScript, emptyScript, loseScript, changeScript, leftScript, snapshotsScript, tailscaleScript, leaveScript, joinScript, talkScript}
 	titles := map[string]bool{}
 	python := 0
 	for _, script := range scripts {
