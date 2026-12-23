@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -155,6 +156,9 @@ func TestUSBReleases(t *testing.T) {
 		"a beta of the next": {"v1.2.3 v1.2.3+20261222 v1.3.0-beta.1 v1.3.0-beta.2", []USBRelease{
 			{"v1.2.3", "1.2.3", updates.Stable, "v1.2.3+20261222"}, {"v1.3.0-beta.2", "1.3.0-beta.2", updates.Beta, "v1.3.0-beta.2"},
 		}},
+		"the newest comes last": {"v0.10.0-beta.1 v0.9.0", []USBRelease{
+			{"v0.9.0", "0.9.0", updates.Stable, "v0.9.0"}, {"v0.10.0-beta.1", "0.10.0-beta.1", updates.Beta, "v0.10.0-beta.1"},
+		}},
 	} {
 		if got := USBReleases(strings.Fields(c.tags)); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %+v", name, got)
@@ -171,6 +175,38 @@ func TestUSBReleases(t *testing.T) {
 	out.Reset()
 	if err := run(t.Context(), []string{"usb-releases"}, strings.NewReader(""), &out); err != nil || out.String() != "[]\n" {
 		t.Errorf("without releases the command printed %q, %v", out.String(), err)
+	}
+}
+
+// A new release is tried on servers from the newest images before it, and a
+// patch to an older release line on that line's.
+func TestUSBReleasesBefore(t *testing.T) {
+	const tags = "catalog v1.2.3 v1.2.4 v1.2.4+20261222 v1.3.0-beta.1 v1.3.0-beta.1+20261230 v1.3.0-beta.2 v1.3.0-beta.2.nightly.20270103.7"
+	for version, want := range map[string]string{
+		"1.2.3":                         "",
+		"1.2.5":                         "v1.2.4+20261222",
+		"1.3.0-beta.2":                  "v1.2.4+20261222 v1.3.0-beta.1+20261230",
+		"1.3.0-beta.2.nightly.20270104": "v1.2.4+20261222 v1.3.0-beta.2",
+		"1.3.0":                         "v1.2.4+20261222 v1.3.0-beta.2",
+	} {
+		var out bytes.Buffer
+		if err := run(t.Context(), []string{"usb-releases", "-before", version}, strings.NewReader(tags), &out); err != nil {
+			t.Fatal(err)
+		}
+		var list []USBRelease
+		if err := json.Unmarshal(out.Bytes(), &list); err != nil {
+			t.Fatal(err)
+		}
+		var images []string
+		for _, r := range list {
+			images = append(images, r.Image)
+		}
+		if got := strings.Join(images, " "); got != want {
+			t.Errorf("before %s there are %q, not %q", version, got, want)
+		}
+	}
+	if err := run(t.Context(), []string{"usb-releases", "-before", "soon"}, strings.NewReader(tags), io.Discard); err == nil {
+		t.Error("soon is a version")
 	}
 }
 
@@ -349,6 +385,7 @@ func TestReleaseWorkflowHasTheImages(t *testing.T) {
 		"go run ./packaging/release usb-files -dir usb-out -out dist\n",
 		"go run ./packaging/release usb-files -dir usb-out -out dist -again)",
 		"./release usb-releases <tags", "./release usb-fixed -sources " + SourcesFile,
+		`go run ./packaging/release usb-releases -before "$version")`,
 		`go run ./packaging/release usb-notes -dir dist -tag "$NEW" -before "$RUNNER_TEMP/` + SourcesFile,
 		usb.ReleaseImage(usbArch, false) + " " + usb.ReleaseImage(usbArch, true) + " " + ChecksumsFile,
 		"--pattern '*" + strings.TrimPrefix(stickFile("1.2.3", "", false), "racksail-1.2.3") + "'",
@@ -356,5 +393,13 @@ func TestReleaseWorkflowHasTheImages(t *testing.T) {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("release.yml doesn't have %q", want)
 		}
+	}
+	// The harness starts servers of earlier releases from the same files.
+	script, err := os.ReadFile(filepath.Join("..", "..", "test", "qemu", "release-image.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "--pattern '*" + strings.TrimPrefix(stickFile("1.2.3", "20261222", false), "racksail-1.2.3-20261222") + "'"; !strings.Contains(string(script), want) {
+		t.Errorf("release-image.sh doesn't have %q", want)
 	}
 }

@@ -144,8 +144,8 @@ type USBRelease struct {
 }
 
 // USBReleases finds the releases whose images are kept up to date, among
-// the tags of all: the newest stable one, and the newest beta while it is
-// newer. Nightly builds come every day anyway.
+// the tags of all: the newest stable one, and then the newest beta while it
+// is newer. Nightly builds come every day anyway.
 func USBReleases(tags []string) []USBRelease {
 	type found struct {
 		tag     string
@@ -176,7 +176,7 @@ func USBReleases(tags []string) []USBRelease {
 	if stable != nil && beta != nil && stable.version.Compare(beta.version) > 0 {
 		beta = nil
 	}
-	for ch, r := range map[updates.Channel]*found{updates.Stable: stable, updates.Beta: beta} {
+	for _, r := range []*found{stable, beta} {
 		if r == nil {
 			continue
 		}
@@ -184,10 +184,24 @@ func USBReleases(tags []string) []USBRelease {
 		if day := days[r.tag]; day != "" {
 			image += "+" + day
 		}
+		ch, _ := Channel(r.tag)
 		out = append(out, USBRelease{Tag: r.tag, Version: strings.TrimPrefix(r.tag, "v"), Channel: ch, Image: image})
 	}
-	slices.SortFunc(out, func(a, b USBRelease) int { return strings.Compare(a.Tag, b.Tag) })
 	return out
+}
+
+// USBBefore leaves of the tags of all releases those before a version, whose
+// servers update to it. Images made again go with their release.
+func USBBefore(tags []string, version string) ([]string, error) {
+	target, err := updates.ParseVersion(version)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(slices.Clone(tags), func(tag string) bool {
+		name, _, _ := strings.Cut(tag, "+")
+		v, err := updates.ParseVersion(name)
+		return err != nil || v.Compare(target) >= 0
+	}), nil
 }
 
 // USBOld lists, among the tags of all releases, those with nothing but

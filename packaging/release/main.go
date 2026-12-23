@@ -17,7 +17,7 @@
 //	go run ./packaging/release notes -dir dist -tag v1.2.3
 //	go run ./packaging/release check-pins [-write]
 //	go run ./packaging/release usb-files -dir build/usb-out -out dist [-again]
-//	git tag --list 'v*' | go run ./packaging/release usb-releases
+//	git tag --list 'v*' | go run ./packaging/release usb-releases [-before 1.3.0]
 //	git tag --list 'v*' | go run ./packaging/release usb-old
 //	go run ./packaging/release usb-fixed -sources racksail-usb-amd64-sources.txt
 //	go run ./packaging/release usb-notes -dir dist -tag v1.2.3+20261222 -before FILE
@@ -225,14 +225,21 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout io.Writer) 
 		return nil
 
 	case "usb-releases":
+		before := flags.String("before", "", "look only at the releases before this version")
 		if err := flags.Parse(args); err != nil {
 			return err
 		}
-		tags, err := io.ReadAll(io.LimitReader(stdin, 1<<20))
+		list, err := io.ReadAll(io.LimitReader(stdin, 1<<20))
 		if err != nil {
 			return err
 		}
-		return json.NewEncoder(stdout).Encode(append([]USBRelease{}, USBReleases(strings.Fields(string(tags)))...))
+		tags := strings.Fields(string(list))
+		if *before != "" {
+			if tags, err = USBBefore(tags, *before); err != nil {
+				return err
+			}
+		}
+		return json.NewEncoder(stdout).Encode(append([]USBRelease{}, USBReleases(tags)...))
 
 	case "usb-old":
 		if err := flags.Parse(args); err != nil {

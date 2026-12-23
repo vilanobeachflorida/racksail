@@ -7,8 +7,11 @@ name: Release
 # main for nightly builds. Only the parts of USB images go without, since
 # their signed description has their checksums. Nothing is published until
 # servers running the previous release on the channel, and the newest stable
-# release, upgrade to the new one in a test. Running it by hand on a tag
-# publishes that tag's release again; on main it publishes a nightly build.
+# release, upgrade to the new one in a test, and until one that runs an
+# earlier release from a USB stick has found the signed one by itself,
+# installed it, gone back and installed it again. Running it by hand on a
+# tag publishes that tag's release again; on main it publishes a nightly
+# build.
 #
 # On main it also looks every night whether Debian has fixed something in
 # the images for USB sticks of the newest stable release and of a newer
@@ -39,6 +42,7 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       skip: ${{ steps.version.outputs.skip }}
       upgrade_from: ${{ steps.version.outputs.upgrade_from }}
+      sticks: ${{ steps.version.outputs.sticks }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -78,14 +82,20 @@ jobs:
           from_channel=$(printf '%s\n' "$tags" | go run ./packaging/release previous -version "$version")
           from_stable=$(printf '%s\n' "$tags" | go run ./packaging/release previous -version "$version" -channel stable)
           upgrade_from=$(printf '%s\n' "$from_channel" "$from_stable" | awk 'NF && !seen[$0]++' | jq --raw-input . | jq --slurp --compact-output .)
+          # Servers that run from a USB stick start from the newest images of
+          # the newest stable release before this one, and of a newer beta.
+          sticks=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq '.[] | select(.draft | not) | select(any(.assets[]; .name == "racksail-usb-amd64-sources.txt")) | .tag_name' |
+            go run ./packaging/release usb-releases -before "$version")
           {
             echo "version=$version"
             echo "channel=$channel"
             echo "tag=v$version"
             echo "skip=false"
             echo "upgrade_from=$upgrade_from"
+            echo "sticks=$sticks"
           } >>"$GITHUB_OUTPUT"
-          echo "Racksail $version on the $channel channel, upgrading from $upgrade_from"
+          echo "Racksail $version on the $channel channel, upgrading from $upgrade_from, and on sticks from $sticks"
 
   build:
     name: Binaries and packages
@@ -231,8 +241,8 @@ jobs:
           path: build/e2e/logs
           retention-days: 14
 
-  publish:
-    name: Sign and publish
+  sign:
+    name: Sign
     needs: [version, build, iso, usb, upgrade, assistant]
     # A release goes out when the upgrade tests passed, or when there was
     # nothing to upgrade from, and the assistant's scripted evaluation passed.
@@ -246,7 +256,7 @@ jobs:
     runs-on: ubuntu-24.04
     environment: release
     permissions:
-      contents: write
+      contents: read
       id-token: write
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -315,6 +325,105 @@ jobs:
               --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@$ref" \
               --certificate-oidc-issuer https://token.actions.githubusercontent.com "dist/$file"
           done
+      # What servers on a stick update themselves from, which is all the next
+      # job needs, and then the rest. Another run of this job signs it anew.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-stick
+          path: |
+            dist/release.json*
+            dist/racksail-linux-amd64*
+            dist/racksail-usb-amd64*
+          compression-level: 0
+          overwrite: true
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-rest
+          path: |
+            dist/
+            !dist/release.json*
+            !dist/racksail-linux-amd64*
+            !dist/racksail-usb-amd64*
+          compression-level: 0
+          overwrite: true
+          retention-days: 7
+
+  stick:
+    name: Stick server updates itself from ${{ matrix.from.version }}
+    needs: [version, sign]
+    # It runs without the release's own images, too, when those didn't build:
+    # the server then keeps the Debian system it has.
+    if: ${{ !cancelled() && needs.sign.result == 'success' && needs.version.outputs.sticks != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        from: ${{ fromJSON(needs.version.outputs.sticks) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install QEMU and the firmware
+        run: |
+          # Nothing here needs the runner's packages.microsoft.com source,
+          # which has answered 403 and failed the update.
+          grep -rlZ packages.microsoft.com /etc/apt/sources.list.d | sudo xargs -0r rm -f || true
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-utils qemu-system-x86 ovmf dosfstools mtools
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-stick
+          path: dist
+      - name: Update and test
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FROM: ${{ matrix.from.image }}
+        run: |
+          image=$(test/qemu/release-image.sh "$FROM" build/earlier)
+          go run ./test/qemu -usb-image "$image" -usb-older -usb-release dist -firmware secureboot -work build/e2e
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stick-logs-${{ strategy.job-index }}
+          path: build/e2e/logs
+          retention-days: 14
+
+  publish:
+    name: Publish
+    needs: [version, sign, stick]
+    # Before the first images for USB sticks no server runs from one.
+    if: >-
+      ${{ !cancelled() && needs.sign.result == 'success'
+      && (needs.stick.result == 'success' || needs.stick.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      CHANNEL: ${{ needs.version.outputs.channel }}
+      TAG: ${{ needs.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: signed-*
+          path: dist
+          merge-multiple: true
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

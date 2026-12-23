@@ -441,7 +441,7 @@ The complete feature list for Racksail 1.0. Everything here ships in 1.0; there 
 ## 37. Quality
 
 - `make check` (format, lint, vet, build for darwin and Linux amd64/arm64, unit tests, UI build and tests)
-- CI on every change; nightly end-to-end runs in QEMU; upgrade tests from the previous release
+- CI on every change; nightly end-to-end runs in QEMU; upgrade tests from the previous release, on installed servers and on USB sticks
 - Fuzzing, race detector, axe accessibility checks, visual regression, bundle budget, idle memory budget
 - License allowlist and vulnerability scanning
 - Hook coverage, permission coverage, backup coverage and translation coverage tests

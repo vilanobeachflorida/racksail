@@ -43,7 +43,7 @@ cosign verify-blob \
 
 Nightly builds are signed by the same workflow running on `main`, so their identity ends in `@refs/heads/main`.
 
-No release is published until it has passed an upgrade test: CI installs the previous release on the same channel, and the newest stable release, on test servers, upgrades them to the new one and checks that they come back with their state.
+No release is published until it has passed an upgrade test: CI installs the previous release on the same channel, and the newest stable release, on test servers, upgrades them to the new one and checks that they come back with their state. A test server that runs from a USB stick, with disks that came from another system, then has to find the signed release by itself, install it, go back and install it again, without a file on those disks changing.
 
 Between releases, the workflow looks once a day whether Debian has a security update for something in the images for USB sticks. If it does, it makes those anew with the same Racksail, updates a test server to them, and publishes them as a release of their own, whose tag has the day after a plus, such as `v1.2.3+20261222`. Other servers get these updates from Debian and pass such releases over.
 
