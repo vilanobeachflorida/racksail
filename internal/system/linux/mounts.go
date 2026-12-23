@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -203,6 +205,47 @@ func (m *mounts) Unclean(ctx context.Context, device, fstype string) (bool, erro
 		return binary.LittleEndian.Uint64(sb[0x60:]) != 0, nil
 	}
 	return false, nil
+}
+
+// unionControl is the file at the top of a mergerfs union that isn't listed
+// there and whose extended attributes, below unionAttr, are its options.
+const (
+	unionControl = "/.mergerfs"
+	unionAttr    = "user.mergerfs."
+)
+
+var unionOptionPattern = lazyregexp.New(`^[a-z]+([._-][a-z]+)*$`)
+
+// unionOption is where an option of a union is read and set.
+func (m *mounts) unionOption(target, name string) (file, attr string, err error) {
+	if err := checkPath(target); err != nil {
+		return "", "", err
+	}
+	if !unionOptionPattern.MatchString(name) {
+		return "", "", fmt.Errorf("mergerfs option %q: %w", name, system.ErrInvalid)
+	}
+	return m.h.path(target + unionControl), unionAttr + name, nil
+}
+
+func (m *mounts) UnionOption(ctx context.Context, target, name string) (string, error) {
+	file, attr, err := m.unionOption(target, name)
+	if err != nil {
+		return "", err
+	}
+	value := make([]byte, 1<<10)
+	n, err := unix.Getxattr(file, attr, value)
+	if err != nil {
+		return "", wrap("reading the option "+name+" of the union at "+target, err)
+	}
+	return string(value[:n]), nil
+}
+
+func (m *mounts) SetUnionOption(ctx context.Context, target, name, value string) error {
+	file, attr, err := m.unionOption(target, name)
+	if err != nil {
+		return err
+	}
+	return wrap("setting the option "+name+" of the union at "+target+" to "+value, unix.Setxattr(file, attr, []byte(value), 0))
 }
 
 // Users goes by the paths /proc gives of what processes have open, which

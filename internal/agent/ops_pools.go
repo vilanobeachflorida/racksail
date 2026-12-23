@@ -1640,7 +1640,7 @@ type UnionMountInput struct {
 	Description string               `json:"description" doc:"What the union is, for systemd"`
 	Branches    []system.UnionBranch `json:"branches" doc:"The directories joined, in order"`
 	// Create is the policy that picks where new files go.
-	Create   string `json:"create" enum:"ff,epmfs,mfs,lfs,epff" doc:"Where new files go: ff for the first with room, epmfs and mfs for the most free space"`
+	Create   string `json:"create" enum:"ff,epmfs,mfs,lfs,epff" doc:"Where new files go: ff for the first with room; epmfs for where their directory is as long as there is room, with new directories where the most is free; mfs for the most free space, whatever directory they are in"`
 	ReadOnly bool   `json:"readOnly,omitempty" doc:"Mount it read-only"`
 }
 
@@ -1707,7 +1707,7 @@ var EnsureUnionMount = Register(Def[UnionMountInput, Result]{
 	Summary: "Join directories into one with mergerfs",
 	Description: "Writes a mount unit that joins directories on data disks into one at /mnt/racksail/<name> with mergerfs, as a parity pool shows its disks, " +
 		"and a cache in front of them, as one; enables it and mounts it, again when what it joins changed. What uses it then, such as apps and the " +
-		"servers of shares, stops for that moment.",
+		"servers of shares, stops for that moment. Where new files go changes while it stays mounted.",
 	Effects: func(in UnionMountInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectStorage, Action: "mount", Target: system.DataDisksDir + "/" + in.Name, Detail: "mergerfs"}}
 	},
@@ -1719,12 +1719,46 @@ var EnsureUnionMount = Register(Def[UnionMountInput, Result]{
 		old, _ := env.System.Units.ReadUnit(ctx, change.unit)
 		same := current != nil && unionJoins(old, change.content) && slices.Contains(current.Options, "ro") == in.ReadOnly
 		effects, err := startMount(ctx, env, change, current, same)
-		if err != nil || len(effects) == 0 {
+		if err != nil {
 			return Unchanged(), err
+		}
+		if same && !in.ReadOnly {
+			placed, err := placeFiles(ctx, env, in.union())
+			if err != nil {
+				return Result{}, err
+			}
+			effects = append(effects, placed...)
+		}
+		if len(effects) == 0 {
+			return Unchanged(), nil
 		}
 		return Changed(effects...), nil
 	},
 })
+
+// placeFiles has a union that stays mounted, such as one an earlier version
+// of Racksail mounted, put new files where u says from now on, and reports
+// what it changed.
+func placeFiles(ctx context.Context, env *Env, u system.UnionMount) ([]system.Effect, error) {
+	var effects []system.Effect
+	for _, o := range u.Placement() {
+		now, err := env.System.Mounts.UnionOption(ctx, u.Where, o.Name)
+		if err != nil {
+			return nil, err
+		}
+		if now == o.Value {
+			continue
+		}
+		effects = append(effects, system.Effect{Type: system.EffectStorage, Action: "set", Target: u.Where, Detail: o.Name + "=" + o.Value})
+		if env.Check {
+			continue
+		}
+		if err := env.System.Mounts.SetUnionOption(ctx, u.Where, o.Name, o.Value); err != nil {
+			return nil, err
+		}
+	}
+	return effects, nil
+}
 
 // Parity pools
 

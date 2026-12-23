@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -84,6 +85,86 @@ func readOnly(t *testing.T, m *sim.Machine) map[string]bool {
 		}
 	}
 	return out
+}
+
+// A union an earlier version of Racksail mounted takes where new files go
+// while it stays mounted, whatever uses it. One that is read-only, which
+// gets no files, only has its unit written for when it is mounted again.
+func TestUnionsTakeWhereFilesGoWhileMounted(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	b := m.Backend()
+	in := takenIn(t, m, c)
+	const unit, where = "mnt-racksail-array.mount", "/mnt/racksail/array"
+	before := regexp.MustCompile(`func\.create=.*,ignorepponrename=true`)
+	// asBefore mounts the union with the unit the earlier version wrote.
+	asBefore := func() {
+		t.Helper()
+		content, err := b.Units.ReadUnit(ctx, unit)
+		if err != nil || !before.Match(content) {
+			t.Fatalf("the union's unit: %s, %v", content, err)
+		}
+		if err := errors.Join(b.Units.Stop(ctx, unit), b.Units.WriteUnit(ctx, unit, before.ReplaceAll(content, []byte("category.create=epmfs"))),
+			b.Units.DaemonReload(ctx), b.Units.Start(ctx, unit)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	options := func() string {
+		t.Helper()
+		var out []string
+		for _, name := range []string{"func.create", "func.mkdir", "func.mknod", "func.symlink", "ignorepponrename"} {
+			v, err := b.Mounts.UnionOption(ctx, where, name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, v)
+		}
+		return strings.Join(out, " ")
+	}
+	written := func() bool {
+		t.Helper()
+		content, err := b.Units.ReadUnit(ctx, unit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return before.Match(content)
+	}
+	union := in.Unions[0]
+	union.ReadOnly = true
+	asBefore()
+	if res, err := EnsureUnionMount.Call(ctx, c, union, CallOptions{}); err != nil || !res.Changed || !written() || options() != "epmfs epmfs epmfs epmfs false" {
+		t.Errorf("one that is read-only = %+v, %v, with %s", res, err, options())
+	}
+
+	if _, err := RemountPool.Call(ctx, c, in, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	union.ReadOnly = false
+	asBefore()
+	defer m.Open("smbd", "", where+"/media")()
+	if res, err := EnsureUnionMount.Call(ctx, c, union, CallOptions{Check: true}); err != nil || !res.Changed || written() || options() != "epmfs epmfs epmfs epmfs false" {
+		t.Errorf("only asked about, it = %+v, %v, with %s", res, err, options())
+	}
+	if res, err := EnsureUnionMount.Call(ctx, c, union, CallOptions{}); err != nil || !res.Changed || !written() || options() != "mspmfs mfs mspmfs mspmfs true" {
+		t.Errorf("one in use = %+v, %v, with %s", res, err, options())
+	}
+	if res, err := EnsureUnionMount.Call(ctx, c, union, CallOptions{}); err != nil || res.Changed {
+		t.Errorf("again = %+v, %v", res, err)
+	}
+	// Told otherwise since, with the unit as it should be.
+	if err := b.Mounts.SetUnionOption(ctx, where, "func.mkdir", "epmfs"); err != nil {
+		t.Fatal(err)
+	}
+	res, err := EnsureUnionMount.Call(ctx, c, union, CallOptions{})
+	want := []system.Effect{{Type: system.EffectStorage, Action: "set", Target: where, Detail: "func.mkdir=mfs"}}
+	if err != nil || !slices.Equal(res.Effects, want) || options() != "mspmfs mfs mspmfs mspmfs true" {
+		t.Errorf("told otherwise since, it = %+v, %v, with %s", res, err, options())
+	}
+	// Other directories to join are another matter.
+	union.Branches = union.Branches[:1]
+	if _, err := EnsureUnionMount.Call(ctx, c, union, CallOptions{}); !ErrMountInUse.Is(err) {
+		t.Errorf("with a disk less while it is in use: %v", err)
+	}
 }
 
 // What the server runs on a pool stops while the pool is made writable, all

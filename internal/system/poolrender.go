@@ -154,7 +154,8 @@ type UnionMount struct {
 	Branches []UnionBranch
 	// Create picks the branch new files go to: ff (the first with room,
 	// so a cache in front gets them), epmfs (where their directory is,
-	// most free first) or mfs (most free).
+	// most free first, as long as there is room; see policies) or mfs
+	// (most free).
 	Create   string
 	ReadOnly bool
 }
@@ -163,6 +164,40 @@ type UnionMount struct {
 func (u UnionMount) Name() string { return UnitNameForPath(u.Where) + ".mount" }
 
 var unionCreatePolicies = []string{"ff", "epmfs", "mfs", "lfs", "epff"}
+
+// policies are mergerfs's policies for new files and for new directories.
+//
+// Its own epmfs only ever uses the branches that have a directory, which is
+// the one it was made on. Once that is full there is no room for the
+// directory's files, however much the others have, and a branch that joins
+// later gets none of them. So here new directories go where the most is
+// free, which spreads them over the branches, and files stay with their
+// directory, so that reading them wakes one disk, until it has no room:
+// mergerfs's mspmfs then takes the branch with the most free.
+func (u UnionMount) policies() (files, dirs string) {
+	if u.Create == "epmfs" {
+		return "mspmfs", "mfs"
+	}
+	return u.Create, u.Create
+}
+
+// UnionOption is an option of mergerfs.
+type UnionOption struct{ Name, Value string }
+
+// Placement are the options that say which branch files go to, each of
+// which mergerfs takes while the union is mounted too.
+//
+// What is renamed or linked stays on its branch, whose missing directories
+// mergerfs makes. Policies that keep to paths would have it refuse a move
+// into a directory that branch doesn't have, and leave behind what other
+// branches hold of a directory that moves.
+func (u UnionMount) Placement() []UnionOption {
+	files, dirs := u.policies()
+	return []UnionOption{
+		{"func.create", files}, {"func.mkdir", dirs}, {"func.mknod", files}, {"func.symlink", files},
+		{"ignorepponrename", "true"},
+	}
+}
 
 // Validate checks the union's directories and policy.
 func (u UnionMount) Validate() error {
@@ -229,8 +264,11 @@ func (u UnionMount) Render() ([]byte, error) {
 	// Apps' databases, such as SQLite's, map their files into memory, which
 	// Linux refuses on a union that caches nothing. This one caches a file
 	// while it is open.
-	opts := []string{"allow_other", "cache.files=partial", "category.create=" + u.Create, "dropcacheonclose=true",
-		"func.getattr=newest", "moveonenospc=true", "fsname=" + path.Base(u.Where)}
+	opts := []string{"allow_other", "cache.files=partial"}
+	for _, o := range u.Placement() {
+		opts = append(opts, o.Name+"="+o.Value)
+	}
+	opts = append(opts, "dropcacheonclose=true", "func.getattr=newest", "moveonenospc=true", "fsname="+path.Base(u.Where))
 	if u.ReadOnly {
 		opts = append(opts, "ro")
 	}

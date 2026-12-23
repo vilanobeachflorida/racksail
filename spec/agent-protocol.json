@@ -22457,7 +22457,7 @@
             ]
           },
           "create": {
-            "description": "Where new files go: ff for the first with room, epmfs and mfs for the most free space",
+            "description": "Where new files go: ff for the first with room; epmfs for where their directory is as long as there is room, with new directories where the most is free; mfs for the most free space, whatever directory they are in",
             "enum": [
               "ff",
               "epmfs",
@@ -31152,7 +31152,7 @@
     },
     "/v1/ops/EnsureUnionMount": {
       "post": {
-        "description": "Writes a mount unit that joins directories on data disks into one at /mnt/racksail/\u003cname\u003e with mergerfs, as a parity pool shows its disks, and a cache in front of them, as one; enables it and mounts it, again when what it joins changed. What uses it then, such as apps and the servers of shares, stops for that moment.",
+        "description": "Writes a mount unit that joins directories on data disks into one at /mnt/racksail/\u003cname\u003e with mergerfs, as a parity pool shows its disks, and a cache in front of them, as one; enables it and mounts it, again when what it joins changed. What uses it then, such as apps and the servers of shares, stops for that moment. Where new files go changes while it stays mounted.",
         "operationId": "EnsureUnionMount",
         "parameters": [
           {

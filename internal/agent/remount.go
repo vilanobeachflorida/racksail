@@ -409,26 +409,17 @@ var RemountPool = Register(Def[RemountPoolInput, Result]{
 })
 
 // unionJoins reports whether two versions of a union's unit join the same
-// directories and have new files go to the same ones. How mergerfs works
-// otherwise counts from the next start on: an option of its own is no
-// reason to interrupt what uses the union.
+// directories. How mergerfs works otherwise is no reason to interrupt what
+// uses the union: placeFiles tells it where new files go while it is
+// mounted, and any other option counts from the next start on.
 func unionJoins(a, b []byte) bool {
-	facts := func(unit []byte) [2]string {
-		var f [2]string
+	what := func(unit []byte) string {
 		for line := range bytes.Lines(unit) {
-			text := strings.TrimSpace(string(line))
-			if what, ok := strings.CutPrefix(text, "What="); ok {
-				f[0] = what
-			}
-			if options, ok := strings.CutPrefix(text, "Options="); ok {
-				for o := range strings.SplitSeq(options, ",") {
-					if strings.HasPrefix(o, "category.create=") {
-						f[1] = o
-					}
-				}
+			if what, ok := strings.CutPrefix(strings.TrimSpace(string(line)), "What="); ok {
+				return what
 			}
 		}
-		return f
+		return ""
 	}
-	return facts(a) == facts(b)
+	return what(a) == what(b)
 }

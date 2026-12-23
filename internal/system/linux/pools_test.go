@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -174,6 +176,42 @@ func TestArrayFilesystemGrowth(t *testing.T) {
 
 // How a filesystem was unmounted, as mkfs, a mount and a copy of the disk
 // taken while it was mounted leave it.
+// A union's options are extended attributes of a file at its top.
+func TestUnionOptions(t *testing.T) {
+	ctx := context.Background()
+	b, _, _, root := newTestBackend(t, nil)
+	const union = "/mnt/racksail/media"
+	file := filepath.Join(root, union, ".mergerfs")
+	if err := errors.Join(os.MkdirAll(filepath.Dir(file), 0o755), os.WriteFile(file, nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Setxattr(file, "user.mergerfs.func.mkdir", []byte("epmfs"), 0); errors.Is(err, unix.ENOTSUP) {
+		t.Skip("the filesystem here keeps no extended attributes")
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	if v, err := b.Mounts.UnionOption(ctx, union, "func.mkdir"); err != nil || v != "epmfs" {
+		t.Errorf("func.mkdir = %q, %v", v, err)
+	}
+	if err := b.Mounts.SetUnionOption(ctx, union, "func.mkdir", "mfs"); err != nil {
+		t.Error(err)
+	}
+	if v, err := b.Mounts.UnionOption(ctx, union, "func.mkdir"); err != nil || v != "mfs" {
+		t.Errorf("func.mkdir = %q, %v, after it was set", v, err)
+	}
+	for what, call := range map[string]func() error{
+		"an option it doesn't have": func() error { _, err := b.Mounts.UnionOption(ctx, union, "func.create"); return err },
+		"what isn't a union":        func() error { _, err := b.Mounts.UnionOption(ctx, "/mnt/racksail/other", "func.mkdir"); return err },
+		"what isn't an option":      func() error { _, err := b.Mounts.UnionOption(ctx, union, "../func"); return err },
+		"setting what isn't one":    func() error { return b.Mounts.SetUnionOption(ctx, union, "Func=", "mfs") },
+		"what isn't a path":         func() error { return b.Mounts.SetUnionOption(ctx, "media", "func.mkdir", "mfs") },
+	} {
+		if err := call(); err == nil {
+			t.Errorf("%s passed", what)
+		}
+	}
+}
+
 func TestUnclean(t *testing.T) {
 	ctx := context.Background()
 	var logprint system.Output

@@ -1053,6 +1053,65 @@ func (s simMounts) Users(ctx context.Context, target string) ([]system.MountUser
 	return m.openBelow(target), nil
 }
 
+// UnionOption reads what the options a union was mounted with, and those set
+// since, come to: the last one that sets it counts.
+func (s simMounts) UnionOption(ctx context.Context, target, name string) (string, error) {
+	m := s.m
+	if err := m.lock(ctx); err != nil {
+		return "", err
+	}
+	defer m.mu.Unlock()
+	mt, err := m.unionAt(target)
+	if err != nil {
+		return "", err
+	}
+	value := map[string]string{"ignorepponrename": "false"}
+	for _, o := range mt.Options {
+		k, v, _ := strings.Cut(o, "=")
+		if k == "category.create" {
+			for _, f := range []string{"func.create", "func.mkdir", "func.mknod", "func.symlink"} {
+				value[f] = v
+			}
+		}
+		value[k] = v
+	}
+	v, ok := value[name]
+	if !ok {
+		return "", notFound("option " + name + " of the union at " + target)
+	}
+	return v, nil
+}
+
+func (s simMounts) SetUnionOption(ctx context.Context, target, name, value string) error {
+	m := s.m
+	if err := m.lock(ctx); err != nil {
+		return err
+	}
+	defer m.mu.Unlock()
+	if err := m.record("mounts", "set-option", target+" "+name+"="+value); err != nil {
+		return err
+	}
+	mt, err := m.unionAt(target)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(mt.Options, "ro") {
+		return invalid("%s is mounted read-only", target)
+	}
+	mt.Options = append(mt.Options, name+"="+value)
+	return nil
+}
+
+// unionAt is the union mounted at target. The caller holds m.mu.
+func (m *Machine) unionAt(target string) (*system.Mount, error) {
+	for i := range m.mounts {
+		if mt := &m.mounts[i]; mt.Target == target && mt.FSType == "fuse.mergerfs" {
+			return mt, nil
+		}
+	}
+	return nil, notFound("union " + target)
+}
+
 // openBelow lists who has something open on what is mounted at target. The
 // caller holds m.mu.
 func (m *Machine) openBelow(target string) []system.MountUser {

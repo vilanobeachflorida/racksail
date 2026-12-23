@@ -38,7 +38,8 @@ const (
 // The pool's own scrubs check only blocks a day old or more, so that scrub
 // is the parity-run the pool's services run, over SSH. Then SnapRAID's list
 // of the pool's files is damaged, on one disk and on all of them, and the
-// parity built from scratch must give the file back once more. The admin's
+// parity built from scratch must give the file back once more. Last, one of
+// the data disks fills up, and the pool must go on on the other. The admin's
 // password goes in passwordFile. All of it must finish within timeout.
 func checkParity(ctx context.Context, s SSH, panel string, serials [3]string, passwordFile string, timeout, every time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -80,6 +81,33 @@ func useParity(ctx context.Context, s SSH, p *session, id string, every time.Dur
 		return fmt.Errorf("with parity built from scratch: %w", err)
 	}
 	log.Print("the parity built from scratch gave the damaged file back whole too")
+	return useBothDisks(ctx, s, p, id, every)
+}
+
+// useBothDisks fills one of the pool's disks, and checks that what is
+// written, made and moved in the pool then finds room on the other. mergerfs
+// first works as earlier versions of Racksail had it mounted, which kept a
+// folder on one disk, and the panel must change that when it looks at the
+// pool, without mounting it again.
+func useBothDisks(ctx context.Context, s SSH, p *session, id string, every time.Duration) error {
+	mounted, err := s.Script(ctx, oneDiskScript)
+	if err != nil {
+		return fmt.Errorf("having mergerfs keep folders on one disk: %w: %s", err, bytes.TrimSpace(mounted))
+	}
+	if err := p.lookAgain(ctx, id, every); err != nil {
+		return fmt.Errorf("having the panel look at the pool with folders kept on one disk: %w", err)
+	}
+	now, err := s.Script(ctx, unionScript)
+	switch {
+	case err != nil:
+		return fmt.Errorf("asking mergerfs what it works by: %w: %s", err, bytes.TrimSpace(now))
+	case !bytes.Equal(now, mounted):
+		return fmt.Errorf("mergerfs runs as %s, not as %s any more, so the pool was mounted again", bytes.TrimSpace(now), bytes.TrimSpace(mounted))
+	}
+	if out, err := s.Script(ctx, bothDisksScript); err != nil {
+		return fmt.Errorf("with one of the pool's disks full: %w: %s", err, bytes.TrimSpace(out))
+	}
+	log.Print("with one of the pool's disks full, new files, folders and moves went on on the other")
 	return nil
 }
 
@@ -328,6 +356,63 @@ sudo -n mkdir -p /mnt/racksail/` + parityPool + `/e2e
 sudo -n dd if=/dev/urandom of=/mnt/racksail/` + parityPool + `/` + damagedFile + ` bs=256K count=8 status=none
 sync
 sudo -n sha256sum /mnt/racksail/` + parityPool + `/` + damagedFile
+
+// oneDiskScript has the pool's mergerfs keep a folder on the disk it was
+// made on, as earlier versions of Racksail mounted it, and prints the ID of
+// its process, as unionScript does.
+const (
+	oneDiskScript = `# Keeps the pool's folders on one disk.
+exec python3 -I - <<'END'
+import os
+union = "/mnt/racksail/` + parityPool + `/.mergerfs"
+os.setxattr(union, "user.mergerfs.category.create", b"epmfs")
+os.setxattr(union, "user.mergerfs.ignorepponrename", b"false")
+print(os.getxattr(union, "user.mergerfs.pid").decode())
+END
+`
+	unionScript = `# Tells the pool's mergerfs from another.
+exec python3 -I - <<'END'
+import os
+print(os.getxattr("/mnt/racksail/` + parityPool + `/.mergerfs", "user.mergerfs.pid").decode())
+END
+`
+)
+
+// bothDisksScript leaves 2 GiB free on the disk a folder of the pool is on,
+// less than what mergerfs lets new files into. The folder's next file and a
+// new one must go on the other disk. Then the first folder, which is on both
+// disks, must move whole into one that is only on the other, and a file on
+// the full disk get a second name in another such folder.
+const bothDisksScript = `# Fills one of the pool's disks.
+set -e
+wrong() {
+	echo "$1:"
+	df /mnt/racksail/` + parityPool + `.disk*
+	ls -lR /mnt/racksail/` + parityPool + `.disk*
+	exit 1
+}
+cd /mnt/racksail/` + parityPool + `
+mkdir spread
+echo first >spread/first
+full=$(ls -d /mnt/racksail/` + parityPool + `.disk*/spread)
+free=$(df --output=avail --block-size=1 "$full" | tail -n 1)
+fallocate -l $((free - 2 * 1024 * 1024 * 1024)) "$full/large"
+echo second >spread/second || wrong "a folder whose disk is full takes no files"
+if [ -e "$full/second" ]; then
+	wrong "a new file went on the full disk"
+fi
+mkdir next names
+if [ -e "${full%/*}/next" ] || [ -e "${full%/*}/names" ]; then
+	wrong "a new folder went on the full disk"
+fi
+mv spread next/
+if [ -e spread ] || [ ! -e next/spread/large ] || [ "$(cat next/spread/first next/spread/second)" != "first
+second" ]; then
+	wrong "a folder on both disks didn't move whole"
+fi
+ln next/spread/first names/first || wrong "a file on the full disk got no second name in a folder of the other"
+rm -r next names
+`
 
 // damageScript changes 64 bytes of the file at path, 300,800 bytes in, in
 // its second block, keeping its size and times, so SnapRAID can't take it

@@ -22,9 +22,11 @@ type parityPanel struct {
 	state string
 	// disk is the data disk the page lists the damaged file on, lost says
 	// the repair couldn't give it back, and quiet that the page doesn't say
-	// SnapRAID can't read its list of the pool's files.
-	disk        string
-	lost, quiet bool
+	// SnapRAID can't read its list of the pool's files. oneDisk says the
+	// panel leaves the pool's folders on one disk each, and again that it
+	// mounts the pool again.
+	disk                        string
+	lost, quiet, oneDisk, again bool
 
 	made      []string
 	shares    []any
@@ -80,6 +82,12 @@ func (p *parityPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		spec, _ := body["spec"].(map[string]any)
 		p.shares = append(p.shares, spec["scrubPercent"])
 		p.page = p.look()
+		if !p.oneDisk {
+			os.Remove(filepath.Join(p.state, "one-disk"))
+		}
+		if p.again {
+			os.WriteFile(filepath.Join(p.state, "mergerfs"), []byte("4343\n"), 0o644)
+		}
 		fmt.Fprint(w, `{"id":"chg_put","state":"applying"}`)
 	case "POST /storage/pools/pool_1/actions/repair":
 		if !strings.Contains(p.page, `"damaged"`) {
@@ -200,6 +208,13 @@ sync() {
 	rm -f "$STATE/building"
 }
 case "$*" in
+"sh -s --")
+	case "$(cat)" in
+	"# Keeps the pool's folders on one disk."*) touch "$STATE/one-disk"; echo 4242 >"$STATE/mergerfs"; cat "$STATE/mergerfs" ;;
+	"# Tells the pool's mergerfs from another."*) cat "$STATE/mergerfs" ;;
+	"# Fills one of the pool's disks."*) if [ -e "$STATE/one-disk" ]; then echo "a folder whose disk is full takes no files:"; exit 1; fi ;;
+	*) echo "not a script of the check" >&2; exit 1 ;;
+	esac ;;
 "-n sed -n s/^content //p /etc/snapraid/racksail-array.conf")
 	for slot in disk1 disk2 parity1; do echo "/mnt/racksail/array.$slot/.snapraid.content"; done ;;
 "-n sh -c "*" flip /mnt/racksail/array."*)
@@ -260,8 +275,8 @@ func TestCheckParity(t *testing.T) {
 	if !slices.Equal(p.made, want) {
 		t.Errorf("asked the panel for\n%s\nwant\n%s", strings.Join(p.made, "\n"), strings.Join(want, "\n"))
 	}
-	if !slices.Equal(p.shares, []any{float64(9), float64(10), float64(9), float64(10)}) || p.repairs != 2 || p.builds != 1 {
-		t.Errorf("changed the scrub share to %v, repaired %d times and built parity %d times; want 9, 10, 9 and 10, twice and once", p.shares, p.repairs, p.builds)
+	if !slices.Equal(p.shares, []any{float64(9), float64(10), float64(9), float64(10), float64(9)}) || p.repairs != 2 || p.builds != 1 {
+		t.Errorf("changed the scrub share to %v, repaired %d times and built parity %d times; want 9, 10, 9, 10 and 9, twice and once", p.shares, p.repairs, p.builds)
 	}
 	// Twice for the file, then with one list damaged, with all of them, and
 	// to wait for the build.
@@ -281,6 +296,8 @@ func TestCheckParity(t *testing.T) {
 		timeout time.Duration
 		want    string
 	}{
+		{"folders that stay on one disk", &parityPanel{oneDisk: true}, "", time.Minute, "with one of the pool's disks full: exit status 1: a folder whose disk is full takes no files:"},
+		{"a pool that is mounted again", &parityPanel{again: true}, "", time.Minute, "mergerfs runs as 4343, not as 4242 any more, so the pool was mounted again"},
 		{"a repair that can't give the file back", &parityPanel{lost: true}, "", time.Minute, `the repair couldn't give back {Count:1 Files:[{Disk:disk2 Path:e2e/damaged.bin}]}`},
 		{"damage on another disk", &parityPanel{disk: "disk1"}, "", 5 * time.Second, "the pool's page doesn't list the damaged file: the pool lists {Count:1 Files:[{Disk:disk1 Path:e2e/damaged.bin}]} as damaged, not e2e/damaged.bin on disk2: context deadline exceeded"},
 		{"a sync that ends with the damaged list", &parityPanel{}, "yes", time.Minute, "the sync didn't go on with another copy of SnapRAID's list, with /mnt/racksail/array.disk1/.snapraid.content damaged: "},

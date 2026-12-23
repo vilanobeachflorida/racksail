@@ -113,6 +113,11 @@ type Mounts interface {
 	// open. Those of containers, which have mounts of their own, aren't
 	// among them.
 	Users(ctx context.Context, target string) ([]MountUser, error)
+	// UnionOption reads an option of the mergerfs union mounted at target,
+	// such as func.mkdir, as it is now. SetUnionOption changes it for as
+	// long as the union stays mounted, without interrupting what uses it.
+	UnionOption(ctx context.Context, target, name string) (string, error)
+	SetUnionOption(ctx context.Context, target, name, value string) error
 }
 
 // MountUser is a process with something open on a mount.

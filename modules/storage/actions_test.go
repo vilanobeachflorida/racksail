@@ -293,7 +293,7 @@ func TestHooksPatchTheGeneratedConfiguration(t *testing.T) {
 	if unit, err := b.Units.ReadUnit(ctx, system.SpinDownUnit); err != nil || !strings.Contains(string(unit), "-i 2700") {
 		t.Errorf("hd-idle: %s %v", unit, err)
 	}
-	if unit, err := b.Units.ReadUnit(ctx, system.UnitNameForPath("/mnt/racksail/media")+".mount"); err != nil || !strings.Contains(string(unit), "category.create=mfs") {
+	if unit, err := b.Units.ReadUnit(ctx, system.UnitNameForPath("/mnt/racksail/media")+".mount"); err != nil || !strings.Contains(string(unit), "func.create=mfs,func.mkdir=mfs") {
 		t.Errorf("the union: %s %v", unit, err)
 	}
 	if unit, err := b.Units.ReadUnit(ctx, system.MoverUnitName("media", "timer")); err != nil || !strings.Contains(string(unit), "05:15") {

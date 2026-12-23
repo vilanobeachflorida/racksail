@@ -56,7 +56,7 @@ RequiresMountsFor=/mnt/racksail/array.disk1 /mnt/racksail/array.disk2
 What=/mnt/racksail/array.disk1=RO:/mnt/racksail/array.disk2=RO
 Where=/mnt/racksail/array
 Type=fuse.mergerfs
-Options=allow_other,cache.files=partial,category.create=epmfs,dropcacheonclose=true,func.getattr=newest,moveonenospc=true,fsname=array,ro,nosuid,nodev
+Options=allow_other,cache.files=partial,func.create=mspmfs,func.mkdir=mfs,func.mknod=mspmfs,func.symlink=mspmfs,ignorepponrename=true,dropcacheonclose=true,func.getattr=newest,moveonenospc=true,fsname=array,ro,nosuid,nodev
 
 [Install]
 WantedBy=multi-user.target
@@ -83,7 +83,7 @@ RequiresMountsFor=/mnt/racksail/fast/.cache/media /mnt/racksail/media.disk1 /mnt
 What=/mnt/racksail/fast/.cache/media=RW,50G:/mnt/racksail/media.disk1:/mnt/racksail/media.disk2=NC
 Where=/mnt/racksail/media
 Type=fuse.mergerfs
-Options=allow_other,cache.files=partial,category.create=ff,dropcacheonclose=true,func.getattr=newest,moveonenospc=true,fsname=media,nosuid,nodev
+Options=allow_other,cache.files=partial,func.create=ff,func.mkdir=ff,func.mknod=ff,func.symlink=ff,ignorepponrename=true,dropcacheonclose=true,func.getattr=newest,moveonenospc=true,fsname=media,nosuid,nodev
 
 [Install]
 WantedBy=multi-user.target
