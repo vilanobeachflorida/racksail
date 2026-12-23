@@ -14,7 +14,6 @@ import (
 	"filippo.io/age"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
-	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -68,7 +67,8 @@ func (c panelCopies) Write(ctx context.Context, w io.Writer) error {
 
 func (c panelCopies) Restore(ctx context.Context, copied io.Reader, key string, check bool) error {
 	svc := c.m.services()
-	if svc == nil || svc.Config.Paths.State == "" {
+	state := c.m.stater(svc)
+	if state == nil {
 		return errors.New("the panel's state can't be restored here")
 	}
 	typed, ok := normalizeKey(key)
@@ -97,7 +97,12 @@ func (c panelCopies) Restore(ctx context.Context, copied io.Reader, key string, 
 	if err := writeFrom(archive, opened); err != nil {
 		return err
 	}
-	if err := c.readable(ctx, svc, archive, dir); err != nil || check {
+	in, err := os.Open(archive)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	if err := readableState(ctx, state, in, dir); err != nil || check {
 		return err
 	}
 	streamer, ok := svc.Agent.(agent.Streamer)
@@ -107,11 +112,9 @@ func (c panelCopies) Restore(ctx context.Context, copied io.Reader, key string, 
 	if _, err := agent.EnsureDir.Call(ctx, svc.Agent, agent.EnsureDirInput{Path: path.Dir(copyArchive), Mode: 0o700, Parents: true}, agent.CallOptions{}); err != nil {
 		return err
 	}
-	in, err := os.Open(archive)
-	if err != nil {
+	if _, err := in.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	defer in.Close()
 	if err := streamer.Upload(ctx, agent.UploadInput{Path: copyArchive, Mode: 0o600}, in); err != nil {
 		return err
 	}
@@ -119,20 +122,11 @@ func (c panelCopies) Restore(ctx context.Context, copied io.Reader, key string, 
 	return err
 }
 
-// readable makes sure that this panel can go on with the database in an
+// readableState makes sure that the panel can go on with the database in an
 // archive of a panel's state, with dir for its work: one from a newer
 // Racksail it can't read.
-func (c panelCopies) readable(ctx context.Context, svc *modules.Services, archive, dir string) error {
-	own, ok := svc.Store.(*store.SQLite)
-	if !ok {
-		return errors.New("the panel's state can't be restored here")
-	}
-	f, err := os.Open(archive)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	gz, err := gzip.NewReader(f)
+func readableState(ctx context.Context, panel panelStater, archive io.Reader, dir string) error {
+	gz, err := gzip.NewReader(archive)
 	if err != nil {
 		return ErrCopyFile.Wrap(err)
 	}
@@ -149,7 +143,7 @@ func (c panelCopies) readable(ctx context.Context, svc *modules.Services, archiv
 		if err := writeFrom(file, tr); err != nil {
 			return err
 		}
-		reads, err := own.DB().Reads(ctx, file)
+		reads, err := panel.Reads(ctx, file)
 		if err != nil {
 			return ErrCopyFile.Wrap(err)
 		}

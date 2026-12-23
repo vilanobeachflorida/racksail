@@ -101,11 +101,15 @@ const (
 	stateStick = "stick.tar"
 )
 
-// panelStater writes a copy of the panel's state.
+// panelStater writes a copy of the panel's state, and says whether the panel
+// can go on with another's.
 type panelStater interface {
 	// Save writes the panel's state, as a gzipped tar of its database,
 	// its secrets and their key, and the setup wizard's progress, to w.
 	Save(ctx context.Context, w io.Writer) error
+	// Reads reports whether this release can read a panel's database, in a
+	// file: a newer one's it can't.
+	Reads(ctx context.Context, database string) (bool, error)
 }
 
 // stater returns what copies the panel's state: the one set for tests,
@@ -136,6 +140,11 @@ type livePanel struct {
 	agent agent.Client
 	// onStick says that the server runs from a USB stick.
 	onStick bool
+}
+
+// Reads implements panelStater.
+func (p livePanel) Reads(ctx context.Context, database string) (bool, error) {
+	return p.db.Reads(ctx, database)
 }
 
 // Save implements panelStater: the database is copied as it is at one

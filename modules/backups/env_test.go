@@ -848,7 +848,7 @@ func eventually(t *testing.T, what string, ok func() bool) {
 
 // fakePanel stands in for the panel's state, which a backup of the server
 // holds.
-type fakePanel struct{}
+type fakePanel struct{ statePanel }
 
 func (fakePanel) Save(ctx context.Context, w io.Writer) error {
 	_, err := io.WriteString(w, "the panel's state")

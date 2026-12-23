@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
+	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -216,11 +218,17 @@ func (m *Module) runServerRestore(ctx context.Context, job *jobs.Job, raw json.R
 	}, agent.CallOptions{}, nil); err != nil {
 		return nil, err
 	}
+	// What is brought back has the old server's secrets. It isn't needed any
+	// more once the agent took it over, nor when the restore ends here.
+	defer agent.RemovePath.Call(context.WithoutCancel(ctx), svc.Agent, agent.RemovePathInput{Path: staging, Recursive: true}, agent.CallOptions{})
 	if _, err := RestoreFiles.Call(ctx, svc.Agent, RestoreInput{Repo: repo, Snapshot: b.Snapshot, Include: []string{panel, server}, Target: staging, Verify: true, Foreground: true}, agent.CallOptions{}); err != nil {
 		return nil, err
 	}
 	data, err := serverDataIn(ctx, svc, staging+server)
 	if err != nil {
+		return nil, err
+	}
+	if err := m.checkPanelState(ctx, svc, staging+panel); err != nil {
 		return nil, err
 	}
 	r.Log(slog.LevelInfo, "The backup holds the server's own data too", "resources", len(data.Resources), "directories", len(data.Paths))
@@ -234,6 +242,43 @@ func (m *Module) runServerRestore(ctx context.Context, job *jobs.Job, raw json.R
 	}
 	r.Progress(3, 3, "The panel is restarting")
 	return b, nil
+}
+
+// checkPanelState makes sure that this panel can go on with the state in an
+// archive that a restore brought back, while the state it has is still in
+// place.
+func (m *Module) checkPanelState(ctx context.Context, svc *modules.Services, archive string) error {
+	state := m.stater(svc)
+	streamer, ok := svc.Agent.(agent.Streamer)
+	if state == nil || !ok {
+		return errors.New("the panel's state can't be restored here")
+	}
+	dir, err := os.MkdirTemp(svc.Config.Paths.State, ".restore-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	from, to := io.Pipe()
+	sent := make(chan error, 1)
+	go func() {
+		err := streamer.Download(ctx, archive, to)
+		to.CloseWithError(err)
+		sent <- err
+	}()
+	err = readableState(ctx, state, from, dir)
+	// Whatever is left is read as well: a download that is cut short counts
+	// as failed in the agent's records.
+	_, _ = io.Copy(io.Discard, from)
+	if failed := <-sent; failed != nil {
+		return failed
+	}
+	switch {
+	case ErrCopyNewer.Is(err):
+		return ErrServerRestore.New("reason", "the backup is from a newer version of Racksail than this one, so update Racksail first")
+	case ErrCopyFile.Is(err):
+		return ErrServerRestore.New("reason", "the panel's database in the backup can't be read")
+	}
+	return err
 }
 
 // serverDataIn reads what a backup of the server holds of the server's own

@@ -98,7 +98,7 @@ func TestBackupsOfNothingButWhatCantBeReadFail(t *testing.T) {
 }
 
 // brokenPanel is a panel whose state can't be copied.
-type brokenPanel struct{}
+type brokenPanel struct{ statePanel }
 
 func (brokenPanel) Save(_ context.Context, w io.Writer) error {
 	if _, err := io.WriteString(w, "half of the state"); err != nil {

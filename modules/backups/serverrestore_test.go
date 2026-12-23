@@ -80,11 +80,25 @@ func readStateArchive(t *testing.T, data []byte) map[string][]byte {
 // says what it is.
 type statePanel struct{ db string }
 
+// The databases that a panel can't go on with.
+const (
+	newerPanel  = "a newer panel's database"
+	brokenState = "no database at all"
+)
+
 func (p statePanel) Save(ctx context.Context, w io.Writer) error {
 	_, err := w.Write(stateArchiveBytes(map[string]string{
 		stateDatabase: p.db, stateSecrets + "/bkdst_1/password": "sealed", stateKeyFile: "the old key", stateCredential: "the sealed key",
 	}))
 	return err
+}
+
+func (statePanel) Reads(_ context.Context, database string) (bool, error) {
+	data, err := os.ReadFile(database)
+	if err == nil && string(data) == brokenState {
+		err = errors.New("file is not a database")
+	}
+	return string(data) != newerPanel, err
 }
 
 // stateArchiveBytes is stateArchive outside a test.
@@ -367,6 +381,9 @@ func TestServerRestorePutsTheServerBack(t *testing.T) {
 	if sourceKept(t, te, job) {
 		t.Error("the restore's credentials are kept after its job")
 	}
+	if te.exists(StagingDir + "/server-restore") {
+		t.Error("the old server's secrets stay behind")
+	}
 	eventually(t, "the panel's state in place", func() bool {
 		return te.read(t, system.StateDir+"/"+stateDatabase) == "the old panel's database"
 	})
@@ -409,6 +426,48 @@ func TestServerRestorePutsTheServerBack(t *testing.T) {
 	te.m.serverRestoreEnded(ctx, canceled)
 	if sourceKept(t, te, canceled) {
 		t.Error("a canceled restore's credentials are kept")
+	}
+}
+
+// A backup whose panel this one can't go on as is refused while the new
+// server still has the panel it was installed with.
+func TestServerRestoreChecksThePanelFirst(t *testing.T) {
+	for _, tc := range []struct{ name, db, reason string }{
+		{"of a newer Racksail", newerPanel, "newer version of Racksail"},
+		{"damaged", brokenState, "can't be read"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			te := newEnv(t)
+			te.m.panelState = statePanel{db: tc.db}
+			key := te.key(t)
+			dest := te.destination(t, "offsite")
+			pol := te.policy(t, PolicySpec{Name: "everything", Target: Target{Server: true}, Frequency: FrequencyDaily, Destinations: []store.ID{dest.ID}})
+			if rec := te.run(t, pol); rec.Outcome != OutcomeSucceeded {
+				t.Fatalf("the backup = %+v", rec)
+			}
+			src := ServerSource{Destination: DestinationSpec{Name: "offsite", Type: TypeLocal}, Key: key}
+			backups, _, err := te.m.serverBackups(ctx, te.Services, src)
+			if err != nil || len(backups) != 1 {
+				t.Fatalf("server backups = %+v, %v", backups, err)
+			}
+			out, err := te.m.startServerRestore(ctx, te.Services, src, backups[0].Snapshot, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			job := te.wait(t, out.Body.Job)
+			if job.State != jobs.StateFailed || job.Error.Code != ErrServerRestore.Code || !strings.Contains(job.Error.Message, tc.reason) {
+				t.Errorf("the restore's job = %s %+v", job.State, job.Error)
+			}
+			if te.exists(markerFile) || te.exists(system.StateDir+"/"+stateDatabase) || te.exists(restoredState) {
+				t.Error("the panel's state was replaced all the same")
+			}
+			if te.exists(StagingDir + "/server-restore") {
+				t.Error("the old server's secrets stay behind")
+			}
+			if sourceKept(t, te, job) {
+				t.Error("the restore's credentials are kept after its job")
+			}
+		})
 	}
 }
 
