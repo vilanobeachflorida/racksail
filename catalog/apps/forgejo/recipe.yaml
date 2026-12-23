@@ -3,7 +3,7 @@ kind: app
 id: forgejo
 name: Forgejo
 # renovate: datasource=docker depName=codeberg.org/forgejo/forgejo
-version: "17.0.1"
+version: "17.0.5"
 summary: A self-hosted Git forge with pull requests, issues, packages, a wiki and Actions.
 description: >-
   Runs Forgejo's own image as a container app, with its repositories, attachments, SQLite database,
@@ -47,8 +47,8 @@ resources:
         Forgejo at ${inputs.domain}. Until its setup page is finished, whoever opens the address first creates
         the administrator's account.
       # renovate: datasource=docker depName=codeberg.org/forgejo/forgejo
-      image: codeberg.org/forgejo/forgejo:17.0.1
-      digest: sha256:fcd19ff4ebc85fb098a67e8e1d0d5a84d07dd6e8a23edcfdfd5b71a6178953be
+      image: codeberg.org/forgejo/forgejo:17.0.5
+      digest: sha256:cc87192575a363d76959d00d45a59d6412e965b48f06d43dca326fbbfaa0a8c5
       env:
         FORGEJO__server__DOMAIN: "${inputs.domain}"
         FORGEJO__server__SSH_DOMAIN: "${inputs.domain}"
