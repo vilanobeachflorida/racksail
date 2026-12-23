@@ -3,7 +3,7 @@ kind: app
 id: shaarli
 name: Shaarli
 # renovate: datasource=docker depName=ghcr.io/shaarli/shaarli extractVersion=^v(?<version>.+)$
-version: "0.16.11"
+version: "0.17.0"
 summary: Keeps your bookmarks on your own server, with notes and tags, private or for everyone to see.
 description: >-
   Shaarli keeps the links you come across, each with a note and tags, on a plain page that you can search.
@@ -45,8 +45,8 @@ resources:
       name: shaarli
       description: Shaarli bookmarks
       # renovate: datasource=docker depName=ghcr.io/shaarli/shaarli
-      image: ghcr.io/shaarli/shaarli:v0.16.11
-      digest: sha256:cbc8595e29a065754e2010c36e7126b1a2f634ec83be3c786602c0783d758e1f
+      image: ghcr.io/shaarli/shaarli:v0.17.0
+      digest: sha256:7a5b065cfc15a81a14a6ca92ff85618620cb9fc3276d387bec8af6ba0a3df1f2
       updates: {policy: manual}
       # The app's volumes are root's when made, and the image runs PHP as
       # nginx, who couldn't write to them, so that user is given what root
