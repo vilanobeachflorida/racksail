@@ -334,12 +334,16 @@ pecl protobuf 8.0 3.25.9
 pecl protobuf 8.1 4.33.6
 pecl protobuf 8.2 5.36.2
 pecl protobuf 8.2 5.37.0
+pecl protobuf 8.2 5.37.1
 pecl protobuf 8.3 5.36.2
 pecl protobuf 8.3 5.37.0
+pecl protobuf 8.3 5.37.1
 pecl protobuf 8.4 5.36.2
 pecl protobuf 8.4 5.37.0
+pecl protobuf 8.4 5.37.1
 pecl protobuf 8.5 5.36.2
 pecl protobuf 8.5 5.37.0
+pecl protobuf 8.5 5.37.1
 pecl pspell 8.4 1.0.1
 pecl pspell 8.5 1.0.1
 pecl rdkafka 5.4 3.0.5
