@@ -3,7 +3,7 @@ kind: app
 id: password-pusher
 name: Password Pusher
 # renovate: datasource=docker depName=pglombardo/pwpush
-version: "2.20.1"
+version: "2.20.4"
 summary: Sends a password or a file as a link that stops working after a few views or days.
 description: >-
   Password Pusher gives you a link to send instead of the password itself. The link ends after the number of
@@ -61,8 +61,8 @@ resources:
       name: password-pusher
       description: Password Pusher, links that end
       # renovate: datasource=docker depName=pglombardo/pwpush
-      image: pglombardo/pwpush:2.20.1
-      digest: sha256:e1c6c0c517d74965ddc462621c8ee89b4bc8bee219a85040e4e1183dacb12f95
+      image: pglombardo/pwpush:2.20.4
+      digest: sha256:1ff553ac3e305463e330a7e6ccccf66ed3e08d18fad90d549938f764558d24d0
       updates: {policy: manual}
       # The app's volumes are root's when made, and the image runs Password
       # Pusher as pwpusher, 1000, who couldn't write to them. The container
