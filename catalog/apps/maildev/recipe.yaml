@@ -3,7 +3,7 @@ kind: app
 id: maildev
 name: MailDev
 # renovate: datasource=docker depName=maildev/maildev
-version: "3.0.0"
+version: "3.0.1"
 summary: "A pretend mail server for developers: see what your app sends, as it would arrive, without sending it."
 description: >-
   MailDev takes the mail your app sends while you work on it and shows it in the browser, as HTML at the
@@ -43,8 +43,8 @@ resources:
       name: maildev
       description: MailDev test mailbox
       # renovate: datasource=docker depName=maildev/maildev
-      image: maildev/maildev:3.0.0
-      digest: sha256:6e09695961f4aef9016a390ad391314a078220216601b15a35d389a7df2a3855
+      image: maildev/maildev:3.0.1
+      digest: sha256:06013ca93cfd2bfe16d3a03697ce0a7f96d9b5c0de2bbdaa8758d63bf50cf4e5
       updates: {policy: manual}
       env:
         MAILDEV_MAX_EMAILS: "500"
