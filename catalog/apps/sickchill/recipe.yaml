@@ -3,7 +3,7 @@ kind: app
 id: sickchill
 name: SickChill
 # renovate: datasource=docker depName=sickchill/sickchill versioning=regex:^(?<major>\d{4})\.(?<minor>\d{1,2})\.(?<patch>\d{1,2})$
-version: "2026.12.12"
+version: "2026.12.24"
 summary: Follows your series, finds new episodes through your own apps and files them with subtitles and pictures.
 description: >-
   SickChill looks after a collection of series, anime included. You pick the ones you follow; it watches the
@@ -52,8 +52,8 @@ resources:
       name: sickchill
       description: SickChill series collection manager
       # renovate: datasource=docker depName=sickchill/sickchill versioning=regex:^(?<major>\d{4})\.(?<minor>\d{1,2})\.(?<patch>\d{1,2})$
-      image: sickchill/sickchill:2026.12.12
-      digest: sha256:330366f2281a3f5908f12538948043405794b084c950a4e82039184f638edaa6
+      image: sickchill/sickchill:2026.12.24
+      digest: sha256:f8bcb402f361515a9c59c312871fc485b973c325b71bf053f0e4550bc5c9dae3
       updates: {policy: manual}
       # The image runs everything as root. Here root only gives the settings
       # to 1000, the user SickChill's own guide names, and then runs SickChill
