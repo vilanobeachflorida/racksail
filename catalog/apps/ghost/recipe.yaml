@@ -3,7 +3,7 @@ kind: app
 id: ghost
 name: Ghost
 # renovate: datasource=docker depName=ghost
-version: "6.76.0"
+version: "6.85.1"
 summary: A publishing platform for blogs, newsletters and paid memberships, with its own editor and theme system.
 description: >-
   Runs Ghost's official image with MySQL 8.4 beside it as a container stack, the way Ghost's own Docker
@@ -79,7 +79,7 @@ resources:
         services:
           ghost:
             # renovate: datasource=docker depName=ghost
-            image: ghost:6.76.0-alpine@sha256:471a5012d9ab392fe1622665f47dee4bdd12c5c0bbae1565b703f78b83c5e0bd
+            image: ghost:6.85.1-alpine@sha256:835ae2abd78903126254746aa4ec47e9fb2572d347dd92c29958780f252785b8
             restart: unless-stopped
             depends_on:
               db:
