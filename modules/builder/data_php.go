@@ -78,7 +78,10 @@ var phpExtensions = []Extension{
 	}},
 	{Name: "apcu", Summary: "In-memory cache for user data", Builds: []ExtensionBuild{
 		peclBuild("5.4", "5.6", pecl("apcu", "4.0.11", "454f302ec13a6047ca4c39e081217ce5a61bbea815aec9c1091fb849e70b4d00", 119535), nil),
-		peclBuild("7.0", "", pecl("apcu", "5.1.28", "ca9c1820810a168786f8048a4c3f8c9e3fd941407ad1553259fb2e30b5f057bf", 94004), nil),
+		{From: "7.0", PECL: []PECLRelease{
+			pecl("apcu", "5.2.0", "3ee4330c8405c30f2befa8af0824d634cd8a08abf0393f999a56d2e44069281b", 98186),
+			pecl("apcu", "5.1.28", "ca9c1820810a168786f8048a4c3f8c9e3fd941407ad1553259fb2e30b5f057bf", 94004),
+		}},
 	}},
 	{Name: "ast", Summary: "PHP's abstract syntax tree, for static analysers", Builds: []ExtensionBuild{
 		peclBuild("7.0", "7.1", pecl("ast", "1.0.16", "45bda34b780c4661ce77cf65cd8a504fb56526d4b456edcc97d791c86f3879ce", 50369), nil),
