@@ -3,7 +3,7 @@ kind: app
 id: node-red
 name: Node-RED
 # renovate: datasource=docker depName=nodered/node-red
-version: "5.0.10"
+version: "5.0.12"
 summary: Wire devices, web services and apps together by drawing lines between them in the browser.
 description: >-
   Node-RED lets you automate by drawing: you drag nodes onto a page, such as a button's message, a time of
@@ -63,8 +63,8 @@ resources:
       name: node-red
       description: Node-RED flow editor
       # renovate: datasource=docker depName=nodered/node-red
-      image: nodered/node-red:5.0.10
-      digest: sha256:3622786c15b6f57f61bf1d0ece59d06a18b742c5c8955f588d189b6bee8dc97d
+      image: nodered/node-red:5.0.12
+      digest: sha256:00fffe22270e5d7428240f1ba249dcb5ef7559e2744ffe0878d6d5eb94d032c8
       updates: {policy: manual}
       # Without settings of its own a new Node-RED lets anyone edit its flows,
       # so it gets the usual settings with a sign-in added, which reads the
