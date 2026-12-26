@@ -3,7 +3,7 @@ kind: app
 id: homer
 name: Homer
 # renovate: datasource=docker depName=b4bz/homer extractVersion=^v(?<version>.+)$
-version: "26.12.1"
+version: "26.12.3"
 summary: A very small start page with your links and apps, kept in one file.
 description: >-
   Homer is a start page of links to your apps and sites, in groups, with a search box and themes. It is a
@@ -43,8 +43,8 @@ resources:
       name: homer
       description: Homer start page
       # renovate: datasource=docker depName=b4bz/homer
-      image: b4bz/homer:v26.12.1
-      digest: sha256:4cdfb406693a57bcd5d21b7bd68f0d97e6b0b4b75720346228466aacb0c6181d
+      image: b4bz/homer:v26.12.3
+      digest: sha256:8dfb24308e962e3fd0321d971103651263210ee591c85945bc05a9c755f65e92
       updates: {policy: manual}
       # The app's volumes are root's when made, and the image runs Homer as
       # lighttpd, 1000, who couldn't write to them. The container starts as
