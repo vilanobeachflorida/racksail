@@ -3,7 +3,7 @@ kind: app
 id: cloudbeaver
 name: CloudBeaver
 # renovate: datasource=docker depName=dbeaver/cloudbeaver
-version: "26.3.0"
+version: "26.3.1"
 summary: "Works with databases of many kinds in the browser: browse tables, edit rows and run SQL."
 description: >-
   CloudBeaver is DBeaver for the browser: it opens PostgreSQL, MySQL, MariaDB, SQL Server, Oracle, SQLite,
@@ -60,8 +60,8 @@ resources:
       name: cloudbeaver
       description: CloudBeaver database manager
       # renovate: datasource=docker depName=dbeaver/cloudbeaver
-      image: dbeaver/cloudbeaver:26.3.0
-      digest: sha256:a5a7db2e9c0b7c657a148d97af1db8391f741124759278d8602f8ba4f4b636a0
+      image: dbeaver/cloudbeaver:26.3.1
+      digest: sha256:d4d5e3c34fe7760625ee8f6915ba74eb0503011bcc915a828b7e6f4a41505e57
       updates: {policy: manual}
       env:
         CB_SERVER_NAME: CloudBeaver
