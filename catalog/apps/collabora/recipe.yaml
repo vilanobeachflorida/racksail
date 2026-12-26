@@ -3,7 +3,7 @@ kind: app
 id: collabora
 name: Collabora Online
 # renovate: datasource=docker depName=collabora/code
-version: "26.04.6.2.1"
+version: "26.04.7.1.1"
 summary: Edits documents, spreadsheets and presentations in the browser, together, inside your own cloud.
 description: >-
   Collabora Online opens Word, Excel, PowerPoint and OpenDocument files in the browser, where several people
@@ -50,8 +50,8 @@ resources:
       name: collabora
       description: Collabora Online editor
       # renovate: datasource=docker depName=collabora/code
-      image: collabora/code:26.04.6.2.1
-      digest: sha256:a2f5d4e88addd46033d8440f7a13b82f7e6fe444bf8c6b5a3eadc789f0b5342b
+      image: collabora/code:26.04.7.1.1
+      digest: sha256:4bd55e0ce1d019bd491c661136c69eac51d8e2d0b273ce3d3da33f54f2fc798d
       updates: {policy: manual}
       env:
         # The cloud that may open documents here. Add others as aliasgroup2,
