@@ -3,7 +3,7 @@ kind: app
 id: firefly-iii
 name: Firefly III
 # renovate: datasource=docker depName=fireflyiii/core extractVersion=^version-(?<version>.+)$
-version: "6.7.19"
+version: "6.7.23"
 summary: "Keeps the books of your own money: accounts, budgets, bills, savings goals and reports."
 description: >-
   Firefly III records where your money comes from and where it goes, with double-entry bookkeeping behind a
@@ -110,8 +110,8 @@ resources:
       name: firefly-iii
       description: Firefly III personal finances
       # renovate: datasource=docker depName=fireflyiii/core versioning=regex:^version-(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)$
-      image: fireflyiii/core:version-6.7.19
-      digest: sha256:973b5fb2cf533c5cfdabf521a47104c6dc0051ae0cd6fde5ea68d3149c9b4119
+      image: fireflyiii/core:version-6.7.23
+      digest: sha256:7dcdf25e2cbed5370c4e42ddd641835f04e30fd11818befc88a3831b08214613
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       # The app's volumes are root's when made, and the image runs Firefly III
@@ -167,8 +167,8 @@ resources:
       name: firefly-iii-jobs
       description: Firefly III's daily jobs
       # renovate: datasource=docker depName=fireflyiii/core versioning=regex:^version-(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)$
-      image: fireflyiii/core:version-6.7.19
-      digest: sha256:973b5fb2cf533c5cfdabf521a47104c6dc0051ae0cd6fde5ea68d3149c9b4119
+      image: fireflyiii/core:version-6.7.23
+      digest: sha256:7dcdf25e2cbed5370c4e42ddd641835f04e30fd11818befc88a3831b08214613
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       # Firefly III runs a job when it is due and not again before the next
