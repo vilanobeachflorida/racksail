@@ -3,7 +3,7 @@ kind: app
 id: prowlarr
 name: Prowlarr
 # renovate: datasource=docker depName=ghcr.io/linuxserver/prowlarr
-version: "3.1.0"
+version: "3.2.1"
 summary: One place for the indexers that Radarr, Sonarr and Lidarr search, instead of setting them up in each.
 description: >-
   Prowlarr keeps the list of torrent and Usenet indexers you use, and passes it on to Radarr, Sonarr, Lidarr
@@ -51,8 +51,8 @@ resources:
       name: prowlarr
       description: Prowlarr indexer manager
       # renovate: datasource=docker depName=ghcr.io/linuxserver/prowlarr
-      image: ghcr.io/linuxserver/prowlarr:3.1.0
-      digest: sha256:425932f2e287921add8ce5378730de5120e4375f697006d948f1cd6abc209f67
+      image: ghcr.io/linuxserver/prowlarr:3.2.1
+      digest: sha256:e89b1e7cabe90c1764742170febaaf01bb8feb2e59c1bbcdb76a3db20fd33c3f
       updates: {policy: manual}
       env:
         TZ: "${inputs.timezone}"
