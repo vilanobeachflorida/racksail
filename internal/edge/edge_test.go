@@ -868,6 +868,24 @@ func TestRoutesSurviveARestart(t *testing.T) {
 	}
 }
 
+// A panel can set its routes before the edge has got as far as looking for
+// changes, and an edge can be stopped right after. They are kept all the same.
+func TestRoutesSetBeforeTheEdgeLooksAreKept(t *testing.T) {
+	te := startEdge(t, Options{Dev: true}, func(e *Edge) {
+		if err := e.table.SetRoutes(t.Context(), store.NewID("site"), []Route{{ID: "main", Hosts: []string{"early.test"}, Handler: Handler{Type: HandleRespond, Body: "here"}}}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	te.waitRunning(t, true)
+	te.stop()
+
+	again := startEdge(t, Options{Dev: true, StateDir: te.opts.StateDir})
+	again.waitRunning(t, true)
+	if _, b := get(t, again.client(t), "https://early.test/"); b != "here" {
+		t.Errorf("after a restart = %q", b)
+	}
+}
+
 func selfSigned(t *testing.T, dir, name string, hosts ...string) {
 	t.Helper()
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

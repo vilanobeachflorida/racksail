@@ -382,21 +382,23 @@ func writeFileAtomic(p string, data []byte) error {
 }
 
 // restore loads the settings and routes a previous run kept, so the edge
-// serves its sites again before the panel gets in touch.
-func (e *Edge) restore() error {
+// serves its sites again before the panel gets in touch. It returns the
+// routing table's version that is on disk: 0 when it has none of what the
+// table holds, as when someone set routes before the edge ran.
+func (e *Edge) restore() (uint64, error) {
 	if data, err := os.ReadFile(filepath.Join(e.opts.StateDir, settingsFile)); err == nil {
 		var s Settings
 		if err := json.Unmarshal(data, &s); err != nil {
-			return fmt.Errorf("reading the saved settings: %w", err)
+			return 0, fmt.Errorf("reading the saved settings: %w", err)
 		}
 		if err := s.Validate(); err != nil {
-			return fmt.Errorf("the saved settings: %w", err)
+			return 0, fmt.Errorf("the saved settings: %w", err)
 		}
 		e.mu.Lock()
 		e.settings = s
 		e.mu.Unlock()
 	} else if !errors.Is(err, fs.ErrNotExist) {
-		return err
+		return 0, err
 	}
 	// Sites matter more than how the edge's own pages look: a look that
 	// can't be restored leaves Racksail's until the panel sets it again.
@@ -405,24 +407,24 @@ func (e *Edge) restore() error {
 	}
 	f, err := os.Open(filepath.Join(e.opts.StateDir, routesFile))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return 0, nil
 	}
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer f.Close()
 	if e.table.Len() > 0 {
 		// Someone set routes before the edge ran; they win.
-		return nil
+		return 0, nil
 	}
-	dropped, err := e.table.load(f)
+	version, dropped, err := e.table.load(f)
 	if err != nil {
-		return fmt.Errorf("reading the saved routes: %w", err)
+		return 0, fmt.Errorf("reading the saved routes: %w", err)
 	}
 	for _, d := range dropped {
 		e.log.Warn("dropped a saved route that no longer validates", "error", d)
 	}
-	return nil
+	return version, nil
 }
 
 func (e *Edge) saveRoutes() error {
@@ -493,8 +495,22 @@ func (e *Edge) Run(ctx context.Context, admin net.Listener) error {
 	if err := os.MkdirAll(e.opts.StateDir, 0o750); err != nil {
 		return err
 	}
-	if err := e.restore(); err != nil {
+	saved, err := e.restore()
+	if err != nil {
 		e.log.Error("restoring the edge's state", "error", err)
+	}
+	// save keeps the routing table for the next start, if it isn't on disk
+	// already. Routes may be set at any moment, before the edge runs and while
+	// it starts or stops too, so no change has to be noticed to be kept.
+	save := func() {
+		v := e.table.Version()
+		if v == saved {
+			return
+		}
+		saved = v
+		if err := e.saveRoutes(); err != nil {
+			e.log.Error("keeping the routing table", "error", err)
+		}
 	}
 	instances.Store(e.id, e)
 	defer instances.Delete(e.id)
@@ -516,11 +532,15 @@ func (e *Edge) Run(ctx context.Context, admin net.Listener) error {
 		e.log.Warn("telling systemd the edge is ready", "error", err)
 	}
 	defer func() {
+		// Caddy waits for the requests it is answering, which can take longer
+		// than whoever stops the edge gives it.
+		save()
 		e.stopCaddy()
 		if adminSrv != nil {
 			shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			adminSrv.Shutdown(shutdown)
+			save()
 		}
 	}()
 
@@ -536,16 +556,19 @@ func (e *Edge) Run(ctx context.Context, admin net.Listener) error {
 		<-keeperDone
 	}()
 
-	var retry, persist, purge *time.Timer
+	var retry, purge *time.Timer
 	var retryC, persistC, purgeC, idleC <-chan time.Time
 	if e.opts.IdleExit > 0 {
 		idle := time.NewTicker(min(e.opts.IdleExit/4, 30*time.Second))
 		defer idle.Stop()
 		idleC = idle.C
 	}
-	lastVersion := e.table.Version()
 	for {
 		changed := e.table.Changed()
+		if e.table.Version() != saved && persistC == nil {
+			// Changes come in groups, so they are saved together.
+			persistC = time.After(time.Second)
+		}
 		active := e.table.Active() > 0
 		switch {
 		case active && !e.Running():
@@ -574,27 +597,13 @@ func (e *Edge) Run(ctx context.Context, admin net.Listener) error {
 		}
 		select {
 		case <-ctx.Done():
-			if persistC != nil {
-				persist.Stop()
-				if err := e.saveRoutes(); err != nil {
-					e.log.Error("keeping the routing table", "error", err)
-				}
-			}
 			return nil
 		case err := <-errs:
 			return err
 		case <-changed:
-			if v := e.table.Version(); v != lastVersion && persistC == nil {
-				lastVersion = v
-				persist = time.NewTimer(time.Second)
-				persistC = persist.C
-			}
 		case <-persistC:
 			persistC = nil
-			lastVersion = e.table.Version()
-			if err := e.saveRoutes(); err != nil {
-				e.log.Error("keeping the routing table", "error", err)
-			}
+			save()
 		case <-e.settingsC:
 			if e.Running() {
 				if err := e.reloadCaddy(); err != nil {
@@ -613,12 +622,6 @@ func (e *Edge) Run(ctx context.Context, admin net.Listener) error {
 		case <-idleC:
 			if idle := e.idleFor(); idle >= e.opts.IdleExit {
 				e.log.Info("the edge stops: nothing has needed it for a while", "idle", idle.Round(time.Second))
-				if persistC != nil {
-					persist.Stop()
-					if err := e.saveRoutes(); err != nil {
-						e.log.Error("keeping the routing table", "error", err)
-					}
-				}
 				return nil
 			}
 		}

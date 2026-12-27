@@ -896,12 +896,13 @@ func (t *Table) save(w io.Writer) error {
 	return enc.Encode(routes)
 }
 
-// load replaces the table with routes saved by save. Routes that no
-// longer validate are dropped and reported.
-func (t *Table) load(r io.Reader) ([]error, error) {
+// load replaces the table with routes saved by save, and returns its
+// version with them. Routes that no longer validate are dropped and
+// reported.
+func (t *Table) load(r io.Reader) (uint64, []error, error) {
 	var routes []Route
 	if err := json.NewDecoder(r).Decode(&routes); err != nil {
-		return nil, err
+		return 0, nil, err
 	}
 	byOwner := map[store.ID][]Route{}
 	var dropped []error
@@ -913,8 +914,8 @@ func (t *Table) load(r io.Reader) ([]error, error) {
 		byOwner[rt.Owner] = append(byOwner[rt.Owner], rt)
 	}
 	t.mu.Lock()
+	defer t.mu.Unlock()
 	t.byOwner = byOwner
 	t.rebuild()
-	t.mu.Unlock()
-	return dropped, nil
+	return t.version, dropped, nil
 }
