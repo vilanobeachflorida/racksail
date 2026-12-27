@@ -466,7 +466,9 @@ type AutoresponderItem struct {
 
 // SiteItem is a website, whose files are its files data.
 type SiteItem struct {
-	Domain  string   `json:"domain" doc:"The site's main domain" example:"example.com"`
+	// Domain is empty for a site that has none of its own yet, only the name
+	// its server lends it. It has no aliases then.
+	Domain  string   `json:"domain,omitempty" doc:"The site's main domain, if it has one of its own" example:"example.com"`
 	Aliases []string `json:"aliases,omitempty" doc:"Other names it answers on"`
 	// Root is the document root, relative to the site's files.
 	Root string `json:"root,omitempty" doc:"The document root, within the site's files" example:"public_html"`
@@ -533,8 +535,9 @@ type ShareItem struct {
 
 // AppItem is a container app, whose volumes are its app-data data.
 type AppItem struct {
-	Name  string `json:"name" doc:"The app's name" example:"jellyfin"`
-	Image string `json:"image" doc:"The container image" example:"docker.io/jellyfin/jellyfin:10.10"`
+	Name string `json:"name" doc:"The app's name" example:"jellyfin"`
+	// Image is empty for a stack that builds its own.
+	Image string `json:"image,omitempty" doc:"The container image, if it runs one that isn't built for it" example:"docker.io/jellyfin/jellyfin:10.10"`
 	// Ports, Volumes and Env are as the container was run.
 	Ports   []AppPort         `json:"ports,omitempty" doc:"The ports it publishes"`
 	Volumes []AppVolume       `json:"volumes,omitempty" doc:"What it mounts"`

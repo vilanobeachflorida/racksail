@@ -48,6 +48,8 @@ func fullItems() []ArchiveItem {
 			Domain: "example.com", Aliases: []string{"www.example.com", "*.shop.example.com"}, Root: "public_html/current", Runtime: "php", RuntimeVersion: "8.2",
 			Htaccess: true, Databases: []string{"database:acme_wp"}, Certificate: "certificate:example.com",
 		}, Data: files},
+		// A site can be there before its domain is.
+		{Type: ItemSite, Key: "site:new", Title: "new", Site: &SiteItem{Runtime: "static"}, Data: files},
 		{Type: ItemCronJob, Key: "cron:example.com:backup", Title: "backup", CronJob: &CronJobItem{Schedule: "*/15 * * * *", Command: "php ~/public_html/cron.php >/dev/null 2>&1", Site: "site:example.com"}},
 		{Type: ItemCronJob, Key: "cron:example.com:daily", Title: "daily", CronJob: &CronJobItem{Schedule: "Mon..Fri *-*-* 10:00:00", Command: "true"}},
 		{Type: ItemSFTPUser, Key: "sftp_user:designer@example.com", Title: "designer@example.com", SFTPUser: &SFTPUserItem{
@@ -62,10 +64,12 @@ func fullItems() []ArchiveItem {
 		{Type: ItemApp, Key: "app:jellyfin", Title: "jellyfin", App: &AppItem{
 			Name: "jellyfin", Image: "docker.io/jellyfin/jellyfin:10.10", Network: "bridge", WebPort: 8096,
 			Ports:    []AppPort{{Host: 8096, Container: 8096}, {Host: 7359, Container: 7359, Protocol: "udp"}},
-			Volumes:  []AppVolume{{Data: "config", Path: "/config"}, {Share: "share:media", Path: "/media", ReadOnly: true}},
-			Env:      map[string]string{"TZ": "Europe/Lisbon", "JELLYFIN_PublishedServerUrl": "https://media.example.com"},
+			Volumes:  []AppVolume{{Data: "config", Path: "/config"}, {Share: "share:media", Folder: "Films/New", Path: "/media", ReadOnly: true}},
+			Env:      map[string]string{"TZ": "Europe/Lisbon", "JELLYFIN_PublishedServerUrl": "https://media.example.com", "discovery.type": "single-node", "MOTD": "Hello,\n\tyou"},
 			Template: "<?xml version=\"1.0\"?>\n<Container version=\"2\">\n  <Name>jellyfin</Name>\n  <Repository>jellyfin/jellyfin:10.10</Repository>\n</Container>\n",
 		}, Data: []ItemData{{Name: "config", Type: ContentAppData, Format: FormatTar}}},
+		// A stack can build the image it runs.
+		{Type: ItemApp, Key: "app:built", Title: "built", App: &AppItem{Name: "built"}},
 		{Type: ItemVM, Key: "vm:windows11", Title: "Windows 11", VM: &VMItem{
 			Name: "Windows 11", CPUs: 4, MemoryMB: 8192, Firmware: "uefi", SecureBoot: true, TPM: true,
 			Disks: []VMDisk{{Data: "disk0", SizeBytes: 64 << 30, Bus: "virtio"}}, Networks: []string{"lan"},
@@ -262,6 +266,7 @@ func TestArchiveItemPayloadsRefuse(t *testing.T) {
 		"a reply that stops before it starts": goOnly(at(ItemAutoresponder, func(it *ArchiveItem) {
 			it.Autoresponder.Start, it.Autoresponder.End = it.Autoresponder.End, it.Autoresponder.Start
 		})),
+		"a site with aliases of no domain":       at(ItemSite, func(it *ArchiveItem) { it.Site.Domain = "" }),
 		"a site whose root climbs out":           at(ItemSite, func(it *ArchiveItem) { it.Site.Root = "../../etc" }),
 		"a site whose root is absolute":          at(ItemSite, func(it *ArchiveItem) { it.Site.Root = "/etc" }),
 		"a site whose root isn't clean":          at(ItemSite, func(it *ArchiveItem) { it.Site.Root = "public_html/./x" }),
@@ -295,7 +300,8 @@ func TestArchiveItemPayloadsRefuse(t *testing.T) {
 		"an app mounting data and a share":       at(ItemApp, func(it *ArchiveItem) { it.App.Volumes[0].Share = "share:media" }),
 		"an app mounting data it doesn't have":   goOnly(at(ItemApp, func(it *ArchiveItem) { it.App.Volumes[0].Data = "cache" })),
 		"an app's variable named with a space":   at(ItemApp, func(it *ArchiveItem) { it.App.Env = map[string]string{"A B": "x"} }),
-		"an app's variable of two lines":         at(ItemApp, func(it *ArchiveItem) { it.App.Env = map[string]string{"A": "x\ny"} }),
+		"an app's variable with an escape":       at(ItemApp, func(it *ArchiveItem) { it.App.Env = map[string]string{"A": "x\x1b[2J"} }),
+		"an app mounting beside a share":         at(ItemApp, func(it *ArchiveItem) { it.App.Volumes[1].Folder = "../private" }),
 		"an app on a network named with a slash": at(ItemApp, func(it *ArchiveItem) { it.App.Network = "a/b" }),
 		"an app publishing a port twice":         goOnly(at(ItemApp, func(it *ArchiveItem) { it.App.Ports[1] = it.App.Ports[0] })),
 		"an app's template with an escape":       at(ItemApp, func(it *ArchiveItem) { it.App.Template = "<Container>\x1b[2J</Container>" }),

@@ -1,6 +1,7 @@
 package migration
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -79,7 +80,8 @@ func importedSites(mig *store.Object[MigrationSpec, MigrationStatus]) []capabili
 	return out
 }
 
-// siteNames are a site item's names here, renamed as the selection says.
+// siteNames are a site item's names here, renamed as the selection says: none
+// for a site that has no domain of its own.
 func siteNames(spec MigrationSpec, it capabilities.ArchiveItem) []string {
 	rename := func(n string) string {
 		if to, ok := spec.Selection.Domains[n]; ok {
@@ -87,14 +89,18 @@ func siteNames(spec MigrationSpec, it capabilities.ArchiveItem) []string {
 		}
 		return n
 	}
-	out := []string{rename(it.Site.Domain)}
-	for _, a := range it.Site.Aliases {
-		if n := rename(a); !slices.Contains(out, n) {
+	var out []string
+	for _, n := range append([]string{it.Site.Domain}, it.Site.Aliases...) {
+		if n = rename(n); n != "" && !slices.Contains(out, n) {
 			out = append(out, n)
 		}
 	}
 	return out
 }
+
+// siteTitle is what people call a site item: its domain, or what its source
+// calls it when it has none of its own.
+func siteTitle(it capabilities.ArchiveItem) string { return cmp.Or(it.Site.Domain, it.Title) }
 
 // previewRoutes are the edge's routes of a migration's previews, and the
 // links people open them at.

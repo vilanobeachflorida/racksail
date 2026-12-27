@@ -536,8 +536,28 @@ func (m *ArchiveManifest) Validate() error {
 		}
 		resources[r.ID] = true
 	}
+	items, err := checkItems(resources, m.Items, m.Contents)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	if plan := m.Account.Plan; plan != "" && items[plan].Type != ItemPlan {
+		errs = append(errs, fmt.Errorf("the account is on %s, which isn't a plan among the archive's items", plan))
+	}
+	if m.Secrets != nil {
+		if err := m.Secrets.Validate(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// checkItems checks items and contents of an archive by themselves and
+// against each other and the resources they come from, and returns the items
+// by their keys.
+func checkItems(resources map[store.ID]bool, list []ArchiveItem, contents []ArchiveContent) (map[string]ArchiveItem, error) {
+	var errs []error
 	items := map[string]ArchiveItem{}
-	for _, it := range m.Items {
+	for _, it := range list {
 		if err := it.Validate(); err != nil {
 			errs = append(errs, err)
 		}
@@ -553,11 +573,8 @@ func (m *ArchiveManifest) Validate() error {
 			errs = append(errs, fmt.Errorf("item %s is a %s, which an account's archive doesn't hold", it.Key, it.Type))
 		}
 	}
-	if plan := m.Account.Plan; plan != "" && items[plan].Type != ItemPlan {
-		errs = append(errs, fmt.Errorf("the account is on %s, which isn't a plan among the archive's items", plan))
-	}
 	paths := map[string]bool{}
-	for _, c := range m.Contents {
+	for _, c := range contents {
 		if err := c.Validate(); err != nil {
 			errs = append(errs, err)
 			continue
@@ -588,12 +605,7 @@ func (m *ArchiveManifest) Validate() error {
 			errs = append(errs, fmt.Errorf("content %s isn't written as the %s data of %s says", c.Path, c.Name, c.Item))
 		}
 	}
-	if m.Secrets != nil {
-		if err := m.Secrets.Validate(); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	return errors.Join(errs...)
+	return items, errors.Join(errs...)
 }
 
 // ValidateSecrets checks the secrets file read beside the manifest: every
@@ -666,6 +678,33 @@ type ArchiveExport struct {
 	// archive without secrets.
 	Secrets []ArchiveSecret
 }
+
+// Validate checks what a module says of a resource by itself, as an archive's
+// manifest and secrets are checked once they are whole, so that whoever makes
+// the archive can go without that resource rather than without them all. Its
+// contents have no checksums and sizes yet.
+func (ex ArchiveExport) Validate(resource store.ID) error {
+	contents := slices.Clone(ex.Contents)
+	for i := range contents {
+		contents[i].SHA256, contents[i].Size = strings.Repeat("0", sha256.Size*2), 0
+	}
+	if _, err := checkItems(map[store.ID]bool{resource: true}, ex.Items, contents); err != nil {
+		return err
+	}
+	m := ArchiveManifest{Format: ArchiveFormat, Items: ex.Items, Secrets: &ArchiveSecrets{}}
+	return m.ValidateSecrets(ArchiveSecretsFile{Format: ArchiveFormat, Secrets: ex.Secrets})
+}
+
+// StaysBehindError is what an Export answers for a resource that can't go
+// into an account's archive for what it is, such as an alert rule that watches
+// something of the server's. The archive says why; it isn't any less complete
+// for it.
+type StaysBehindError struct {
+	// Reason is why, as people read it.
+	Reason string
+}
+
+func (e StaysBehindError) Error() string { return e.Reason }
 
 // ArchiveImport asks a module to import items into one scope.
 type ArchiveImport struct {

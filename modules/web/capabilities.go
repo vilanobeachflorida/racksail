@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -311,8 +312,6 @@ func (a accountArchive) Export(ctx context.Context, rd store.Reader, r *store.Re
 		for _, d := range s.Spec.Domains[1:] {
 			item.Site.Aliases = append(item.Site.Aliases, d.Name)
 		}
-	} else {
-		item.Site.Domain = s.Spec.Name
 	}
 	// Only a database of the site's own account is the site's to name.
 	if s.Spec.Database != "" {
@@ -668,7 +667,7 @@ func (a accountArchive) siteSpec(it capabilities.ArchiveItem, req capabilities.A
 	}
 	s := it.Site
 	domain := req.Domain(s.Domain)
-	spec := SiteSpec{Name: siteNameFor(domain, taken), Root: s.Root, Source: SiteSource{Type: SourceDirect}}
+	spec := SiteSpec{Name: siteNameFor(cmp.Or(domain, it.Title), taken), Root: s.Root, Source: SiteSource{Type: SourceDirect}}
 	if checkHost(domain) == nil {
 		spec.Domains = append(spec.Domains, SiteDomain{Name: domain})
 	}

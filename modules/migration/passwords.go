@@ -1,6 +1,7 @@
 package migration
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -254,19 +255,19 @@ func (m *Module) placePasswordFiles(ctx context.Context, mig *store.Object[Migra
 			}
 			root, err := files.Root(ctx, svc.Store, acct)
 			if err != nil {
-				rep.Log(slog.LevelWarn, "a site's password files stay behind", "site", it.Site.Domain, "err", err)
+				rep.Log(slog.LevelWarn, "a site's password files stay behind", "site", siteTitle(it), "err", err)
 				continue
 			}
-			dir := passwordsDir + "/" + safeName(renamed(mig.Spec, it.Site.Domain))
+			dir := passwordsDir + "/" + safeName(cmp.Or(renamed(mig.Spec, it.Site.Domain), it.Key))
 			if err := files.MakeDir(ctx, acct, dir, 0o750); err != nil {
-				rep.Log(slog.LevelWarn, "a site's password files stay behind", "site", it.Site.Domain, "dir", dir, "err", err)
+				rep.Log(slog.LevelWarn, "a site's password files stay behind", "site", siteTitle(it), "dir", dir, "err", err)
 				continue
 			}
 			to := map[string]string{}
 			for n, p := range copied {
 				name := passwordDataName(n)
 				if err := placePasswordFile(ctx, svc.Agent, files, mig, it, acct, dir+"/"+name, done); err != nil {
-					rep.Log(slog.LevelWarn, "a password file stays behind; set it by hand", "site", it.Site.Domain, "file", p, "err", err)
+					rep.Log(slog.LevelWarn, "a password file stays behind; set it by hand", "site", siteTitle(it), "file", p, "err", err)
 					continue
 				}
 				to[p] = path.Join(root, dir, name)
@@ -288,11 +289,11 @@ func (m *Module) placePasswordFiles(ctx context.Context, mig *store.Object[Migra
 				seen = append(seen, l.File)
 				staged := path.Join(base, it.Site.Root, l.File)
 				if !strings.HasPrefix(staged, base+"/") {
-					rep.Log(slog.LevelWarn, "a .htaccess file outside the site's copy isn't changed", "site", it.Site.Domain, "file", l.File)
+					rep.Log(slog.LevelWarn, "a .htaccess file outside the site's copy isn't changed", "site", siteTitle(it), "file", l.File)
 					continue
 				}
 				if err := rewriteStaged(ctx, svc.Agent, mig.ID, staged, to); err != nil {
-					rep.Log(slog.LevelWarn, "a .htaccess file still names the old server's password files", "site", it.Site.Domain, "file", l.File, "err", err)
+					rep.Log(slog.LevelWarn, "a .htaccess file still names the old server's password files", "site", siteTitle(it), "file", l.File, "err", err)
 				}
 			}
 		}

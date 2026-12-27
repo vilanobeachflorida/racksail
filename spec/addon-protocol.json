@@ -403,7 +403,7 @@
             "type": "object"
           },
           "image": {
-            "description": "The container image",
+            "description": "The container image, if it runs one that isn't built for it",
             "examples": [
               "docker.io/jellyfin/jellyfin:10.10"
             ],
@@ -453,8 +453,7 @@
           }
         },
         "required": [
-          "name",
-          "image"
+          "name"
         ],
         "type": "object"
       },
@@ -3102,7 +3101,7 @@
             ]
           },
           "domain": {
-            "description": "The site's main domain",
+            "description": "The site's main domain, if it has one of its own",
             "examples": [
               "example.com"
             ],
@@ -3139,7 +3138,6 @@
           }
         },
         "required": [
-          "domain",
           "runtime"
         ],
         "type": "object"

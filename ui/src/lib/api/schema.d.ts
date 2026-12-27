@@ -20656,10 +20656,10 @@ export interface components {
                 [key: string]: string;
             };
             /**
-             * @description The container image
+             * @description The container image, if it runs one that isn't built for it
              * @example docker.io/jellyfin/jellyfin:10.10
              */
-            image: string;
+            image?: string;
             /**
              * @description The app's name
              * @example jellyfin
@@ -49935,10 +49935,10 @@ export interface components {
             /** @description The keys of the database items it uses */
             databases?: string[] | null;
             /**
-             * @description The site's main domain
+             * @description The site's main domain, if it has one of its own
              * @example example.com
              */
-            domain: string;
+            domain?: string;
             /** @description Whether the site relies on .htaccess files */
             htaccess?: boolean;
             /**

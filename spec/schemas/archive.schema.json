@@ -387,9 +387,13 @@
       "description": "A website, whose files are its files data.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["domain", "runtime"],
+      "required": ["runtime"],
+      "dependentRequired": { "aliases": ["domain"] },
       "properties": {
-        "domain": { "$ref": "#/$defs/dnsName" },
+        "domain": {
+          "description": "The site's main domain. A site without one has none of its own yet, only the name its server lends it.",
+          "$ref": "#/$defs/dnsName"
+        },
         "aliases": { "type": "array", "maxItems": 100, "uniqueItems": true, "items": { "$ref": "#/$defs/dnsName" } },
         "root": { "description": "The document root, within the site's files.", "$ref": "#/$defs/relativePath" },
         "runtime": { "enum": ["static", "php", "node", "python", "ruby"] },
@@ -482,11 +486,11 @@
       "description": "A container app, whose volumes are its app-data data.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "image"],
+      "required": ["name"],
       "properties": {
         "name": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$" },
         "image": {
-          "description": "The container image: an optional registry with its port, the repository, and a tag or a digest.",
+          "description": "The container image: an optional registry with its port, the repository, and a tag or a digest. A stack that builds its own has none.",
           "type": "string",
           "maxLength": 512,
           "pattern": "^[a-z0-9]([a-z0-9._-]*[a-z0-9])?(:[0-9]{1,5})?(/[a-z0-9]([a-z0-9._-]*[a-z0-9])?)*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(@sha256:[0-9a-f]{64})?$"
@@ -516,6 +520,7 @@
             "properties": {
               "data": { "$ref": "#/$defs/dataName" },
               "share": { "$ref": "#/$defs/key" },
+              "folder": { "description": "The folder of the share that is mounted; all of it when left out.", "$ref": "#/$defs/relativePath" },
               "path": { "description": "Where it is mounted in the container.", "$ref": "#/$defs/absolutePath" },
               "readOnly": { "type": "boolean" }
             },
@@ -526,8 +531,8 @@
           "description": "Its environment, secrets left out.",
           "type": "object",
           "maxProperties": 512,
-          "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,255}$" },
-          "additionalProperties": { "$ref": "#/$defs/line", "maxLength": 32768 }
+          "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,255}$" },
+          "additionalProperties": { "$ref": "#/$defs/prose", "maxLength": 32768 }
         },
         "network": { "description": "bridge, host, none or the name of a custom network.", "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$" },
         "webPort": { "type": "integer", "minimum": 0, "maximum": 65535 },

@@ -606,7 +606,11 @@ func (a *appArchive) exportApp(ctx context.Context, rd store.Reader, obj *store.
 		item.App.Network = "bridge"
 	}
 	for _, p := range s.Ports {
-		item.App.Ports = append(item.App.Ports, capabilities.AppPort{Host: p.Host, Container: p.Container, Protocol: p.Protocol})
+		// An item has no addresses, so a port published on two of them is
+		// one there.
+		if !slices.ContainsFunc(item.App.Ports, func(q capabilities.AppPort) bool { return p.Host != 0 && q.Host == p.Host && q.Protocol == p.Protocol }) {
+			item.App.Ports = append(item.App.Ports, capabilities.AppPort{Host: p.Host, Container: p.Container, Protocol: p.Protocol})
+		}
 	}
 	if s.Web != nil {
 		item.App.WebPort = s.Web.Port
@@ -650,9 +654,10 @@ func (a *appArchive) exportStack(ctx context.Context, obj *store.Object[StackSpe
 	s := obj.Spec
 	key := "app:" + s.Name
 	// The item names the image of the stack's first service, for those
-	// who list the archive; a compose file that doesn't parse names none.
+	// who list the archive. A stack that builds it has none, and neither has
+	// a compose file that doesn't parse.
 	var image string
-	if p, err := ParseCompose([]byte(s.Compose), stackVars(s)); err == nil && len(p.Services) > 0 {
+	if p, err := ParseCompose([]byte(s.Compose), stackVars(s)); err == nil && len(p.Services) > 0 && capabilities.ValidImage(p.Services[0].Image) {
 		image = p.Services[0].Image
 	}
 	item := capabilities.ArchiveItem{Type: capabilities.ItemApp, Key: key, Title: s.Name, Resource: obj.ID, App: &capabilities.AppItem{Name: s.Name, Image: image}}
@@ -790,6 +795,10 @@ func (a *appArchive) importApp(ctx context.Context, rd store.Reader, req capabil
 		spec, fromTemplate = s, true
 	} else {
 		app := it.App
+		if app.Image == "" {
+			plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: "it doesn't say which container image it runs"})
+			return errSkip
+		}
 		spec = AppSpec{Name: appName(app.Name), Image: app.Image, Env: app.Env, Source: "Imported from " + req.Source.Product}
 		switch app.Network {
 		case "host":

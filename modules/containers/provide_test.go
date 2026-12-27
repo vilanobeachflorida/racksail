@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -381,8 +382,10 @@ func TestArchivedStacksNameOnlyTheirOwnImages(t *testing.T) {
 	archive := &appArchive{m: moduleOf(t, e)}
 	for _, c := range []struct{ compose, image string }{
 		{"services:\n  app:\n    image: ghcr.io/example/app:1\n", "ghcr.io/example/app:1"},
-		// A file that doesn't parse names no image rather than a made-up one.
+		// A file that doesn't parse names no image rather than a made-up one,
+		// nor does a stack that builds it.
 		{"services: [", ""},
+		{"services:\n  app:\n    build: ./app\n", ""},
 	} {
 		obj := &store.Object[StackSpec, StackStatus]{ID: store.NewID(StackKind.Info().Prefix), Spec: StackSpec{Name: "kept", Compose: c.compose}}
 		out, err := archive.exportStack(ctx, obj, "/srv/racksail/archive")
@@ -392,6 +395,44 @@ func TestArchivedStacksNameOnlyTheirOwnImages(t *testing.T) {
 		if len(out.Items) != 1 || out.Items[0].App.Image != c.image {
 			t.Errorf("%q: items %+v", c.compose, out.Items)
 		}
+		if err := out.Validate(obj.ID); err != nil {
+			t.Errorf("%q: an archive can't hold it: %v", c.compose, err)
+		}
+		if c.image != "" {
+			continue
+		}
+		// Without the stack's own settings there is nothing to run.
+		plan, err := archive.Import(ctx, e.Store, capabilities.ArchiveImport{
+			Scope: store.ServerScope(), Source: capabilities.ArchiveSource{Product: capabilities.ProductRacksail}, Items: out.Items,
+		})
+		if err != nil || len(plan.Changes) != 0 || len(plan.Skipped) != 1 || !strings.Contains(plan.Skipped[0].Reason, "image") {
+			t.Errorf("%q: importing it without its settings: %+v, %v", c.compose, plan, err)
+		}
+	}
+}
+
+// Engines take variables a shell can't set and values of several lines, and
+// publish one port on two addresses, so an archive holds apps that do.
+func TestArchivesHoldWhatEnginesTake(t *testing.T) {
+	e := newEnv(t, newFakes())
+	ctx := context.Background()
+	archive := &appArchive{m: moduleOf(t, e)}
+	env := map[string]string{"discovery.type": "single-node", "MOTD": "Hello,\nyou"}
+	obj := &store.Object[AppSpec, AppStatus]{ID: store.NewID(AppKind.Info().Prefix), Spec: AppSpec{
+		Name: "search", Image: "docker.io/library/nginx:1.27", Env: env, Ports: []AppPort{
+			{Address: "192.0.2.1", Host: 9200, Container: 9200, Protocol: "tcp"}, {Address: "192.0.2.2", Host: 9200, Container: 9200, Protocol: "tcp"},
+			{Host: 9200, Container: 9200, Protocol: "udp"},
+		},
+	}}
+	out, err := archive.exportApp(ctx, e.Store, obj, "/srv/racksail/archive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := out.Validate(obj.ID); err != nil {
+		t.Errorf("an archive can't hold it: %v", err)
+	}
+	if app := out.Items[0].App; !maps.Equal(app.Env, env) || len(app.Ports) != 2 {
+		t.Errorf("the archive has it as %+v", app)
 	}
 }
 

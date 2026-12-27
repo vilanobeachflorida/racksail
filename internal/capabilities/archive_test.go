@@ -250,6 +250,49 @@ func TestArchiveSecrets(t *testing.T) {
 	}
 }
 
+// What a module says of one resource is checked by itself as the whole archive
+// is, before its contents have checksums, so that one an archive can't hold
+// costs only itself.
+func TestArchiveExportValidate(t *testing.T) {
+	id := store.NewID("site")
+	export := func(change func(*ArchiveExport)) ArchiveExport {
+		ex := ArchiveExport{
+			Items: []ArchiveItem{{Type: ItemSite, Key: "site:example.com", Title: "example.com", Resource: id,
+				Site: &SiteItem{Domain: "example.com", Runtime: "static"}, Data: []ItemData{{Name: "files", Type: ContentFiles, Format: FormatTar}}}},
+			Contents: []ArchiveContent{{Type: ContentFiles, Resource: id, Item: "site:example.com", Name: "files", Path: "data/web/example.com.tar.zst", Format: FormatTar}},
+			Secrets:  []ArchiveSecret{{Item: "site:example.com", Name: "spec.deployKey", Value: "x"}},
+		}
+		if change != nil {
+			change(&ex)
+		}
+		return ex
+	}
+	whole := export(nil)
+	if err := whole.Validate(id); err != nil {
+		t.Errorf("a site's export: %v", err)
+	}
+	if whole.Contents[0].SHA256 != "" {
+		t.Errorf("checking it gave its contents a checksum: %+v", whole.Contents)
+	}
+	if err := (ArchiveExport{}).Validate(id); err != nil {
+		t.Errorf("an export of nothing: %v", err)
+	}
+	for name, change := range map[string]func(*ArchiveExport){
+		"an item that isn't valid":      func(ex *ArchiveExport) { ex.Items[0].Site.Domain = "not a domain" },
+		"an item of something else":     func(ex *ArchiveExport) { ex.Items[0].Resource = store.NewID("site") },
+		"the same item twice":           func(ex *ArchiveExport) { ex.Items = append(ex.Items, ex.Items[0]) },
+		"content outside the data":      func(ex *ArchiveExport) { ex.Contents[0].Path = "web/example.com.tar.zst" },
+		"content of no item":            func(ex *ArchiveExport) { ex.Contents[0].Item = "site:example.org" },
+		"the same content twice":        func(ex *ArchiveExport) { ex.Contents = append(ex.Contents, ex.Contents[0]) },
+		"a secret of no item":           func(ex *ArchiveExport) { ex.Secrets[0].Item = "site:example.org" },
+		"something only a server holds": func(ex *ArchiveExport) { ex.Items[0].Type, ex.Items[0].Site = ItemPool, nil },
+	} {
+		if err := export(change).Validate(id); err == nil {
+			t.Errorf("%s passed", name)
+		}
+	}
+}
+
 // The account's plan travels with its archive, as an item its account
 // names.
 func TestArchiveManifestPlan(t *testing.T) {

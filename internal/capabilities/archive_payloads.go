@@ -1,6 +1,7 @@
 package capabilities
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math"
@@ -60,8 +61,9 @@ var (
 	// imagePattern is a container image reference: an optional registry
 	// with its port, the repository, and a tag or a digest.
 	imagePattern = lazyregexp.New(`^[a-z0-9]([a-z0-9._-]*[a-z0-9])?(:[0-9]{1,5})?(/[a-z0-9]([a-z0-9._-]*[a-z0-9])?)*(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?(@sha256:[0-9a-f]{64})?$`)
-	// envNamePattern is an environment variable's name.
-	envNamePattern = lazyregexp.New(`^[A-Za-z_][A-Za-z0-9_]{0,255}$`)
+	// envNamePattern is an environment variable's name. Engines pass on more
+	// than a shell can set, such as discovery.type.
+	envNamePattern = lazyregexp.New(`^[A-Za-z_][A-Za-z0-9_.-]{0,255}$`)
 	// networkNamePattern is a container network's name.
 	networkNamePattern = lazyregexp.New(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 )
@@ -292,32 +294,35 @@ var SiteRuntimes = []string{"static", "php", "node", "python", "ruby"}
 // Validate checks a site's names, document root, runtime and the keys of
 // the items it uses.
 func (s *SiteItem) Validate() error {
+	name := cmp.Or(s.Domain, "without a domain")
 	switch {
-	case !ValidDNSName(s.Domain):
+	case s.Domain != "" && !ValidDNSName(s.Domain):
 		return fmt.Errorf("%q isn't a site's domain", s.Domain)
+	case s.Domain == "" && len(s.Aliases) > 0:
+		return fmt.Errorf("the site %s answers on other names", name)
 	case len(s.Aliases) > maxAliases:
-		return fmt.Errorf("the site %s answers on more than %d other names", s.Domain, maxAliases)
+		return fmt.Errorf("the site %s answers on more than %d other names", name, maxAliases)
 	case !cleanRelative(s.Root, maxRoot):
-		return fmt.Errorf("the site %s has the document root %q, which isn't a clean path within its files", s.Domain, s.Root)
+		return fmt.Errorf("the site %s has the document root %q, which isn't a clean path within its files", name, s.Root)
 	case !slices.Contains(SiteRuntimes, s.Runtime):
-		return fmt.Errorf("the site %s runs on %q; sites run on %s", s.Domain, s.Runtime, strings.Join(SiteRuntimes, ", "))
+		return fmt.Errorf("the site %s runs on %q; sites run on %s", name, s.Runtime, strings.Join(SiteRuntimes, ", "))
 	case s.RuntimeVersion != "" && !versionPattern.MatchString(s.RuntimeVersion):
-		return fmt.Errorf("the site %s runs on the version %q, which isn't a version", s.Domain, s.RuntimeVersion)
+		return fmt.Errorf("the site %s runs on the version %q, which isn't a version", name, s.RuntimeVersion)
 	case len(s.Databases) > maxSiteDatabases:
-		return fmt.Errorf("the site %s uses more than %d databases", s.Domain, maxSiteDatabases)
+		return fmt.Errorf("the site %s uses more than %d databases", name, maxSiteDatabases)
 	case s.Certificate != "" && !ValidItemKey(s.Certificate):
-		return fmt.Errorf("the site %s uses the certificate %q, which isn't an item's key", s.Domain, s.Certificate)
+		return fmt.Errorf("the site %s uses the certificate %q, which isn't an item's key", name, s.Certificate)
 	}
 	seen := map[string]bool{s.Domain: true}
 	for _, a := range s.Aliases {
 		if !ValidDNSName(a) || seen[a] {
-			return fmt.Errorf("the site %s answers on %q, which isn't a name of its own", s.Domain, a)
+			return fmt.Errorf("the site %s answers on %q, which isn't a name of its own", name, a)
 		}
 		seen[a] = true
 	}
 	for _, d := range s.Databases {
 		if !ValidItemKey(d) {
-			return fmt.Errorf("the site %s uses the database %q, which isn't an item's key", s.Domain, d)
+			return fmt.Errorf("the site %s uses the database %q, which isn't an item's key", name, d)
 		}
 	}
 	return nil
@@ -431,6 +436,10 @@ func (s *ShareItem) Validate() error {
 	return nil
 }
 
+// ValidImage reports whether ref names a container image as an app's item
+// does.
+func ValidImage(ref string) bool { return len(ref) <= 512 && imagePattern.MatchString(ref) }
+
 // validate checks a container app against the item it is the typed field
 // of: its name, image, ports, the data and shares it mounts, its
 // environment and network.
@@ -438,7 +447,7 @@ func (a *AppItem) validate(it ArchiveItem) error {
 	switch {
 	case !appNamePattern.MatchString(a.Name):
 		return fmt.Errorf("%q isn't an app's name: use letters, digits, _, . and -, starting with a letter or digit", a.Name)
-	case len(a.Image) > 512 || !imagePattern.MatchString(a.Image):
+	case a.Image != "" && !ValidImage(a.Image):
 		return fmt.Errorf("the app %s runs %q, which isn't a container image", a.Name, a.Image)
 	case len(a.Ports) > maxPorts || len(a.Volumes) > maxVolumes || len(a.Env) > maxEnv:
 		return fmt.Errorf("the app %s has more than %d ports, %d volumes or %d variables", a.Name, maxPorts, maxVolumes, maxEnv)
@@ -481,7 +490,7 @@ func (a *AppItem) validate(it ArchiveItem) error {
 		}
 	}
 	for name, value := range a.Env {
-		if !envNamePattern.MatchString(name) || len(value) > maxEnvValue || !textOf(value, maxEnvValue) {
+		if !envNamePattern.MatchString(name) || !proseOf(value, maxEnvValue) {
 			return fmt.Errorf("the app %s has the variable %q, whose name or value can't be passed to a container", a.Name, name)
 		}
 	}
