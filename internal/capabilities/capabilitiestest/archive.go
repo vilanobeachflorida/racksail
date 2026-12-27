@@ -30,6 +30,7 @@ type Archive struct {
 
 	mu       sync.Mutex
 	exported map[store.ID]capabilities.ArchiveExport
+	refused  map[store.ID]error
 	imports  []capabilities.ArchiveImport
 }
 
@@ -38,7 +39,7 @@ var _ capabilities.AccountArchive = (*Archive)(nil)
 // NewArchive returns a fake exporting resources of kinds and importing
 // items of types.
 func NewArchive(kinds []string, types ...capabilities.ItemType) *Archive {
-	return &Archive{kinds: kinds, types: types, exported: map[store.ID]capabilities.ArchiveExport{}}
+	return &Archive{kinds: kinds, types: types, exported: map[store.ID]capabilities.ArchiveExport{}, refused: map[store.ID]error{}}
 }
 
 // Exported sets what Export answers for a resource.
@@ -46,6 +47,13 @@ func (a *Archive) Exported(id store.ID, export capabilities.ArchiveExport) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.exported[id] = export
+}
+
+// Refused has Export fail for a resource.
+func (a *Archive) Refused(id store.ID, err error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.refused[id] = err
 }
 
 // Imports lists what Import was asked, in order.
@@ -74,6 +82,9 @@ func (a *Archive) Export(ctx context.Context, rd store.Reader, r *store.Resource
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if err := a.refused[r.ID]; err != nil {
+		return capabilities.ArchiveExport{}, err
+	}
 	if export, ok := a.exported[r.ID]; ok {
 		return export, nil
 	}

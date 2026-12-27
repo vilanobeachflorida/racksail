@@ -100,7 +100,7 @@ func (m *Module) runCheck(ctx context.Context, job *jobs.Job, raw json.RawMessag
 	// What it found is kept even if it ran out of time.
 	record := context.WithoutCancel(ctx)
 	if err != nil {
-		check.Passed, check.Message = false, i18n.From(err).Message
+		check.Passed, check.Message = false, m.said(err)
 	} else {
 		check.Passed, check.Problems = res.Passed, res.Errors
 		if !res.Passed && len(res.Errors) > 0 {
@@ -151,7 +151,7 @@ func (m *Module) restoreTest(ctx context.Context, svc *modules.Services, d *stor
 	if err != nil || len(points) == 0 {
 		test.Passed, test.Message = true, "There is no backup to test yet."
 		if err != nil {
-			test.Passed, test.Message = false, i18n.From(err).Message
+			test.Passed, test.Message = false, m.said(err)
 		}
 		return test
 	}
@@ -171,7 +171,7 @@ func (m *Module) restoreTest(ctx context.Context, svc *modules.Services, d *stor
 		share := min(left, max(left/(len(dirs)-i), testSampleShare))
 		list, err := ListFiles.Call(ctx, svc.Agent, FilesInput{Repo: repo, Snapshot: p.Snapshot, Dir: dir, Recursive: true, Limit: 5000}, agent.CallOptions{Owner: d.ID})
 		if err != nil {
-			test.Problems = appendProblem(test.Problems, dir+": "+i18n.From(err).Message)
+			test.Problems = appendProblem(test.Problems, dir+": "+m.said(err))
 			continue
 		}
 		for _, e := range list.Entries {
@@ -200,7 +200,7 @@ func (m *Module) restoreTest(ctx context.Context, svc *modules.Services, d *stor
 	}()
 	res, err := RestoreFiles.Call(ctx, svc.Agent, RestoreInput{Repo: repo, Snapshot: p.Snapshot, Include: include, Target: scratch, Verify: true}, agent.CallOptions{Owner: d.ID})
 	if err != nil {
-		test.Passed, test.Message = false, i18n.From(err).Message
+		test.Passed, test.Message = false, m.said(err)
 		return test
 	}
 	test.Files, test.Bytes = res.Summary.FilesRestored, res.Summary.BytesRestored
@@ -210,7 +210,7 @@ func (m *Module) restoreTest(ctx context.Context, svc *modules.Services, d *stor
 	}
 	sums, err := HashFiles.Call(ctx, svc.Agent, HashInput{Dir: scratch, Names: names}, agent.CallOptions{Owner: d.ID})
 	if err != nil {
-		test.Passed, test.Message = false, "A restored file couldn't be read back: "+i18n.From(err).Message
+		test.Passed, test.Message = false, "A restored file couldn't be read back: "+m.said(err)
 		return test
 	}
 	for _, s := range sums.Files {

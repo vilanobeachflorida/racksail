@@ -1,9 +1,11 @@
 package backups
 
 import (
+	"errors"
 	"slices"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -30,8 +32,22 @@ type lacking struct {
 	Err    error
 }
 
-// why says why it can't be read.
-func (l lacking) why() string { return i18n.From(l.Err).Message }
+// said is what people are told of an error that doesn't end what was being
+// done. Of one nobody expected that is only that its details are in the
+// server log, so it goes there.
+func (m *Module) said(err error) string {
+	var behind capabilities.StaysBehindError
+	if errors.As(err, &behind) {
+		return behind.Reason
+	}
+	e := i18n.From(err)
+	if e.Code == i18n.ErrInternal.Code {
+		if svc := m.services(); svc != nil && svc.Log != nil {
+			svc.Log.Error("backups: something went wrong that people are only told was unexpected", "error", err)
+		}
+	}
+	return e.Message
+}
 
 // without notes that the work goes without something.
 func (w *scopeWork) without(l Lack, server store.ID, err error) {

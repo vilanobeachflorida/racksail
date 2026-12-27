@@ -249,7 +249,7 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 			return out, err
 		}
 		if err != nil {
-			da.Run.Outcome, da.Run.Message = OutcomeFailed, i18n.From(err).Message
+			da.Run.Outcome, da.Run.Message = OutcomeFailed, m.said(err)
 			r.Log(slog.LevelWarn, "Skipping a destination that can't be reached", "destination", d.Spec.Name, "error", da.Run.Message)
 		} else {
 			da.Repo = repo
@@ -267,7 +267,7 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 	if svc.Hooks != nil {
 		hookData := RunHookData{Run: rec.ID, Policy: pol.ID, Name: pol.Spec.Name, Frequency: args.Frequency, Manual: args.Manual, Scopes: rec.Scopes, Destinations: pol.Spec.Destinations}
 		if err := svc.Hooks.Check(ctx, pointRunBefore, job.Actor, hookData); err != nil {
-			rec.Outcome, rec.Message = OutcomeHeld, i18n.From(err).Message
+			rec.Outcome, rec.Message = OutcomeHeld, m.said(err)
 			out.Outcome = rec.Outcome
 			r.Log(slog.LevelInfo, "A hook held the backup back", "reason", rec.Message)
 			return out, nil
@@ -312,10 +312,11 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 			err = m.withRestic(ctx, svc, w.Server, client)
 		}
 		if err != nil {
+			why := m.said(err)
 			for _, d := range open {
-				problem(d, w.Slug+": "+i18n.From(err).Message)
+				problem(d, w.Slug+": "+why)
 			}
-			r.Log(slog.LevelError, "Couldn't back up what runs on another server of the cluster", "of", w.Slug, "server", serverName(ctx, svc, w.Server), "error", i18n.From(err).Message)
+			r.Log(slog.LevelError, "Couldn't back up what runs on another server of the cluster", "of", w.Slug, "server", serverName(ctx, svc, w.Server), "error", why)
 			step += int64(len(open))
 			continue
 		}
@@ -348,19 +349,21 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 		label := labelRun + idPart(rec.ID) + "_" + strings.ReplaceAll(w.Slug, "-", "_")
 		took, err := m.prepare(ctx, svc, client, &w, label, r)
 		if err != nil {
+			why := m.said(err)
 			for _, d := range to {
-				problem(d, w.Slug+": "+i18n.From(err).Message)
+				problem(d, w.Slug+": "+why)
 			}
-			r.Log(slog.LevelError, "Couldn't prepare a backup", "of", w.Slug, "error", i18n.From(err).Message)
+			r.Log(slog.LevelError, "Couldn't prepare a backup", "of", w.Slug, "error", why)
 			m.cleanup(ctx, svc, client, w, took.Binds)
 			step += int64(len(to))
 			continue
 		}
 		for _, l := range w.Lacks {
+			why := m.said(l.Err)
 			for _, d := range to {
-				problem(d, w.Slug+": without "+l.What+": "+l.why())
+				problem(d, w.Slug+": without "+l.What+": "+why)
 			}
-			r.Log(slog.LevelError, "The backup goes without something that couldn't be read", "of", w.Slug, "what", l.What, "error", l.why())
+			r.Log(slog.LevelError, "The backup goes without something that couldn't be read", "of", w.Slug, "what", l.What, "error", why)
 		}
 		paths := w.allPaths(took.Staged)
 		if len(paths) == 0 {
@@ -380,11 +383,12 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 				Tags: append(runTags(pol.ID, w.Scope, w.Server), w.lacksTags(took)...), Host: host, Binds: took.Binds,
 			}, agent.CallOptions{Owner: pol.ID})
 			if err != nil {
-				d.Run.Problems = appendProblem(d.Run.Problems, w.Slug+": "+i18n.From(err).Message)
-				r.Log(slog.LevelError, "A backup failed", "of", w.Slug, "to", d.Object.Spec.Name, "error", i18n.From(err).Message)
+				why := m.said(err)
+				d.Run.Problems = appendProblem(d.Run.Problems, w.Slug+": "+why)
+				r.Log(slog.LevelError, "A backup failed", "of", w.Slug, "to", d.Object.Spec.Name, "error", why)
 				if err := m.opens(ctx, client, d.Object, d.Repo, r); err != nil {
 					d.lost[w.Server] = true
-					r.Log(slog.LevelError, "The destination stopped answering, so the rest isn't backed up there", "destination", d.Object.Spec.Name, "error", i18n.From(err).Message)
+					r.Log(slog.LevelError, "The destination stopped answering, so the rest isn't backed up there", "destination", d.Object.Spec.Name, "error", m.said(err))
 				}
 				continue
 			}
@@ -425,7 +429,7 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 		groups := forgetGroups(pol.ID, work, pol.Spec.Keep, keep)
 		res, err := Forget.Call(ctx, svc.Agent, ForgetInput{Repo: d.Repo, Groups: groups}, agent.CallOptions{Owner: pol.ID})
 		if err != nil {
-			d.Run.Problems = appendProblem(d.Run.Problems, "forgetting old backups: "+i18n.From(err).Message)
+			d.Run.Problems = appendProblem(d.Run.Problems, "forgetting old backups: "+m.said(err))
 			continue
 		}
 		var gone []string
@@ -737,10 +741,18 @@ func (m *Module) prepare(ctx context.Context, svc *modules.Services, client agen
 		_, _ = agent.RemovePath.Call(ctx, client, agent.RemovePathInput{Path: into, Recursive: true}, agent.CallOptions{})
 	}
 	if w.Scope.Level == store.ScopeAccount {
-		if err := m.writeManifest(ctx, svc, client, *w, dir); err != nil {
+		left, err := m.writeManifest(ctx, svc, client, *w, dir)
+		if err != nil {
 			w.without(Lack{What: "the settings of its resources"}, w.Server, err)
 		} else {
 			out.Staged, out.Manifest = true, true
+		}
+		for _, l := range left {
+			if l.meant() {
+				r.Log(slog.LevelInfo, "The settings of something that can't leave the server aren't kept", "of", w.Slug, "what", l.What, "reason", m.said(l.Err))
+				continue
+			}
+			w.without(Lack{What: "the settings of " + l.What}, w.Server, l.Err)
 		}
 	}
 	if w.Panel && m.hasPanelState(svc) {
@@ -762,7 +774,7 @@ func (m *Module) prepare(ctx context.Context, svc *modules.Services, client agen
 			if ctx.Err() != nil {
 				return out, ctx.Err()
 			}
-			r.Log(slog.LevelWarn, "Couldn't snapshot the files, so they are read as they are", "of", w.Slug, "error", i18n.From(err).Message)
+			r.Log(slog.LevelWarn, "Couldn't snapshot the files, so they are read as they are", "of", w.Slug, "error", m.said(err))
 			snaps = agent.SnapshotResult{Unprotected: paths}
 		}
 	}
@@ -820,7 +832,7 @@ func (m *Module) snapshotPaused(ctx context.Context, svc *modules.Services, clie
 		if err != nil {
 			// Its files are those of one moment all the same, as after a
 			// power cut.
-			r.Log(slog.LevelWarn, "Couldn't pause what writes to files while they are snapshotted", "of", res.Title, "error", i18n.From(err).Message)
+			r.Log(slog.LevelWarn, "Couldn't pause what writes to files while they are snapshotted", "of", res.Title, "error", m.said(err))
 		}
 	}
 	return agent.SnapshotPaths.Call(ctx, client, in, agent.CallOptions{})
@@ -838,7 +850,7 @@ func (m *Module) goOn(ctx context.Context, svc *modules.Services, client agent.C
 	if err == nil {
 		return
 	}
-	r.Log(slog.LevelError, "Couldn't have it go on after its files were snapshotted", "of", res.Title, "error", i18n.From(err).Message)
+	r.Log(slog.LevelError, "Couldn't have it go on after its files were snapshotted", "of", res.Title, "error", m.said(err))
 	if svc.Modules != nil {
 		svc.Modules.Enqueue(res.Resource.ID, "it was paused for a backup and didn't go on")
 	}

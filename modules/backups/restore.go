@@ -588,7 +588,7 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 		what := kindTitle(svc.Kinds, pr.Kind) + " " + firstNonEmpty(pr.Title, string(into))
 		target, err := svc.Store.Get(ctx, into)
 		if err != nil {
-			r.Log(slog.LevelError, "Couldn't put it back", "what", what, "error", i18n.From(err).Message)
+			r.Log(slog.LevelError, "Couldn't put it back", "what", what, "error", m.said(err))
 			out.Failed = append(out.Failed, notBack{piece{name, what}, err})
 			continue
 		}
@@ -600,7 +600,7 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 		var targetPaths []string
 		if b.Paths != nil {
 			if targetPaths, err = b.Paths(ctx, target); err != nil {
-				r.Log(slog.LevelError, "Couldn't put it back", "what", what, "error", i18n.From(err).Message)
+				r.Log(slog.LevelError, "Couldn't put it back", "what", what, "error", m.said(err))
 				out.Failed = append(out.Failed, notBack{piece{name, what}, err})
 				continue
 			}
@@ -682,7 +682,7 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 				return out, err
 			}
 			// The cluster's other servers get what is theirs.
-			r.Log(slog.LevelError, "Couldn't restore on a server; the rest goes on", "server", serverName(ctx, svc, server), "error", i18n.From(err).Message)
+			r.Log(slog.LevelError, "Couldn't restore on a server; the rest goes on", "server", serverName(ctx, svc, server), "error", m.said(err))
 			for _, t := range work[server].pieces {
 				if !slices.Contains(got.Back, t.name) && !slices.ContainsFunc(got.Failed, func(f notBack) bool { return f.piece == t }) {
 					out.Failed = append(out.Failed, notBack{t, err})
@@ -856,7 +856,7 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 	leave := func(pieces []piece, err error) {
 		var names []string
 		for _, t := range pieces {
-			r.Log(slog.LevelError, "Couldn't put it back", "what", t.what, "error", i18n.From(err).Message)
+			r.Log(slog.LevelError, "Couldn't put it back", "what", t.what, "error", m.said(err))
 			out.Failed = append(out.Failed, notBack{t, err})
 			names = append(names, t.name)
 		}
@@ -984,7 +984,7 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 				}
 				if len(parts) > 1 {
 					if lost = m.opens(ctx, client, from.dest, repo, r); lost == nil {
-						r.Log(slog.LevelWarn, "Couldn't bring it back all at once, so less is tried at a time", "error", i18n.From(err).Message)
+						r.Log(slog.LevelWarn, "Couldn't bring it back all at once, so less is tried at a time", "error", m.said(err))
 						half := len(parts) / 2
 						if err := bring(parts[:half]); err != nil {
 							return err

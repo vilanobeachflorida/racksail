@@ -153,7 +153,7 @@ func TestWorkGoesWithoutWhatIsntMounted(t *testing.T) {
 	}
 	var lacks []string
 	for _, l := range w.Lacks {
-		lacks = append(lacks, l.What+": "+l.why())
+		lacks = append(lacks, l.What+": "+te.m.said(l.Err))
 	}
 	const away = "The storage pool tank isn't mounted, so what is on it can't be reached."
 	if want := []string{"Site both: " + away, "Site away: " + away, "Site dumped: " + away, photos + ": " + away, "/srv/racksail/gone: There's nothing at /srv/racksail/gone any more."}; !slices.Equal(lacks, want) {

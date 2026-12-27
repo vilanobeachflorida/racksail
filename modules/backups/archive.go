@@ -25,7 +25,6 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
-	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -44,13 +43,62 @@ import (
 // exported is what the modules that keep an account's things said of it.
 // Steps write the files of the data of what runs on the panel's own
 // server, and Away those of what runs on another server of a cluster,
-// there.
+// there. Left is what isn't in it, since its module couldn't say what an
+// archive keeps of it, or said what no archive can hold: the rest is worth
+// keeping without it.
 type exported struct {
 	Manifest capabilities.ArchiveManifest
 	Secrets  []capabilities.ArchiveSecret
 	Steps    []agent.Step
 	Away     map[store.ID]*awayExport
-	Skipped  []string
+	Left     []notKept
+	// taken are the items' keys and the contents' paths so far.
+	taken map[string]bool
+}
+
+// notKept is a resource an account's archive goes without, by what people
+// call it, and why.
+type notKept struct {
+	What string
+	Err  error
+}
+
+// meant reports whether the resource can't go along for what it is, which is
+// no failure.
+func (l notKept) meant() bool {
+	var e capabilities.StaysBehindError
+	return errors.As(l.Err, &e)
+}
+
+// add takes what a module says of a resource, unless an archive can't hold it
+// beside what is there.
+func (e *exported) add(res *store.Resource, ex capabilities.ArchiveExport, withData bool) error {
+	if err := ex.Validate(res.ID); err != nil {
+		return err
+	}
+	var taken []string
+	for _, it := range ex.Items {
+		taken = append(taken, "item "+it.Key)
+	}
+	if withData {
+		for _, c := range ex.Contents {
+			taken = append(taken, "content "+c.Path)
+		}
+	}
+	for _, t := range taken {
+		if e.taken[t] {
+			return fmt.Errorf("the archive has another %s", t)
+		}
+	}
+	for _, t := range taken {
+		e.taken[t] = true
+	}
+	e.Manifest.Items = append(e.Manifest.Items, ex.Items...)
+	e.Secrets = append(e.Secrets, ex.Secrets...)
+	if withData {
+		e.Manifest.Contents = append(e.Manifest.Contents, ex.Contents...)
+	}
+	return nil
 }
 
 // awayExport is what an archive takes on another server of a cluster: the
@@ -74,7 +122,7 @@ func (m *Module) exportAccount(ctx context.Context, svc *modules.Services, scope
 		Format: capabilities.ArchiveFormat, CreatedAt: m.clock(),
 		Source:  capabilities.ArchiveSource{Product: capabilities.ProductRacksail, Version: updates.Build().Version, Hostname: hostnameOf(ctx, svc.Agent)},
 		Account: capabilities.ArchivedAccount{Slug: acct.Spec.Slug, Name: lineOf(acct.Spec.Name, 200)},
-	}, Away: map[store.ID]*awayExport{}}
+	}, Away: map[store.ID]*awayExport{}, taken: map[string]bool{}}
 	providers := capabilities.Archive.Every(svc.Capabilities)
 	byKind := map[string]capabilities.AccountArchive{}
 	for _, p := range providers {
@@ -114,16 +162,19 @@ func (m *Module) exportAccount(ctx context.Context, svc *modules.Services, scope
 				continue
 			}
 			ex, err := p.Export(ctx, svc.Store, res, dir)
+			if ctx.Err() != nil {
+				return out, ctx.Err()
+			}
+			if err == nil {
+				err = out.add(res, ex, withData)
+			}
 			if err != nil {
-				out.Skipped = append(out.Skipped, string(res.ID)+": "+i18n.From(err).Message)
+				out.Left = append(out.Left, notKept{What: resourceWhat(svc, res), Err: err})
 				continue
 			}
-			out.Manifest.Items = append(out.Manifest.Items, ex.Items...)
-			out.Secrets = append(out.Secrets, ex.Secrets...)
 			if !withData {
 				continue
 			}
-			out.Manifest.Contents = append(out.Manifest.Contents, ex.Contents...)
 			var q, rs []agent.Step
 			if data != nil {
 				if b, ok := data.Backup(res.Kind); ok {
@@ -325,36 +376,39 @@ func decryptSecrets(data []byte, ids ...age.Identity) (capabilities.ArchiveSecre
 
 // writeManifest keeps the settings of an account's resources, and the
 // secrets they need encrypted to the backup key, in its backup's staging
-// on the server client reaches.
-func (m *Module) writeManifest(ctx context.Context, svc *modules.Services, client agent.Client, w scopeWork, dir string) error {
+// on the server client reaches. It answers with the resources whose settings
+// aren't among them.
+func (m *Module) writeManifest(ctx context.Context, svc *modules.Services, client agent.Client, w scopeWork, dir string) ([]notKept, error) {
 	ex, err := m.exportAccount(ctx, svc, w.Scope, dir, false)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	key, err := currentKey(ctx, svc.Store, svc.Secrets)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(ex.Secrets) > 0 {
 		ex.Manifest.Secrets = &capabilities.ArchiveSecrets{Encryption: capabilities.SecretsAge, Recipients: []string{key.Recipient}}
 	}
 	if err := ex.Manifest.Validate(); err != nil {
-		return err
+		return nil, err
 	}
 	raw, err := json.MarshalIndent(ex.Manifest, "", "  ")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	steps := []agent.Step{agent.WriteFile.Titled("Keep the settings of "+w.Slug+"'s resources", agent.WriteFileInput{Path: dir + "/" + capabilities.ManifestFile, Content: raw, Mode: 0o600})}
 	if len(ex.Secrets) > 0 {
 		sealed, err := encryptSecrets(capabilities.ArchiveSecretsFile{Format: capabilities.ArchiveFormat, Secrets: ex.Secrets}, []string{key.Recipient})
 		if err != nil {
-			return err
+			return nil, err
 		}
 		steps = append(steps, WriteSecrets.Titled("Keep the secrets of "+w.Slug+"'s resources", SecretsInput{Path: dir + "/" + capabilities.SecretsFileAge, Content: sealed}))
 	}
-	_, err = agent.Execute(ctx, client, steps, agent.CallOptions{}, nil)
-	return err
+	if _, err := agent.Execute(ctx, client, steps, agent.CallOptions{}, nil); err != nil {
+		return nil, err
+	}
+	return ex.Left, nil
 }
 
 // archiveArgs are what an archive job makes.
@@ -500,10 +554,14 @@ func (m *Module) runArchive(ctx context.Context, job *jobs.Job, raw json.RawMess
 	}
 	now := m.clock()
 	keep := time.Duration(m.settingsOf(ctx).ArchiveKeepDays) * 24 * time.Hour
+	var skipped []string
+	for _, l := range ex.Left {
+		skipped = append(skipped, l.What+": "+m.said(l.Err))
+	}
 	found(ctx, m, arc.ID, func(f *archiveFacts) {
 		f.State, f.Error = StateDone, ""
 		f.SizeBytes, f.SHA256 = sum.Files[0].Size, sum.Files[0].SHA256
-		f.Items, f.Made, f.Expires, f.Skipped = len(ex.Manifest.Items), now, now.Add(keep), ex.Skipped
+		f.Items, f.Made, f.Expires, f.Skipped = len(ex.Manifest.Items), now, now.Add(keep), skipped
 	})
 	publish(ctx, svc, events.Event{Type: EventArchiveReady, Severity: events.SeverityInfo, Subject: arc.ID, Kind: Archive.Name(), Scope: arc.Scope, Actor: job.Actor,
 		Message: "The account archive is ready to download."}, ArchiveEvent{Archive: arc.ID, Size: sum.Files[0].Size})
@@ -715,7 +773,7 @@ func (m *Module) planImport(ctx context.Context, svc *modules.Services, scope st
 		}, agent.CallOptions{})
 		switch {
 		case err != nil:
-			return nil, 0, ErrBadArchive.New("reason", i18n.From(err).Message)
+			return nil, 0, ErrBadArchive.New("reason", m.said(err))
 		case out.TooBig:
 			limit := "server"
 			if room.ByPlan && room.Plan < room.Server {
@@ -1013,7 +1071,7 @@ func (m *Module) unpackImport(ctx context.Context, svc *modules.Services, scope 
 	err = streamer.Upload(ctx, agent.UploadInput{Path: staged, Mode: 0o600}, counted)
 	pr.CloseWithError(errors.New("the copy ended"))
 	if err != nil {
-		return ErrBadArchive.New("reason", i18n.From(err).Message)
+		return ErrBadArchive.New("reason", m.said(err))
 	}
 	if counted.n != args.Size {
 		return ErrBadArchive.New("reason", "it changed since the import was planned")
@@ -1022,7 +1080,7 @@ func (m *Module) unpackImport(ctx context.Context, svc *modules.Services, scope 
 		Root: work, Archive: path.Base(staged), Dest: path.Base(args.Dir), Format: args.Format, Merge: true,
 		MaxBytes: args.Bytes, MaxEntries: args.Entries,
 	}, agent.CallOptions{}); err != nil {
-		return ErrBadArchive.New("reason", i18n.From(err).Message)
+		return ErrBadArchive.New("reason", m.said(err))
 	}
 	if _, err := agent.RemovePath.Call(ctx, svc.Agent, agent.RemovePathInput{Path: staged}, agent.CallOptions{}); err != nil {
 		return err
@@ -1050,7 +1108,7 @@ func (m *Module) unpackImport(ctx context.Context, svc *modules.Services, scope 
 	}
 	sums, err := HashFiles.Call(ctx, svc.Agent, HashInput{Dir: args.Dir, Names: names}, agent.CallOptions{})
 	if err != nil {
-		return ErrBadArchive.New("reason", "a file its manifest lists is missing: "+i18n.From(err).Message)
+		return ErrBadArchive.New("reason", "a file its manifest lists is missing: "+m.said(err))
 	}
 	for i, c := range manifest.Contents {
 		if sums.Files[i].SHA256 != c.SHA256 || sums.Files[i].Size != c.Size {

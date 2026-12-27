@@ -46,6 +46,11 @@ func analyticsItemKey(id store.ID) string {
 	return string(capabilities.ItemSiteAnalytics) + ":" + string(id)
 }
 
+// staysBehind says why a resource doesn't go along with its account.
+func staysBehind(reason string, args ...any) error {
+	return capabilities.StaysBehindError{Reason: fmt.Sprintf(reason, args...)}
+}
+
 // Export implements capabilities.AccountArchive: a check is an item with
 // what it runs; an alert rule an item with its condition and what it
 // watches. A rule that watches something the archive doesn't carry isn't
@@ -61,7 +66,7 @@ func (a accountArchive) Export(ctx context.Context, rd store.Reader, r *store.Re
 		}
 		s := c.Spec
 		if !slices.Contains(capabilities.CheckTypes, s.Type) {
-			return capabilities.ArchiveExport{}, fmt.Errorf("the check %s watches a systemd unit, which only the server's checks do", s.Name)
+			return capabilities.ArchiveExport{}, staysBehind("the check %s watches a systemd unit, which only the server's checks do", s.Name)
 		}
 		item := &capabilities.CheckItem{
 			Name: s.Name, Type: s.Type, Target: s.Target, Expect: s.Expect, Contains: s.Contains, IntervalSeconds: s.IntervalSeconds,
@@ -91,11 +96,11 @@ func (a accountArchive) Export(ctx context.Context, rd store.Reader, r *store.Re
 			if key, check, ok := a.itemKey(ctx, rd, id, ar.Scope, dir); ok {
 				return key, check, nil
 			}
-			return "", false, fmt.Errorf("the alert rule %s watches %s, which the archive doesn't carry", s.Name, id)
+			return "", false, staysBehind("the alert rule %s watches %s, which the archive doesn't carry", s.Name, id)
 		}
 		switch cond.Type {
 		case CondSecurity:
-			return capabilities.ArchiveExport{}, fmt.Errorf("the alert rule %s watches security updates, which are the server's", s.Name)
+			return capabilities.ArchiveExport{}, staysBehind("the alert rule %s watches security updates, which are the server's", s.Name)
 		case CondMetric:
 			key, check, err := watched(store.ID(cond.Target))
 			if err != nil {
@@ -113,7 +118,7 @@ func (a accountArchive) Export(ctx context.Context, rd store.Reader, r *store.Re
 					return capabilities.ArchiveExport{}, err
 				}
 				if !check {
-					return capabilities.ArchiveExport{}, fmt.Errorf("the alert rule %s watches %s, which isn't a check", s.Name, cond.Check)
+					return capabilities.ArchiveExport{}, staysBehind("the alert rule %s watches %s, which isn't a check", s.Name, cond.Check)
 				}
 				item.Check = key
 			}
@@ -205,7 +210,7 @@ func (a accountArchive) exportAnalytics(ctx context.Context, rd store.Reader, r 
 		site, ok = a.exportedItem(ctx, rd, sr, dir)
 	}
 	if !ok {
-		return capabilities.ArchiveExport{}, fmt.Errorf("the analytics of %s are of a site the archive doesn't carry", sa.Spec.Site)
+		return capabilities.ArchiveExport{}, staysBehind("the analytics of %s are of a site the archive doesn't carry", sa.Spec.Site)
 	}
 	key := analyticsItemKey(sa.ID)
 	it := capabilities.ArchiveItem{

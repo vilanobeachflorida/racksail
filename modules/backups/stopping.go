@@ -10,7 +10,6 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
-	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -146,7 +145,7 @@ func (m *Module) holders(ctx context.Context, svc *modules.Services, server stor
 			}
 			dirs, err := opens(ctx, b, res, replace)
 			if err != nil {
-				r.Log(slog.LevelWarn, "Can't tell which files it has open, so it isn't stopped", "what", resourceWhat(svc, res), "error", i18n.From(err).Message)
+				r.Log(slog.LevelWarn, "Can't tell which files it has open, so it isn't stopped", "what", resourceWhat(svc, res), "error", m.said(err))
 				continue
 			}
 			if slices.ContainsFunc(dirs, func(dir string) bool {
@@ -219,7 +218,7 @@ func (m *Module) stopHolders(ctx context.Context, svc *modules.Services, client 
 			if ctx.Err() != nil {
 				return held, ctx.Err()
 			}
-			return held, ErrNotStopped.Wrap(err, "what", what, "reason", strings.TrimRight(i18n.From(err).Message, "."))
+			return held, ErrNotStopped.Wrap(err, "what", what, "reason", strings.TrimRight(m.said(err), "."))
 		}
 	}
 	return held, nil
@@ -265,7 +264,7 @@ func (m *Module) startHolders(ctx context.Context, svc *modules.Services, client
 		}
 		if err := startHolder(context.WithoutCancel(ctx), svc, client, h); err != nil && !isGone(err) {
 			r.Log(slog.LevelWarn, "Couldn't start it again after its files were put back, which is tried again once the restore is over",
-				"what", resourceWhat(svc, h.Resource), "error", i18n.From(err).Message)
+				"what", resourceWhat(svc, h.Resource), "error", m.said(err))
 		}
 	}
 }

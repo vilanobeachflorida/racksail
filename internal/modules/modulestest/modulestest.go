@@ -20,7 +20,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"slices"
 	"strings"
@@ -66,12 +65,33 @@ type Env struct {
 	// Admin is a server admin, who makes the changes.
 	Admin *auth.Actor
 
+	logs *logBuffer
+
 	mu sync.Mutex
 	// off are the providers of fakes that SetAvailable turned off.
 	off map[string]bool
 	// pass is the last of the reconcile queue's passes over every resource
 	// that Settle saw done.
 	pass atomic.Int64
+}
+
+// Logged returns what the panel wrote to its log so far.
+func (e *Env) Logged() string {
+	e.logs.mu.Lock()
+	defer e.logs.mu.Unlock()
+	return e.logs.text.String()
+}
+
+// logBuffer keeps a log that many goroutines write to.
+type logBuffer struct {
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+func (b *logBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.text.Write(p)
 }
 
 // Options adjust the panel and the server.
@@ -101,7 +121,8 @@ func New(t testing.TB, opts Options, mods ...modules.Module) *Env {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logs := &logBuffer{}
+	log := slog.New(slog.NewTextHandler(logs, nil))
 	reg := modules.NewRegistry()
 	kinds := store.NewKindRegistry()
 	// Accounts are there for resources to belong to, as the pipeline only
@@ -159,7 +180,7 @@ func New(t testing.TB, opts Options, mods ...modules.Module) *Env {
 	}
 	manager := modules.NewManager(reg, modules.ManagerOptions{Facts: facts, Services: svc, Enqueue: runner.Enqueue, Idle: runner.Idle, Unplace: runner.Unplace, Log: log})
 	svc.Modules = manager
-	e := &Env{off: map[string]bool{}}
+	e := &Env{off: map[string]bool{}, logs: logs}
 	// A module of the test provides while the manager has it on, and a
 	// fake's module until the test turns it off.
 	svc.Capabilities = capabilities.NewRegistry(capabilities.Options{Active: func(id string) bool {

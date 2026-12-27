@@ -457,8 +457,9 @@ func (m *Module) runSnapshot(ctx context.Context, job *jobs.Job, raw json.RawMes
 			if firstErr == nil {
 				firstErr = l.Err
 			}
-			failed = append(failed, l.What+": "+l.why())
-			r.Log(slog.LevelError, "Couldn't find what to snapshot", "of", l.What, "error", l.why())
+			why := m.said(l.Err)
+			failed = append(failed, l.What+": "+why)
+			r.Log(slog.LevelError, "Couldn't find what to snapshot", "of", l.What, "error", why)
 		}
 	}
 	paths := pathsByServer(parts, true)
@@ -488,8 +489,9 @@ func (m *Module) runSnapshot(ctx context.Context, job *jobs.Job, raw json.RawMes
 			if firstErr == nil {
 				firstErr = err
 			}
-			failed = append(failed, serverName(ctx, svc, server)+": "+i18n.From(err).Message)
-			r.Log(slog.LevelError, "Couldn't take the snapshots of a server", "server", serverName(ctx, svc, server), "error", i18n.From(err).Message)
+			why := m.said(err)
+			failed = append(failed, serverName(ctx, svc, server)+": "+why)
+			r.Log(slog.LevelError, "Couldn't take the snapshots of a server", "server", serverName(ctx, svc, server), "error", why)
 			continue
 		}
 		taken[server], without[server] = onServer(res.Snapshots, server), res.Unprotected
@@ -524,8 +526,9 @@ func (m *Module) runSnapshot(ctx context.Context, job *jobs.Job, raw json.RawMes
 	if err != nil {
 		// The snapshots were taken. Those it no longer keeps on a server
 		// that can't be reached go the next time.
-		failed = append(failed, i18n.From(err).Message)
-		r.Log(slog.LevelError, "Couldn't delete the snapshots the schedule no longer keeps", "error", i18n.From(err).Message)
+		why := m.said(err)
+		failed = append(failed, why)
+		r.Log(slog.LevelError, "Couldn't delete the snapshots the schedule no longer keeps", "error", why)
 	}
 	ev.Removed = removed
 	kept, err := m.scheduleLabels(ctx, sch.ID)
