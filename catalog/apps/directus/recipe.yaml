@@ -3,7 +3,7 @@ kind: app
 id: directus
 name: Directus
 # renovate: datasource=docker depName=directus/directus
-version: "12.7.0"
+version: "12.8.0"
 summary: Puts an API and a friendly editor on top of a database, for websites, apps and the people who fill them.
 description: >-
   Directus gives a database a REST and GraphQL API, and the people who fill it a tidy place to edit, with
@@ -65,8 +65,8 @@ resources:
       name: directus
       description: Directus data platform
       # renovate: datasource=docker depName=directus/directus
-      image: directus/directus:12.7.0
-      digest: sha256:f197911d949a37d882f781b0381955b851c86625435014cd67bdaf3eabcff2a7
+      image: directus/directus:12.8.0
+      digest: sha256:6bb943bdbcbce928bde9e58c7c66c93e939f2178b4731eba3e6ca2d1aeae5365
       updates: {policy: manual}
       # The app's volumes are root's when made, and the image runs Directus as
       # node, 1000, who couldn't write to them. The container starts as root
