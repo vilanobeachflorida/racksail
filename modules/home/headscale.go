@@ -25,10 +25,10 @@ import (
 // through each of them in turn and can't go back, and a server that went
 // without updates for a while would skip some.
 var headscaleRelease = modules.Release{
-	Version: "0.29.8",
+	Version: "0.29.9",
 	Files: map[string]modules.Download{
-		"amd64": {URL: "https://github.com/juanfont/headscale/releases/download/v0.29.8/headscale_0.29.8_linux_amd64", SHA256: "4f55dc066924bdc234a4b300c7330df4fbd89d42ba180176b6335d4a3c19759b", Size: 52527264},
-		"arm64": {URL: "https://github.com/juanfont/headscale/releases/download/v0.29.8/headscale_0.29.8_linux_arm64", SHA256: "0b02e6f23e0fc3cbe679f9fd3abf9933f6c579e1cb7fca94e2d921d15948b755", Size: 49283232},
+		"amd64": {URL: "https://github.com/juanfont/headscale/releases/download/v0.29.9/headscale_0.29.9_linux_amd64", SHA256: "b40becb5d94675a05fa7ec11a5ccd0c5c92ecaf03aee80afd3b0c05ef1cfe746", Size: 52367520},
+		"arm64": {URL: "https://github.com/juanfont/headscale/releases/download/v0.29.9/headscale_0.29.9_linux_arm64", SHA256: "06a6bd3a64847786bac16c1ee27a9fbd77e9bdeae2341c53b076e32acf30cea9", Size: 49152160},
 	},
 }
 
