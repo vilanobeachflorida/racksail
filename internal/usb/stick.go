@@ -513,8 +513,10 @@ func newestSettings(ctx context.Context, files system.Files, dir string) (name s
 
 // mkdirAll makes a folder and those above it.
 func mkdirAll(ctx context.Context, files system.Files, dir string) error {
-	if _, err := files.Stat(ctx, dir); err == nil {
-		return nil
+	// Only what is missing is made: any other error, such as that of a call
+	// that is over, is as true of the folder above.
+	if _, err := files.Stat(ctx, dir); !errors.Is(err, system.ErrNotFound) {
+		return err
 	}
 	if err := mkdirAll(ctx, files, path.Dir(dir)); err != nil {
 		return err

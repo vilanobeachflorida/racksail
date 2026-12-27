@@ -1,6 +1,7 @@
 package usb
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -207,5 +208,31 @@ func TestStickGone(t *testing.T) {
 	}
 	if _, err := Open(m.sys, "../sda1"); !errors.Is(err, system.ErrInvalid) {
 		t.Errorf("a stick named after another device was taken: %v", err)
+	}
+}
+
+// unreadable are files nothing can be said of.
+type unreadable struct {
+	system.Files
+	err error
+}
+
+func (u unreadable) Stat(context.Context, string) (system.FileInfo, error) {
+	return system.FileInfo{}, u.err
+}
+
+// A folder that can't be looked at isn't missing, and neither is the one it is
+// in: going up from one to the next would never end.
+func TestNoFolderIsMadeWhereNoneCanBeSeen(t *testing.T) {
+	m := newMachine(t)
+	const dir = "/run/racksail-usb/stick"
+	if err := mkdirAll(t.Context(), unreadable{m.sys.Files, context.Canceled}, dir); !errors.Is(err, context.Canceled) {
+		t.Errorf("making a folder once the call is over: %v", err)
+	}
+	if err := mkdirAll(t.Context(), m.sys.Files, dir); err != nil {
+		t.Errorf("making it: %v", err)
+	}
+	if fi, err := os.Stat(m.path(dir)); err != nil || !fi.IsDir() {
+		t.Errorf("the folder isn't there: %v", err)
 	}
 }
