@@ -153,5 +153,5 @@
   "stick.imagesRestart": "Restart now",
   "stick.imagesGoBack": "Go back to {previous}",
   "stick.imagesKeep": "Keep this image",
-  "stick.imagesHelp": "Debian's updates come as a new image. The server puts it on the stick by itself when Debian's security updates are on below, and restarts into it at the time set there."
+  "stick.imagesHelp": "Debian's updates come as a new image. The server puts it on the stick by itself when Debian's security updates are on below, and runs it from its next restart on. It restarts by itself only when that is on below too, at the time set there."
 }
