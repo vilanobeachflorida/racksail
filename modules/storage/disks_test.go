@@ -54,3 +54,29 @@ func TestDiskHealthFromAttributesPastTheirThresholds(t *testing.T) {
 		})
 	}
 }
+
+// An NVMe drive at work is as warm as a hard disk in trouble, so it may get
+// 20 °C warmer than the settings say. What is set for a drive itself counts as
+// it is.
+func TestNVMeDrivesMayRunWarmer(t *testing.T) {
+	for _, tc := range []struct {
+		protocol    string
+		temperature int
+		spec        DiskSpec
+		health      string
+	}{
+		{"ATA", 49, DiskSpec{}, HealthHealthy},
+		{"ATA", 50, DiskSpec{}, HealthWarning},
+		{"ATA", 60, DiskSpec{}, HealthFailing},
+		{"NVMe", 69, DiskSpec{}, HealthHealthy},
+		{"NVMe", 70, DiskSpec{}, HealthWarning},
+		{"NVMe", 80, DiskSpec{}, HealthFailing},
+		{"NVMe", 55, DiskSpec{TemperatureWarnC: 55}, HealthWarning},
+		{"NVMe", 65, DiskSpec{TemperatureCritC: 65}, HealthFailing},
+	} {
+		rep := system.SMARTReport{Supported: true, Healthy: true, Protocol: tc.protocol, TemperatureC: tc.temperature}
+		if health, problems := diskHealth(rep, tc.spec, defaultSettingsSpec); health != tc.health {
+			t.Errorf("%s at %d °C with %+v is %s, %v; want %s", tc.protocol, tc.temperature, tc.spec, health, problems, tc.health)
+		}
+	}
+}

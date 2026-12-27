@@ -51144,12 +51144,12 @@ export interface components {
             shortTest?: "daily" | "weekly" | "off";
             /**
              * Format: int64
-             * @description The temperature of a disk that is critical, in °C
+             * @description The temperature of a disk that is critical, in °C; for an NVMe drive, which runs warmer, it is 20 °C more
              */
             temperatureCritC?: number;
             /**
              * Format: int64
-             * @description The temperature of a disk that is a warning, in °C
+             * @description The temperature of a disk that is a warning, in °C; for an NVMe drive, which runs warmer, it is 20 °C more
              */
             temperatureWarnC?: number;
             /**

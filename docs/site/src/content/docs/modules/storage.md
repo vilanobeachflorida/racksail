@@ -138,8 +138,8 @@ Unraid can format each array disk with ZFS, as a ZFS pool of its own named after
 | Short self-tests | How often disks run their short self-test: daily, weekly or never; weekly unless changed |
 | Long self-tests | How often disks run their long self-test: weekly, monthly or never; monthly unless changed |
 | Hour self-tests start at | The hour self-tests start at, from 0 to 23; 2 unless changed |
-| Warning temperature, °C | The temperature of a disk that is a warning, unless the disk says otherwise, from 30 to 80; 50 unless changed |
-| Critical temperature, °C | The temperature of a disk that is critical, above the warning one, from 35 to 90; 60 unless changed |
+| Warning temperature, °C | The temperature of a disk that is a warning, unless the disk says otherwise, from 30 to 80; 50 unless changed. An NVMe drive, which runs warmer, may be 20 °C hotter |
+| Critical temperature, °C | The temperature of a disk that is critical, above the warning one, from 35 to 90; 60 unless changed. An NVMe drive may be 20 °C hotter here too |
 | A pool needs attention when it is this full, % | How full a pool gets before it needs attention, from 50 to 99; 85 unless changed |
 | Warn this many days before a pool fills | How soon a pool may fill, at the pace it grows, before it needs attention, from 1 to 365 days; 30 unless changed |
 

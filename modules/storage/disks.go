@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"slices"
@@ -191,6 +192,23 @@ func outcome(status *store.Status, generation int64, err error, now time.Time) {
 	status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: generation}, now)
 }
 
+// nvmeWarmerC is how much warmer than the settings say an NVMe drive may get.
+// At work it is at 50 to 70 °C, where a hard disk would be in trouble, and it
+// slows itself down before the heat harms it.
+const nvmeWarmerC = 20
+
+// temperatureLimits are the temperatures at which a disk needs attention and
+// at which it is failing: what is set for the disk itself, or else what the
+// settings say of every disk.
+func temperatureLimits(protocol string, spec DiskSpec, set SettingsSpec) (warn, crit int) {
+	set = withSettingDefaults(set)
+	warmer := 0
+	if protocol == "NVMe" {
+		warmer = nvmeWarmerC
+	}
+	return cmp.Or(spec.TemperatureWarnC, set.TemperatureWarnC+warmer), cmp.Or(spec.TemperatureCritC, set.TemperatureCritC+warmer)
+}
+
 // diskHealth judges a disk by its SMART report.
 func diskHealth(rep system.SMARTReport, spec DiskSpec, set SettingsSpec) (string, []string) {
 	var failing, warning []string
@@ -224,17 +242,10 @@ func diskHealth(rep system.SMARTReport, spec DiskSpec, set SettingsSpec) (string
 	if slices.ContainsFunc(rep.Attributes, func(a system.SMARTAttribute) bool { return a.Failing }) {
 		failing = append(failing, "attribute_failing")
 	}
-	warn, crit := spec.TemperatureWarnC, spec.TemperatureCritC
-	if warn == 0 {
-		warn = set.TemperatureWarnC
-	}
-	if crit == 0 {
-		crit = set.TemperatureCritC
-	}
-	switch {
-	case rep.TemperatureC >= crit && crit > 0:
+	switch warn, crit := temperatureLimits(rep.Protocol, spec, set); {
+	case rep.TemperatureC >= crit:
 		failing = append(failing, "temperature_critical")
-	case rep.TemperatureC >= warn && warn > 0:
+	case rep.TemperatureC >= warn:
 		warning = append(warning, "temperature")
 	}
 	// An attribute that was past its threshold only in the past is a

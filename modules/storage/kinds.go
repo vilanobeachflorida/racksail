@@ -1057,8 +1057,8 @@ type SettingsSpec struct {
 	TestHour *int `json:"testHour,omitempty" minimum:"0" maximum:"23" doc:"The hour self-tests start at"`
 	// TemperatureWarnC and TemperatureCritC are the temperatures of a disk
 	// that are a warning and critical, unless the disk says otherwise.
-	TemperatureWarnC int `json:"temperatureWarnC,omitempty" minimum:"30" maximum:"80" doc:"The temperature of a disk that is a warning, in °C"`
-	TemperatureCritC int `json:"temperatureCritC,omitempty" minimum:"35" maximum:"90" doc:"The temperature of a disk that is critical, in °C"`
+	TemperatureWarnC int `json:"temperatureWarnC,omitempty" minimum:"30" maximum:"80" doc:"The temperature of a disk that is a warning, in °C; for an NVMe drive, which runs warmer, it is 20 °C more"`
+	TemperatureCritC int `json:"temperatureCritC,omitempty" minimum:"35" maximum:"90" doc:"The temperature of a disk that is critical, in °C; for an NVMe drive, which runs warmer, it is 20 °C more"`
 	// CapacityWarnPercent is how full a pool may get before it needs
 	// attention, and ForecastWarnDays how soon it may fill.
 	CapacityWarnPercent int `json:"capacityWarnPercent,omitempty" minimum:"50" maximum:"99" doc:"How full a pool gets before it needs attention, in percent"`
