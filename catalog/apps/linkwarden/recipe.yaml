@@ -3,7 +3,7 @@ kind: app
 id: linkwarden
 name: Linkwarden
 # renovate: datasource=docker depName=ghcr.io/linkwarden/linkwarden extractVersion=^v(?<version>.+)$
-version: "2.17.0"
+version: "2.18.0"
 summary: Collects, sorts and archives the web pages you want to keep, alone or with a team.
 description: >-
   Linkwarden saves links into collections with tags and keeps a copy of each page as a screenshot, a PDF and
@@ -86,8 +86,8 @@ resources:
       name: linkwarden
       description: Linkwarden bookmarks and archive
       # renovate: datasource=docker depName=ghcr.io/linkwarden/linkwarden
-      image: ghcr.io/linkwarden/linkwarden:v2.17.0
-      digest: sha256:7c11fde57d1a0c819b6de0079966eba3a33584d718464af7dacde22bd470ae46
+      image: ghcr.io/linkwarden/linkwarden:v2.18.0
+      digest: sha256:10136c166f73e45e7db677bec1a8051353fff44dbef45875621719464f52da0d
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       env:
