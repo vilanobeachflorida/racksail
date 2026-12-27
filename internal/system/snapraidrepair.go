@@ -123,7 +123,17 @@ func SnapraidNotesDir(pool string) string { return ParityStateDir + "/" + pool }
 const (
 	SnapraidDamageNote = "damage.json"
 	SnapraidRepairNote = "repair.json"
+	// SnapraidFailedNote is there while the pool's last sync failed, and
+	// says how, as a SnapraidFailure: systemd knows that only until the
+	// server restarts. The next sync that comes to its end takes it away.
+	SnapraidFailedNote = "failed.json"
 )
+
+// SnapraidFailure is how a pool's last sync failed.
+type SnapraidFailure struct {
+	// Exit is the status it ended with, such as SnapraidNoRoom.
+	Exit int `json:"exit"`
+}
 
 // snapraidNotesBinding lets a run of racksail parity-run write its pool's
 // notes. A directory that isn't there, as before the agent made it, leaves

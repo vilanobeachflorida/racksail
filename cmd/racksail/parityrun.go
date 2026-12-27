@@ -103,8 +103,17 @@ func runParity(pool string, what []string, at parityPlaces, stdout, stderr io.Wr
 	if !fix && !said.Stopped && said.Bad() > 0 {
 		noteDamage(runner, notes, said.Bad(), stderr, time.Now())
 	}
-	if what[0] == "sync" && err == nil {
-		notes.remove(system.SnapraidBuildNote)
+	if what[0] == "sync" {
+		var exit exitError
+		switch {
+		case err == nil:
+			notes.remove(system.SnapraidBuildNote)
+			notes.remove(system.SnapraidFailedNote)
+		case errors.As(err, &exit) && exit.code == system.SnapraidStopped:
+			// One told to stop says nothing new of the one before it.
+		default:
+			notes.write(system.SnapraidFailedNote, system.SnapraidFailure{Exit: max(1, exit.code)})
+		}
 	}
 	return err
 }

@@ -277,3 +277,55 @@ func TestResetParity(t *testing.T) {
 		t.Errorf("once a sync covered every file: %+v", r)
 	}
 }
+
+// systemd forgets when the server restarts that a pool's last sync failed. The
+// sync's own note doesn't, so the pool isn't taken for one whose parity is
+// fine, until a sync comes to its end or the parity is given up.
+func TestAFailedSyncIsKnownAfterARestart(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	files := m.Backend().Files
+	mountParityDisks(t, c)
+	install(t, c, "snapraid")
+	lists := []string{"/mnt/racksail/media.disk1/.snapraid.content", "/mnt/racksail/media.parity1/.snapraid.content"}
+	if _, err := EnsureParity.Call(ctx, c, ParityInput{
+		Pool: "media", Parity: []string{"/mnt/racksail/media.parity1/snapraid.parity"}, Content: lists,
+		Data: []system.SnapraidData{{Name: "disk1", Dir: "/mnt/racksail/media.disk1"}},
+		Sync: system.Schedule{Every: "daily"}, Scrub: system.Schedule{Every: "weekly"}, ScrubPct: 8, ScrubAge: 10,
+	}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	m.SetProgram("/usr/bin/snapraid", func(context.Context, *sim.Machine, system.Command) (system.Output, error) {
+		return system.Output{Stdout: []byte("No sync is in progress.\n0% of the array is not scrubbed.\nNo error detected.\n")}, nil
+	})
+	status := func() ParityReport {
+		t.Helper()
+		r, err := ParityStatus.Call(ctx, c, PoolNameInput{Pool: "media"}, CallOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	if r := status(); r.Sync != "idle" || r.Full {
+		t.Fatalf("before a sync failed: %+v", r)
+	}
+	note := system.SnapraidNotesDir("media") + "/" + system.SnapraidFailedNote
+	for _, exit := range []int{1, system.SnapraidNoRoom} {
+		data, err := system.FormatSnapraidNote(system.SnapraidFailure{Exit: exit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := files.WriteFile(ctx, note, data, 0o600, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+		if r := status(); r.Sync != "failed" || r.Full != (exit == system.SnapraidNoRoom) {
+			t.Errorf("after a sync that ended with %d: %+v", exit, r)
+		}
+	}
+	if _, err := ResetParity.Call(ctx, c, PoolNameInput{Pool: "media"}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if r := status(); r.Sync != "idle" || r.Full {
+		t.Errorf("once the parity was given up: %+v", r)
+	}
+}

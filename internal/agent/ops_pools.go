@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -2174,7 +2175,7 @@ var ResetParity = Register(Def[PoolNameInput, Result]{
 				return Result{}, err
 			}
 		}
-		for _, note := range []string{system.SnapraidUnreadableNote, system.SnapraidDamageNote, system.SnapraidRepairNote} {
+		for _, note := range []string{system.SnapraidUnreadableNote, system.SnapraidDamageNote, system.SnapraidRepairNote, system.SnapraidFailedNote} {
 			if err := notes.Remove(ctx, dir+note); err != nil && !errors.Is(err, system.ErrNotFound) {
 				return Result{}, err
 			}
@@ -2505,6 +2506,17 @@ func readParityNotes(ctx context.Context, env *Env, pool string) (*system.Snapra
 	return damage, repair
 }
 
+// syncFailure reads how a pool's last sync failed, as the sync noted it: nil
+// when it didn't.
+func syncFailure(ctx context.Context, env *Env, pool string) *system.SnapraidFailure {
+	data, err := env.System.Files.Beneath(system.ParityStateDir).ReadFile(ctx, system.SnapraidNotesDir(pool)+"/"+system.SnapraidFailedNote, 1<<10)
+	var f system.SnapraidFailure
+	if err != nil || json.Unmarshal(data, &f) != nil || f.Exit <= 0 {
+		return nil
+	}
+	return &f
+}
+
 // forgetParityNotes takes away what a pool's runs noted.
 func forgetParityNotes(ctx context.Context, env *Env, pool string) ([]system.Effect, error) {
 	files := env.System.Files.Beneath(system.ParityStateDir)
@@ -2705,7 +2717,12 @@ func parityStatus(ctx context.Context, env *Env, in PoolNameInput) (ParityReport
 		return r, err
 	}
 	syncState, scrubState, repairState := runState(sync), runState(scrub), runState(repair)
-	runs := ParityReport{Sync: syncState, Scrub: scrubState, Repair: repairState, Full: syncState == "failed" && sync.ExitStatus == system.SnapraidNoRoom,
+	ended := sync.ExitStatus
+	if f := syncFailure(ctx, env, in.Pool); f != nil && syncState == "idle" {
+		// The server restarted since.
+		syncState, ended = "failed", f.Exit
+	}
+	runs := ParityReport{Sync: syncState, Scrub: scrubState, Repair: repairState, Full: syncState == "failed" && ended == system.SnapraidNoRoom,
 		Unreadable: parityMarked(ctx, env, in.Pool, system.SnapraidUnreadableNote)}
 	if syncState == "missing" || syncState == "running" || scrubState == "running" || repairState == "running" {
 		// SnapRAID keeps its lock while it runs, and status would wait.

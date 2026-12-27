@@ -193,8 +193,16 @@ func simulateParityRun(ctx context.Context, m *sim.Machine, cmd system.Command) 
 		}
 		out = ran
 	}
-	if what[0] == "sync" && code == 0 {
-		_ = files.Remove(ctx, system.SnapraidNotesDir(pool)+"/"+system.SnapraidBuildNote)
+	if what[0] == "sync" {
+		switch {
+		case code == 0 && !unreadable:
+			_ = files.Remove(ctx, system.SnapraidNotesDir(pool)+"/"+system.SnapraidBuildNote)
+			_ = files.Remove(ctx, system.SnapraidNotesDir(pool)+"/"+system.SnapraidFailedNote)
+		case unreadable:
+			noteSim(ctx, m, pool, system.SnapraidFailedNote, system.SnapraidFailure{Exit: system.SnapraidUnreadable})
+		case code != system.SnapraidStopped:
+			noteSim(ctx, m, pool, system.SnapraidFailedNote, system.SnapraidFailure{Exit: code})
+		}
 	}
 	return ended(code)
 }

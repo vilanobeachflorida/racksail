@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/crc32"
@@ -541,17 +542,20 @@ func TestSyncLeavesParityBuilding(t *testing.T) {
 		log         string
 		exit        int
 		built, read bool
+		// failed is the status noted of a sync that failed, 9 being that of
+		// the sync before.
+		failed int
 	}{
-		"came to its end":        {ok, 0, true, true},
-		"left out a changed one": {"error:1:disk1:a.part: Unexpected attribute change\n" + ok, 1, true, true},
-		"told to stop":           {"sigint:6897: SIGINT received\n" + ok, 0, false, true},
-		"failed on the way":      {"summary:error_file:0\nsummary:error_io:1\nsummary:error_data:0\nsummary:exit:error\n", 1, false, true},
-		"failed":                 {"Error opening the parity file\n", 1, false, false},
+		"came to its end":        {ok, 0, true, true, 0},
+		"left out a changed one": {"error:1:disk1:a.part: Unexpected attribute change\n" + ok, 1, true, true, 0},
+		"told to stop":           {"sigint:6897: SIGINT received\n" + ok, 0, false, true, 9},
+		"failed on the way":      {"summary:error_file:0\nsummary:error_io:1\nsummary:error_data:0\nsummary:exit:error\n", 1, false, true, 1},
+		"failed":                 {"Error opening the parity file\n", 3, false, false, 3},
 	} {
 		t.Run(name, func(t *testing.T) {
 			notes := t.TempDir()
-			for _, note := range []string{system.SnapraidBuildNote, system.SnapraidUnreadableNote} {
-				if err := os.WriteFile(filepath.Join(notes, note), nil, 0o600); err != nil {
+			for note, says := range map[string]string{system.SnapraidBuildNote: "", system.SnapraidUnreadableNote: "", system.SnapraidFailedNote: `{"exit":9}`} {
+				if err := os.WriteFile(filepath.Join(notes, note), []byte(says), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -564,6 +568,15 @@ func TestSyncLeavesParityBuilding(t *testing.T) {
 				if _, err := os.Stat(filepath.Join(notes, note)); errors.Is(err, fs.ErrNotExist) != gone {
 					t.Errorf("the note %s: %v", note, err)
 				}
+			}
+			var failure system.SnapraidFailure
+			if data, err := os.ReadFile(filepath.Join(notes, system.SnapraidFailedNote)); err == nil {
+				if err := json.Unmarshal(data, &failure); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if failure.Exit != c.failed {
+				t.Errorf("noted that the sync failed with %d, want %d", failure.Exit, c.failed)
 			}
 		})
 	}
