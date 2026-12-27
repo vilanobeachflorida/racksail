@@ -49,9 +49,11 @@ var siteKind = store.Define[siteSpec, siteStatus](store.KindInfo{
 	UI: store.UIHints{TitleField: "name"},
 })
 
-// dbSpec is a database, whose data is a dump.
+// dbSpec is a database, whose data is a dump, and files beside it when it has
+// any, as a mailbox does.
 type dbSpec struct {
-	Name string `json:"name" doc:"The database's name"`
+	Name  string `json:"name" doc:"The database's name"`
+	Files bool   `json:"files,omitempty" doc:"Whether it has files of its own"`
 }
 
 type dbStatus struct {
@@ -408,9 +410,19 @@ func (fakeDatabases) Kinds() []store.Kind { return []store.Kind{dbKind} }
 // loadedFrom is where loading a database's dump says what it loaded.
 func loadedFrom(slug, name string) string { return accountHome(slug) + "/loaded-" + name }
 
+// filesOf is where the files of a database that has any are.
+func filesOf(slug, name string) string { return accountHome(slug) + "/files-" + name }
+
 func (d fakeDatabases) Backups() []modules.Backup {
 	return []modules.Backup{{
 		Kind: dbKind.Name(),
+		Paths: func(ctx context.Context, r *store.Resource) ([]string, error) {
+			db, err := dbKind.Decode(r)
+			if err != nil || !db.Spec.Files {
+				return nil, err
+			}
+			return []string{filesOf(slugOf(ctx, d.st(), r.Scope), db.Spec.Name)}, nil
+		},
 		Dump: func(ctx context.Context, r *store.Resource, dir string) ([]agent.Step, error) {
 			db, err := dbKind.Decode(r)
 			if err != nil {
@@ -673,9 +685,14 @@ func (te *testEnv) plan(t *testing.T, name string, backups capabilities.PlanBack
 // database makes a database.
 func (te *testEnv) database(t *testing.T, scope store.Scope, name string) store.ID {
 	t.Helper()
+	return te.databaseOf(t, scope, dbSpec{Name: name})
+}
+
+func (te *testEnv) databaseOf(t *testing.T, scope store.Scope, spec dbSpec) store.ID {
+	t.Helper()
 	id := store.NewID(dbKind.Info().Prefix)
-	te.MustApply(t, changeset.Request{Title: "Add " + name, Changes: []changeset.Change{{
-		Op: changeset.OpCreate, Kind: dbKind.Name(), ID: id, Scope: scope, Spec: modulestest.JSON(t, dbSpec{Name: name}),
+	te.MustApply(t, changeset.Request{Title: "Add " + spec.Name, Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: dbKind.Name(), ID: id, Scope: scope, Spec: modulestest.JSON(t, spec),
 	}}})
 	return id
 }

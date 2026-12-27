@@ -1100,7 +1100,6 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 			sources[l.Dumps] = l.Dumps
 		}
 	}
-	r.Progress(int64(3*step+1), int64(3*steps), "Putting the data in place"+where)
 	// What the restore point was taken of is as it was, empty or not. A folder
 	// inside that without a file in it may be all it has of a subvolume, whose
 	// files the snapshots and backups of earlier releases went without.
@@ -1190,6 +1189,31 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 			return out, err
 		}
 	}
+	// What only a dump holds, such as a database, comes back before any file is
+	// put in place, so a site or an app whose files are back finds its data
+	// there. What has files of its own too is loaded once they are.
+	loadAll := func(withFiles bool) error {
+		for _, l := range slices.Clone(w.loads) {
+			if slices.ContainsFunc(w.places, func(pl placement) bool { return pl.of == l.of }) != withFiles {
+				continue
+			}
+			if err := loadDumps(ctx, client, l, sources[l.Dumps], r); err != nil {
+				if ctx.Err() != nil {
+					return err
+				}
+				leave([]piece{{l.of, resourceWhat(svc, l.Resource)}}, err)
+				continue
+			}
+			out.Back = append(out.Back, l.of)
+		}
+		return nil
+	}
+	out.Held += len(w.loads)
+	r.Progress(int64(3*step+1), int64(3*steps), "Loading the dumps"+where)
+	if err := loadAll(false); err != nil {
+		return out, err
+	}
+	r.Progress(int64(3*step+2), int64(3*steps), "Putting the data in place"+where)
 	for _, part := range w.apart() {
 		if err := place(part); err != nil {
 			if ctx.Err() != nil {
@@ -1210,19 +1234,7 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 			out.Empty = append(out.Empty, p)
 		}
 	}
-	out.Held += len(w.loads)
-	r.Progress(int64(3*step+2), int64(3*steps), "Loading the dumps"+where)
-	for _, l := range slices.Clone(w.loads) {
-		if err := loadDumps(ctx, client, l, sources[l.Dumps], r); err != nil {
-			if ctx.Err() != nil {
-				return out, err
-			}
-			leave([]piece{{l.of, resourceWhat(svc, l.Resource)}}, err)
-			continue
-		}
-		out.Back = append(out.Back, l.of)
-	}
-	return out, nil
+	return out, loadAll(true)
 }
 
 // loadDumps loads a resource's dumps back from where they were brought to.

@@ -44,7 +44,9 @@ func (te *testEnv) quietly(t *testing.T) {
 
 // A restore goes on where it was when the panel stopped under it, as when
 // Racksail is updated. What is back by then stays as it is since, what the
-// restore stopped waits, and nobody hears of a restore that failed.
+// restore stopped waits, and nobody hears of a restore that failed. Databases
+// come back before any file is put in place, but for those that have files of
+// their own, which are loaded once these are back.
 func TestARestoreGoesOnAfterTheServerRestarts(t *testing.T) {
 	te := newEnv(t)
 	te.key(t)
@@ -52,15 +54,18 @@ func TestARestoreGoesOnAfterTheServerRestarts(t *testing.T) {
 	te.runs.turnOn(nil)
 	blog := te.site(t, scope, "blog", map[string]string{"index.html": "v1"})
 	shop, crm := te.database(t, scope, "shop"), te.database(t, scope, "crm")
+	mail := te.databaseOf(t, scope, dbSpec{Name: "mail", Files: true})
+	te.write(t, filesOf(slug, "mail"), map[string]string{"inbox": "one letter"})
 	point := te.nightly(t, scope, te.destination(t, "offsite").ID)
-	page := siteDir(slug, "blog") + "/index.html"
+	page, inbox := siteDir(slug, "blog")+"/index.html", filesOf(slug, "mail")+"/inbox"
+	te.write(t, filesOf(slug, "mail"), map[string]string{"inbox": "two letters"})
 	te.write(t, siteDir(slug, "blog"), map[string]string{"index.html": "v2"})
 
 	waits, goOn := heldUp(t, "restore", "offsite")
 	id := store.NewID(Restore.Info().Prefix)
 	if _, err := te.Submit(t, changeset.Request{Title: "Restore", Changes: []changeset.Change{{
 		Op: changeset.OpCreate, Kind: Restore.Name(), ID: id, Scope: scope,
-		Spec: modulestest.JSON(t, RestoreSpec{Point: point.ID, Resources: []RestoreResource{{ID: blog}, {ID: shop}, {ID: crm}}, Replace: true}),
+		Spec: modulestest.JSON(t, RestoreSpec{Point: point.ID, Resources: []RestoreResource{{ID: mail}, {ID: blog}, {ID: shop}, {ID: crm}}, Replace: true}),
 	}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -77,18 +82,28 @@ func TestARestoreGoesOnAfterTheServerRestarts(t *testing.T) {
 		}
 	})
 
-	// It stops again while it loads the last database.
-	loading := make(chan struct{})
-	te.loads.turnOn(func(ctx context.Context, name string) {
-		if name == "crm" {
-			close(loading)
-			<-ctx.Done()
-		}
-	})
+	// It stops again while it loads the second database, and once more while it
+	// loads what has files of its own.
+	at := func(database string) <-chan struct{} {
+		loading := make(chan struct{})
+		te.loads.turnOn(func(ctx context.Context, name string) {
+			if name == database {
+				close(loading)
+				<-ctx.Done()
+			}
+		})
+		return loading
+	}
+	loading := at("crm")
 	goOn()
 	soon(t, "loading a database", loading)
-	if got := te.read(t, page); got != "v1" || te.running(slug, "blog") {
-		t.Errorf("while the databases are loaded the page is %q, and its site runs: %v", got, te.running(slug, "blog"))
+	if got, mails := te.read(t, page), te.read(t, inbox); got != "v2" || mails != "two letters" || te.running(slug, "blog") {
+		t.Errorf("while the databases are loaded the page is %q, the mailbox holds %q, and the site runs: %v", got, mails, te.running(slug, "blog"))
+	}
+	te.Restart(t, func() { loading = at("mail") })
+	soon(t, "loading what has files of its own", loading)
+	if got, mails := te.read(t, page), te.read(t, inbox); got != "v1" || mails != "one letter" || te.running(slug, "blog") {
+		t.Errorf("once the files are back the page is %q, the mailbox holds %q, and the site runs: %v", got, mails, te.running(slug, "blog"))
 	}
 	te.Restart(t, func() {
 		te.loads.turnOn(nil)
@@ -106,8 +121,10 @@ func TestARestoreGoesOnAfterTheServerRestarts(t *testing.T) {
 	if got := te.read(t, page); got != "mine" {
 		t.Errorf("what was back was put back again: the page is %q", got)
 	}
-	if a, b := te.written(loadedFrom(slug, "shop")), te.written(loadedFrom(slug, "crm")); a != 1 || b != 1 {
-		t.Errorf("the databases were loaded %d and %d times", a, b)
+	for _, name := range []string{"shop", "crm", "mail"} {
+		if n := te.written(loadedFrom(slug, name)); n != 1 {
+			t.Errorf("the database %s was loaded %d times", name, n)
+		}
 	}
 	eventually(t, "the site running again", func() bool { return te.running(slug, "blog") })
 	taken, err := agent.TakenSnapshots(ctx, te.Agent)
