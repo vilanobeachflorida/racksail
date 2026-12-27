@@ -96,8 +96,22 @@ func TestAddressChecks(t *testing.T) {
 }
 
 func TestMailCheck(t *testing.T) {
-	e, m := started(t, modulestest.Options{})
+	e, m := started(t, modulestest.Options{}, modulestest.StandIn("mail"))
 	ctx := context.Background()
+	// shown are the versions of the inbox's items about a blocked port.
+	shown := func() (versions []string) {
+		t.Helper()
+		items, err := m.attention(ctx, e.Services, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range items {
+			if it.Code == InboxMailBlocked {
+				versions = append(versions, it.Version)
+			}
+		}
+		return versions
+	}
 	res, err := m.checkMail(ctx, e.Services)
 	if err != nil || !res.Open || !strings.HasPrefix(res.Result, "220") {
 		t.Fatalf("mail check = %+v, %v", res, err)
@@ -110,9 +124,14 @@ func TestMailCheck(t *testing.T) {
 	if st := settingsOf(t, e).Status; st.Mail == nil || st.Mail.Open {
 		t.Errorf("status = %+v", st.Mail)
 	}
-	items, err := m.attention(ctx, e.Services, time.Now())
-	if err != nil || !slices.ContainsFunc(items, func(i inbox.Item) bool { return i.Code == InboxMailBlocked }) {
-		t.Errorf("inbox = %+v, %v", items, err)
+	// Without the mail module the server sends no mail of its own.
+	if got := shown(); len(got) != 0 {
+		t.Errorf("a server that sends no mail has %d items about the blocked port", len(got))
+	}
+	e.TurnOn(t, "mail")
+	first := shown()
+	if len(first) != 1 {
+		t.Errorf("a server that sends mail has %d items about the blocked port", len(first))
 	}
 	page, _, err := e.Events.QueryEvents(ctx, events.Query{Types: []string{EventMailBlocked}})
 	if err != nil || len(page) != 1 {
@@ -134,6 +153,25 @@ func TestMailCheck(t *testing.T) {
 	}
 	if !slices.Equal(mail, []string{"network:mail_blocked"}) {
 		t.Errorf("the inbox shows the blocked port as %v", mail)
+	}
+	// Whoever dismissed the item doesn't see it again after every check, only
+	// once mail could leave and then can't any more.
+	again := func(open bool) []string {
+		t.Helper()
+		e.Machine.SetReachable("gmail-smtp-in.l.google.com:25", open, "220 mx.google.com ESMTP")
+		if res, err := m.checkMail(ctx, e.Services); err != nil || res.Open != open {
+			t.Fatalf("mail check = %+v, %v", res, err)
+		}
+		return shown()
+	}
+	if got := again(false); !slices.Equal(got, first) {
+		t.Errorf("the next check made another item of the blocked port: %v, then %v", first, got)
+	}
+	if got := again(true); len(got) != 0 {
+		t.Errorf("mail leaves, and the inbox has %d items about the blocked port", len(got))
+	}
+	if got := again(false); len(got) != 1 || slices.Equal(got, first) {
+		t.Errorf("the port is blocked again, and the inbox has the items %v, as before: %v", got, first)
 	}
 }
 

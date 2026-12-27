@@ -49,6 +49,9 @@ type MailCheck struct {
 	Open   bool      `json:"open" doc:"Whether the mail server answered, so port 25 isn't blocked"`
 	Result string    `json:"result,omitempty" doc:"What the mail server answered, or why the connection failed"`
 	At     time.Time `json:"at" doc:"When the check ran"`
+	// Since is when a check first found the port blocked, of those that did
+	// one after the other up to this one.
+	Since time.Time `json:"since,omitzero" doc:"Since when mail can't leave, as far as the checks tell"`
 }
 
 // Interface types.

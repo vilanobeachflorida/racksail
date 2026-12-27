@@ -86,7 +86,7 @@ An address marked as configured elsewhere is only recorded: something else, such
 
 ### Outgoing mail
 
-Many providers block port 25 until asked. Every day, and with **Check now**, the server opens a connection to a mail server on port 25, `gmail-smtp-in.l.google.com` unless the settings name another, and the attention inbox says when mail can't leave.
+Many providers block port 25 until asked. Every day, and with **Check now**, the server opens a connection to a mail server on port 25, `gmail-smtp-in.l.google.com` unless the settings name another. On a server with the [mail](../mail/) module, the attention inbox says when mail can't leave.
 
 ## Routing
 

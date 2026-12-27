@@ -333,6 +333,7 @@
   "network.kinds.settings.status.mail.at": "Ran",
   "network.kinds.settings.status.mail.open": "Port 25 open",
   "network.kinds.settings.status.mail.result": "Answer",
+  "network.kinds.settings.status.mail.since": "Blocked since",
   "network.kinds.settings.status.mail.source": "From address",
   "network.kinds.settings.status.mail.target": "Mail server",
   "network.kinds.settings.status.rolledBack": "Rolled back configuration",

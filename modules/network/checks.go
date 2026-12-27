@@ -299,6 +299,12 @@ func (m *Module) checkMail(ctx context.Context, svc *modules.Services) (MailChec
 		check.Result = res.Error
 	}
 	was := settings != nil && settings.Status.Mail != nil && settings.Status.Mail.Open
+	if !check.Open {
+		check.Since = check.At
+		if settings != nil && settings.Status.Mail != nil && !settings.Status.Mail.Since.IsZero() {
+			check.Since = settings.Status.Mail.Since
+		}
+	}
 	if settings != nil {
 		if err := m.setSettingsStatus(ctx, "mail", func(st *SettingsStatus) { st.Mail = &check }); err != nil {
 			return check, err

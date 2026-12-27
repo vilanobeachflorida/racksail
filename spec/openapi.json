@@ -52286,6 +52286,11 @@
             "description": "What the mail server answered, or why the connection failed",
             "type": "string"
           },
+          "since": {
+            "description": "Since when mail can't leave, as far as the checks tell",
+            "format": "date-time",
+            "type": "string"
+          },
           "source": {
             "description": "The server's address the connection came from",
             "type": "string"

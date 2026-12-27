@@ -79,13 +79,21 @@ func (m *Module) attention(ctx context.Context, svc *modules.Services, now time.
 				})
 			}
 		}
-		if st.Mail != nil && !st.Mail.Open {
+		// Only the mail module has the server send mail to other servers by
+		// itself, so without it a blocked port is nothing to see to. Someone
+		// who dismissed the item sees it again once mail could leave and then
+		// can't any more, not after every check.
+		if st.Mail != nil && !st.Mail.Open && svc.Modules != nil && svc.Modules.Enabled("mail") {
+			since := st.Mail.Since
+			if since.IsZero() {
+				since = st.Mail.At
+			}
 			items = append(items, inbox.Item{
 				ID: "network:mail_blocked", Category: inbox.CategoryAlert, Severity: events.SeverityWarning,
 				Code: InboxMailBlocked, Params: map[string]string{"target": st.Mail.Target},
 				Title:   "Mail can't leave the server",
 				Message: st.Mail.Target + " didn't answer on port 25. Many providers block it until you ask them to open it.",
-				Time:    st.Mail.At, Subject: settings.ID, Kind: Settings.Name(), Scope: store.ServerScope(), Version: st.Mail.At.Format(time.RFC3339),
+				Time:    since, Subject: settings.ID, Kind: Settings.Name(), Scope: store.ServerScope(), Version: since.Format(time.RFC3339Nano),
 				Actions: []inbox.Action{{Type: inbox.ActionDocs, Title: "Read about outgoing mail", Target: "modules/network"}},
 				Access:  inbox.Access{Permission: auth.Permission("network.settings.read"), Scope: store.ServerScope()},
 			})

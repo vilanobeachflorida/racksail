@@ -44032,6 +44032,11 @@ export interface components {
             open: boolean;
             /** @description What the mail server answered, or why the connection failed */
             result?: string;
+            /**
+             * Format: date-time
+             * @description Since when mail can't leave, as far as the checks tell
+             */
+            since?: string;
             /** @description The server's address the connection came from */
             source?: string;
             /** @description The mail server tried */
