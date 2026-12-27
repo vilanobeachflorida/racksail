@@ -3,7 +3,7 @@ kind: app
 id: metabase
 name: Metabase
 # renovate: datasource=docker depName=metabase/metabase extractVersion=^v(?<version>.+)$
-version: "0.65.10"
+version: "0.66.3"
 summary: Ask your databases questions without writing SQL, and put the answers on dashboards.
 description: >-
   Metabase connects to your databases and lets people ask them questions by pointing and clicking, or in
@@ -93,8 +93,8 @@ resources:
       name: metabase
       description: Metabase analytics
       # renovate: datasource=docker depName=metabase/metabase
-      image: metabase/metabase:v0.65.10
-      digest: sha256:3da2a28f292503bd9f94b9a10f02a903ff670aababdf620b18dcabb613cd0a5b
+      image: metabase/metabase:v0.66.3
+      digest: sha256:cc45c3508f7d15b4cddcb5e23350d696ab58241a43fcecd9f19beb32465fcb2a
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       env:
