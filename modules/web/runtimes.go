@@ -99,7 +99,7 @@ var (
 	// Ruby comes from Debian; other versions are custom builds.
 	rubyLines = []Line{{Version: "3.3", EOL: "2027-03-31", Default: true}}
 	bunLines  = []Line{{Version: "1", Patch: "1.5.0", Default: true}}
-	denoLines = []Line{{Version: "2", Patch: "2.9.9", Default: true}}
+	denoLines = []Line{{Version: "2", Patch: "2.9.10", Default: true}}
 	uvLines   = []Line{{Version: "0.13", Patch: "0.13.17", Default: true}}
 	// Composer 2.2 is the long-term line for PHP older than 7.2.5.
 	composerLines = []Line{{Version: "2.2", Patch: "2.2.34", EOL: "2026-12-31"}, {Version: "2", Patch: "2.11.4", Default: true}}
@@ -244,9 +244,9 @@ var pinnedArchives = map[string]map[string]map[string]pinnedArchive{
 		"amd64": {url: "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64.zip", size: 79855488, sha256: "a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e", strip: 1, format: "zip"},
 		"arm64": {url: "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-aarch64.zip", size: 76281633, sha256: "24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159", strip: 1, format: "zip"},
 	}},
-	RuntimeDeno: {"2.9.9": {
-		"amd64": {url: "https://github.com/denoland/deno/releases/download/v2.9.9/deno-x86_64-unknown-linux-gnu.zip", size: 43134427, sha256: "96d071a7efe3104f3aab665ea4cfd7be8268a9b0e1ecdb4648b0108da91dd909", format: "zip"},
-		"arm64": {url: "https://github.com/denoland/deno/releases/download/v2.9.9/deno-aarch64-unknown-linux-gnu.zip", size: 40977444, sha256: "038787cef2029b4c8260abfea17bbfd7b7af2d62e023d4d629d0006848c36df1", format: "zip"},
+	RuntimeDeno: {"2.9.10": {
+		"amd64": {url: "https://github.com/denoland/deno/releases/download/v2.9.10/deno-x86_64-unknown-linux-gnu.zip", size: 43006120, sha256: "8ce63c0f2940d01c56d01c24669876398f2308ace98791f0648e882e09cb2b63", format: "zip"},
+		"arm64": {url: "https://github.com/denoland/deno/releases/download/v2.9.10/deno-aarch64-unknown-linux-gnu.zip", size: 40843093, sha256: "1bd35139f9c0834e9b79d251584109cbe645954262f6378de313dae527d98e2c", format: "zip"},
 	}},
 	RuntimeUV: {"0.13.17": {
 		"amd64": {url: "https://github.com/astral-sh/uv/releases/download/0.13.17/uv-x86_64-unknown-linux-gnu.tar.gz", size: 17621584, sha256: "aed32e5d7f83da8d91dc5cd266791282eb2c4d0393ae825d26786d1cf72ac55c", strip: 1, format: "tar.gz"},
