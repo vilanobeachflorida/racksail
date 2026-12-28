@@ -1,6 +1,9 @@
 package main
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,6 +28,59 @@ func TestLoseServerFlags(t *testing.T) {
 		if _, err := parseFlags(args); err == nil || !strings.Contains(err.Error(), "-lose-server") {
 			t.Errorf("%v = %v", args, err)
 		}
+	}
+}
+
+// A backup has to have what is in the folders, not only the folders.
+func TestLostServerLooksIntoItsBackup(t *testing.T) {
+	const site = "/srv/racksail/accounts/acme/sites/shop/files"
+	folders := map[string]string{"/mnt/racksail/e2e/shares/share_1/data": "Filme\nanna.txt", lostFolder: "Filme\njournal", site: "index.html"}
+	bin := t.TempDir()
+	script := "#!/bin/sh\nfor last; do :; done\ncase \"$last\" in\n"
+	for folder, names := range folders {
+		script += "*\" " + folder + "\") echo '" + names + "' ;;\n"
+	}
+	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(script+"*) exit 9 ;;\nesac\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	points := `{"points":[
+		{"id":"backup:account","resources":[{"paths":["/srv/racksail/accounts/acme"]}]},
+		{"id":"backup:server","paths":["/etc/racksail"],"resources":[{"paths":["/mnt/racksail/e2e/shares/share_1/data"]},{"paths":["/srv/racksail/apps/notes/data"]}]},
+		{"id":"backup:earlier","resources":[{"paths":["/srv/racksail/apps"]}]}]}`
+	for name, tc := range map[string]struct {
+		points, lacks, want string
+	}{
+		"all of it":       {points: points},
+		"an empty folder": {points, "/mnt/racksail/e2e/shares/share_1/data", `the share has ["Filme" "anna.txt"], and the backup [] of it`},
+		"an empty site":   {points, site, `the site has ["index.html"], and the backup [] of it`},
+		"no backup":       {`{"points":[]}`, "", "no backup has the share"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			panel := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				dir := r.URL.Query().Get("dir")
+				switch point, isFiles := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/api/v1/backups/points"), "/files"); {
+				case !isFiles:
+					fmt.Fprint(w, tc.points)
+				case point != "/backup:server" && dir != site || point != "/backup:account" && dir == site:
+					http.Error(w, "{}", http.StatusNotFound)
+				default:
+					entries := []string{}
+					for name := range strings.SplitSeq(folders[dir], "\n") {
+						if dir != tc.lacks {
+							entries = append(entries, fmt.Sprintf(`{"name":%q}`, name))
+						}
+					}
+					fmt.Fprintf(w, `{"entries":[%s]}`, strings.Join(entries, ","))
+				}
+			}))
+			defer panel.Close()
+			l := &lostServer{share: "/mnt/racksail/e2e/shares/share_1/data", site: site}
+			err := l.inBackup(t.Context(), l.app(&host{}, &session{panel: panel.URL, client: panel.Client()}))
+			if got := fmt.Sprint(err); err == nil && tc.want != "" || err != nil && got != tc.want {
+				t.Errorf("looking into it = %v, not %q", err, tc.want)
+			}
+		})
 	}
 }
 

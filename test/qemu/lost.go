@@ -57,6 +57,12 @@ stat --format=%U:%G "$1/$2.txt"
 `
 )
 
+// namesScript lists what a folder has, by name.
+const namesScript = `# Lists the names in a folder.
+set -e
+ls -A "$1" | LC_ALL=C sort
+`
+
 // lostServer is a run in which a server is lost and restored.
 type lostServer struct {
 	c     Config
@@ -380,6 +386,56 @@ func (l *lostServer) backUp(ctx context.Context, h *host) error {
 	return l.runPolicy(ctx, a)
 }
 
+// inBackup checks that the last backup has what is in the folders now. One
+// that was looked for in the wrong place is in it as well, but empty, and what
+// outlives the server on its pool wouldn't show that.
+func (l *lostServer) inBackup(ctx context.Context, a *appServer) error {
+	var list struct {
+		Points []struct {
+			ID        string
+			Paths     []string
+			Resources []struct{ Paths []string }
+		}
+	}
+	if err := a.call(ctx, http.MethodGet, "/backups/points?source=backup", nil, &list); err != nil {
+		return err
+	}
+	for _, f := range []struct{ what, folder string }{{"the share", l.share}, {"the app's data", lostFolder}, {"the site", l.site}} {
+		is, err := a.script(ctx, namesScript, f.folder)
+		if err != nil {
+			return fmt.Errorf("listing %s: %w", f.what, err)
+		}
+		// The newest comes first.
+		point := ""
+		for _, p := range list.Points {
+			paths := p.Paths
+			for _, r := range p.Resources {
+				paths = append(paths, r.Paths...)
+			}
+			if slices.ContainsFunc(paths, func(at string) bool { return strings.HasPrefix(f.folder+"/", at+"/") }) {
+				point = p.ID
+				break
+			}
+		}
+		if point == "" {
+			return fmt.Errorf("no backup has %s", f.what)
+		}
+		var held struct{ Entries []struct{ Name string } }
+		if err := a.call(ctx, http.MethodGet, "/backups/points/"+url.PathEscape(point)+"/files?"+url.Values{"dir": {f.folder}}.Encode(), nil, &held); err != nil {
+			return fmt.Errorf("looking for %s in the backup: %w", f.what, err)
+		}
+		var names []string
+		for _, e := range held.Entries {
+			names = append(names, e.Name)
+		}
+		slices.Sort(names)
+		if want := strings.Split(is, "\n"); !slices.Equal(names, want) {
+			return fmt.Errorf("%s has %q, and the backup %q of it", f.what, want, names)
+		}
+	}
+	return nil
+}
+
 // runPolicy has the policy take a backup, all of which has to work.
 func (l *lostServer) runPolicy(ctx context.Context, a *appServer) error {
 	at := "/backups/policies/" + l.policy
@@ -397,7 +453,7 @@ func (l *lostServer) runPolicy(ctx context.Context, a *appServer) error {
 	if last := ran.Status.Last; last.Outcome != "succeeded" {
 		return fmt.Errorf("the run was %s: %s", last.Outcome, last.Message)
 	}
-	return nil
+	return l.inBackup(ctx, a)
 }
 
 // goOn changes what the server has after its last backup: what is on the pool
