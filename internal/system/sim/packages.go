@@ -734,10 +734,14 @@ func (m *Machine) rebootLocked() {
 		m.mounts = slices.DeleteFunc(m.mounts, func(mt system.Mount) bool { return mt.Source == m.crypts[name].Volume.Path })
 		m.closeVolume(name)
 	}
-	// /run is empty again, with the runtime drop-ins kept there and the
-	// pins.
+	// /run is empty again, with the runtime drop-ins kept there, the pins
+	// and what SFTP logins see.
 	m.removeTree(system.RuntimeControlDir)
 	m.pinsRebooted()
+	if m.logins != nil {
+		clear(m.logins.Binds)
+	}
+	m.removeTree(system.SFTPJailsDir)
 	for pid := range m.procs {
 		if pid != 1 {
 			delete(m.procs, pid)

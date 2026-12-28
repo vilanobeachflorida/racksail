@@ -30809,7 +30809,7 @@
     },
     "/v1/ops/EnsureMounted": {
       "post": {
-        "description": "Mounts a data disk at /mnt/racksail/\u003cname\u003e or over the accounts' area, always with nosuid and nodev, so nothing on it runs with privileges it brought along. The disk is named by its link under /dev/disk; the system disk, a disk with RAID or LVM on it and a filesystem mounted anywhere else are refused, as is a mount point that is a symbolic link.",
+        "description": "Mounts a data disk at /mnt/racksail/\u003cname\u003e or over the accounts' area, always with nosuid and nodev, so nothing on it runs with privileges it brought along. The disk is named by its link under /dev/disk; the system disk, a disk with RAID or LVM on it and a filesystem that is mounted somewhere else and not there are refused, as is a mount point that is a symbolic link.",
         "operationId": "EnsureMounted",
         "parameters": [
           {

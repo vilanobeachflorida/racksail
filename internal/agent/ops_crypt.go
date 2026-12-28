@@ -60,10 +60,8 @@ func checkCryptVolumes(ctx context.Context, sys *system.Backend, disks []system.
 		if m.FSType != "" && c.Volume.FSType != m.FSType && !(check && c.Volume.FSType == "") {
 			return nil, fmt.Errorf("the encrypted volume %s holds %q, not %s: %w", c.Name, c.Volume.FSType, m.FSType, system.ErrInvalid)
 		}
-		for _, mt := range mounts {
-			if mt.Source == c.Volume.Path && mt.Target != m.Target {
-				return nil, fmt.Errorf("the encrypted volume %s is mounted at %s: %w", c.Name, mt.Target, system.ErrExists)
-			}
+		if at := mountedElsewhere(mountedAt(mounts, c.Volume.Path), m.Target); at != "" {
+			return nil, fmt.Errorf("the encrypted volume %s is mounted at %s: %w", c.Name, at, system.ErrExists)
 		}
 		paths = append(paths, c.Volume.Path)
 	}

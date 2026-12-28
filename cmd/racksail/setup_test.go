@@ -209,12 +209,7 @@ func newNotesServer(t *testing.T) notesServer {
 		Name: "notes", Image: "ghcr.io/example/notes:1", Volumes: []containers.AppVolume{{Name: "data", Path: "/data"}},
 	}, nil)
 	s.keep("remember the milk")
-	var shown backups.Ceremony
-	s.post("/backups/key/ceremony", struct{}{}, &shown)
-	var kept changeset.ChangeSet
-	s.post("/backups/key/ceremony/"+shown.Ceremony+"/confirm", map[string]string{"key": shown.Key}, &kept)
-	s.done(kept.Job)
-	s.key = shown.Key
+	s.key = s.backupKey()
 	dest := s.create(backups.Destination.Name(), backups.Destination.Info().Prefix, backups.DestinationSpec{Name: "offsite", Type: backups.TypeLocal}, nil)
 	s.policy = s.create(backups.Policy.Name(), backups.Policy.Info().Prefix, backups.PolicySpec{
 		Name: "everything", Target: backups.Target{Server: true}, Frequency: backups.FrequencyDaily, Destinations: []store.ID{dest},

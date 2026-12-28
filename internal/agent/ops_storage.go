@@ -735,11 +735,11 @@ func mountPointParent(p string) bool { return p == system.DataDisksDir }
 // checkDataDevice checks the device a mount names against the machine.
 // Mount points are also where file operations write, so whatever a mount
 // brings there becomes theirs to change: only a data disk may come, never
-// the system disk, nor a filesystem mounted anywhere else, where it would be
-// someone else's. The device must be a disk or partition of the inventory,
-// off the system disk, with nothing such as RAID or LVM built on it, and
-// hold the filesystem the mount names. It returns the kernel paths of the
-// devices holding the filesystem, as the mount table shows them. In check
+// the system disk, nor a filesystem that is only mounted somewhere else,
+// where it would be someone else's. The device must be a disk or partition of
+// the inventory, off the system disk, with nothing such as RAID or LVM built
+// on it, and hold the filesystem the mount names. It returns the kernel paths
+// of the devices holding the filesystem, as the mount table shows them. In check
 // mode an earlier step may still create the partition or the filesystem,
 // so only what is already there is checked.
 func checkDataDevice(ctx context.Context, sys *system.Backend, m system.Mount, check bool) ([]string, error) {
@@ -790,19 +790,40 @@ func checkDataDevice(ctx context.Context, sys *system.Backend, m system.Mount, c
 		if len(d.Holders()) > 0 {
 			return nil, fmt.Errorf("%s shares its filesystem with %s, which is in use by %s: %w", m.Source, d.Path(), strings.Join(d.Holders(), ", "), system.ErrExists)
 		}
-		for _, mp := range d.MountPoints() {
-			if mp != m.Target {
-				return nil, fmt.Errorf("%s is already mounted at %s: %w", m.Source, mp, system.ErrExists)
-			}
-		}
-		for _, mt := range mounts {
-			if mt.Source == d.Path() && mt.Target != m.Target {
-				return nil, fmt.Errorf("%s is already mounted at %s: %w", m.Source, mt.Target, system.ErrExists)
-			}
+		if at := mountedElsewhere(append(mountedAt(mounts, d.Path()), d.MountPoints()...), m.Target); at != "" {
+			return nil, fmt.Errorf("%s is already mounted at %s: %w", m.Source, at, system.ErrExists)
 		}
 		paths = append(paths, d.Path())
 	}
 	return paths, nil
+}
+
+// mountedAt lists where the mount table has a device.
+func mountedAt(mounts []system.Mount, device string) []string {
+	var out []string
+	for _, mt := range mounts {
+		if mt.Source == device {
+			out = append(out, mt.Target)
+		}
+	}
+	return out
+}
+
+// mountedElsewhere returns which of the mount points of a device keeps it from
+// being mounted at target, or "". Once it is mounted there, folders of it may
+// be mounted in other places as well, by an administrator say. Those that
+// apps, SFTP logins and VMs have mounted never count: they are of what was
+// mounted at target when they started. Without a target every mount counts,
+// as whoever uses the device would lose it.
+func mountedElsewhere(at []string, target string) string {
+	if target != "" && slices.Contains(at, target) {
+		return ""
+	}
+	i := slices.IndexFunc(at, func(p string) bool { return target == "" || !system.IsSecondMountPoint(p) })
+	if i < 0 {
+		return ""
+	}
+	return at[i]
 }
 
 // checkPlannedDevice checks, in check mode, a device that isn't there yet,
@@ -824,7 +845,8 @@ var EnsureMounted = Register(Def[MountInput, Result]{
 	Summary: "Mount a filesystem",
 	Description: "Mounts a data disk at " + system.DataDisksDir + "/<name> or over the accounts' area, always with nosuid and nodev, " +
 		"so nothing on it runs with privileges it brought along. The disk is named by its link under /dev/disk; the system disk, " +
-		"a disk with RAID or LVM on it and a filesystem mounted anywhere else are refused, as is a mount point that is a symbolic link.",
+		"a disk with RAID or LVM on it and a filesystem that is mounted somewhere else and not there are refused, as is a mount point " +
+		"that is a symbolic link.",
 	Effects: func(in MountInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectStorage, Action: "mount", Target: in.Mount.Target, Detail: in.Mount.Source}}
 	},
@@ -1261,10 +1283,8 @@ func checkArrayDevice(ctx context.Context, sys *system.Backend, disks []system.D
 	if err != nil {
 		return nil, err
 	}
-	for _, mt := range mounts {
-		if mt.Source == a.Device && mt.Target != target {
-			return nil, fmt.Errorf("the array %s is mounted at %s: %w", a.Name, mt.Target, system.ErrExists)
-		}
+	if at := mountedElsewhere(mountedAt(mounts, a.Device), target); at != "" {
+		return nil, fmt.Errorf("the array %s is mounted at %s: %w", a.Name, at, system.ErrExists)
 	}
 	return []string{a.Device}, nil
 }

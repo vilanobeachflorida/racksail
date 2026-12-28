@@ -1123,6 +1123,108 @@ func TestEncryptedDiskOperations(t *testing.T) {
 	}
 }
 
+// Apps, SFTP logins and VMs have the folders of a pool they use mounted again
+// for themselves, from its disks. The pool is where it belongs all the same,
+// and gets back there when it was unmounted meanwhile. Its disks aren't free
+// for anything else until nothing has them mounted.
+func TestAPoolInUseStaysWhereItIs(t *testing.T) {
+	ctx := t.Context()
+	const tank, uuid, opened = system.DataDisksDir + "/tank", "3f2b8c6e:9d1a4b7c:5e6f7a8b:9c0d1e2f", "racksail-tank-disk1"
+	unit := system.UnitNameForPath(tank) + ".mount"
+	key := []byte("correct horse battery staple")
+	for kind, tc := range map[string]struct {
+		source, fsType string
+		lay            func(t *testing.T, c *Local)
+		// free does something that only works with a disk nothing uses.
+		free func(c Client) error
+	}{
+		"disks": {diskA, "btrfs", func(t *testing.T, c *Local) {
+			must(t, EnsureFilesystem, c, FilesystemInput{Devices: []string{diskA, diskB}, Type: "btrfs", Label: "rstank", Profiles: system.BtrfsProfiles{Data: "raid1", Metadata: "raid1"}})
+		}, func(c Client) error {
+			_, err := WipeDevice.Call(ctx, c, DeviceInput{Device: diskA}, CallOptions{})
+			return err
+		}},
+		"array": {system.MDByID(uuid), "xfs", func(t *testing.T, c *Local) {
+			install(t, c, "mdadm")
+			must(t, CreateArray, c, CreateArrayInput{Array: system.MDCreate{Name: "tank", UUID: uuid, Level: "raid1", Devices: []string{diskA, diskB}}})
+			must(t, EnsureFilesystem, c, FilesystemInput{Devices: []string{system.MDByID(uuid)}, Type: "xfs", Label: "rstank"})
+		}, func(c Client) error {
+			_, err := StopArray.Call(ctx, c, ArrayNameInput{Name: "tank"}, CallOptions{})
+			return err
+		}},
+		"encrypted": {system.CryptByID(opened), "xfs", func(t *testing.T, c *Local) {
+			install(t, c, "cryptsetup-bin")
+			must(t, EnsureEncrypted, c, EncryptDiskInput{Device: diskA, Key: key})
+			must(t, OpenEncryptedDisk, c, EncryptedDiskInput{Device: diskA, Name: opened, Key: key})
+			must(t, EnsureFilesystem, c, FilesystemInput{Devices: []string{system.CryptByID(opened)}, Type: "xfs", Label: "rstank"})
+		}, func(c Client) error {
+			_, err := CloseEncryptedDisk.Call(ctx, c, CryptNameInput{Name: opened}, CallOptions{})
+			return err
+		}},
+	} {
+		t.Run(kind, func(t *testing.T) {
+			m, c := newLocal(t)
+			b := m.Backend()
+			tc.lay(t, c)
+			mount := PoolMountInput{Name: "tank", Description: "Racksail pool tank", Source: tc.source, FSType: tc.fsType}
+			must(t, EnsurePoolMount, c, mount)
+			mkdirs(t, b.Files, tank+"/films")
+			if err := b.Pins.Pin(ctx, tank, "films", system.PinsDir+"/docker/plex/0", true); err != nil {
+				t.Fatal(err)
+			}
+			if res, err := EnsurePoolMount.Call(ctx, c, mount, CallOptions{}); err != nil || res.Changed {
+				t.Errorf("mounting it again while an app uses it = %+v, %v", res, err)
+			}
+			other := mount
+			other.Name = "other"
+			if _, err := EnsurePoolMount.Call(ctx, c, other, CallOptions{}); err == nil || !strings.Contains(err.Error(), "mounted at "+tank) {
+				t.Errorf("mounting it at a second place: %v", err)
+			}
+			if err := b.Units.Stop(ctx, unit); err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.free(c); err == nil {
+				t.Error("a disk an app still uses was free for something else")
+			}
+			if res, err := EnsurePoolMount.Call(ctx, c, mount, CallOptions{}); err != nil || !res.Changed {
+				t.Errorf("mounting it where it was = %+v, %v", res, err)
+			}
+			if err := errors.Join(b.Pins.Unpin(ctx, system.PinsDir+"/docker/plex/0"), b.Units.Stop(ctx, unit)); err != nil {
+				t.Fatal(err)
+			}
+			if err := tc.free(c); err != nil {
+				t.Errorf("nothing uses it any more: %v", err)
+			}
+		})
+	}
+}
+
+// Whoever shows folders of a pool elsewhere, as with a bind mount, takes
+// nothing from it. One that isn't where it belongs and is somewhere else is
+// someone else's.
+func TestMountedElsewhere(t *testing.T) {
+	const tank, pin, login, vms, films = "/mnt/racksail/tank", "/run/racksail-pins/docker/plex/0", "/run/racksail-sftp/acme-anna/acme", "/var/lib/incus/storage-pools/tank", "/srv/films"
+	for _, tc := range []struct {
+		at           []string
+		target, want string
+	}{
+		{nil, tank, ""},
+		{nil, "", ""},
+		{[]string{tank}, tank, ""},
+		{[]string{tank}, "", tank},
+		{[]string{films}, tank, films},
+		{[]string{films, pin, tank}, tank, ""},
+		{[]string{pin, login, vms}, tank, ""},
+		{[]string{pin, login, films}, tank, films},
+		{[]string{pin}, "", pin},
+		{[]string{system.PinsDir}, tank, system.PinsDir},
+	} {
+		if got := mountedElsewhere(tc.at, tc.target); got != tc.want {
+			t.Errorf("mounted at %q and wanted at %q, it is in the way at %q, not %q", tc.at, tc.target, got, tc.want)
+		}
+	}
+}
+
 // ReadPool says which of the directories caches a parity pool no longer
 // uses kept its files in still hold any: a file or a link anywhere below
 // counts, the directories the mover leaves don't, and one that isn't there

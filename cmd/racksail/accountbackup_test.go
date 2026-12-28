@@ -62,15 +62,22 @@ func (s *stickServer) account(slug, name string) store.ID {
 	return ""
 }
 
-// accountPolicy makes a backup key, and a policy that backs up an account when
-// it is run.
-func (s *stickServer) accountPolicy(acct store.ID) store.ID {
+// backupKey makes the key that backups are encrypted with.
+func (s *stickServer) backupKey() string {
 	s.t.Helper()
 	var shown backups.Ceremony
 	s.post("/backups/key/ceremony", struct{}{}, &shown)
 	var kept changeset.ChangeSet
 	s.post("/backups/key/ceremony/"+shown.Ceremony+"/confirm", map[string]string{"key": shown.Key}, &kept)
 	s.done(kept.Job)
+	return shown.Key
+}
+
+// accountPolicy makes a backup key, and a policy that backs up an account when
+// it is run.
+func (s *stickServer) accountPolicy(acct store.ID) store.ID {
+	s.t.Helper()
+	s.backupKey()
 	dest := s.create(backups.Destination.Name(), backups.Destination.Info().Prefix, backups.DestinationSpec{Name: "disk", Type: backups.TypeLocal}, nil)
 	return s.create(backups.Policy.Name(), backups.Policy.Info().Prefix, backups.PolicySpec{
 		Name: "accounts", Target: backups.Target{Accounts: []store.ID{acct}}, Frequency: backups.FrequencyWeekly, Paused: true, Destinations: []store.ID{dest},
