@@ -125,8 +125,9 @@ func nextRelease(st SiteStatus, spec SiteSpec) string {
 // reload and those that restart.
 func serviceUnits(c *siteConfig, units []string) (restart, reload []string) {
 	for _, u := range units {
+		role := roleOf(c.Base, u)
 		switch {
-		case !strings.HasSuffix(u, ".service"), strings.HasSuffix(u, "-proxy.service"), strings.Contains(u, "-job-"):
+		case !strings.HasSuffix(u, ".service"), role == roleProxy, role == roleJob:
 		case (c.Stack == StackPHP || c.Stack == StackApache) && u == c.Base+".service":
 			reload = append(reload, u)
 		default:

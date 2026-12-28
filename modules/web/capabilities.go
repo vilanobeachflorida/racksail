@@ -76,7 +76,7 @@ func (t monitoringTargets) Targets(ctx context.Context, rd store.Reader) ([]capa
 				apaches[base] = a
 				continue
 			}
-			if strings.HasSuffix(u, ".service") && !strings.HasSuffix(u, "-proxy.service") {
+			if strings.HasSuffix(u, ".service") && roleOf(baseOfDir(s.Status.Dir), u) != roleProxy {
 				target.Units = append(target.Units, u)
 			}
 		}
@@ -104,7 +104,7 @@ func (t monitoringTargets) Targets(ctx context.Context, rd store.Reader) ([]capa
 		}
 		target := capabilities.MonitoringTarget{Name: "Preview of " + p.Spec.Branch, Resource: p.ID, Kind: Preview.Name(), Scope: p.Scope, DependsOn: []store.ID{p.Spec.Site}}
 		for _, u := range p.Status.Units {
-			if strings.HasSuffix(u, ".service") && !strings.HasSuffix(u, "-proxy.service") {
+			if strings.HasSuffix(u, ".service") && roleOf(baseOfDir(p.Status.Dir), u) != roleProxy {
 				target.Units = append(target.Units, u)
 			}
 		}

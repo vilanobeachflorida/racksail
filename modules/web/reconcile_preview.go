@@ -41,7 +41,7 @@ func previewConfig(parent *siteConfig, p *store.Object[PreviewSpec, PreviewStatu
 	c.ID = p.ID
 	c.Sub = "previews/" + slug
 	c.Dir = path.Join(parent.Dir, c.Sub)
-	c.Base = parent.Base + "-pv-" + slug
+	c.Base = previewUnitBase(parent.Base, slug)
 	c.Stem = parent.Stem + "-pv-" + slug
 	c.ConfigDir = configDirOf(p.ID)
 	c.Live = path.Join(c.Dir, "current")

@@ -867,7 +867,7 @@ func (r *siteReconciler) Apply(ctx context.Context, req reconcile.Request, plan 
 		// Nothing runs before the build is in place; the builder starts the
 		// site's services on it.
 		if !waiting {
-			if err := r.restartIfChanged(ctx, obj, results, ex); err != nil {
+			if err := r.restartIfChanged(ctx, obj, req.Read, results, ex); err != nil {
 				runErr = err
 			}
 		}
@@ -1025,7 +1025,7 @@ func addUptime(samples []UptimeSample, now time.Time, up bool) []UptimeSample {
 // changed: their units, their environment, PHP's settings or the live
 // release. Copies restart one at a time, and PHP and Apache reload unless
 // the environment or a unit changed, so requests keep being answered.
-func (r *siteReconciler) restartIfChanged(ctx context.Context, obj *store.Object[SiteSpec, SiteStatus], results []agent.StepResult, ex reconcile.Executor) error {
+func (r *siteReconciler) restartIfChanged(ctx context.Context, obj *store.Object[SiteSpec, SiteStatus], rd store.Reader, results []agent.StepResult, ex reconcile.Executor) error {
 	changed, environment := false, false
 	var services []string
 	for _, res := range results {
@@ -1051,11 +1051,15 @@ func (r *siteReconciler) restartIfChanged(ctx context.Context, obj *store.Object
 	if !changed && len(services) == 0 {
 		return nil
 	}
-	stack := obj.Spec.Stack
+	acct, err := accountSlug(ctx, rd, obj.Scope.ID)
+	if err != nil {
+		return err
+	}
+	base, stack := unitBase(acct, obj.Spec.Name), obj.Spec.Stack
 	// answers reports whether a service of a PHP site's answers visitors, as
 	// PHP-FPM and the Apache in front of it do, and workers don't.
 	answers := func(name string) bool {
-		return (stack == StackPHP || stack == StackApache) && !strings.Contains(name, "-worker-")
+		return (stack == StackPHP || stack == StackApache) && roleOf(base, name) != roleWorker
 	}
 	// An account's Apache starts its sites' PHP again with itself, and has
 	// requests wait for both, so PHP that has to start again leaves it to
@@ -1073,8 +1077,9 @@ func (r *siteReconciler) restartIfChanged(ctx context.Context, obj *store.Object
 		}
 		_ = json.Unmarshal(b, &in)
 		name := in.Name + in.Unit
+		role := roleOf(base, name)
 		switch {
-		case !strings.HasSuffix(name, ".service"), strings.HasSuffix(name, "-proxy.service"), strings.Contains(name, "-job-"):
+		case !strings.HasSuffix(name, ".service"), role == roleProxy, role == roleJob:
 			continue
 		case together && answers(name):
 			if strings.HasPrefix(name, "racksail-apache-") {
@@ -1093,7 +1098,7 @@ func (r *siteReconciler) restartIfChanged(ctx context.Context, obj *store.Object
 	if len(units) == 0 && len(reload) == 0 {
 		return nil
 	}
-	_, err := ex.Run(ctx, []agent.Step{RestartRolling.Titled("Restart the site's processes", RestartInput{Units: units, Reload: reload})})
+	_, err = ex.Run(ctx, []agent.Step{RestartRolling.Titled("Restart the site's processes", RestartInput{Units: units, Reload: reload})})
 	return err
 }
 

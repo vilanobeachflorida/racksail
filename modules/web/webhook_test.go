@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	neturl "net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -105,6 +106,57 @@ func TestWebhookDeploysAndPreviews(t *testing.T) {
 	}
 	if len(e.edge.routesOf(p.ID)) != 0 {
 		t.Error("the removed preview still has its route")
+	}
+}
+
+// A push starts what it deployed again whatever the site and the branch are
+// called, words that units of theirs have in their names too included.
+func TestPushesRestartWhateverTheNames(t *testing.T) {
+	e := newTestEnv(t)
+	url := "https://git.example.com/acme/jobs.git"
+	const branch = "fix-job-proxy-crash"
+	commit := func(text string) map[string]string {
+		return SimulateRepository(url, map[string]SimCommit{
+			"main": {Author: "Ann", Message: text, Files: map[string]string{"server.js": text}},
+			branch: {Author: "Bo", Message: text, Files: map[string]string{"server.js": text}},
+		})
+	}
+	heads := commit("one")
+	s := e.create(t, SiteSpec{Name: "job-board", Stack: StackNode, Runtime: RuntimeRef{Version: "24"},
+		Source:    SiteSource{Type: SourceGit, Git: GitSource{URL: url, AutoDeploy: true}},
+		Processes: []Process{{Name: "web", Command: "node server.js"}, {Name: "queue", Command: "node queue.js"}},
+		Schedules: []Schedule{{Name: "cleanup", When: "@daily", Command: "node cleanup.js"}},
+		Previews:  PreviewSettings{Enabled: true}}, map[string]string{"source.git.webhookSecret": "s3cret"})
+	push := func(ref string) {
+		t.Helper()
+		if res := e.push(t, s.ID, "s3cret", map[string]any{"ref": "refs/heads/" + ref, "after": heads[ref]}); res.Result != "deployed" && res.Result != "previewed" {
+			t.Fatalf("the push to %s did %q: %s", ref, res.Result, res.Reason)
+		}
+	}
+	push("main")
+	push(branch)
+	base := unitBase(e.slug, "job-board")
+	preview := previewUnitBase(base, previewSlug(branch))
+	// Visitors have woken both.
+	e.started(t, base+".service")
+	e.started(t, preview+".service")
+	heads = commit("two")
+	for ref, want := range map[string][]string{"main": {base + "-worker-queue.service", base + ".service"}, branch: {preview + ".service"}} {
+		e.Machine.ResetCalls()
+		push(ref)
+		var got []string
+		for _, c := range e.Machine.Calls() {
+			if c.Area == "units" && c.Op == "restart" {
+				got = append(got, c.Target)
+			}
+		}
+		if slices.Sort(got); !slices.Equal(slices.Compact(got), want) {
+			t.Errorf("a push to %s restarted %q, want %q", ref, got, want)
+		}
+	}
+	u, err := e.mod.siteUsage(t.Context(), e.Services, e.site(t, s.ID))
+	if err != nil || u.Units != 2 || u.Running != 2 {
+		t.Errorf("the site's usage = %+v, %v", u, err)
 	}
 }
 

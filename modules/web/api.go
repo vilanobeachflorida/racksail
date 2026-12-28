@@ -322,10 +322,11 @@ func siteServiceUnits(units []string) []string {
 // processUnits are the services that run a site's processes: not the
 // proxies that wake them, which run only once requests come, nor the
 // scheduled jobs, which run when their timers fire.
-func processUnits(units []string) []string {
+func processUnits(site *store.Object[SiteSpec, SiteStatus]) []string {
+	base := baseOfDir(site.Status.Dir)
 	var out []string
-	for _, u := range units {
-		if strings.HasSuffix(u, ".service") && !strings.HasSuffix(u, "-proxy.service") && !strings.Contains(u, "-job-") {
+	for _, u := range siteServiceUnits(site.Status.Units) {
+		if role := roleOf(base, u); role == roleWeb || role == roleWorker {
 			out = append(out, u)
 		}
 	}
@@ -338,7 +339,7 @@ func processUnits(units []string) []string {
 // runs while it does, and the web processes of a site that isn't always
 // on, behind their sockets. Workers run all the time.
 func wakesOnRequest(site *store.Object[SiteSpec, SiteStatus], unit string) bool {
-	if strings.Contains(unit, "-worker-") {
+	if roleOf(baseOfDir(site.Status.Dir), unit) == roleWorker {
 		return false
 	}
 	apache := slices.ContainsFunc(site.Status.Units, func(u string) bool {
@@ -468,7 +469,7 @@ func (m *Module) sitesUsage(ctx context.Context, svc *modules.Services, sites []
 			u.CPUTime += um.CPUUsage
 			u.Tasks += um.Tasks
 		}
-		for _, name := range processUnits(site.Status.Units) {
+		for _, name := range processUnits(site) {
 			u.Units++
 			switch um := measured[site.Server][name]; {
 			case um.Tasks > 0:

@@ -42,6 +42,50 @@ func siteDirOf(account, name string) string {
 // unitBase names a site's units: racksail-site-<account>-<name>.
 func unitBase(account, name string) string { return "racksail-site-" + account + "-" + name }
 
+// baseOfDir names the units of the site or the preview a directory is of.
+func baseOfDir(dir string) string {
+	parts := strings.Split(strings.TrimPrefix(dir, system.AccountsDir+"/"), "/")
+	switch {
+	case len(parts) == 3:
+		return unitBase(parts[0], parts[2])
+	case len(parts) == 5:
+		return previewUnitBase(unitBase(parts[0], parts[2]), parts[4])
+	}
+	return ""
+}
+
+// previewUnitBase names the units of a site's preview.
+func previewUnitBase(site, slug string) string { return site + "-pv-" + slug }
+
+// unitRole is what a unit of a site or a preview does.
+type unitRole int
+
+const (
+	// roleWeb answers visitors: a copy of the web process, PHP, or an
+	// account's Apache.
+	roleWeb unitRole = iota
+	// roleProxy wakes what answers visitors.
+	roleProxy
+	roleWorker
+	roleJob
+)
+
+// roleOf says what a unit is for whose site or preview names its units
+// base. Only what comes after that counts, since a site can be called
+// job-board and a branch fix-worker-crash.
+func roleOf(base, unit string) unitRole {
+	name, _, _ := strings.Cut(strings.TrimPrefix(unit, base), ".")
+	switch {
+	case strings.HasPrefix(name, "-job-"):
+		return roleJob
+	case strings.HasPrefix(name, "-worker-"):
+		return roleWorker
+	case strings.HasSuffix(name, "-proxy"):
+		return roleProxy
+	}
+	return roleWeb
+}
+
 // stem is a site's name within the server, which its sockets and runtime
 // directory take.
 func stem(account, name string) string { return account + "-" + name }
