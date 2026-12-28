@@ -1052,10 +1052,11 @@ func TestSetUpInTurns(t *testing.T) {
 }
 
 // needyReconciler has a note that needs a server fail until that was carried
-// out, which takes until the note was tried, and one without a chance always
-// fail.
+// out, which takes until the note was tried and tried again, and one without a
+// chance always fail.
 type needyReconciler struct {
 	noteReconciler
+	tries     *atomic.Int32
 	tried, up chan struct{}
 	once      *sync.Once
 }
@@ -1070,7 +1071,9 @@ func (r needyReconciler) Apply(ctx context.Context, obj *store.Object[noteSpec, 
 		select {
 		case <-r.up:
 		default:
-			close(r.tried)
+			if r.tries.Add(1) == 2 {
+				close(r.tried)
+			}
 			st.Phase, st.Message = store.PhaseFailed, err.Message
 			return st, err
 		}
@@ -1089,7 +1092,7 @@ func TestSetUpBeforeWhatItNeeds(t *testing.T) {
 	r, _, s := setup(t)
 	database, server, hopeless := createNote(t, s, "database"), createNote(t, s, "server"), createNote(t, s, "hopeless")
 	recs := NewRegistry()
-	if err := recs.Register(Typed(noteKind, needyReconciler{tried: make(chan struct{}), up: make(chan struct{}), once: new(sync.Once)})); err != nil {
+	if err := recs.Register(Typed(noteKind, needyReconciler{tries: new(atomic.Int32), tried: make(chan struct{}), up: make(chan struct{}), once: new(sync.Once)})); err != nil {
 		t.Fatal(err)
 	}
 	bus := events.NewMemory(100)
