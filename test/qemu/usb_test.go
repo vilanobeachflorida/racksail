@@ -79,11 +79,16 @@ func TestQMP(t *testing.T) {
 		for in := bufio.NewScanner(conn); in.Scan(); {
 			asked <- in.Text()
 			fmt.Fprintln(conn, `{"timestamp": {"seconds": 1}, "event": "DEVICE_DELETED", "data": {"device": "stick"}}`)
-			if strings.Contains(in.Text(), "nothing") {
+			switch {
+			case strings.Contains(in.Text(), "nothing"):
 				fmt.Fprintln(conn, `{"error": {"class": "DeviceNotFound", "desc": "Device 'nothing' not found"}}`)
-				continue
+			case strings.Contains(in.Text(), "-:99999"):
+				fmt.Fprintln(conn, `{"return": "Invalid host forwarding rule 'tcp:127.0.0.1:1-:99999' (Bad guest port)\r\n"}`)
+			case strings.Contains(in.Text(), "human-monitor-command"):
+				fmt.Fprintln(conn, `{"return": ""}`)
+			default:
+				fmt.Fprintln(conn, `{"return": {}}`)
 			}
-			fmt.Fprintln(conn, `{"return": {}}`)
 		}
 	}()
 	q, err := DialQMP(t.Context(), path)
@@ -97,7 +102,17 @@ func TestQMP(t *testing.T) {
 	if err := q.Do(t.Context(), "device_del", map[string]any{"id": "nothing"}); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Errorf("an error came back as %v", err)
 	}
-	for _, want := range []string{`{"execute":"qmp_capabilities"}`, `{"arguments":{"id":"stick"},"execute":"device_del"}`} {
+	from, err := q.Forward(t.Context(), 62017)
+	if err != nil || from == 0 {
+		t.Errorf("a port was forwarded from %d (%v)", from, err)
+	}
+	if _, err := q.Forward(t.Context(), 99999); err == nil || err.Error() != "forwarding the port 99999: Invalid host forwarding rule 'tcp:127.0.0.1:1-:99999' (Bad guest port)" {
+		t.Errorf("a port that isn't one was forwarded: %v", err)
+	}
+	for _, want := range []string{
+		`{"execute":"qmp_capabilities"}`, `{"arguments":{"id":"stick"},"execute":"device_del"}`, `{"arguments":{"id":"nothing"},"execute":"device_del"}`,
+		fmt.Sprintf(`{"arguments":{"command-line":"hostfwd_add net0 tcp:127.0.0.1:%d-:62017"},"execute":"human-monitor-command"}`, from),
+	} {
 		if got := <-asked; got != want {
 			t.Errorf("asked %s, want %s", got, want)
 		}

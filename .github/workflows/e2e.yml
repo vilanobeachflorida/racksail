@@ -223,7 +223,8 @@ jobs:
           # server that keeps its data on a disk another system left, and
           # has two more with a parity disk. No file on them may change.
           # Then a folder of theirs is shared where it is, and a media
-          # server plays what is in it.
+          # server plays what is in it. It has no domain, so it opens at a
+          # port of the server.
           - name: the newest release, updated, with disks of another system
             release: true
             flags: -firmware secureboot -usb-older -usb-media

@@ -39,7 +39,8 @@
 // its own data on one of them, and two more with a parity disk. It is updated
 // to the image of -usb-update, goes back and is updated again, and the files
 // on the disks have to stay as they were. With -usb-media it then shares a
-// folder of theirs where it is, and a media server plays from the share.
+// folder of theirs where it is, and a media server without a domain plays
+// from the share and opens at a port of the server.
 // With -usb-release in place of -usb-update, a folder with the signed files
 // of a release, the server finds that release on a mirror and installs it by
 // itself, is sent back, installs it again and gets the image for its stick.
@@ -226,7 +227,7 @@ func parseFlags(args []string) (Config, error) {
 	flags.StringVar(&c.USBUpdate, "usb-update", "", "folder with the files of another image for USB sticks, to update the server to and to go back from")
 	flags.BoolVar(&c.USBOlder, "usb-older", false, "the -usb-image is an earlier release's: the server gets disks that another system left, and has to keep what is on them when it is updated, goes back and is updated again")
 	flags.StringVar(&c.USBRelease, "usb-release", "", "folder with a later release's signed files, which the server of an earlier release's -usb-image finds on a mirror and installs by itself, instead of -usb-update")
-	flags.BoolVar(&c.USBMedia, "usb-media", false, "with -usb-older, share a folder of the server's disks where it is once it is updated, and have a media server read it; needs smbclient")
+	flags.BoolVar(&c.USBMedia, "usb-media", false, "with -usb-older, share a folder of the server's disks where it is once it is updated, and have a media server read it that opens at a port of the server; needs smbclient")
 	flags.IntVar(&c.StickSizeGB, "stick-size", 8, "size of the USB stick in GB")
 	flags.StringVar(&c.USBPool, "usb-pool", "btrfs", "the pool a server that runs from a stick keeps its data on: btrfs, mdadm or zfs")
 	flags.StringVar(&c.Answers, "answers", "test/fixtures/answers/install-single.yaml", "answers file for the ISO; the harness puts in its own SSH key and the machine's disks")

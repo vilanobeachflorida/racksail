@@ -7,6 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,6 +47,8 @@ type share struct {
 	// server and prober are the containers of the media server and of the
 	// app that got a whole pool.
 	server, prober string
+	// port is the server's that the media server opens at.
+	port int
 }
 
 // shareMedia shares the folder that both data disks have, where it is, reads
@@ -144,12 +149,14 @@ func (u *USBRun) smb(ctx context.Context, folder, command string) error {
 }
 
 // mediaServer installs a media server from a catalog, which reads the share,
-// and reads the films as it does.
+// and reads the films as it does. It gets no domain, as at home, where the
+// server has no full name to give it one under.
 func (u *USBRun) mediaServer(ctx context.Context) error {
 	it, err := readItem(filepath.Join(u.c.Repo, mediaServerItem))
 	if err != nil {
 		return err
 	}
+	delete(it.recipe.Tests.Inputs, "domain")
 	catalog, err := newTrialCatalog(ctx, u.c.Repo, u.c.Work)
 	if err != nil {
 		return err
@@ -186,12 +193,102 @@ func (a *appServer) containerOf(ctx context.Context, app string) (string, error)
 	return names[i], nil
 }
 
-// mediaPlays checks that the media server is well and finds in its share
-// what the pool holds, that other computers do, too, and that the app with
-// the whole pool still sees nothing of the server's own data.
+// mediaOpens opens the media server from another computer, at the port of
+// the server it has for want of a host name, and which it keeps.
+func (u *USBRun) mediaOpens(ctx context.Context) error {
+	port, err := u.app().webPort(ctx, u.media.server)
+	if err != nil {
+		return err
+	}
+	if u.media.port != 0 && port != u.media.port {
+		return fmt.Errorf("the media server moved from the port %d to %d", u.media.port, port)
+	}
+	u.media.port = port
+	from, err := u.qmp.Forward(ctx, port)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	if err := until(ctx, fmt.Sprintf("the media server doesn't open at the port %d", port), func() (bool, error) {
+		return opensLikePanel(ctx, u.panel, fmt.Sprintf("https://127.0.0.1:%d/health", from), "Healthy")
+	}); err != nil {
+		return err
+	}
+	log.Printf("  the media server opens at the port %d", port)
+	return nil
+}
+
+// webPort is the port of the server that an app's web interface opens at,
+// found by its container.
+func (a *appServer) webPort(ctx context.Context, container string) (int, error) {
+	var apps struct {
+		Items []struct {
+			Status struct {
+				Container struct{ Name string }
+				Web       struct {
+					URL, Note string
+					Port      int
+				}
+			}
+		}
+	}
+	if err := a.call(ctx, http.MethodGet, "/containers/apps", nil, &apps); err != nil {
+		return 0, err
+	}
+	for _, app := range apps.Items {
+		if strings.TrimPrefix(app.Status.Container.Name, "/") != container {
+			continue
+		}
+		if app.Status.Web.Port == 0 {
+			return 0, fmt.Errorf("the app in %s has no port in place of a host name: %+v", container, app.Status.Web)
+		}
+		return app.Status.Web.Port, nil
+	}
+	return 0, fmt.Errorf("no app runs in %s: %+v", container, apps.Items)
+}
+
+// opensLikePanel reports whether an address answers with want, and with the
+// certificate the panel has.
+func opensLikePanel(ctx context.Context, panel, url, want string) (bool, error) {
+	get := func(url string) (*http.Response, []byte, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return nil, nil, err
+		}
+		resp, err := panelClient.Do(req)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		return resp, body, err
+	}
+	there, _, err := get(panel)
+	if err != nil {
+		return false, err
+	}
+	resp, body, err := get(url)
+	switch {
+	case err != nil:
+		return false, err
+	case resp.StatusCode != http.StatusOK || strings.TrimSpace(string(body)) != want:
+		return false, fmt.Errorf("it answers %s: %.300s", resp.Status, body)
+	case !resp.TLS.PeerCertificates[0].Equal(there.TLS.PeerCertificates[0]):
+		return false, fmt.Errorf("it has a certificate for %q, not the panel's", resp.TLS.PeerCertificates[0].Subject)
+	}
+	return true, nil
+}
+
+// mediaPlays checks that the media server is well, opens, and finds in its
+// share what the pool holds, that other computers do, too, and that the app
+// with the whole pool still sees nothing of the server's own data.
 func (u *USBRun) mediaPlays(ctx context.Context) error {
 	a := u.app()
 	if err := a.settles(ctx); err != nil {
+		return err
+	}
+	if err := u.mediaOpens(ctx); err != nil {
 		return err
 	}
 	said, err := a.inside(ctx, u.media.server, "cd /media && "+films)

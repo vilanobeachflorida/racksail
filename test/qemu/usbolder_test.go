@@ -121,6 +121,49 @@ func TestInsideAContainer(t *testing.T) {
 	}
 }
 
+// An app without a domain opens at a port of the server, with the panel's
+// certificate.
+func TestWebPort(t *testing.T) {
+	apps := `{"items":[{"spec":{"name":"prober"},"status":{"container":{"name":"/apps-prober"}}},` +
+		`{"spec":{"name":"jellyfin"},"status":{"container":{"name":"apps-jellyfin"},"web":{"port":62017}}},` +
+		`{"spec":{"name":"named"},"status":{"container":{"name":"apps-named"},"web":{"url":"https://media.example.test"}}}]}`
+	panel := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/containers/apps":
+			fmt.Fprint(w, apps)
+		case "/health":
+			fmt.Fprint(w, "Healthy\n")
+		}
+	}))
+	defer panel.Close()
+	a := &appServer{session: &session{panel: panel.URL, client: panel.Client()}}
+	if port, err := a.webPort(t.Context(), "apps-jellyfin"); err != nil || port != 62017 {
+		t.Errorf("the port is %d (%v)", port, err)
+	}
+	for container, want := range map[string]string{
+		"apps-prober": "the app in apps-prober has no port in place of a host name: ",
+		"apps-named":  "the app in apps-named has no port in place of a host name: {URL:https://media.example.test ",
+		"apps-gone":   "no app runs in apps-gone: ",
+	} {
+		if _, err := a.webPort(t.Context(), container); err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("%s: %v, not %s", container, err, want)
+		}
+	}
+	if ok, err := opensLikePanel(t.Context(), panel.URL, panel.URL+"/health", "Healthy"); !ok || err != nil {
+		t.Errorf("an app that is well doesn't open: %v", err)
+	}
+	if ok, err := opensLikePanel(t.Context(), panel.URL, panel.URL+"/sign-in", "Healthy"); ok || err == nil || !strings.HasPrefix(err.Error(), "it answers 200 OK: ") {
+		t.Errorf("another page counts as the app's: %v", err)
+	}
+	other := httptest.NewUnstartedServer(panel.Config.Handler)
+	other.TLS = &tls.Config{Certificates: []tls.Certificate{selfSigned(t)}}
+	other.StartTLS()
+	defer other.Close()
+	if ok, err := opensLikePanel(t.Context(), panel.URL, other.URL+"/health", "Healthy"); ok || err == nil || !strings.Contains(err.Error(), "not the panel's") {
+		t.Errorf("another certificate counts as the panel's: %v", err)
+	}
+}
+
 // smbclient ends well after commands that didn't.
 func TestSMB(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "log")
