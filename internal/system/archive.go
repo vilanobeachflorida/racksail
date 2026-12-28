@@ -121,13 +121,20 @@ const (
 	DefaultArchiveMaxBytes   = 64 << 30
 	DefaultArchiveMaxEntries = 1_000_000
 	// TreeTempPrefix starts the names of files trees write before renaming
-	// them into place; packing leaves them out.
+	// them into place; packing leaves them out (TreeTemp).
 	TreeTempPrefix = ".racksail-"
 	// RestoreDir is the directory at the top of a disk that restores bring
 	// data back to before it goes in its place. Nothing that copies, moves
 	// or protects what is on the disk takes it along.
 	RestoreDir = TreeTempPrefix + "restore"
 )
+
+// TreeTemp reports whether a name is one trees give a file they write before
+// renaming it into place. The records Racksail keeps beside other files, as in
+// the releases of sites, start the same way, end in .json and aren't.
+func TreeTemp(name string) bool {
+	return strings.HasPrefix(name, TreeTempPrefix) && !strings.HasSuffix(name, ".json")
+}
 
 func (s PackSpec) maxBytes() int64 {
 	if s.MaxBytes > 0 {
@@ -221,7 +228,7 @@ func writeArchive(ctx context.Context, t Tree, spec PackSpec, src, dest string, 
 			base := path.Base(c.Path)
 			name := path.Join(dir, base)
 			childRel := path.Join(rel, base)
-			if name == dest || strings.HasPrefix(base, TreeTempPrefix) || excluded(spec.Exclude, childRel, base) ||
+			if name == dest || TreeTemp(base) || excluded(spec.Exclude, childRel, base) ||
 				(dir == src && len(spec.Only) > 0 && !slices.Contains(spec.Only, base)) {
 				continue
 			}

@@ -236,9 +236,15 @@ func (usageReporter) Usage(ctx context.Context, rd store.Reader, acct store.ID) 
 // rebuilt or fetched again.
 var siteExclude = []string{"tmp", ".home", ".racksail/repo", ".racksail/uploads", ".racksail/downloads", "previews", "releases/*.checkout"}
 
+// archiveExclude is what of a site's directory its account's archive leaves
+// out besides: the key its repository is read with, which the archive keeps
+// with its secrets, and the mark that the edge of the server it was made on
+// was let in.
+var archiveExclude = append(slices.Clone(siteExclude), ".racksail/deploy_key", ".racksail/edge-access")
+
 // backups say what data belongs to sites: their directory, but what is
 // fetched or built again.
-func backups() []capabilities.Backup {
+func (m *Module) backups() []capabilities.Backup {
 	return []capabilities.Backup{{
 		Kind: Site.Name(),
 		Paths: func(ctx context.Context, r *store.Resource) ([]string, error) {
@@ -274,6 +280,9 @@ func (a accountArchive) Types() []capabilities.ItemType {
 
 // siteItemKey is a site's key in archives.
 func siteItemKey(s SiteSpec) string { return "site:" + siteTitle(s) }
+
+// jobItemKey is the key of a site's scheduled job in archives.
+func jobItemKey(site, job string) string { return "cron:" + site + ":" + job }
 
 // itemRuntime is the runtime archives name for a stack.
 func itemRuntime(s Stack) string {
@@ -331,12 +340,12 @@ func (a accountArchive) Export(ctx context.Context, rd store.Reader, r *store.Re
 		exp.Contents = append(exp.Contents, capabilities.ArchiveContent{
 			Type: capabilities.ContentFiles, Resource: s.ID, Item: key, Name: "files", Path: "data/web/" + name, Format: capabilities.FormatTar,
 		})
-		exp.Steps = append(exp.Steps, PackSite.Step(PackSiteInput{Site: SiteDir{Account: accountOfDir(s.Status.Dir), Name: s.Spec.Name}, Dest: path.Join(dir, "data", "web", name), Exclude: siteExclude}))
+		exp.Steps = append(exp.Steps, PackSite.Step(PackSiteInput{Site: SiteDir{Account: accountOfDir(s.Status.Dir), Name: s.Spec.Name}, Dest: path.Join(dir, "data", "web", name), Exclude: archiveExclude}))
 	}
 	exp.Items = append(exp.Items, item)
 	for _, j := range s.Spec.Schedules {
 		exp.Items = append(exp.Items, capabilities.ArchiveItem{
-			Type: capabilities.ItemCronJob, Key: "cron:" + s.Spec.Name + ":" + j.Name, Title: j.Name, Resource: s.ID,
+			Type: capabilities.ItemCronJob, Key: jobItemKey(s.Spec.Name, j.Name), Title: j.Name, Resource: s.ID,
 			CronJob: &capabilities.CronJobItem{Schedule: j.When, Command: j.Command, Site: key},
 		})
 	}
@@ -412,7 +421,7 @@ func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabil
 	}
 	jobs := map[string][]importJob{}
 	for _, it := range req.Items {
-		if it.Type == capabilities.ItemCronJob && it.CronJob.Site != "" {
+		if it.Type == capabilities.ItemCronJob && it.CronJob.Site != "" && !fromArchivedSite(it, req) {
 			words := it.CronJob
 			jobs[words.Site] = append(jobs[words.Site], importJob{key: it.Key, Schedule: Schedule{Name: jobName(it.Key, len(jobs[words.Site])), When: words.Schedule, Command: words.Command}})
 		}
@@ -426,7 +435,13 @@ func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabil
 	for _, it := range req.Items {
 		switch it.Type {
 		case capabilities.ItemCronJob:
-			if it.CronJob.Site == "" {
+			switch {
+			case fromArchivedSite(it, req):
+				// It comes with its site's settings, when that comes over.
+				if plan.IDs[it.CronJob.Site] == "" && req.IDs[it.CronJob.Site] == "" {
+					plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: errJobSiteLeft.Error()})
+				}
+			case it.CronJob.Site == "":
 				plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: errJobWithoutSite.Error()})
 			}
 			continue
@@ -443,7 +458,20 @@ func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabil
 		default:
 			continue
 		}
-		spec, err := a.siteSpec(it, req, taken)
+		var spec SiteSpec
+		own := fromArchivedSite(it, req)
+		if own {
+			var kept SiteSpec
+			if kept, spec, err = a.sameSite(ctx, rd, it, req, taken); err == nil && held != "" {
+				// The archive lists the jobs its settings have besides.
+				for _, j := range spec.Schedules {
+					plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: jobItemKey(kept.Name, j.Name), Reason: held})
+				}
+				spec.Schedules = nil
+			}
+		} else {
+			spec = siteSpec(it, req, taken)
+		}
 		if err != nil {
 			plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: err.Error()})
 			skipJobs(it.Key, errJobSiteLeft.Error())
@@ -463,12 +491,10 @@ func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabil
 		delete(jobs, it.Key)
 		id := store.NewID("site")
 		change := changeset.Change{Op: changeset.OpCreate, Kind: Site.Name(), ID: id, Scope: req.Scope, Spec: mustJSON(spec)}
-		if it.Resource != "" {
-			if res, ok := req.Resources[it.Resource]; ok {
-				// Reserved labels name the other server's resources, and only
-				// the panel sets them.
-				change.Labels = store.UnreservedLabels(res.Labels)
-			}
+		if own {
+			// Reserved labels name the other server's resources, and only
+			// the panel sets them.
+			change.Labels = store.UnreservedLabels(req.Resources[it.Resource].Labels)
 			for _, s := range req.Secrets {
 				field, ok := strings.CutPrefix(s.Name, "spec.")
 				if s.Item == it.Key && ok && slices.Contains([]string{"secrets", "rules.credentials", "source.git.deployKey", "source.git.webhookSecret"}, field) {
@@ -483,7 +509,7 @@ func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabil
 		plan.IDs[it.Key] = id
 		if d, ok := req.DataOf(it.Key, "files"); ok {
 			plan.Steps = append(plan.Steps, ImportFiles.Step(ImportFilesInput{
-				Site: SiteDir{Account: acct, Name: spec.Name}, From: d.Path, Unpacked: d.Unpacked, Live: spec.Source.Type == SourceDirect,
+				Site: SiteDir{Account: acct, Name: spec.Name}, From: d.Path, Unpacked: d.Unpacked, Live: !own,
 			}))
 		}
 	}
@@ -636,35 +662,59 @@ func jobName(key string, n int) string {
 	return name
 }
 
-// siteSpec turns a site item into a site's settings: as they were, for an
-// archive Racksail made, and from what the item says for one a migration
-// read.
-func (a accountArchive) siteSpec(it capabilities.ArchiveItem, req capabilities.ArchiveImport, taken map[string]bool) (SiteSpec, error) {
-	if it.Resource != "" {
-		if res, ok := req.Resources[it.Resource]; ok && res.Kind == Site.Name() {
-			var spec SiteSpec
-			if err := json.Unmarshal(res.Spec, &spec); err != nil {
-				return spec, fmt.Errorf("the site's settings can't be read: %w", err)
-			}
-			for i := range spec.Domains {
-				spec.Domains[i].Name = req.Domain(spec.Domains[i].Name)
-			}
-			if taken[spec.Name] {
-				spec.Name = siteNameFor(spec.Name+".x", taken)
-			}
-			taken[spec.Name] = true
-			spec.Port, spec.Database, spec.Staging, spec.Release = 0, "", nil, ""
-			// The files come back in place; the next deploy builds releases again.
-			spec.Source.Type = SourceDirect
-			spec.Source.Git = GitSource{}
-			spec.Build, spec.Hooks = BuildSettings{}, DeployHooks{}
-			spec.Secrets, spec.Rules.Credentials = "", ""
-			if dbs := it.Site.Databases; len(dbs) > 0 {
-				spec.Database = req.IDs[dbs[0]]
-			}
-			return spec, nil
-		}
+// fromArchivedSite reports whether an item is a site, or a job of one, whose
+// settings its archive keeps, as those Racksail makes do.
+func fromArchivedSite(it capabilities.ArchiveItem, req capabilities.ArchiveImport) bool {
+	res, ok := req.Resources[it.Resource]
+	return ok && it.Resource != "" && res.Kind == Site.Name()
+}
+
+// sameSite is a site as its archive keeps it, and as it comes back. The
+// archive has its whole directory: its releases, the files they share and
+// which one is live, so it goes on deploying as it did. What belongs to the
+// server it was on is chosen anew, and its secrets come back beside it.
+func (a accountArchive) sameSite(ctx context.Context, rd store.Reader, it capabilities.ArchiveItem, req capabilities.ArchiveImport, taken map[string]bool) (kept, spec SiteSpec, err error) {
+	raw := req.Resources[it.Resource].Spec
+	if err := errors.Join(json.Unmarshal(raw, &kept), json.Unmarshal(raw, &spec)); err != nil {
+		return kept, spec, fmt.Errorf("the site's settings can't be read: %w", err)
 	}
+	for i := range spec.Domains {
+		spec.Domains[i].Name = req.Domain(spec.Domains[i].Name)
+	}
+	if taken[spec.Name] {
+		spec.Name = siteNameFor(spec.Name+".x", taken)
+	}
+	taken[spec.Name] = true
+	spec.Port, spec.Staging = 0, nil
+	spec.Secrets, spec.Rules.Credentials, spec.Source.Git.DeployKey, spec.Source.Git.WebhookSecret = "", "", "", ""
+	spec.Database, err = databaseOf(ctx, rd, it, req, kept.Database)
+	return kept, spec, err
+}
+
+// databaseOf is the database a site of an archive uses where it goes: the one
+// that comes with it, or its own when that is still there, as for a site
+// made again without it.
+func databaseOf(ctx context.Context, rd store.Reader, it capabilities.ArchiveItem, req capabilities.ArchiveImport, was store.ID) (store.ID, error) {
+	if dbs := it.Site.Databases; len(dbs) > 0 && req.IDs[dbs[0]] != "" {
+		return req.IDs[dbs[0]], nil
+	}
+	if was == "" {
+		return "", nil
+	}
+	db, err := rd.Get(ctx, was)
+	switch {
+	case store.ErrNotFound.Is(err):
+		return "", nil
+	case err != nil:
+		return "", err
+	case db.Deleted() || db.Kind != databaseKind || db.Scope != req.Scope:
+		return "", nil
+	}
+	return was, nil
+}
+
+// siteSpec turns the item of a site a migration read into its settings.
+func siteSpec(it capabilities.ArchiveItem, req capabilities.ArchiveImport, taken map[string]bool) SiteSpec {
 	s := it.Site
 	domain := req.Domain(s.Domain)
 	spec := SiteSpec{Name: siteNameFor(cmp.Or(domain, it.Title), taken), Root: s.Root, Source: SiteSource{Type: SourceDirect}}
@@ -702,7 +752,7 @@ func (a accountArchive) siteSpec(it capabilities.ArchiveItem, req capabilities.A
 	if dbs := s.Databases; len(dbs) > 0 {
 		spec.Database = req.IDs[dbs[0]]
 	}
-	return spec, nil
+	return spec
 }
 
 // PackSiteInput packs a site's files into an archive's directory.
