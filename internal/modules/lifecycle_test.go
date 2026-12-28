@@ -1047,6 +1047,41 @@ func TestStartFailures(t *testing.T) {
 	}
 }
 
+// asker is a module that asks, as it stops, whether it is meant to be on.
+type asker struct {
+	starter
+	svc *modules.Services
+}
+
+func (a *asker) Start(ctx context.Context, svc *modules.Services) error {
+	a.svc = svc
+	return a.starter.Start(ctx, svc)
+}
+
+func (a *asker) Stop(ctx context.Context) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.log = append(a.log, fmt.Sprintf("stop, on: %v", a.svc.Modules.Enabled("asker")))
+	return nil
+}
+
+// A module can tell, as it stops, whether someone turned it off or the panel
+// stops, after which it goes on with what it was doing.
+func TestAModuleKnowsWhyItStops(t *testing.T) {
+	mod := &asker{starter: starter{Base: modules.NewBase(manifest("asker", "dependencies: {}\nupstream: []\n"))}}
+	e := modulestest.New(t, modulestest.Options{}, newNet(), mod)
+	e.TurnOn(t, "asker")
+	e.TurnOff(t, "asker")
+	e.TurnOn(t, "asker")
+	e.Restart(t, nil)
+	e.Remove(t, "asker", false)
+	mod.mu.Lock()
+	defer mod.mu.Unlock()
+	if want := []string{"start", "stop, on: false", "start", "stop, on: true", "start", "stop, on: false"}; !slices.Equal(mod.log, want) {
+		t.Errorf("it went %q, not %q", mod.log, want)
+	}
+}
+
 func TestProfiles(t *testing.T) {
 	m := sim.New(sim.Options{NoVirtualization: true})
 	e := modulestest.New(t, modulestest.Options{Machine: m}, newNet(), newWeb(), newNotes(), newVM())

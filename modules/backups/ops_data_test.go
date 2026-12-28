@@ -15,6 +15,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
@@ -256,6 +257,69 @@ func TestRestoresToTheStagingThatDontFit(t *testing.T) {
 	in.Foreground = false
 	if _, err := RestoreFiles.Call(ctx, te.Agent, in, agent.CallOptions{}); err != nil || !te.exists(in.Target+media+"/film.mkv") {
 		t.Errorf("a restore nobody waits for = %v", err)
+	}
+}
+
+// A restore that goes on after it was cut off has part of its data on the disk
+// already, and needs room for the rest of it only. What is there isn't read to
+// find out how much that is, which would take as long as the restore did.
+func TestARestoreThatGoesOnNeedsRoomForTheRest(t *testing.T) {
+	const disk, media = "/mnt/racksail/films", "/mnt/racksail/films/media"
+	long, short := strings.Repeat("long", 100<<10), strings.Repeat("short", 8<<10)
+	for name, tt := range map[string]struct {
+		// at is where the disk is that the restore brings its data to, and
+		// stage what it brings it into there.
+		at, stage string
+		restore   func(te *testEnv, repo Repo, p Point) error
+	}{
+		"on the data's own disk": {disk, disk + "/" + system.RestoreDir + "/restore-01", func(te *testEnv, repo Repo, p Point) error {
+			_, err := RestoreData.Call(ctx, te.Agent, DataInput{Repo: repo, Snapshot: p.Snapshot, Target: StagingDir + "/restore-01", Places: []DataPlace{{From: media, To: media}}}, agent.CallOptions{})
+			return err
+		}},
+		"in the staging": {StagingDir, StagingDir + "/restore-01", func(te *testEnv, repo Repo, p Point) error {
+			_, err := RestoreFiles.Call(ctx, te.Agent, RestoreInput{Repo: repo, Snapshot: p.Snapshot, Include: []string{media}, Target: StagingDir + "/restore-01", Foreground: true}, agent.CallOptions{})
+			return err
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			te := newEnv(t)
+			te.write(t, media, map[string]string{"long.mkv": long, "short.mkv": short})
+			p := te.backedUp(t, media)
+			repo, err := te.m.repoOf(ctx, te.Services, p.Destination, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := te.Machine.Backend().Files.RemoveAll(ctx, media); err != nil {
+				t.Fatal(err)
+			}
+			te.addDisk(t, "sdx", "xfs", tt.at, 1<<20)
+			te.write(t, tt.stage+media, map[string]string{"long.mkv": long})
+			// Nobody but root can look into what a restore brings back.
+			if err := te.Machine.Backend().Files.Chmod(ctx, path.Dir(tt.stage), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			insteadOf(t, "restore", "offsite", func(ctx context.Context, m *sim.Machine, u sim.TransientUnit) (system.Output, error) {
+				i := slices.IndexFunc(u.Command, func(arg string) bool { return strings.HasPrefix(arg, "--target=") })
+				if adds := slices.Contains(u.Command, dryRun); i < 0 || adds != strings.HasSuffix(u.Command[i], "/"+system.TreeTempPrefix+"room") {
+					t.Errorf("a restore, or adding one up, goes to a directory for the other: %q", u.Command)
+				}
+				return simRestic(ctx, m, u)
+			})
+			if err := tt.restore(te, repo, p); err != nil {
+				t.Errorf("the restore that goes on: %v", err)
+			}
+			if got := te.read(t, tt.stage+media+"/short.mkv"); got != short {
+				t.Errorf("it brought back %d bytes of the short film", len(got))
+			}
+			// Without what was there, the same restore doesn't fit.
+			if err := te.Machine.Backend().Files.RemoveAll(ctx, tt.stage); err != nil {
+				t.Fatal(err)
+			}
+			te.write(t, tt.at, map[string]string{"other.iso": long})
+			if err := tt.restore(te, repo, p); !ErrNoRoom.Is(err) {
+				t.Errorf("a restore that doesn't fit: %v", err)
+			}
+		})
 	}
 }
 

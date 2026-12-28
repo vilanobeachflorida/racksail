@@ -1119,6 +1119,9 @@ func (in RestoreInput) Validate() error {
 // lock another run of restic holds on the repository, such as a prune's.
 const restoreLockWait = "6h"
 
+// dryRun has a restore only add up what it would write.
+const dryRun = "--dry-run"
+
 // run is a run of restic that restores what in says, with more options. One
 // with a mark is shown the target in its own directory (unitRun.Into).
 func (in RestoreInput) run(mark string, options ...string) unitRun {
@@ -1129,6 +1132,12 @@ func (in RestoreInput) run(mark string, options ...string) unitRun {
 	} else {
 		u.Into, u.Mark = in.Target, mark
 		target = u.into()
+	}
+	if slices.Contains(options, dryRun) {
+		// restic compares what is in the target with the backup, byte by byte,
+		// which takes as long as restoring it. So it adds up what goes into a
+		// directory that isn't there.
+		target += "/" + system.TreeTempPrefix + "room"
 	}
 	u.Args = append([]string{"restore", in.Snapshot, "--target=" + target}, options...)
 	if in.Foreground {
@@ -1192,12 +1201,21 @@ var RestoreFiles = agent.Register(agent.Def[RestoreInput, RestoreResult]{
 			if err != nil {
 				return RestoreResult{}, err
 			}
-			sum, err := runRestore(ctx, env, in.run("", "--dry-run"))
+			sum, err := runRestore(ctx, env, in.run("", dryRun))
+			if err != nil {
+				return RestoreResult{}, err
+			}
+			staging, err := broughtIn(ctx, files, StagingDir)
+			if err != nil {
+				return RestoreResult{}, err
+			}
+			defer staging.close()
+			taken, err := staging.taken(ctx, strings.TrimPrefix(in.Target, StagingDir+"/"), in.Include)
 			if err != nil {
 				return RestoreResult{}, err
 			}
 			at := mountOf(mounts, in.Target)
-			if err := checkRoom(ctx, env, map[string]space{spaceOf(at): {mount: at, path: system.StateDir, bytes: sum.TotalBytes}}); err != nil {
+			if err := checkRoom(ctx, env, map[string]space{spaceOf(at): {mount: at, path: system.StateDir, bytes: sum.TotalBytes - min(taken, sum.TotalBytes)}}); err != nil {
 				return RestoreResult{}, err
 			}
 		}

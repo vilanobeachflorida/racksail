@@ -651,7 +651,7 @@ func TestBackupsOnAServerWithAnOlderRacksail(t *testing.T) {
 	te.siteOn(t, scope, srv, web2, "blog", map[string]string{"index.php": "blog v1"})
 	pol := te.policy(t, PolicySpec{Name: "nightly", Target: Target{AllAccounts: true}, Frequency: FrequencyDaily, Destinations: []store.ID{offsite.ID}})
 
-	want := slug + ": web2 runs an older Racksail than the panel and has no restic yet, so nothing is backed up or restored there until it is upgraded."
+	want := slug + " on web2: web2 runs an older Racksail than the panel and has no restic yet, so nothing is backed up or restored there until it is upgraded."
 	if rec := te.run(t, pol); len(rec.Destinations) != 1 || rec.Destinations[0].Snapshots != 0 || !slices.Equal(rec.Destinations[0].Problems, []string{want}) {
 		t.Errorf("without restic there, the backup = %+v", rec)
 	}

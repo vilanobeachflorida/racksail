@@ -91,6 +91,10 @@ func (m *Module) runCheck(ctx context.Context, job *jobs.Job, raw json.RawMessag
 	r.Progress(0, 2, "Checking "+d.Spec.Name+" and reading part "+part+" of its data back")
 	check := TestRecord{ID: store.NewID("bktest"), Destination: d.ID, Kind: TestCheck, Started: started, Job: job.ID, Manual: args.Manual}
 	res, err := Check.Call(ctx, svc.Agent, CheckInput{Repo: repo, ReadData: part}, agent.CallOptions{Owner: d.ID})
+	if err != nil || !res.Passed {
+		// A check that is stopped finds something wrong too.
+		m.stopping(ctx)
+	}
 	if stopped := jobs.Stopped(ctx); stopped != nil && !i18n.ErrTimeout.Is(stopped) {
 		// It found nothing out, and is still due.
 		return nil, stopped
@@ -116,6 +120,9 @@ func (m *Module) runCheck(ctx context.Context, job *jobs.Job, raw json.RawMessag
 	}
 	r.Progress(1, 2, "Restoring a sample of the newest backup")
 	test := m.restoreTest(ctx, svc, d, repo, job, args.Manual, r)
+	if !test.Passed {
+		m.stopping(ctx)
+	}
 	if stopped := jobs.Stopped(ctx); stopped != nil {
 		return nil, stopped
 	}

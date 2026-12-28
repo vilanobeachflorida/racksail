@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
@@ -56,6 +58,16 @@ func (s *stickServer) create(kind, prefix string, spec any, secrets map[string]s
 // it answers into out.
 func (s *stickServer) post(path string, body, out any) {
 	s.t.Helper()
+	raw, err := json.Marshal(body)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.ask(http.MethodPost, path, raw, out)
+}
+
+// ask asks the panel's API something as its developer.
+func (s *stickServer) ask(method, path string, body []byte, out any) {
+	s.t.Helper()
 	dev, err := s.core.identity.Developer(s.t.Context())
 	if err != nil {
 		s.t.Fatal(err)
@@ -65,11 +77,7 @@ func (s *stickServer) post(path string, body, out any) {
 		s.t.Fatal(err)
 	}
 	defer server.Close()
-	raw, err := json.Marshal(body)
-	if err != nil {
-		s.t.Fatal(err)
-	}
-	req := httptest.NewRequest(http.MethodPost, "/api/v1"+path, bytes.NewReader(raw))
+	req := httptest.NewRequest(method, "/api/v1"+path, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Sec-Fetch-Site", "same-origin")
 	req.Header.Set("User-Agent", "Mozilla/5.0")
@@ -77,7 +85,7 @@ func (s *stickServer) post(path string, body, out any) {
 	server.Handler().ServeHTTP(rec, req)
 	answer, _ := io.ReadAll(rec.Body)
 	if rec.Code >= 300 {
-		s.t.Fatalf("POST %s: %d %s", path, rec.Code, answer)
+		s.t.Fatalf("%s %s: %d %s", method, path, rec.Code, answer)
 	}
 	if err := json.Unmarshal(answer, out); err != nil {
 		s.t.Fatal(err)
@@ -181,41 +189,144 @@ func (s *stickServer) takeState() {
 	s.start()
 }
 
+// notes is the file the app of a notesServer keeps.
+const notes = "/srv/racksail/apps/notes/data/notes.txt"
+
+// notesServer is a server with an app, and with a policy that backs up all of
+// it.
+type notesServer struct {
+	*stickServer
+	key         string
+	app, policy store.ID
+}
+
+func newNotesServer(t *testing.T) notesServer {
+	t.Helper()
+	s := notesServer{stickServer: newServerOn(t, devMachine{})}
+	s.turnOn("containers")
+	s.turnOn("backups")
+	s.app = s.create(containers.AppKind.Name(), containers.AppKind.Info().Prefix, containers.AppSpec{
+		Name: "notes", Image: "ghcr.io/example/notes:1", Volumes: []containers.AppVolume{{Name: "data", Path: "/data"}},
+	}, nil)
+	s.keep("remember the milk")
+	var shown backups.Ceremony
+	s.post("/backups/key/ceremony", struct{}{}, &shown)
+	var kept changeset.ChangeSet
+	s.post("/backups/key/ceremony/"+shown.Ceremony+"/confirm", map[string]string{"key": shown.Key}, &kept)
+	s.done(kept.Job)
+	s.key = shown.Key
+	dest := s.create(backups.Destination.Name(), backups.Destination.Info().Prefix, backups.DestinationSpec{Name: "offsite", Type: backups.TypeLocal}, nil)
+	s.policy = s.create(backups.Policy.Name(), backups.Policy.Info().Prefix, backups.PolicySpec{
+		Name: "everything", Target: backups.Target{Server: true}, Frequency: backups.FrequencyDaily, Destinations: []store.ID{dest},
+	}, nil)
+	return s
+}
+
+// keep writes the app's file.
+func (s notesServer) keep(text string) {
+	s.t.Helper()
+	if err := s.machine.Backend().Files.WriteFile(s.t.Context(), notes, []byte(text), 0o600, system.Owner{}); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// backUp has the policy run, and returns its job.
+func (s notesServer) backUp() store.ID {
+	s.t.Helper()
+	s.must(changeset.Change{Op: changeset.OpAction, Kind: backups.Policy.Name(), ID: s.policy, Action: "run"})
+	s.wait("the backup to start", func() bool { return len(s.jobsOf("backups.run")) == 1 })
+	return s.jobsOf("backups.run")[0].ID
+}
+
+// workedOut waits for a backup's job, all of which must have worked.
+func (s notesServer) workedOut(job store.ID) {
+	s.t.Helper()
+	if j := s.done(job); !strings.Contains(string(j.Result), backups.OutcomeSucceeded) {
+		s.t.Fatalf("the backup ended with %s", j.Result)
+	}
+}
+
+// restartWhile restarts the panel once what begin starts has restic do
+// something at the destination, which it does again after that.
+func (s notesServer) restartWhile(does string, begin func()) {
+	s.t.Helper()
+	unit := "racksail-backup-" + does + "-offsite-"
+	running := make(chan struct{}, 10)
+	sim.RegisterTransient(unit, func(ctx context.Context, _ *sim.Machine, _ sim.TransientUnit) (system.Output, error) {
+		running <- struct{}{}
+		<-ctx.Done()
+		return system.Output{}, ctx.Err()
+	})
+	defer sim.RegisterTransient(unit, nil)
+	begin()
+	select {
+	case <-running:
+	case <-time.After(time.Minute):
+		s.t.Fatalf("restic didn't %s", does)
+	}
+	s.close(context.Background())
+	sim.RegisterTransient(unit, nil)
+	s.start()
+}
+
+// A backup and a restore that run when the panel is updated or the server
+// restarts go on afterwards, as the same ones.
+func TestBackupsAndRestoresGoOnAfterARestart(t *testing.T) {
+	ctx := t.Context()
+	s := newNotesServer(t)
+	var backup, restore store.ID
+	s.restartWhile("backup", func() { backup = s.backUp() })
+	s.workedOut(backup)
+
+	s.keep("nothing")
+	var there struct {
+		Points []backups.PointView `json:"points"`
+	}
+	s.ask(http.MethodGet, "/backups/points?source=backup", nil, &there)
+	if len(there.Points) != 1 {
+		t.Fatalf("the backups are %+v", there.Points)
+	}
+	s.restartWhile("restore", func() {
+		restore = s.create(backups.Restore.Name(), backups.Restore.Info().Prefix, backups.RestoreSpec{
+			Point: there.Points[0].ID, Resources: []backups.RestoreResource{{ID: s.app}}, Replace: true,
+		}, nil)
+	})
+	job := s.jobsOf("backups.restore")
+	if len(job) != 1 {
+		t.Fatalf("the restores are %+v", job)
+	}
+	s.done(job[0].ID)
+	s.wait("the restore's end", func() bool {
+		o, err := backups.Restore.Get(ctx, s.core.services.Store, restore)
+		return err == nil && o.Status.State == backups.StateDone && o.Status.Job == job[0].ID
+	})
+	if data, err := s.machine.Backend().Files.ReadFile(ctx, notes, 0); err != nil || string(data) != "remember the milk" {
+		t.Errorf("the app's file is %q, %v", data, err)
+	}
+	s.wait("the app", func() bool {
+		o, err := containers.AppKind.Get(ctx, s.core.services.Store, s.app)
+		return err == nil && o.Status.Phase == store.PhaseReady
+	})
+	list, _, err := s.core.timeline.QueryEvents(ctx, events.Query{Types: []string{backups.EventRunFailed, backups.EventRunPartial, backups.EventRestoreFailed}, Limit: 10})
+	if err != nil || len(list) > 0 {
+		t.Errorf("it was said that something failed: %+v, %v", list, err)
+	}
+}
+
 // A server that is lost comes back on a new one from its backup: its panel's
 // settings first, then everything they describe, set up in order, then the
 // data.
 func TestAServerComesBackFromItsBackup(t *testing.T) {
 	ctx := t.Context()
-	const notes = "/srv/racksail/apps/notes/data/notes.txt"
-	old := newServerOn(t, devMachine{})
-	old.turnOn("containers")
-	old.turnOn("backups")
-	app := old.create(containers.AppKind.Name(), containers.AppKind.Info().Prefix, containers.AppSpec{
-		Name: "notes", Image: "ghcr.io/example/notes:1", Volumes: []containers.AppVolume{{Name: "data", Path: "/data"}},
-	}, nil)
-	if err := old.machine.Backend().Files.WriteFile(ctx, notes, []byte("remember the milk"), 0o600, system.Owner{}); err != nil {
-		t.Fatal(err)
-	}
-	var shown backups.Ceremony
-	old.post("/backups/key/ceremony", struct{}{}, &shown)
-	var kept changeset.ChangeSet
-	old.post("/backups/key/ceremony/"+shown.Ceremony+"/confirm", map[string]string{"key": shown.Key}, &kept)
-	old.done(kept.Job)
-	dest := old.create(backups.Destination.Name(), backups.Destination.Info().Prefix, backups.DestinationSpec{Name: "offsite", Type: backups.TypeLocal}, nil)
-	pol := old.create(backups.Policy.Name(), backups.Policy.Info().Prefix, backups.PolicySpec{
-		Name: "everything", Target: backups.Target{Server: true}, Frequency: backups.FrequencyDaily, Destinations: []store.ID{dest},
-	}, nil)
-	old.must(changeset.Change{Op: changeset.OpAction, Kind: backups.Policy.Name(), ID: pol, Action: "run"})
-	old.wait("the backup to start", func() bool { return len(old.jobsOf("backups.run")) == 1 })
-	if job := old.done(old.jobsOf("backups.run")[0].ID); !strings.Contains(string(job.Result), backups.OutcomeSucceeded) {
-		t.Fatalf("the backup ended with %s", job.Result)
-	}
+	old := newNotesServer(t)
+	app, pol := old.app, old.policy
+	old.workedOut(old.backUp())
 
 	s := newServerOn(t, devMachine{})
 	copyFiles(t, old.machine, s.machine, "/srv/racksail/backups/offsite")
 	old.close(ctx)
 	s.turnOn("backups")
-	source := backups.ServerSource{Destination: backups.DestinationSpec{Name: "offsite", Type: backups.TypeLocal}, Key: shown.Key}
+	source := backups.ServerSource{Destination: backups.DestinationSpec{Name: "offsite", Type: backups.TypeLocal}, Key: old.key}
 	var there backups.ServerBackups
 	s.post("/backups/server/backups", source, &there)
 	if len(there.Backups) != 1 {

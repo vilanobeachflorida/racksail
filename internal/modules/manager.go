@@ -483,6 +483,15 @@ func (m *Manager) start(ctx context.Context, id string) error {
 	return nil
 }
 
+// turnOff stops a module that is off from now on. Its Stopper can tell that
+// from a panel that stops, which leaves the module meant to be on (Enabled).
+func (m *Manager) turnOff(ctx context.Context, id string) error {
+	m.mu.Lock()
+	m.enabled[id] = false
+	m.mu.Unlock()
+	return m.stop(ctx, id)
+}
+
 // stop runs a module's Stopper when it runs.
 func (m *Manager) stop(ctx context.Context, id string) error {
 	mod, ok := m.reg.Get(id)

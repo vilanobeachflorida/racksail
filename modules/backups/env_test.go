@@ -378,7 +378,29 @@ func (a siteArchive) Restore(ctx context.Context, rd store.Reader, req capabilit
 // back by writing what the dump held where the tests look.
 type fakeDatabases struct {
 	modules.Base
-	st func() store.Reader
+	st    func() store.Reader
+	loads *loads
+}
+
+// loads tells a test which database a restore is about to load.
+type loads struct {
+	mu     sync.Mutex
+	before func(ctx context.Context, name string)
+}
+
+func (l *loads) turnOn(before func(ctx context.Context, name string)) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.before = before
+}
+
+func (l *loads) load(ctx context.Context, name string) {
+	l.mu.Lock()
+	before := l.before
+	l.mu.Unlock()
+	if before != nil {
+		before(ctx, name)
+	}
 }
 
 func (fakeDatabases) Kinds() []store.Kind { return []store.Kind{dbKind} }
@@ -401,6 +423,7 @@ func (d fakeDatabases) Backups() []modules.Backup {
 			if err != nil {
 				return nil, err
 			}
+			d.loads.load(ctx, db.Spec.Name)
 			slug := slugOf(ctx, d.st(), r.Scope)
 			return []agent.Step{agent.WriteFile.Step(agent.WriteFileInput{Path: loadedFrom(slug, db.Spec.Name), Content: []byte(dir), Mode: 0o600})}, nil
 		},
@@ -418,6 +441,7 @@ type testEnv struct {
 	archive *capabilitiestest.Archive
 	pauses  *pauses
 	runs    *programs
+	loads   *loads
 	// lan is the network of the panel's own server, which the servers
 	// that join the cluster join too.
 	lan *sim.LAN
@@ -438,13 +462,13 @@ func newEnv(t *testing.T) *testEnv { return newEnvWith(t, nil) }
 func newEnvWith(t *testing.T, storage *capabilitiestest.Storage) *testEnv {
 	t.Helper()
 	te := &testEnv{m: New(), plans: capabilitiestest.NewPlans(), disk: &diskUsage{}, archive: capabilitiestest.NewArchive([]string{siteKind.Name()}, capabilities.ItemSite),
-		pauses: &pauses{}, runs: &programs{}, now: time.Date(2026, 10, 26, 12, 0, 0, 0, time.UTC)}
-	te.m.now, te.m.poolsWithin = te.clock, 0
+		pauses: &pauses{}, runs: &programs{}, loads: &loads{}, now: time.Date(2026, 10, 26, 12, 0, 0, 0, time.UTC)}
+	te.m.now, te.m.poolsWithin, te.m.lastMoment = te.clock, 0, 0
 	var st store.Reader
 	read := func() store.Reader { return st }
 	web := fakeWeb{Base: modules.NewBase([]byte(fakeWebManifest)), archive: te.archive, st: read, pauses: te.pauses, programs: te.runs,
 		caps: func() *capabilities.Registry { return te.Services.Capabilities }}
-	dbs := fakeDatabases{Base: modules.NewBase([]byte(fakeDatabasesManifest)), st: read}
+	dbs := fakeDatabases{Base: modules.NewBase([]byte(fakeDatabasesManifest)), st: read, loads: te.loads}
 	machine := newMachine()
 	te.lan = sim.NewLAN()
 	te.lan.Join("10.0.0.1", machine)

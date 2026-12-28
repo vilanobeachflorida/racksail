@@ -300,7 +300,9 @@ type Starter interface {
 
 // Stopper is implemented by modules with work to stop: Stop runs when the
 // module is turned off, and when the panel stops. Turning a module off
-// keeps its data and settings.
+// keeps its data and settings, but ends its jobs. Those that wait or run when
+// the panel stops are its next start's, and Manager.Enabled still says that
+// the module is meant to be on.
 type Stopper interface {
 	Stop(ctx context.Context) error
 }

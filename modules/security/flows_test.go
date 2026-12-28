@@ -722,6 +722,40 @@ func TestScansWaitWhileFilesIsOff(t *testing.T) {
 	}
 }
 
+// A scan that waits when the panel stops runs once it is back, and turning the
+// module off ends it.
+func TestAScanThatWaitsRunsAfterARestart(t *testing.T) {
+	m := New()
+	e := modulestest.New(t, modulestest.Options{}, append(lifecycleDeps(capabilitiestest.NewFiles()), m)...)
+	e.TurnOn(t, "files")
+	e.TurnOn(t, "security")
+	e.MustApply(t, changeset.Request{Title: "Scan", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Scan.Name(), Scope: store.ServerScope(), Spec: mustJSON(ScanSpec{Name: "hourly", WebShells: true}),
+	}}})
+	scans, _, err := Scan.List(ctx, e.Store, store.Query{Limit: 1})
+	if err != nil || len(scans) != 1 {
+		t.Fatal(scans, err)
+	}
+	later := func(d time.Duration) store.ID {
+		t.Helper()
+		job, err := e.Services.Jobs.Enqueue(ctx, jobScan, scanArgs{Scan: scans[0].ID, Trigger: "manual"}, jobs.Options{Resource: scans[0].ID, RunAfter: time.Now().Add(d)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return job.ID
+	}
+	soon := later(300 * time.Millisecond)
+	e.Restart(t, nil)
+	if j, err := e.Queue.Wait(ctx, soon); err != nil || j.State != jobs.StateSucceeded {
+		t.Errorf("after a restart the scan = %+v, %v", j, err)
+	}
+	never := later(time.Hour)
+	e.TurnOff(t, "security")
+	if j, err := e.Queue.Get(ctx, never); err != nil || j.State != jobs.StateCanceled {
+		t.Errorf("once the module is off the scan = %+v, %v", j, err)
+	}
+}
+
 // A file uploaded through the file manager is scanned by each scan that
 // scans uploads and reads the account's files, and what it finds reaches
 // the attention inbox of those who may see the account's files, and no one

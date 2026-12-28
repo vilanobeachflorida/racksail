@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -157,6 +158,17 @@ func newManager(ctx context.Context, s storage, opts ManagerOptions) *Manager {
 // when ctx is done, or when Stop is called.
 func NewMemory(ctx context.Context, opts ManagerOptions) *Manager {
 	return newManager(ctx, newMemoryStorage(), opts)
+}
+
+// NewMemoryAfter returns a queue kept in memory that has the jobs and the
+// types of another one, which stopped: what a panel that starts again finds in
+// its database.
+func NewMemoryAfter(ctx context.Context, stopped *Manager, opts ManagerOptions) *Manager {
+	m := newManager(ctx, stopped.storage, opts)
+	stopped.mu.Lock()
+	defer stopped.mu.Unlock()
+	maps.Copy(m.handlers, stopped.handlers)
+	return m
 }
 
 // Stop stops the queue: no more jobs start, and the running ones see their
@@ -313,7 +325,7 @@ func (m *Manager) recover() error {
 			if _, err := m.storage.transition(ctx, job, StateRunning); err != nil {
 				return err
 			}
-			m.appendLog(ctx, job.ID, slog.LevelWarn, "The panel restarted while this job ran, so it runs again from the start.", nil)
+			m.appendLog(ctx, job.ID, slog.LevelWarn, "The panel restarted while this job ran, so it runs again.", nil)
 			continue
 		}
 		m.interrupt(job)

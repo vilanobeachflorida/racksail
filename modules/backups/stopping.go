@@ -266,10 +266,9 @@ func isGone(err error) bool { return errors.Is(err, system.ErrNotFound) || agent
 // startHolders starts again what stopHolders stopped, the last first, unless
 // it was stopped by a person or removed meanwhile, or waits for another restore
 // too. What doesn't start is left to its reconcile, which the restore's end
-// asks for and which says why. When the panel stops, the restore isn't over,
-// and what it stopped waits.
+// asks for and which says why.
 func (m *Module) startHolders(ctx context.Context, svc *modules.Services, client agent.Client, restore store.ID, held []holder, r jobs.Reporter) {
-	if len(held) == 0 || jobs.ErrInterrupted.Is(jobs.Stopped(ctx)) {
+	if len(held) == 0 {
 		return
 	}
 	ctx = context.WithoutCancel(ctx)

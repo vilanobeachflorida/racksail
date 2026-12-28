@@ -202,8 +202,9 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	return nil
 }
 
-// Stop implements modules.Stopper: the scheduler and the module's
-// running jobs stop; what they found so far stays.
+// Stop implements modules.Stopper: the scheduler stops, and the module's jobs
+// end when it is turned off; what they found so far stays. When the panel
+// stops, its next start goes on with them.
 func (m *Module) Stop(ctx context.Context) error {
 	m.mu.Lock()
 	cancel, done, svc := m.stop, m.done, m.svc
@@ -216,16 +217,17 @@ func (m *Module) Stop(ctx context.Context) error {
 		case <-ctx.Done():
 		}
 	}
-	if svc != nil && svc.Jobs != nil {
-		for _, typ := range []string{jobScan, jobIntegrity} {
-			for _, state := range []jobs.State{jobs.StateRunning, jobs.StateQueued} {
-				list, _, err := svc.Jobs.List(ctx, jobs.Filter{Type: typ, State: state, Limit: 100})
-				if err != nil {
-					continue
-				}
-				for _, j := range list {
-					_, _ = svc.Jobs.Cancel(ctx, j.ID)
-				}
+	if svc == nil || svc.Jobs == nil || svc.Modules != nil && svc.Modules.Enabled("security") {
+		return nil
+	}
+	for _, typ := range []string{jobScan, jobIntegrity} {
+		for _, state := range []jobs.State{jobs.StateRunning, jobs.StateQueued} {
+			list, _, err := svc.Jobs.List(ctx, jobs.Filter{Type: typ, State: state, Limit: 100})
+			if err != nil {
+				continue
+			}
+			for _, j := range list {
+				_, _ = svc.Jobs.Cancel(ctx, j.ID)
 			}
 		}
 	}

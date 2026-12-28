@@ -154,6 +154,7 @@ func (t *simTree) resolve(full string) (string, *node, error) {
 
 func (t *simTree) info(full string, n *node) system.FileInfo {
 	info := t.m.info(t.rel(full), n)
+	info.Taken = info.Size
 	return info
 }
 

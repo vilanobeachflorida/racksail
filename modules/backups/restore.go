@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -301,20 +302,25 @@ type restoreArgs struct {
 // claimRestore makes a job the one that restores: the restore's own job,
 // or the first that starts when the restore has none yet, as when the
 // panel stopped between queuing it and recording it. Any other finds the
-// restore claimed and does nothing.
-func (m *Module) claimRestore(ctx context.Context, id, job store.ID, now time.Time) (restoreFacts, bool, error) {
-	var claimed restoreFacts
-	ok := false
-	err := updateFacts(ctx, m.records(), id, func(f *restoreFacts) {
-		if f.State != "" && f.State != StatePending || f.Job != "" && f.Job != job {
+// restore claimed and does nothing. The one that had it when the panel stopped
+// goes on, which again says.
+func (m *Module) claimRestore(ctx context.Context, id, job store.ID, now time.Time) (claimed restoreFacts, ok, again bool, err error) {
+	err = updateFacts(ctx, m.records(), id, func(f *restoreFacts) {
+		if f.Job != "" && f.Job != job {
 			return
 		}
-		ok = true
-		f.State, f.Job, f.Started, f.Error = StateRunning, job, now, ""
-		f.Tries++
-		claimed = *f
+		switch f.State {
+		case "", StatePending:
+			f.State, f.Job, f.Started, f.Error = StateRunning, job, now, ""
+			f.Tries++
+		case StateRunning:
+			again = true
+		default:
+			return
+		}
+		claimed, ok = *f, true
 	})
-	return claimed, ok, err
+	return claimed, ok, again, err
 }
 
 // restoreTarget is where a restored path goes: its own place, or below the
@@ -356,19 +362,28 @@ func (m *Module) runRestore(ctx context.Context, job *jobs.Job, raw json.RawMess
 		return nil, err
 	}
 	defer release()
-	started := m.clock()
-	before, claimed, err := m.claimRestore(ctx, obj.ID, job.ID, started)
+	before, claimed, again, err := m.claimRestore(ctx, obj.ID, job.ID, m.clock())
 	if err != nil {
 		return nil, err
 	}
 	if !claimed {
-		r.Log(slog.LevelInfo, "Another job restores this already")
+		r.Log(slog.LevelInfo, "Nothing is left to do: another job restores this, or it is over")
 		return nil, nil
 	}
+	if again {
+		r.Log(slog.LevelInfo, "Going on with the restore from where it was when the panel stopped", "back", len(before.Back))
+	}
 	m.refresh(obj.ID, "its restore started")
-	// Whatever comes of the restore, what waited for it goes on.
-	defer m.letGo(ctx, obj.ID)
+	// Whatever comes of the restore, what waited for it goes on, unless the
+	// restore itself does once the panel is back.
+	over := true
+	defer func() {
+		if over {
+			m.letGo(ctx, obj.ID)
+		}
+	}()
 	res, err := m.restore(ctx, svc, obj, before, r)
+	over = err == nil || !m.stopping(ctx)
 	if stopped := jobs.Stopped(ctx); err != nil && stopped != nil {
 		err = stopped
 	}
@@ -378,6 +393,13 @@ func (m *Module) runRestore(ctx context.Context, job *jobs.Job, raw json.RawMess
 	res.Snapshot = firstNonEmpty(before.Snapshot, res.Snapshot)
 	lacking, kept := someAtMost(slices.Concat(before.Lacking, res.lacking())), someAtMost(slices.Concat(before.Kept, res.Kept))
 	ev := RestoreEvent{Restore: obj.ID, Point: obj.Spec.Point, Files: res.Files, Bytes: res.Bytes, Lacking: lacking, Kept: kept}
+	if !over {
+		found(ctx, m, obj.ID, func(f *restoreFacts) {
+			f.Files, f.Bytes, f.Snapshot, f.Lacking, f.Kept = res.Files, res.Bytes, res.Snapshot, lacking, kept
+			f.Back = dedupe(append(f.Back, res.Back...))
+		})
+		return nil, err
+	}
 	if err != nil {
 		msg := i18n.From(err).Message
 		ev.Message = msg
@@ -409,8 +431,8 @@ func (m *Module) runRestore(ctx context.Context, job *jobs.Job, raw json.RawMess
 
 // restoreEnded records a restore whose job ended without recording how
 // the restore went: one that never ran, that failed before it started the
-// restore, or that the panel stopped under. What a job that ran the
-// restore recorded stays.
+// restore, or that didn't get to go on after the panel stopped under it. What a
+// job that ran the restore recorded stays.
 func (m *Module) restoreEnded(ctx context.Context, job *jobs.Job) {
 	if job.State == jobs.StateSucceeded {
 		return
@@ -427,13 +449,28 @@ func (m *Module) restoreEnded(ctx context.Context, job *jobs.Job) {
 	if job.Error != nil {
 		msg = job.Error.Message
 	}
+	begun := false
 	found(ctx, m, args.Restore, func(f *restoreFacts) {
 		if f.State == StateDone || f.State == StateFailed || f.Job != "" && f.Job != job.ID {
 			return
 		}
+		begun = f.State == StateRunning
 		f.State, f.Job, f.Error, f.Finished = StateFailed, job.ID, msg, m.clock()
 	})
+	if begun && svc.Agent != nil {
+		// On the cluster's other servers it goes with what else is left behind.
+		forgetBrought(ctx, svc.Agent, restoreStaging(args.Restore))
+	}
 	m.letGo(ctx, args.Restore)
+}
+
+// forgetBrought deletes what a restore brought back and didn't put in place.
+func forgetBrought(ctx context.Context, client agent.Client, staging string) {
+	ctx = context.WithoutCancel(ctx)
+	// What it brought back elsewhere is found by its staging, so that goes
+	// last.
+	_, _ = ForgetRestored.Call(ctx, client, RestoredInput{Target: staging}, agent.CallOptions{})
+	_, _ = agent.RemovePath.Call(ctx, client, agent.RemovePathInput{Path: staging, Recursive: true}, agent.CallOptions{})
 }
 
 // restored is what a restore put back. Held counts what the restore point
@@ -708,8 +745,9 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 	}
 	// Whoever asks for a file that isn't in the backup, or for a folder that
 	// has none there, isn't told that it was restored.
+	was := slices.ContainsFunc(before.Back, func(name string) bool { return !slices.Contains(before.Lacking, name) })
 	switch {
-	case out.Held > 0:
+	case out.Held > 0 || was:
 	case len(out.Empty) > 0:
 		return out, ErrNoFilesIn.New("point", point.ID, "what", out.Empty[0])
 	case len(out.Missing) > 0:
@@ -780,12 +818,8 @@ func (w *serverRestore) apart() []*serverRestore {
 		}
 	}
 	for _, at := range []func(placement) string{func(pl placement) string { return pl.From }, func(pl placement) string { return pl.To }} {
-		// A folder comes right before all that is below it when its name ends
-		// before any other character.
 		sorted := slices.Clone(w.places)
-		slices.SortStableFunc(sorted, func(a, b placement) int {
-			return strings.Compare(strings.ReplaceAll(at(a), "/", "\x00"), strings.ReplaceAll(at(b), "/", "\x00"))
-		})
+		slices.SortStableFunc(sorted, func(a, b placement) int { return byPath(at(a), at(b)) })
 		var above []placement
 		for _, pl := range sorted {
 			for len(above) > 0 && !underAny(at(pl), []string{at(above[len(above)-1])}) {
@@ -863,9 +897,11 @@ func (m *Module) pathServer(ctx context.Context, svc *modules.Services, point Po
 // restoreOn puts back what a restore restores on one server, step of
 // steps, through its agent. What can't be put back keeps nothing else from
 // coming back.
-func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client agent.Client, server store.ID, obj *store.Object[RestoreSpec, RestoreStatus], before restoreFacts, from restoreFrom, w *serverRestore, r jobs.Reporter, step, steps int) (restored, error) {
-	var out restored
+func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client agent.Client, server store.ID, obj *store.Object[RestoreSpec, RestoreStatus], before restoreFacts, from restoreFrom, w *serverRestore, r jobs.Reporter, step, steps int) (out restored, err error) {
 	point, repo := from.point, from.repo
+	// goesOn is whether the panel stops and goes on with the restore once it is
+	// back, which is asked when the restore ends without all it had to do.
+	goesOn := sync.OnceValue(func() bool { return (err != nil || len(out.Failed) > 0) && m.stopping(ctx) })
 	leave := func(pieces []piece, err error) {
 		var names []string
 		for _, t := range pieces {
@@ -945,19 +981,19 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 	}
 	staging := restoreStaging(obj.ID)
 	defer func() {
-		ctx := context.WithoutCancel(ctx)
-		if point.Source == SourceBackup {
-			// What the restore brought back elsewhere is found by its
-			// staging, so that goes last.
-			_, _ = ForgetRestored.Call(ctx, client, RestoredInput{Target: staging}, agent.CallOptions{})
+		if !goesOn() {
+			forgetBrought(ctx, client, staging)
 		}
-		_, _ = agent.RemovePath.Call(ctx, client, agent.RemovePathInput{Path: staging, Recursive: true}, agent.CallOptions{})
 	}()
 	// What has files open where the restore puts its own is stopped only
 	// once the restore has everything it needs, and starts again when all of
 	// it is in place.
 	var held []holder
-	defer func() { m.startHolders(ctx, svc, client, obj.ID, held, r) }()
+	defer func() {
+		if !goesOn() {
+			m.startHolders(ctx, svc, client, obj.ID, held, r)
+		}
+	}()
 	stop := func() (err error) {
 		held, err = m.stopHolders(ctx, svc, client, server, obj.ID, w.places, obj.Spec.Replace, r)
 		return err

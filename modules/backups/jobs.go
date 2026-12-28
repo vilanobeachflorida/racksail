@@ -44,7 +44,9 @@ const slotHeld = 3 * time.Hour
 var jobTypes = []string{jobRun, jobSnapshot, jobCheck, jobPrune, jobReplicate, jobRestore, jobRestoreLong, jobArchive, jobImport, jobServerRestore}
 
 // handleJobs registers the module's job types on the panel's queue, once
-// per queue.
+// per queue. Those that the panel stops under go on at its next start, but for
+// what a person makes once and gets an answer to: archives, imports and the
+// restore of a whole server.
 func (m *Module) handleJobs(svc *modules.Services) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -52,13 +54,13 @@ func (m *Module) handleJobs(svc *modules.Services) error {
 		return nil
 	}
 	types := []jobs.Type{
-		{Name: jobRun, Timeout: longestJob, Run: m.runBackup, Ended: m.backupEnded},
-		{Name: jobSnapshot, Timeout: 30 * time.Minute, Run: m.runSnapshot},
-		{Name: jobCheck, Timeout: longestJob, Run: m.runCheck},
-		{Name: jobPrune, Timeout: longestJob, Run: m.runPrune},
-		{Name: jobReplicate, Timeout: longestJob, Run: m.runReplicate, Ended: m.replicateEnded},
-		{Name: jobRestore, Timeout: longestJob, Run: m.runRestore, Ended: m.restoreEnded},
-		{Name: jobRestoreLong, Timeout: longestJob, Workers: 2, Run: m.runRestore, Ended: m.restoreEnded},
+		{Name: jobRun, Timeout: longestJob, Resume: true, Run: m.runBackup, Ended: m.backupEnded},
+		{Name: jobSnapshot, Timeout: 30 * time.Minute, Resume: true, Run: m.runSnapshot},
+		{Name: jobCheck, Timeout: longestJob, Resume: true, Run: m.runCheck},
+		{Name: jobPrune, Timeout: longestJob, Resume: true, Run: m.runPrune},
+		{Name: jobReplicate, Timeout: longestJob, Resume: true, Run: m.runReplicate, Ended: m.replicateEnded},
+		{Name: jobRestore, Timeout: longestJob, Resume: true, Run: m.runRestore, Ended: m.restoreEnded},
+		{Name: jobRestoreLong, Timeout: longestJob, Resume: true, Workers: 2, Run: m.runRestore, Ended: m.restoreEnded},
 		{Name: jobArchive, Timeout: longestJob, Run: m.runArchive, Ended: m.archiveEnded},
 		{Name: jobImport, Timeout: longestJob, Run: m.runImport},
 		{Name: jobServerRestore, Timeout: longestJob, Run: m.runServerRestore, Ended: m.serverRestoreEnded},
@@ -70,6 +72,22 @@ func (m *Module) handleJobs(svc *modules.Services) error {
 	}
 	m.queue = svc.Jobs
 	return nil
+}
+
+// lastMoment is how long a job that something went wrong for waits to hear that
+// the panel stops.
+const lastMoment = 3 * time.Second
+
+// stopping reports whether the panel stops under a job, whose next start goes
+// on with it, once something went wrong for the job. When the server shuts
+// down, the programs a job runs are stopped together with the panel, and may be
+// gone a moment before the job hears of it.
+func (m *Module) stopping(ctx context.Context) bool {
+	select {
+	case <-ctx.Done():
+	case <-time.After(m.lastMoment):
+	}
+	return jobs.ErrInterrupted.Is(jobs.Stopped(ctx))
 }
 
 // thing is what work keeps for as long as it goes on, such as a policy or a

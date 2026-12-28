@@ -172,3 +172,9 @@ func underAny(p string, roots []string) bool {
 	}
 	return false
 }
+
+// byPath orders paths so that a folder comes right before all that is below
+// it, as its name ends before any other character.
+func byPath(a, b string) int {
+	return strings.Compare(strings.ReplaceAll(a, "/", "\x00"), strings.ReplaceAll(b, "/", "\x00"))
+}

@@ -70,6 +70,9 @@ type FileInfo struct {
 	ChangeTime time.Time `json:"changeTime,omitzero"`
 	// Target is the destination of a symbolic link.
 	Target string `json:"target,omitempty"`
+	// Taken is the room the file takes on its disk, which each of its names
+	// has an equal part of. Only a Tree says.
+	Taken int64 `json:"-"`
 }
 
 // Access the permission bits grant, as Allows takes them.

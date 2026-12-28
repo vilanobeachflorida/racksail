@@ -135,12 +135,20 @@ var RestoreData = agent.Register(agent.Def[DataInput, RestoreResult]{
 		}
 		need := map[string]space{}
 		for _, st := range used {
-			sum, err := run(st, "--dry-run")
+			sum, err := run(st, dryRun)
 			if err != nil {
 				return RestoreResult{}, err
 			}
+			taken, err := st.taken(ctx, st.name, st.include)
+			if err != nil {
+				return RestoreResult{}, err
+			}
+			at := spaceOf(mountOf(mounts, st.path()))
 			for key, s := range st.spaces {
 				s.bytes = need[key].bytes + sum.TotalBytes
+				if key == at {
+					s.bytes -= min(taken, sum.TotalBytes)
+				}
 				need[key] = s
 			}
 		}
@@ -565,6 +573,56 @@ func (st *stage) takes(mounts []system.Mount, p, to string) {
 	if key := spaceOf(mt); st.spaces[key].path == "" {
 		st.spaces[key] = space{mount: mt, path: to}
 	}
+}
+
+// taken is the room that what is in a directory at some paths takes, or at all
+// of them when none are given: what a restore that was cut off brought back is
+// there already when it goes on.
+func (b brought) taken(ctx context.Context, dir string, paths []string) (int64, error) {
+	var sum int64
+	var add func(name string, info system.FileInfo) error
+	add = func(name string, info system.FileInfo) error {
+		if info.Mode.IsRegular() {
+			sum += info.Taken
+		}
+		if !info.IsDir() {
+			return nil
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		list, err := b.tree.ReadDir(name)
+		if err != nil {
+			return err
+		}
+		for _, e := range list {
+			if err := add(name+"/"+path.Base(e.Path), e); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if len(paths) == 0 {
+		paths = []string{""}
+	}
+	var above []string
+	for _, p := range slices.SortedFunc(slices.Values(paths), byPath) {
+		if underAny(p, above) {
+			continue
+		}
+		above = []string{p}
+		info, err := b.tree.Lstat(dir + p)
+		if errors.Is(err, system.ErrNotFound) {
+			continue
+		}
+		if err == nil {
+			err = add(dir+p, info)
+		}
+		if err != nil {
+			return 0, err
+		}
+	}
+	return sum, nil
 }
 
 // checkRoom refuses a restore that doesn't fit on a filesystem with what

@@ -66,6 +66,7 @@ type Env struct {
 	Admin *auth.Actor
 
 	logs *logBuffer
+	jobs *queue
 
 	mu sync.Mutex
 	// off are the providers of fakes that SetAvailable turned off.
@@ -150,8 +151,10 @@ func New(t testing.TB, opts Options, mods ...modules.Module) *Env {
 	client := agent.NewLocal(machine.Backend(), log)
 	st := store.NewMemory(kinds)
 	bus := events.NewMemory(10_000)
-	queue := jobs.NewMemory(ctx, jobs.MemoryOptions{Workers: 2, Log: log})
-	t.Cleanup(func() { queue.Stop(context.Background()) })
+	e := &Env{logs: logs, jobs: &queue{}, off: map[string]bool{}}
+	e.Queue = jobs.NewMemory(ctx, jobs.MemoryOptions{Workers: 2, Log: log})
+	e.jobs.now.Store(e.Queue)
+	t.Cleanup(func() { e.Queue.Stop(context.Background()) })
 	key, _ := secrets.NewKey()
 	box, _ := secrets.NewBox(key)
 	vault := secrets.NewMemory(box)
@@ -162,7 +165,7 @@ func New(t testing.TB, opts Options, mods ...modules.Module) *Env {
 	}
 	hookRunner := &hooks.Runner{Registry: hookReg, Events: bus, Audit: bus, Log: log}
 	svc := &modules.Services{
-		Store: st, Kinds: kinds, Jobs: queue, Events: bus, Audit: bus, Agent: client, Secrets: vault,
+		Store: st, Kinds: kinds, Jobs: e.jobs, Events: bus, Audit: bus, Agent: client, Secrets: vault,
 		Hooks: hookRunner, Authorizer: auth.NewRoleAuthorizer(nil), Log: log,
 	}
 	facts := func(ctx context.Context) (system.MachineFacts, error) {
@@ -180,7 +183,6 @@ func New(t testing.TB, opts Options, mods ...modules.Module) *Env {
 	}
 	manager := modules.NewManager(reg, modules.ManagerOptions{Facts: facts, Services: svc, Enqueue: runner.Enqueue, LookAgain: runner.LookAgain, Idle: runner.Idle, Unplace: runner.Unplace, Log: log})
 	svc.Modules = manager
-	e := &Env{off: map[string]bool{}, logs: logs}
 	// A module of the test provides while the manager has it on, and a
 	// fake's module until the test turns it off.
 	svc.Capabilities = capabilities.NewRegistry(capabilities.Options{Active: func(id string) bool {
@@ -230,7 +232,7 @@ func New(t testing.TB, opts Options, mods ...modules.Module) *Env {
 		}
 	}
 	pipeline, err := changeset.NewEngine(changeset.Options{
-		Store: st, Kinds: kinds, Runner: runner, Jobs: queue, Events: bus, Audit: bus, Hooks: hookRunner,
+		Store: st, Kinds: kinds, Runner: runner, Jobs: e.jobs, Events: bus, Audit: bus, Hooks: hookRunner,
 		Authorizer: svc.Authorizer, Secrets: vault, Log: log, Place: capabilities.Placer(svc.Capabilities),
 	})
 	if err != nil {
@@ -272,17 +274,86 @@ func New(t testing.TB, opts Options, mods ...modules.Module) *Env {
 			t.Fatal(err)
 		}
 	}
-	e.Machine, e.Agent, e.Store, e.Kinds, e.Events, e.Queue, e.Runner, e.Pipeline = machine, client, st, kinds, bus, queue, runner, pipeline
+	e.Machine, e.Agent, e.Store, e.Kinds, e.Events, e.Runner, e.Pipeline = machine, client, st, kinds, bus, runner, pipeline
 	e.Hooks, e.Registry, e.Manager, e.Services, e.Capabilities = hookRunner, reg, manager, svc, svc.Capabilities
 	e.Admin = &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "admin", Source: auth.SourceUI, Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}}
 	if err := manager.Boot(ctx); err != nil {
 		t.Fatal(err)
 	}
-	queue.Start()
+	e.Queue.Start()
 	go manager.Run(ctx)
 	e.Settle(t)
 	t.Cleanup(func() { manager.Shutdown(context.Background()) })
 	return e
+}
+
+// Restart stops the panel's jobs and modules as when it is updated or the
+// server restarts, and starts them again. While the panel is down, down is
+// called if there is one. Jobs that ran then go on or end, as their types say.
+func (e *Env) Restart(t testing.TB, down func()) {
+	t.Helper()
+	ctx := context.Background()
+	if err := e.Queue.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	e.Manager.Shutdown(ctx)
+	if down != nil {
+		down()
+	}
+	e.Queue = jobs.NewMemoryAfter(ctx, e.Queue, jobs.MemoryOptions{Workers: 2, Log: e.Services.Log})
+	e.jobs.now.Store(e.Queue)
+	if err := e.Manager.Boot(ctx); err != nil {
+		t.Fatal(err)
+	}
+	e.Queue.Start()
+}
+
+// queue is the job queue as the panel's parts have it. The one it stands for
+// changes when the panel starts again.
+type queue struct{ now atomic.Pointer[jobs.Manager] }
+
+var _ jobs.Queue = (*queue)(nil)
+
+func (q *queue) Handle(t jobs.Type) error { return q.now.Load().Handle(t) }
+
+func (q *queue) Enqueue(ctx context.Context, typ string, args any, opts jobs.Options) (*jobs.Job, error) {
+	return q.now.Load().Enqueue(ctx, typ, args, opts)
+}
+
+func (q *queue) Get(ctx context.Context, id store.ID) (*jobs.Job, error) {
+	return q.now.Load().Get(ctx, id)
+}
+
+func (q *queue) List(ctx context.Context, f jobs.Filter) ([]*jobs.Job, string, error) {
+	return q.now.Load().List(ctx, f)
+}
+
+func (q *queue) Cancel(ctx context.Context, id store.ID) (bool, error) {
+	return q.now.Load().Cancel(ctx, id)
+}
+
+func (q *queue) Retry(ctx context.Context, id store.ID, opts jobs.RetryOptions) (*jobs.Job, error) {
+	return q.now.Load().Retry(ctx, id, opts)
+}
+
+func (q *queue) Retried(ctx context.Context, actor *auth.Actor, key string) (*jobs.Job, error) {
+	return q.now.Load().Retried(ctx, actor, key)
+}
+
+func (q *queue) Logs(ctx context.Context, id store.ID) ([]jobs.LogLine, error) {
+	return q.now.Load().Logs(ctx, id)
+}
+
+func (q *queue) LogsAfter(ctx context.Context, id store.ID, seq int64, limit int) ([]jobs.LogLine, error) {
+	return q.now.Load().LogsAfter(ctx, id, seq, limit)
+}
+
+func (q *queue) Watch(ctx context.Context, id store.ID) (<-chan jobs.Update, func()) {
+	return q.now.Load().Watch(ctx, id)
+}
+
+func (q *queue) Wait(ctx context.Context, id store.ID) (*jobs.Job, error) {
+	return q.now.Load().Wait(ctx, id)
 }
 
 // Settle waits until no job is queued or running, the type of each job

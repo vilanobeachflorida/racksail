@@ -655,7 +655,7 @@ func (r moduleReconciler) Apply(ctx context.Context, obj *store.Object[ModuleSpe
 	}
 	man := mod.Manifest()
 	if obj.Deleted() {
-		_ = m.stop(ctx, id)
+		_ = m.turnOff(ctx, id)
 		return st, nil
 	}
 	// What the transition does on other servers of a cluster runs after
@@ -710,7 +710,7 @@ func (r moduleReconciler) Apply(ctx context.Context, obj *store.Object[ModuleSpe
 		if st.Usage.Resources > 0 {
 			to = StateActive
 		}
-	} else if err := m.stop(ctx, id); err != nil {
+	} else if err := m.turnOff(ctx, id); err != nil {
 		e := i18n.From(err)
 		st.Phase, st.Message, st.Code, st.Params = store.PhaseFailed, e.Message, e.Code, e.Params
 		m.recordStatus(ctx, obj, st)

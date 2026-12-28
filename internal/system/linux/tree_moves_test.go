@@ -2,6 +2,7 @@ package linux
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"os"
 	"path/filepath"
@@ -12,6 +13,50 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
+
+// A tree says what room its files take on their disk, which isn't their size
+// when one has holes, and which the names of one file share.
+func TestTheRoomFilesTake(t *testing.T) {
+	ctx := context.Background()
+	b, _, _, root := newTestBackend(t, nil)
+	data := make([]byte, 256<<10)
+	_, _ = rand.Read(data)
+	write(t, root, "/srv/share/film", string(data))
+	write(t, root, "/srv/share/twice", string(data))
+	write(t, root, "/srv/share/holes", "")
+	host := func(name string) string { return filepath.Join(root, "srv/share", name) }
+	if err := os.Link(host("twice"), host("again")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(host("holes"), 1<<30); err != nil {
+		t.Fatal(err)
+	}
+	// Some file systems only say once a file is on the disk.
+	for _, name := range []string{"film", "twice", "holes"} {
+		f, err := os.Open(host(name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(f.Sync(), f.Close()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tr, err := b.Files.OpenTree(ctx, "/srv/share")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tr.Close()
+	size := int64(len(data))
+	for name, room := range map[string][2]int64{"film": {size, 2 * size}, "twice": {size / 2, size}, "again": {size / 2, size}, "holes": {0, size}} {
+		info, err := tr.Lstat(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Taken < room[0] || info.Taken > room[1] {
+			t.Errorf("%s of %d bytes takes %d, not %d to %d", name, info.Size, info.Taken, room[0], room[1])
+		}
+	}
+}
 
 // A file moves from one tree to another by being renamed, with the mode and
 // owner given, its times and everything else it has. It takes the place of a

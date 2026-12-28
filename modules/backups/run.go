@@ -81,7 +81,8 @@ func (m *Module) enqueueRunOf(ctx context.Context, svc *modules.Services, pol *s
 
 // runBackup backs up what a policy takes at one of its frequencies, to
 // each of its destinations, and forgets what its retention no longer
-// keeps there.
+// keeps there. When the panel stops under it, its next start goes on with what
+// isn't backed up yet.
 func (m *Module) runBackup(ctx context.Context, job *jobs.Job, raw json.RawMessage, r jobs.Reporter) (any, error) {
 	var args runArgs
 	if err := json.Unmarshal(raw, &args); err != nil {
@@ -100,12 +101,32 @@ func (m *Module) runBackup(ctx context.Context, job *jobs.Job, raw json.RawMessa
 		return nil, err
 	}
 	defer release()
-	rec := RunRecord{ID: args.Run, Policy: pol.ID, Frequency: args.Frequency, Manual: args.Manual, Job: job.ID, Started: m.clock(), Outcome: OutcomeRunning}
-	if err := m.records().PutRun(ctx, rec); err != nil {
+	// A job that is tried again is another one, which backs up everything.
+	rec, err := m.records().Run(ctx, args.Run)
+	again := err == nil && rec.Job == job.ID
+	switch {
+	case err != nil && !store.ErrNotFound.Is(err):
 		return nil, err
+	case again && rec.Outcome != OutcomeRunning:
+		// All that is missing is how the job ended.
+		m.policyFinished(ctx, pol.ID, rec)
+		return RunOutcome{Run: rec.ID, Outcome: rec.Outcome}, nil
+	case !again:
+		rec = RunRecord{ID: args.Run, Policy: pol.ID, Frequency: args.Frequency, Manual: args.Manual, Job: job.ID, Started: m.clock(), Outcome: OutcomeRunning}
+		if err := m.records().PutRun(ctx, rec); err != nil {
+			return nil, err
+		}
 	}
 	m.policyRunning(ctx, pol.ID, job.ID, rec)
-	out, err := m.backup(ctx, svc, pol, args, &rec, job, r)
+	out, err := m.backup(ctx, svc, pol, args, &rec, again, job, r)
+	if (err != nil || rec.Outcome != OutcomeSucceeded) && m.stopping(ctx) {
+		rec.Outcome, rec.Message = OutcomeRunning, ""
+		_ = m.records().PutRun(context.WithoutCancel(ctx), rec)
+		return nil, jobs.Stopped(ctx)
+	}
+	if stopped := jobs.Stopped(ctx); err != nil && stopped != nil {
+		err = stopped
+	}
 	rec.Finished = m.clock()
 	if err != nil {
 		rec.Outcome = OutcomeFailed
@@ -153,8 +174,8 @@ func (m *Module) acquirePolicy(ctx context.Context, svc *modules.Services, pol *
 	}
 }
 
-// backupEnded records a backup the panel stopped under, or one canceled
-// before it ran, so its policy doesn't look busy.
+// backupEnded records a backup that didn't get to go on after the panel stopped
+// under it, or one canceled before it ran, so its policy doesn't look busy.
 func (m *Module) backupEnded(ctx context.Context, job *jobs.Job) {
 	if job.State == jobs.StateSucceeded || job.State == jobs.StateFailed && job.StartedAt != nil && job.Error != nil && job.Error.Code != jobs.ErrInterrupted.Code {
 		return
@@ -242,10 +263,72 @@ type destinationAccess struct {
 	lost map[store.ID]bool
 }
 
-// backup does the work of a backup run.
-func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.Object[PolicySpec, PolicyStatus], args runArgs, rec *RunRecord, job *jobs.Job, r jobs.Reporter) (RunOutcome, error) {
+// saved is a part of a run that is backed up: whose data, which server it was
+// read on and the destination it is at.
+type saved struct {
+	destination store.ID
+	scope       store.Scope
+	server      store.ID
+}
+
+// savedIn are the parts of a run that are backed up.
+func (m *Module) savedIn(ctx context.Context, run store.ID) (map[saved]bool, error) {
+	out := map[saved]bool{}
+	f := PointFilter{Source: SourceBackup, Run: run, Limit: maxPage}
+	for {
+		points, next, err := m.records().Points(ctx, f)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range points {
+			out[saved{p.Destination, p.Scope, p.Server}] = true
+		}
+		if f.Cursor = next; next == "" {
+			return out, nil
+		}
+	}
+}
+
+// goOnWith has a run at a destination go on from how it was when the panel
+// stopped.
+func (d *DestinationRun) goOnWith(was []DestinationRun, done map[saved]bool) {
+	for s := range done {
+		if s.destination == d.Destination {
+			d.Snapshots++
+		}
+	}
+	for _, w := range was {
+		if w.Destination == d.Destination {
+			d.Added, d.Processed, d.Files, d.Problems = w.Added, w.Processed, w.Files, slices.Clone(w.Problems)
+		}
+	}
+	d.tryAgain(forgetting)
+}
+
+// tryAgain forgets what went wrong with a part of a run, which is what its
+// problems start with, before the panel stopped.
+func (d *DestinationRun) tryAgain(part string) {
+	d.Problems = slices.DeleteFunc(d.Problems, func(p string) bool { return strings.HasPrefix(p, part) })
+}
+
+// forgetting is how a problem starts that kept old backups from going.
+const forgetting = "forgetting old backups: "
+
+// backup does the work of a backup run. again is whether the panel stopped
+// under it before, and what it had backed up by then stays as it is.
+func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.Object[PolicySpec, PolicyStatus], args runArgs, rec *RunRecord, again bool, job *jobs.Job, r jobs.Reporter) (RunOutcome, error) {
 	out := RunOutcome{Run: rec.ID}
-	if pol.Deleted() || (pol.Spec.Paused && !args.Manual) {
+	was := rec.Destinations
+	rec.Destinations, rec.Scopes, rec.Added, rec.Processed = nil, nil, 0, 0
+	var done map[saved]bool
+	if again {
+		var err error
+		if done, err = m.savedIn(ctx, rec.ID); err != nil {
+			return out, err
+		}
+		r.Log(slog.LevelInfo, "Going on with the backup from where it was when the panel stopped", "saved", len(done))
+	}
+	if pol.Deleted() || (pol.Spec.Paused && !args.Manual && !again) {
 		rec.Outcome, rec.Message = OutcomeFailed, "The policy is paused or being deleted."
 		out.Outcome = rec.Outcome
 		return out, nil
@@ -281,6 +364,7 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 			continue
 		}
 		da := &destinationAccess{Object: d, Run: &DestinationRun{Destination: d.ID, Name: d.Spec.Name, Outcome: OutcomeRunning}, lost: map[store.ID]bool{}}
+		da.Run.goOnWith(was, done)
 		rec.Destinations = append(rec.Destinations, *da.Run)
 		repo, _, err := acc.repo(ctx, d, false)
 		if err == nil {
@@ -291,6 +375,9 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 		}
 		if err != nil {
 			da.Run.Outcome, da.Run.Message = OutcomeFailed, m.said(err)
+			if da.Run.Snapshots > 0 {
+				da.Run.Outcome = OutcomePartial
+			}
 			r.Log(slog.LevelWarn, "Skipping a destination that can't be reached", "destination", d.Spec.Name, "error", da.Run.Message)
 		} else {
 			da.Repo = repo
@@ -305,7 +392,8 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 		}
 	}
 	defer syncDests()
-	if svc.Hooks != nil {
+	// A run that got as far as its destinations was let through.
+	if svc.Hooks != nil && len(was) == 0 {
 		hookData := RunHookData{Run: rec.ID, Policy: pol.ID, Name: pol.Spec.Name, Frequency: args.Frequency, Manual: args.Manual, Scopes: rec.Scopes, Destinations: pol.Spec.Destinations}
 		if err := svc.Hooks.Check(ctx, pointRunBefore, job.Actor, hookData); err != nil {
 			rec.Outcome, rec.Message = OutcomeHeld, m.said(err)
@@ -343,7 +431,8 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 			d.Run.Outcome = OutcomePartial
 		}
 	}
-	hosts := map[store.ID]string{}
+	hosts, cleared := map[store.ID]string{}, map[store.ID]bool{}
+	names := serverNames(ctx, svc)
 	// The copy of the panel's state in the server's backup says what is known
 	// by then of the run that takes it, which a panel restored from it goes by.
 	syncDests()
@@ -352,31 +441,48 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 		if err := ctx.Err(); err != nil {
 			return out, err
 		}
+		// about is what the part's problems start with.
+		about := w.Slug + ": "
+		if w.Server != "" {
+			about = w.Slug + " on " + firstNonEmpty(names[w.Server], string(w.Server)) + ": "
+		}
+		left := slices.DeleteFunc(slices.Clone(open), func(d *destinationAccess) bool { return done[saved{d.Object.ID, w.Scope, w.Server}] })
+		step += int64(len(open) - len(left))
+		if len(left) == 0 {
+			continue
+		}
+		for _, d := range left {
+			d.Run.tryAgain(about)
+		}
 		client, err := m.reach(ctx, svc, w.Server)
 		if err == nil {
 			err = m.withRestic(ctx, svc, w.Server, client)
 		}
+		// What fails once the run is over isn't a problem of the part's.
+		if err := ctx.Err(); err != nil {
+			return out, err
+		}
 		if err != nil {
 			why := m.said(err)
-			for _, d := range open {
-				problem(d, w.Slug+": "+why)
+			for _, d := range left {
+				problem(d, about+why)
 			}
 			r.Log(slog.LevelError, "Couldn't back up what runs on another server of the cluster", "of", w.Slug, "server", serverName(ctx, svc, w.Server), "error", why)
-			step += int64(len(open))
+			step += int64(len(left))
 			continue
 		}
 		// What runs on another server goes to the destinations it reaches.
 		var to []*destinationAccess
-		for _, d := range open {
+		for _, d := range left {
 			switch {
 			case w.Server != "" && d.Object.Spec.Type == TypeLocal:
 				for _, res := range w.Resources {
-					problem(d, w.Slug+": "+i18n.From(localElsewhere(ctx, svc, kindTitle(svc.Kinds, res.Resource.Kind)+" "+res.Title, w.Server, d.Object.Spec.Name)).Message)
+					problem(d, about+i18n.From(localElsewhere(ctx, svc, kindTitle(svc.Kinds, res.Resource.Kind)+" "+res.Title, w.Server, d.Object.Spec.Name)).Message)
 				}
 				r.Log(slog.LevelWarn, "Leaving what runs on another server of the cluster out of a local destination", "of", w.Slug,
 					"server", serverName(ctx, svc, w.Server), "destination", d.Object.Spec.Name)
 			case d.lost[w.Server]:
-				problem(d, w.Slug+": not backed up, since the destination stopped answering")
+				problem(d, about+"not backed up, since the destination stopped answering")
 			default:
 				to = append(to, d)
 				continue
@@ -386,17 +492,29 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 		if len(to) == 0 {
 			continue
 		}
+		if again && !cleared[w.Server] {
+			// A server that lost its power has the snapshots that were taken for
+			// the run still, and would take none of the same names again.
+			cleared[w.Server] = true
+			if err := dropRun(ctx, client, rec.ID); err != nil {
+				r.Log(slog.LevelWarn, "Couldn't look for snapshots from before the panel stopped", "error", m.said(err))
+			}
+		}
 		host, ok := hosts[w.Server]
 		if !ok {
 			host = hostnameOf(ctx, client)
 			hosts[w.Server] = host
 		}
-		label := labelRun + idPart(rec.ID) + "_" + strings.ReplaceAll(w.Slug, "-", "_")
+		label := runLabel(rec.ID) + strings.ReplaceAll(w.Slug, "-", "_")
 		took, err := m.prepare(ctx, svc, client, &w, label, r)
+		if err := ctx.Err(); err != nil {
+			m.cleanup(ctx, svc, client, w, took.Binds)
+			return out, err
+		}
 		if err != nil {
 			why := m.said(err)
 			for _, d := range to {
-				problem(d, w.Slug+": "+why)
+				problem(d, about+why)
 			}
 			r.Log(slog.LevelError, "Couldn't prepare a backup", "of", w.Slug, "error", why)
 			m.cleanup(ctx, svc, client, w, took.Binds)
@@ -406,7 +524,7 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 		for _, l := range w.Lacks {
 			why := m.said(l.Err)
 			for _, d := range to {
-				problem(d, w.Slug+": without "+l.What+": "+why)
+				problem(d, about+"without "+l.What+": "+why)
 			}
 			r.Log(slog.LevelError, "The backup goes without something that couldn't be read", "of", w.Slug, "what", l.What, "error", why)
 		}
@@ -427,9 +545,12 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 				Repo: d.Repo, Paths: paths, Exclude: slices.Concat(w.excludes(pol.Spec.Target.Exclude), own, took.Leave),
 				Tags: append(runTags(pol.ID, w.Scope, w.Server), w.lacksTags(took)...), Host: host, Binds: took.Binds,
 			}, agent.CallOptions{Owner: pol.ID})
+			if err != nil && ctx.Err() != nil {
+				break
+			}
 			if err != nil {
 				why := m.said(err)
-				d.Run.Problems = appendProblem(d.Run.Problems, w.Slug+": "+why)
+				d.Run.Problems = appendProblem(d.Run.Problems, about+why)
 				r.Log(slog.LevelError, "A backup failed", "of", w.Slug, "to", d.Object.Spec.Name, "error", why)
 				if err := m.opens(ctx, client, d.Object, d.Repo, r); err != nil {
 					d.lost[w.Server] = true
@@ -442,21 +563,30 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 			d.Run.Processed += res.Summary.TotalBytesProcessed
 			d.Run.Files += res.Summary.TotalFilesProcessed
 			for _, p := range res.Problems {
-				d.Run.Problems = appendProblem(d.Run.Problems, w.Slug+": "+p)
+				d.Run.Problems = appendProblem(d.Run.Problems, about+p)
 			}
 			point := Point{
 				ID: backupPointID(d.Object.ID, res.Summary.SnapshotID), Source: SourceBackup, Time: m.clock(), Scope: w.Scope,
 				Origin: pol.ID, Destination: d.Object.ID, Run: rec.ID, Snapshot: res.Summary.SnapshotID, SizeBytes: res.Summary.DataAddedPacked,
 				Resources: w.points(true), Paths: w.Paths, Manifest: took.Manifest, Panel: took.Panel, Lacks: w.lacks(), Server: w.Server,
 			}
-			if err := m.records().PutPoints(ctx, []Point{point}); err != nil {
+			// What is saved counts even when the run is over just then: the
+			// next one, or this one when it goes on, builds on it.
+			over := context.WithoutCancel(ctx)
+			if err := m.records().PutPoints(over, []Point{point}); err != nil {
+				m.cleanup(ctx, svc, client, w, took.Binds)
 				return out, err
 			}
+			syncDests()
+			_ = m.records().PutRun(over, *rec)
 			r.Log(slog.LevelInfo, "Backed up", "of", w.Slug, "to", d.Object.Spec.Name, "files", res.Summary.TotalFilesProcessed, "added", res.Summary.DataAddedPacked)
 		}
 		m.cleanup(ctx, svc, client, w, took.Binds)
 		syncDests()
 		_ = m.records().PutRun(ctx, *rec)
+	}
+	if err := ctx.Err(); err != nil {
+		return out, err
 	}
 	// Each destination keeps what the policy's retention, or an
 	// account's plan, says.
@@ -473,8 +603,11 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 		}
 		groups := forgetGroups(pol.ID, work, pol.Spec.Keep, keep)
 		res, err := Forget.Call(ctx, svc.Agent, ForgetInput{Repo: d.Repo, Groups: groups}, agent.CallOptions{Owner: pol.ID})
+		if err := ctx.Err(); err != nil {
+			return out, err
+		}
 		if err != nil {
-			d.Run.Problems = appendProblem(d.Run.Problems, "forgetting old backups: "+m.said(err))
+			d.Run.Problems = appendProblem(d.Run.Problems, forgetting+m.said(err))
 			continue
 		}
 		var gone []string
@@ -936,6 +1069,26 @@ func shownSnapshots(res agent.SnapshotResult) (shown, rest []agent.Snapshot) {
 		}
 	}
 	return shown, rest
+}
+
+// runLabel is what the labels of a run's snapshots start with.
+func runLabel(run store.ID) string { return labelRun + idPart(run) + "_" }
+
+// dropRun deletes the snapshots a run took on a server and didn't get to
+// delete.
+func dropRun(ctx context.Context, client agent.Client, run store.ID) error {
+	taken, err := agent.TakenSnapshots(ctx, client)
+	if err != nil {
+		return err
+	}
+	var snaps []agent.Snapshot
+	for _, s := range taken {
+		if strings.HasPrefix(s.Label, runLabel(run)) {
+			snaps = append(snaps, agent.Snapshot{Path: s.Path})
+		}
+	}
+	dropSnapshots(ctx, client, snaps, "")
+	return nil
 }
 
 // cleanup deletes the snapshots a scope's backup took and empties its

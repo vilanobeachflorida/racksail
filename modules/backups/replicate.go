@@ -98,6 +98,10 @@ func (m *Module) runReplicate(ctx context.Context, job *jobs.Job, raw json.RawMe
 	sent, states, err := m.replicate(ctx, svc, rp, r)
 	now := m.clock()
 	ev := ReplicaEvent{Replication: rp.Spec.Name, Sent: sent}
+	if err != nil && m.stopping(ctx) {
+		// It goes on once the panel is back.
+		return nil, jobs.Stopped(ctx)
+	}
 	if err != nil {
 		msg := i18n.From(err).Message
 		ev.Message = msg

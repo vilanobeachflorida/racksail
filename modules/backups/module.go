@@ -48,6 +48,9 @@ type Module struct {
 	// after that storage pools that aren't mounted are waited for.
 	started     time.Time
 	poolsWithin time.Duration
+	// lastMoment is how long a job that failed waits to hear that the panel
+	// stops.
+	lastMoment time.Duration
 	// marker is what a server's restore left for its panel to finish, once
 	// markerKnown says that it was looked for, and waited are the resources
 	// that waited for the server's data the last time that was looked after.
@@ -64,7 +67,7 @@ type Module struct {
 
 // New returns the module.
 func New() *Module {
-	return &Module{Base: modules.NewBase(manifest), ceremonies: newCeremonies(), now: time.Now, poolsWithin: poolsWithin}
+	return &Module{Base: modules.NewBase(manifest), ceremonies: newCeremonies(), now: time.Now, poolsWithin: poolsWithin, lastMoment: lastMoment}
 }
 
 func init() {
@@ -196,9 +199,9 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	return nil
 }
 
-// Stop implements modules.Stopper: the scheduler stops, and so do the
-// module's jobs that run, which the next start runs again when they're
-// due. Their data stays.
+// Stop implements modules.Stopper: the scheduler stops, and the module's jobs
+// end when it is turned off. Their data stays. When the panel stops, its next
+// start goes on with them.
 func (m *Module) Stop(ctx context.Context) error {
 	m.mu.Lock()
 	cancel, done, svc, following := m.stop, m.done, m.svc, m.following
@@ -214,16 +217,17 @@ func (m *Module) Stop(ctx context.Context) error {
 		case <-ctx.Done():
 		}
 	}
-	if svc != nil && svc.Jobs != nil {
-		for _, typ := range jobTypes {
-			for _, state := range []jobs.State{jobs.StateRunning, jobs.StateQueued} {
-				list, _, err := svc.Jobs.List(ctx, jobs.Filter{Type: typ, State: state, Limit: 100})
-				if err != nil {
-					continue
-				}
-				for _, j := range list {
-					_, _ = svc.Jobs.Cancel(ctx, j.ID)
-				}
+	if svc == nil || svc.Jobs == nil || svc.Modules != nil && svc.Modules.Enabled("backups") {
+		return nil
+	}
+	for _, typ := range jobTypes {
+		for _, state := range []jobs.State{jobs.StateRunning, jobs.StateQueued} {
+			list, _, err := svc.Jobs.List(ctx, jobs.Filter{Type: typ, State: state, Limit: 100})
+			if err != nil {
+				continue
+			}
+			for _, j := range list {
+				_, _ = svc.Jobs.Cancel(ctx, j.ID)
 			}
 		}
 	}

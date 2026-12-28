@@ -413,6 +413,10 @@ func (m *Module) runSnapshot(ctx context.Context, job *jobs.Job, raw json.RawMes
 	now := m.clock()
 	ev := SnapshotEvent{Schedule: sch.Spec.Name}
 	fail := func(err error) (any, error) {
+		if m.stopping(ctx) {
+			// It is taken once the panel is back.
+			return nil, jobs.Stopped(ctx)
+		}
 		msg := i18n.From(err).Message
 		ev.Message = msg
 		found(ctx, m, sch.ID, func(f *scheduleFacts) { f.Error, f.Tried = msg, now })
