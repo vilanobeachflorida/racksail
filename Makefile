@@ -227,7 +227,7 @@ clean:
 # renovate: datasource=go depName=golang.org/x/vuln
 GOVULNCHECK_VERSION := v1.11.0
 # renovate: datasource=go depName=github.com/google/osv-scanner/v2
-OSV_SCANNER_VERSION := v2.8.0
+OSV_SCANNER_VERSION := v2.8.1
 # renovate: datasource=go depName=github.com/goreleaser/nfpm/v2
 NFPM_VERSION        := v2.49.2
 # renovate: datasource=go depName=github.com/anchore/syft
