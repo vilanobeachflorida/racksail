@@ -686,8 +686,8 @@ func rollbackEffects(binary string) []system.Effect {
 // Guard rolls back an update the new release never confirmed, or, with
 // now, the one an admin rolls back. It runs as root from the binary the
 // update replaced, as a transient unit: it stops the panel, puts back its
-// database and the binary, and starts Racksail's services again. It
-// reports whether it rolled anything back.
+// database and the binary, and starts Racksail's services again, the panel
+// also when that fails. It reports whether it rolled anything back.
 func Guard(ctx context.Context, sys *system.Backend, now bool) (bool, error) {
 	files := sys.Files
 	st, err := readState(ctx, files)
@@ -703,7 +703,13 @@ func Guard(ctx context.Context, sys *system.Backend, now bool) (bool, error) {
 	if !now && st.Reason == "" {
 		st.Reason = fmt.Sprintf("%s didn't confirm it works within %s", st.To, GuardDelay)
 	}
-	if err := sys.Units.Stop(ctx, "racksail-panel.service"); err != nil && !errors.Is(err, system.ErrNotFound) {
+	started := false
+	defer func() {
+		if !started {
+			_ = system.StartPanel(ctx, sys.Units)
+		}
+	}()
+	if err := system.StopPanel(ctx, sys.Units); err != nil {
 		return false, fmt.Errorf("stopping the panel: %w", err)
 	}
 	if st.PanelBackup != "" {
@@ -737,10 +743,12 @@ func Guard(ctx context.Context, sys *system.Backend, now bool) (bool, error) {
 	if err := writeState(ctx, files, st); err != nil {
 		return false, err
 	}
-	for _, s := range Services[:2] {
-		if err := sys.Units.Restart(ctx, s); err != nil {
-			return true, fmt.Errorf("restarting %s: %w", s, err)
-		}
+	if err := sys.Units.Restart(ctx, system.AgentUnit); err != nil {
+		return true, fmt.Errorf("restarting %s: %w", system.AgentUnit, err)
+	}
+	started = true
+	if err := system.StartPanel(ctx, sys.Units); err != nil {
+		return true, fmt.Errorf("starting the panel: %w", err)
 	}
 	if edge, err := sys.Units.Status(ctx, Services[2]); err == nil && edge.Active() {
 		if err := sys.Units.Restart(ctx, Services[2]); err != nil {

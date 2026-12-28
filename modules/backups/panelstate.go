@@ -467,13 +467,18 @@ func swapPanelState(ctx context.Context, env *agent.Env) {
 		}
 	}
 	units := env.System.Units
-	if err := units.Stop(ctx, panelUnit); err != nil && !errors.Is(err, system.ErrNotFound) {
-		log("stopping the panel to restore its state", "error", err)
+	err := system.StopPanel(ctx, units)
+	if err == nil {
+		err = placePanelState(ctx, env)
 	}
-	if err := placePanelState(ctx, env); err != nil {
+	if err != nil {
+		// Nothing is left to finish for the panel as it was.
+		if gone := env.System.Files.Beneath(system.StateDir).Remove(ctx, markerFile); !errors.Is(gone, system.ErrNotFound) {
+			err = errors.Join(err, gone)
+		}
 		log("the restored panel's state couldn't be put in place, so the panel starts as it was", "error", err)
 	}
-	if err := units.Start(ctx, panelUnit); err != nil && !errors.Is(err, system.ErrNotFound) {
+	if err := system.StartPanel(ctx, units); err != nil {
 		log("starting the restored panel", "error", err)
 	}
 }
@@ -517,9 +522,6 @@ func placePanelState(ctx context.Context, env *agent.Env) error {
 	}
 	if len(key) > 0 && !bytes.Equal(panelKey(ctx, env), key) {
 		problems = append(problems, sealPanelKey(ctx, env, key))
-	}
-	if err := state.Remove(ctx, markerFile); !errors.Is(err, system.ErrNotFound) {
-		problems = append(problems, err)
 	}
 	return errors.Join(problems...)
 }

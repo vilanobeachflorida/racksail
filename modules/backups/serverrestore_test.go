@@ -261,13 +261,26 @@ func TestRestorePanelState(t *testing.T) {
 		stateDatabase: "the old panel's database", stateSecrets + "/bkdst_1/password": "old", stateKeyFile: "the old key", stateCredential: "the old sealed key",
 		setupapi.ProgressFile: "the old panel's wizard", stateUsers: `{"users":{"racksail-share-anna":640},"groups":{"racksail-share-anna":640,"racksail-shares":641}}`,
 	})))
+	machine.ResetCalls()
 	if _, err := RestorePanelState.Call(ctx, local, PanelStateInput{Archive: archive, Marker: marker}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "the restored state in place", func() bool {
-		_, err := files.Stat(ctx, restoredState)
-		return read(system.StateDir+"/"+stateDatabase) == "the old panel's database" && err != nil
+	startsAgain(t, machine)
+	// From the first of it to the last, the users, nothing can start it.
+	calls := machine.Calls()
+	first := slices.IndexFunc(calls, func(c sim.Call) bool {
+		return c.Area == "files" && strings.Contains(c.Target, system.StateDir+"/"+stateDatabase)
 	})
+	last := slices.IndexFunc(calls, func(c sim.Call) bool { return c.Area == "users" && strings.Contains(c.Target, "racksail-share-anna") })
+	for _, unit := range []string{system.PanelSocketUnit, system.AddonsSocketUnit, system.PanelUnit} {
+		stop, start := slices.Index(calls, sim.Call{Area: "units", Op: "stop", Target: unit}), slices.Index(calls, sim.Call{Area: "units", Op: "start", Target: unit})
+		if stop < 0 || stop > first || first > last || last > start {
+			t.Errorf("%s stops as %d and starts as %d, and the state is replaced from %d to %d", unit, stop, start, first, last)
+		}
+	}
+	if _, err := files.Stat(ctx, restoredState); err == nil || read(system.StateDir+"/"+stateDatabase) != "the old panel's database" {
+		t.Errorf("the panel starts on %q", read(system.StateDir+"/"+stateDatabase))
+	}
 	if read(system.StateDir+"/"+stateSecrets+"/bkdst_1/password") != "old" || read(system.StateDir+"/"+stateKeyFile) != "the old key" {
 		t.Error("the restored secrets aren't in place")
 	}
@@ -312,17 +325,29 @@ func TestRestorePanelState(t *testing.T) {
 	}
 }
 
+// startsAgain waits until the agent starts the panel, which it does last.
+func startsAgain(t *testing.T, machine *sim.Machine) {
+	t.Helper()
+	eventually(t, "the panel started again", func() bool {
+		return slices.Contains(machine.Calls(), sim.Call{Area: "units", Op: "start", Target: panelUnit})
+	})
+}
+
 // A panel whose restored state can't be put in place, as when the disk is
-// full, starts as it was.
+// full or the running one can't be stopped, starts as it was.
 func TestRestorePanelStateGoesBack(t *testing.T) {
 	restored := map[string]string{
 		stateDatabase: "the old panel's database", stateSecrets + "/bkdst_1/password": "old", stateKeyFile: "the old key", stateCredential: "the old sealed key",
 		setupapi.ProgressFile: "the old panel's wizard",
 	}
-	for name, fails := range map[string][2]string{
-		"placing the database": {"files.write", system.StateDir + "/" + stateDatabase},
-		"placing the key":      {"files.write", system.StateDir + "/" + stateKeyFile},
-		"sealing the key":      {"files.write", system.CredstoreDir + "/" + secrets.CredentialName},
+	for name, fails := range map[string]struct {
+		op, target string
+		times      int
+	}{
+		"stopping the panel":   {"units.stop", panelUnit, 10},
+		"placing the database": {"files.write", system.StateDir + "/" + stateDatabase, 1},
+		"placing the key":      {"files.write", system.StateDir + "/" + stateKeyFile, 1},
+		"sealing the key":      {"files.write", system.CredstoreDir + "/" + secrets.CredentialName, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			machine := newMachine()
@@ -336,13 +361,13 @@ func TestRestorePanelStateGoesBack(t *testing.T) {
 			}
 			archive := StagingDir + "/server-restore/state.tar.gz"
 			put(t, machine, path.Dir(archive), files{path.Base(archive): string(stateArchive(t, restored))})
-			machine.FailNext(fails[0], fails[1], errors.New("no space left on device"))
+			for range fails.times {
+				machine.FailNext(fails.op, fails.target, errors.New("no space left on device"))
+			}
 			if _, err := RestorePanelState.Call(ctx, local, PanelStateInput{Archive: archive, Marker: &ServerRestoreMarker{Snapshot: strings.Repeat("ab", 32), Location: "/backups"}}, agent.CallOptions{}); err != nil {
 				t.Fatal(err)
 			}
-			eventually(t, "the panel started again", func() bool {
-				return slices.ContainsFunc(machine.Calls(), func(c sim.Call) bool { return c.Area == "units" && c.Op == "start" && c.Target == panelUnit })
-			})
+			startsAgain(t, machine)
 			got := below(t, machine, system.StateDir)
 			maps.DeleteFunc(got, func(name, _ string) bool { return strings.HasPrefix(name, "backups/") })
 			if !maps.Equal(got, was) {

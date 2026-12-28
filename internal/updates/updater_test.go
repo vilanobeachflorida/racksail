@@ -848,6 +848,7 @@ func TestThePanelsBackupIsKeptByTheAgent(t *testing.T) {
 	if err := files.Symlink(ctx, "/etc/shadow", backup); err != nil {
 		t.Fatal(err)
 	}
+	s.machine.ResetCalls()
 	if rolled, err := Guard(ctx, s.machine.Backend(), true); err != nil || !rolled {
 		t.Fatalf("guard: %v, %v", rolled, err)
 	}
@@ -857,6 +858,18 @@ func TestThePanelsBackupIsKeptByTheAgent(t *testing.T) {
 	}
 	if info, _ := files.Stat(ctx, db); info.Owner != PanelUser {
 		t.Errorf("the database belongs to the panel again: %+v", info)
+	}
+	// Until the old binary is back as well, nothing can start the new one on
+	// that database, which it would bring up to its own version.
+	calls := s.machine.Calls()
+	touched := func(name string) int {
+		return slices.IndexFunc(calls, func(c sim.Call) bool { return c.Area == "files" && strings.HasSuffix(c.Target, name) })
+	}
+	for _, unit := range []string{system.PanelSocketUnit, system.AddonsSocketUnit, system.PanelUnit} {
+		stop, start := slices.Index(calls, sim.Call{Area: "units", Op: "stop", Target: unit}), slices.Index(calls, sim.Call{Area: "units", Op: "start", Target: unit})
+		if stop < 0 || stop > touched(db) || touched(db) > touched(binaryPath) || touched(binaryPath) > start {
+			t.Errorf("%s stops as %d and starts as %d, the database is back as %d and the binary as %d", unit, stop, start, touched(db), touched(binaryPath))
+		}
 	}
 
 	// A record that names anything else puts nothing back.
@@ -868,6 +881,11 @@ func TestThePanelsBackupIsKeptByTheAgent(t *testing.T) {
 	}
 	if _, err := Guard(ctx, s.machine.Backend(), true); err == nil {
 		t.Error("the guard puts back a file the agent didn't keep")
+	}
+	for _, unit := range []string{system.PanelSocketUnit, system.AddonsSocketUnit, system.PanelUnit} {
+		if st, err := s.machine.Backend().Units.Status(ctx, unit); err != nil || !st.Active() {
+			t.Errorf("a rollback that failed leaves %s %s, %v", unit, st.ActiveState, err)
+		}
 	}
 	if got := s.read(t, db); got != "the panel's database" {
 		t.Errorf("the panel's database = %q", got)

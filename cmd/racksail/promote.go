@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -71,6 +72,23 @@ type promotion struct {
 	Now   time.Time
 }
 
+// agentUnits starts and stops units through the agent's operations.
+type agentUnits struct{ agent agent.Client }
+
+func (u agentUnits) Start(ctx context.Context, name string) error {
+	_, err := agent.StartUnit.Call(ctx, u.agent, agent.UnitInput{Name: name}, agent.CallOptions{})
+	return err
+}
+
+func (u agentUnits) Stop(ctx context.Context, name string) error {
+	_, err := agent.StopUnit.Call(ctx, u.agent, agent.UnitInput{Name: name}, agent.CallOptions{})
+	return err
+}
+
+func (u agentUnits) Status(ctx context.Context, name string) (system.UnitState, error) {
+	return agent.UnitStatus.Call(ctx, u.agent, agent.UnitStatusInput{Name: name}, agent.CallOptions{})
+}
+
 // promote restores the panel's database from the replica, puts the
 // panel's secrets and their key in place and starts the panel, each step
 // through one of the agent's operations. This server's own database,
@@ -106,8 +124,10 @@ func promote(ctx context.Context, out io.Writer, p promotion) error {
 	state := cluster.PanelStateInput{State: p.State, Stamp: cluster.PromoteStamp(p.Now), Version: version}
 
 	fmt.Fprintln(out, cli.Say("cli.promote.stopping"))
-	if _, err := agent.StopUnit.Call(ctx, p.Agent, agent.UnitInput{Name: system.PanelUnit}, call); err != nil {
-		return cli.Wrap(err, "cli.promote.stopping_failed")
+	units := agentUnits{p.Agent}
+	if err := system.StopPanel(ctx, units); err != nil {
+		// Some of what it runs by may have stopped.
+		return cli.Wrap(errors.Join(err, system.StartPanel(ctx, units)), "cli.promote.stopping_failed")
 	}
 	quiet := context.WithoutCancel(ctx)
 	var undo []func()
@@ -174,7 +194,7 @@ func promote(ctx context.Context, out io.Writer, p promotion) error {
 	}
 
 	fmt.Fprintln(out, cli.Say("cli.promote.starting"))
-	if _, err := agent.StartUnit.Call(ctx, p.Agent, agent.UnitInput{Name: system.PanelUnit}, call); err != nil {
+	if err := system.StartPanel(ctx, units); err != nil {
 		return cli.Wrap(err, "cli.promote.start_failed")
 	}
 	fmt.Fprintln(out, cli.Say("cli.promote.done"))

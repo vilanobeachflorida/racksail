@@ -105,13 +105,13 @@ func credential(t *testing.T, c agent.Client, name string) []byte {
 	return v.Value
 }
 
-// ran is what promoting did to the panel's service and when it ran
-// Litestream, in order.
+// ran is what promoting did to the panel, with the sockets that start it, and
+// when it ran Litestream, in order.
 func ran(m *sim.Machine) []string {
 	var out []string
 	for _, c := range m.Calls() {
 		switch {
-		case c.Area == "units" && (c.Op == "start" || c.Op == "stop") && c.Target == system.PanelUnit,
+		case c.Area == "units" && (c.Op == "start" || c.Op == "stop") && slices.Contains([]string{system.PanelSocketUnit, system.AddonsSocketUnit, system.PanelUnit}, c.Target),
 			c.Area == "exec" && c.Op == "run" && path.Base(c.Target) == "litestream":
 			out = append(out, c.Op+" "+path.Base(c.Target))
 		}
@@ -119,13 +119,17 @@ func ran(m *sim.Machine) []string {
 	return out
 }
 
+// panelActive reports whether the panel runs, with its sockets.
 func panelActive(t *testing.T, m *sim.Machine) bool {
 	t.Helper()
-	st, err := m.Backend().Units.Status(t.Context(), system.PanelUnit)
-	if err != nil {
-		t.Fatal(err)
+	for _, unit := range []string{system.PanelSocketUnit, system.AddonsSocketUnit, system.PanelUnit} {
+		if st, err := m.Backend().Units.Status(t.Context(), unit); err != nil {
+			t.Fatal(err)
+		} else if !st.Active() {
+			return false
+		}
 	}
-	return st.Active()
+	return true
 }
 
 // ownPanel fails the test unless the server's own panel's database,
@@ -170,7 +174,10 @@ func TestPromote(t *testing.T) {
 	if err := promote(t.Context(), &out, p); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := ran(m), []string{"stop racksail-panel.service", "run litestream", "start racksail-panel.service"}; !slices.Equal(got, want) {
+	if got, want := ran(m), []string{
+		"stop racksail-panel.socket", "stop racksail-addons.socket", "stop racksail-panel.service", "run litestream",
+		"start racksail-panel.socket", "start racksail-addons.socket", "start racksail-panel.service",
+	}; !slices.Equal(got, want) {
 		t.Errorf("ran %q, want %q", got, want)
 	}
 	if !panelActive(t, m) {
@@ -237,11 +244,27 @@ func TestPromoteFailedRestore(t *testing.T) {
 		t.Fatalf("a failed restore: %v", err)
 	}
 	ownPanel(t, p, m)
-	if got, want := ran(m), []string{"stop racksail-panel.service", "run litestream"}; !slices.Equal(got, want) {
+	if got, want := ran(m), []string{"stop racksail-panel.socket", "stop racksail-addons.socket", "stop racksail-panel.service", "run litestream"}; !slices.Equal(got, want) {
 		t.Errorf("after a failed restore ran %q, want %q: the panel stays stopped", got, want)
 	}
 	if panelActive(t, m) {
 		t.Error("the panel started after a failed restore")
+	}
+}
+
+// A panel that can't be stopped goes on as it was.
+func TestPromoteWhenThePanelDoesntStop(t *testing.T) {
+	p, m := standby(t)
+	for range 10 {
+		m.FailNext("units.stop", system.PanelUnit, errors.New("the job timed out"))
+	}
+	var out bytes.Buffer
+	if err := promote(t.Context(), &out, p); err == nil || !strings.Contains(err.Error(), "the job timed out") {
+		t.Fatalf("a panel that can't be stopped: %v", err)
+	}
+	ownPanel(t, p, m)
+	if slices.Contains(ran(m), "run litestream") || !panelActive(t, m) {
+		t.Errorf("ran %q, and the panel runs with its sockets: %v", ran(m), panelActive(t, m))
 	}
 }
 
