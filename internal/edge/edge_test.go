@@ -26,6 +26,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/caddyserver/caddy/v2"
+	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
 	"github.com/caddyserver/certmagic"
 
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -469,6 +471,36 @@ func TestEdgeReloadsToDropCertificatesNoLongerServed(t *testing.T) {
 	// The remaining route keeps serving across the reload.
 	if _, b := get(t, c, "http://plain.test/"); b != "plain" {
 		t.Errorf("plain.test after the reload = %q", b)
+	}
+}
+
+// When Caddy goes on to its next configuration, the one before still answers
+// what came in over its connections, so its routes stay for a while.
+func TestRoutesOutlastTheirConfiguration(t *testing.T) {
+	e, err := New(Options{StateDir: filepath.Join(shortTemp(t), "state"), HTTP: "127.0.0.1:0", HTTPS: "127.0.0.1:0", Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	instances.Store(e.id, e)
+	defer instances.Delete(e.id)
+	if err := e.table.SetRoutes(context.Background(), store.NewID("site"), []Route{{ID: "main", Hosts: []string{"site.test"}, Handler: Handler{Type: HandleRespond, Body: "a site"}}}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, err := caddy.ProvisionContext(&caddy.Config{Admin: &caddy.AdminConfig{Disabled: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := &caddyRouter{Instance: e.id}
+	if err := router.Provision(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := router.Cleanup(); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	req := caddyhttp.PrepareRequest(httptest.NewRequest(http.MethodGet, "https://site.test/", nil), caddy.NewReplacer(), rec, &caddyhttp.Server{})
+	if err := router.ServeHTTP(rec, req, nil); err != nil || rec.Code != http.StatusOK || rec.Body.String() != "a site" {
+		t.Errorf("a request from before = %d %q, %v", rec.Code, rec.Body, err)
 	}
 }
 

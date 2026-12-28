@@ -79,16 +79,20 @@ func (h *caddyRouter) Provision(ctx caddy.Context) error {
 	return nil
 }
 
-// Cleanup implements caddy.CleanerUpper.
+// Cleanup implements caddy.CleanerUpper. Requests still come in over the
+// connections the router's server took before a reload, which Caddy lets
+// finish, so the routes stay a while longer.
 func (h *caddyRouter) Cleanup() error {
 	close(h.stop)
 	<-h.done
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for _, c := range h.routes {
-		c.cancel()
-	}
-	h.routes = nil
+	time.AfterFunc(retireAfter, func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		for _, c := range h.routes {
+			c.cancel()
+		}
+		h.routes = nil
+	})
 	return nil
 }
 
