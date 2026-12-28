@@ -194,6 +194,11 @@ func upstreamDial(u Upstream) string {
 	return u.Address
 }
 
+// askedHost is the host a request came for, port and all. Caddy names an
+// upstream it speaks HTTPS to by the address it reaches it at, unless told
+// to send this.
+const askedHost = "{http.request.hostport}"
+
 // proxyHandler builds a reverse proxy over the route's upstreams with the
 // given transport.
 func proxyHandler(h Handler, transport obj) json.RawMessage {
@@ -384,7 +389,9 @@ func panelTransport(u Upstream) obj {
 // the client sent; the panel is asked with a GET at the check's address,
 // told the request's method and address; an answer of 2xx lets the request
 // on with the headers the answer set, and any other answer is the client's.
-// The sign-in's cookie is kept from the upstream last.
+// The panel is told the host the client asked for, where the client comes
+// back to once signed in. The sign-in's cookie is kept from the upstream
+// last.
 func forwardAuth(a *Auth) []json.RawMessage {
 	var good []json.RawMessage
 	// A route that handles the answer, if only with vars, keeps Caddy from
@@ -409,6 +416,7 @@ func forwardAuth(a *Auth) []json.RawMessage {
 		"rewrite":   obj{"method": http.MethodGet, "uri": a.Check},
 		"headers": obj{"request": obj{
 			"set": http.Header{
+				"Host":               {askedHost},
 				"X-Forwarded-Method": {"{http.request.method}"},
 				"X-Forwarded-Uri":    {"{http.request.uri}"},
 			},
@@ -431,12 +439,14 @@ func forwardAuth(a *Auth) []json.RawMessage {
 }
 
 // signInProxy passes the browser coming back from the panel's sign-in to
-// the panel, at the path that takes it, with the query it came with.
+// the panel, at the path that takes it, with the query it came with and
+// under the host it came to.
 func signInProxy(a *Auth) json.RawMessage {
 	return module("reverse_proxy", obj{
 		"upstreams": []obj{{"dial": upstreamDial(a.Panel)}},
 		"transport": panelTransport(a.Panel),
 		"rewrite":   obj{"uri": a.SignInTo + "?{http.request.uri.query}"},
+		"headers":   obj{"request": obj{"set": http.Header{"Host": {askedHost}}}},
 	})
 }
 

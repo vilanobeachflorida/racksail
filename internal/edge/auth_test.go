@@ -236,6 +236,38 @@ func TestForwardAuthentication(t *testing.T) {
 	}
 }
 
+// A panel without a socket is asked over HTTPS on its own port, and told
+// the address the browser asked for there too: where people sign in and come
+// back to hangs on it.
+func TestForwardAuthenticationOverHTTPS(t *testing.T) {
+	ctx := context.Background()
+	panel := &authPanel{}
+	panelSrv := httptest.NewTLSServer(panel)
+	defer panelSrv.Close()
+	te := startEdge(t, Options{Dev: true})
+	if err := te.admin.SetRoutes(ctx, store.NewID("app"), []Route{{
+		ID: "web", Hosts: []string{"app.test"}, Handler: Handler{Type: HandleRespond, Body: "the app"},
+		Auth: &Auth{
+			Panel: Upstream{Network: "tcp", Address: strings.TrimPrefix(panelSrv.URL, "https://"), TLS: true},
+			Check: "/check/pub", SignIn: "/.racksail/sign-in", SignInTo: "/signin/pub", Headers: []string{"Remote-User"}, Cookie: "racksail_edge",
+		},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	te.waitRunning(t, true)
+	c := te.client(t)
+	if resp, _ := get(t, c, "https://app.test/page"); resp.StatusCode != http.StatusFound {
+		t.Errorf("not signed in = %d", resp.StatusCode)
+	}
+	if resp, _ := get(t, c, "https://app.test/.racksail/sign-in?code=c0de"); resp.StatusCode != http.StatusSeeOther {
+		t.Errorf("signing in = %d", resp.StatusCode)
+	}
+	checks, signIns := panel.asked()
+	if len(checks) != 1 || checks[0].Host != "app.test" || len(signIns) != 1 || signIns[0].Host != "app.test" {
+		t.Errorf("the panel was asked %+v, and to sign in %+v", checks, signIns)
+	}
+}
+
 func TestAuthValidation(t *testing.T) {
 	good := Auth{
 		Panel: Upstream{Network: "unix", Address: "/run/racksail/panel.sock"},
