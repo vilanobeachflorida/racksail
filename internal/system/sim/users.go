@@ -88,7 +88,7 @@ func (u simUsers) CreateUser(ctx context.Context, usr system.User) error {
 		return fmt.Errorf("user %s: %w", usr.Name, system.ErrExists)
 	}
 	if usr.UID == 0 {
-		usr.UID = m.freeID(usr.System)
+		usr.UID = m.freeID(usr.System, system.ServiceIDMax)
 	} else {
 		for _, other := range m.users {
 			if other.UID == usr.UID {
@@ -103,7 +103,7 @@ func (u simUsers) CreateUser(ctx context.Context, usr system.User) error {
 		gid := usr.UID
 		for _, g := range m.groups {
 			if g.GID == gid {
-				gid = m.freeID(usr.System)
+				gid = m.freeID(usr.System, system.ServiceIDMax)
 				break
 			}
 		}
@@ -219,7 +219,7 @@ func (u simUsers) CreateGroup(ctx context.Context, g system.Group) error {
 		return fmt.Errorf("group %s: %w", g.Name, system.ErrExists)
 	}
 	if g.GID == 0 {
-		g.GID = m.freeID(g.System)
+		g.GID = m.freeID(g.System, system.ServiceIDMax)
 	} else if m.groupName(g.GID) != fmt.Sprint(g.GID) {
 		return fmt.Errorf("gid %d: %w", g.GID, system.ErrExists)
 	}
@@ -277,13 +277,13 @@ func (u simUsers) DeleteGroup(ctx context.Context, name string) error {
 	return nil
 }
 
-// freeID picks an unused ID in the system (100-999) or regular (1000-19999)
-// range, the way useradd does. Account IDs are always given explicitly. The
-// caller holds m.mu.
-func (m *Machine) freeID(sys bool) int {
+// freeID picks an unused ID in the system's range (100 to top) or the regular
+// one (1000 to 19999), the way useradd does. Account IDs are always given
+// explicitly. The caller holds m.mu.
+func (m *Machine) freeID(sys bool, top int) int {
 	lo, hi := 1000, 19999
 	if sys {
-		lo, hi = 100, 999
+		lo, hi = 100, top
 	}
 	used := map[int]bool{}
 	for _, u := range m.users {

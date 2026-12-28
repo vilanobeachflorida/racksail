@@ -153,6 +153,10 @@ func TestLivePanelSavesItsState(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if err := machine.Backend().Users.CreateUser(ctx, system.User{Name: "racksail-mail", Home: "/nonexistent", System: true}); err != nil {
+		t.Fatal(err)
+	}
+
 	m := New()
 	svc := &modules.Services{Store: sq, Agent: local}
 	svc.Config.Paths.State = dir
@@ -165,6 +169,9 @@ func TestLivePanelSavesItsState(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := readStateArchive(t, buf.Bytes())
+	if got := string(files[stateUsers]); got != `{"users":{"racksail-mail":799},"groups":{"racksail-mail":799}}` {
+		t.Errorf("the copy holds the users of its services as %s", got)
+	}
 	if string(files[stateSecrets+"/bkdst_1/password"]) != "sealed" || string(files[stateKeyFile]) != "a key" || string(files[stateCredential]) != "the sealed key" {
 		t.Errorf("the copy holds %v", keysOf(files))
 	}
@@ -252,7 +259,7 @@ func TestRestorePanelState(t *testing.T) {
 
 	write(archive, string(stateArchive(t, map[string]string{
 		stateDatabase: "the old panel's database", stateSecrets + "/bkdst_1/password": "old", stateKeyFile: "the old key", stateCredential: "the old sealed key",
-		setupapi.ProgressFile: "the old panel's wizard",
+		setupapi.ProgressFile: "the old panel's wizard", stateUsers: `{"users":{"racksail-share-anna":640},"groups":{"racksail-share-anna":640,"racksail-shares":641}}`,
 	})))
 	if _, err := RestorePanelState.Call(ctx, local, PanelStateInput{Archive: archive, Marker: marker}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
@@ -272,6 +279,14 @@ func TestRestorePanelState(t *testing.T) {
 	}
 	if read(system.RestoredStateFile) == "" {
 		t.Error("nothing tells the panel that its state came from a backup")
+	}
+	// Files of the old server name their owners by these.
+	users := machine.Backend().Users
+	if u, err := users.LookupUser(ctx, "racksail-share-anna"); err != nil || u.UID != 640 || u.GID != 640 {
+		t.Errorf("the user of a share is %+v, %v", u, err)
+	}
+	if g, err := users.LookupGroup(ctx, "racksail-shares"); err != nil || g.GID != 641 {
+		t.Errorf("the shares' group is %+v, %v", g, err)
 	}
 	cred, err := agent.UnsealCredential.Call(ctx, local, agent.CredentialInput{Name: secrets.CredentialName}, agent.CallOptions{})
 	if err != nil || string(cred.Value) != "the old sealed key" {

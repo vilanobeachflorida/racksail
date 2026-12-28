@@ -164,7 +164,7 @@ Meanwhile nothing is backed up, snapshotted or copied to a standby on schedule, 
 
 A backup made by a newer version of Racksail than the new server runs is refused before anything changes: update Racksail there first, then restore again. One made by an older version is fine.
 
-Files that are still on the server's storage pools, as after only its system disk was lost, stay as they are, since they are newer than any backup. A folder on a pool comes back from the backup only when it was gone or had no files in it once the pool was mounted, and **Backups → Restores** names those that stayed. To have the backup's files there instead, restore them afterwards with **Replace what is there**.
+Files that are still on the server's storage pools, as after only its system disk was lost, stay as they are, since they are newer than any backup. A folder on a pool comes back from the backup only when it was gone or had no files in it once the pool was mounted, and **Backups → Restores** names those that stayed. To have the backup's files there instead, restore them afterwards with **Replace what is there**. They keep their owners too: files name those by number, and the users and groups of shares and services get the numbers they had on the old server.
 
 The backup of a server that runs from a [USB stick](../../install/usb-stick/) also has what its stick keeps, such as its name, network and keys. A new server that runs from a stick takes those over too, and waits with everything but its pools until you choose the one for its data. Such a server also keeps an encrypted copy of the panel's settings on its stick, which brings them back without a destination.
 

@@ -48,6 +48,12 @@ type User struct {
 	SubIDs *IDRange `json:"subIds,omitempty"`
 }
 
+// ServiceIDMax is the highest number a system user or group made here gets when
+// the system picks one. Packages' users get theirs from 999 down or from 100
+// up, so on another server these are free, and files that come from this one
+// go on belonging to whom they do.
+const ServiceIDMax = 799
+
 // ValidComment reports whether /etc/passwd can hold comment as a user's
 // description: a colon ends its field and a line break its user, so
 // useradd and usermod refuse one with either.

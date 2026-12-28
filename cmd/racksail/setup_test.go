@@ -320,6 +320,11 @@ func TestAServerComesBackFromItsBackup(t *testing.T) {
 	ctx := t.Context()
 	old := newNotesServer(t)
 	app, pol := old.app, old.policy
+	// Someone's files on its shares, by the number they have here.
+	const shareUser, number = "racksail-share-anna", 640
+	if err := old.machine.Backend().Users.CreateUser(ctx, system.User{Name: shareUser, UID: number, Home: "/nonexistent", System: true}); err != nil {
+		t.Fatal(err)
+	}
 	old.workedOut(old.backUp())
 
 	s := newServerOn(t, devMachine{})
@@ -339,6 +344,9 @@ func TestAServerComesBackFromItsBackup(t *testing.T) {
 	s.wait("everything to be set up", s.core.services.IsSetUp)
 	if _, err := os.Stat(filepath.Join(s.cfg.Paths.State, path.Base(system.RestoredStateFile))); err == nil {
 		t.Error("the panel would set everything up again after its next start")
+	}
+	if u, err := s.machine.Backend().Users.LookupUser(ctx, shareUser); err != nil || u.UID != number {
+		t.Errorf("the owner of files on the shares is %+v (%v), not number %d", u, err, number)
 	}
 	if list := s.jobsOf("backups.run"); len(list) != 1 || list[0].State != jobs.StateFailed || list[0].Error.Code != jobs.ErrInterrupted.Code {
 		t.Errorf("the backup the old server was making goes on as %+v", list)

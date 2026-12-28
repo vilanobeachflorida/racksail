@@ -306,6 +306,12 @@ func (u *users) CreateUser(ctx context.Context, usr system.User) error {
 	}
 	if usr.System {
 		args = append(args, "--system")
+		if usr.UID == 0 {
+			args = append(args, "-K", fmt.Sprintf("SYS_UID_MAX=%d", system.ServiceIDMax))
+		}
+		if usr.GID == 0 {
+			args = append(args, "-K", fmt.Sprintf("SYS_GID_MAX=%d", system.ServiceIDMax))
+		}
 	}
 	if usr.UID != 0 {
 		args = append(args, "--uid", strconv.Itoa(usr.UID))
@@ -401,6 +407,9 @@ func (u *users) CreateGroup(ctx context.Context, g system.Group) error {
 	args := []string{}
 	if g.System {
 		args = append(args, "--system")
+		if g.GID == 0 {
+			args = append(args, "-K", fmt.Sprintf("SYS_GID_MAX=%d", system.ServiceIDMax))
+		}
 	}
 	if g.GID != 0 {
 		args = append(args, "--gid", strconv.Itoa(g.GID))

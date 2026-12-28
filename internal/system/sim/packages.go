@@ -531,7 +531,7 @@ func (m *Machine) addPackageUsers(users []PackageUser) {
 		}
 		for _, g := range append([]string{group}, pu.Groups...) {
 			if _, ok := m.groups[g]; !ok {
-				m.groups[g] = &system.Group{Name: g, GID: m.freeID(true), System: true}
+				m.groups[g] = &system.Group{Name: g, GID: m.freeID(true, 999), System: true}
 			}
 		}
 		if _, ok := m.users[pu.Name]; ok {
@@ -541,7 +541,7 @@ func (m *Machine) addPackageUsers(users []PackageUser) {
 		if home == "" {
 			home = "/nonexistent"
 		}
-		m.users[pu.Name] = &system.User{Name: pu.Name, UID: m.freeID(true), GID: m.groups[group].GID, Groups: slices.Clone(pu.Groups),
+		m.users[pu.Name] = &system.User{Name: pu.Name, UID: m.freeID(true, 999), GID: m.groups[group].GID, Groups: slices.Clone(pu.Groups),
 			Home: home, Shell: "/usr/sbin/nologin", System: true, Locked: true}
 		for _, g := range pu.Groups {
 			if grp := m.groups[g]; !slices.Contains(grp.Members, pu.Name) {

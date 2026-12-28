@@ -193,6 +193,8 @@ POST /v1/ops/ListMounts in ?Racksail-Owner ?check
 POST /v1/ops/ListMounts out mounts! mounts[].fsType! mounts[].options mounts[].source! mounts[].target!
 POST /v1/ops/ListPanelCopies in ?Racksail-Owner ?check
 POST /v1/ops/ListPanelCopies out copies! copies[].name! copies[].sizeBytes! copies[].time!
+POST /v1/ops/ListServiceUsers in ?Racksail-Owner ?check
+POST /v1/ops/ListServiceUsers out groups users
 POST /v1/ops/ListSubvolumes in ?Racksail-Owner ?check mount!
 POST /v1/ops/ListSubvolumes out subvolumes! subvolumes[].createdAt subvolumes[].id! subvolumes[].parentUuid subvolumes[].path! subvolumes[].readOnly! subvolumes[].receivedUuid subvolumes[].uuid
 POST /v1/ops/ListUnits in ?Racksail-Owner ?check patterns!

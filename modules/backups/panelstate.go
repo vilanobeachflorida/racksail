@@ -99,6 +99,11 @@ const (
 	// of it, its name, network, keys and login, so that another stick can
 	// make the same server. Only such servers have it.
 	stateStick = "stick.tar"
+	// stateUsers are the users and groups of Racksail's services and shares
+	// with their numbers, by which the files that stay on the server's pools,
+	// and those its backups hold, are theirs. A backup by an earlier release
+	// doesn't have it.
+	stateUsers = "users.json"
 )
 
 // panelStater writes a copy of the panel's state, and says whether the panel
@@ -216,6 +221,17 @@ func (p livePanel) Save(ctx context.Context, w io.Writer) error {
 			if err := addData(stateCredential, cred.Value); err != nil {
 				return err
 			}
+		}
+		users, err := agent.ListServiceUsers.Call(ctx, p.agent, agent.Empty{}, agent.CallOptions{})
+		if err != nil {
+			return fmt.Errorf("listing the users of Racksail's services: %w", err)
+		}
+		data, err := json.Marshal(users)
+		if err != nil {
+			return err
+		}
+		if err := addData(stateUsers, data); err != nil {
+			return err
 		}
 		if p.onStick {
 			kept, err := agent.ReadStickSettings.Call(ctx, p.agent, agent.Empty{}, agent.CallOptions{})
@@ -425,7 +441,7 @@ func checkRestoredState(ctx context.Context, work system.Files) error {
 	}
 	for _, e := range entries {
 		switch name := path.Base(e.Path); {
-		case name == stateDatabase || name == stateKeyFile || name == stateCredential || name == stateSetup || name == stateStick:
+		case name == stateDatabase || name == stateKeyFile || name == stateCredential || name == stateSetup || name == stateStick || name == stateUsers:
 			if !e.Mode.IsRegular() {
 				return ErrServerRestore.New("reason", name+" isn't a file")
 			}
@@ -581,7 +597,7 @@ func placeRestored(ctx context.Context, env *agent.Env, state system.Files) erro
 		}
 	}
 	// The panel can start as the restored one now, whatever comes of these.
-	if err := errors.Join(placeStickSettings(ctx, env, restored), restored.RemoveAll(ctx, restoredState)); err != nil && env.Log != nil {
+	if err := errors.Join(placeStickSettings(ctx, env, restored), placeUsers(ctx, env, restored), restored.RemoveAll(ctx, restoredState)); err != nil && env.Log != nil {
 		env.Log.Warn("the restored panel's state is in place, but not all that goes with it", "error", err)
 	}
 	return nil
@@ -631,4 +647,27 @@ func placeStickSettings(ctx context.Context, env *agent.Env, restored system.Fil
 			env.Log.Info(msg)
 		}
 	})
+}
+
+// placeUsers makes the users and groups of the restored server's services and
+// shares with the numbers they had there, before anything that is set up takes
+// one of those, so the files that come back, and those that stayed on its
+// pools, are theirs.
+func placeUsers(ctx context.Context, env *agent.Env, restored system.Files) error {
+	data, err := restored.ReadFile(ctx, restoredState+"/"+stateUsers, 4<<20)
+	if errors.Is(err, system.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var had agent.ServiceUsers
+	if err := json.Unmarshal(data, &had); err != nil {
+		return fmt.Errorf("the users of the restored server's services: %w", err)
+	}
+	others, err := agent.MakeServiceUsers(ctx, env.System.Users, had)
+	if len(others) > 0 && env.Log != nil {
+		env.Log.Warn("some have another number here than on the restored server, so files of theirs that stayed on its pools or come back belong to somebody else", "users", strings.Join(others, ", "))
+	}
+	return err
 }

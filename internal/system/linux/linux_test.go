@@ -207,6 +207,18 @@ func TestAccounts(t *testing.T) {
 	if err := b.Users.UpdateUser(ctx, blog); err != nil {
 		t.Fatal(err)
 	}
+	// Racksail's own get numbers that packages don't take, unless they have to
+	// have some.
+	for _, u := range []system.User{{Name: "racksail-mail", System: true}, {Name: "racksail-share-anna", UID: 650, System: true}, {Name: "racksail-dav", UID: 640, GID: 641, System: true}} {
+		if err := b.Users.CreateUser(ctx, u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, g := range []system.Group{{Name: "racksail-shares", System: true}, {Name: "racksail-dav", GID: 641, System: true}} {
+		if err := b.Users.CreateGroup(ctx, g); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := b.Users.CreateUser(ctx, system.User{Name: "--evil"}); !errors.Is(err, system.ErrInvalid) {
 		t.Errorf("a name that looks like an option must be refused: %v", err)
 	}
@@ -219,6 +231,11 @@ func TestAccounts(t *testing.T) {
 		"/usr/sbin/useradd --no-create-home --shell /usr/sbin/nologin -K SUB_UID_COUNT=0 -K SUB_GID_COUNT=0 --home-dir /srv/racksail/accounts/shop --uid 20002 --user-group -- shop",
 		"/usr/sbin/usermod --add-subuids 1131072-1196607 --add-subgids 1131072-1196607 -- shop",
 		"/usr/sbin/usermod --shell /usr/sbin/nologin --comment  --groups  --unlock --del-subuids 1065536-1131071 --del-subgids 1065536-1131071 --add-subuids 2000000-2065535 --add-subgids 2000000-2065535 -- blog",
+		"/usr/sbin/useradd --no-create-home --shell /usr/sbin/nologin -K SUB_UID_COUNT=0 -K SUB_GID_COUNT=0 --system -K SYS_UID_MAX=799 -K SYS_GID_MAX=799 --user-group -- racksail-mail",
+		"/usr/sbin/useradd --no-create-home --shell /usr/sbin/nologin -K SUB_UID_COUNT=0 -K SUB_GID_COUNT=0 --system -K SYS_GID_MAX=799 --uid 650 --user-group -- racksail-share-anna",
+		"/usr/sbin/useradd --no-create-home --shell /usr/sbin/nologin -K SUB_UID_COUNT=0 -K SUB_GID_COUNT=0 --system --uid 640 --gid 641 -- racksail-dav",
+		"/usr/sbin/groupadd --system -K SYS_GID_MAX=799 -- racksail-shares",
+		"/usr/sbin/groupadd --system --gid 641 -- racksail-dav",
 		"/usr/sbin/userdel -- shop",
 	}
 	if got := runner.argv(); !slices.Equal(got, want) {

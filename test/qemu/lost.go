@@ -40,6 +40,21 @@ exec sleep infinity
 `
 	// lostFolder is where the app's data is.
 	lostFolder = "/srv/racksail/apps/" + noteApp + "/data"
+	// sharer signs in to the share, and has a file there.
+	sharer = "anna"
+)
+
+// ownScript has a file in a folder belong to a user of the shares, and
+// ownerScript says whose it is. The disk only knows them by number.
+const (
+	ownScript = `# Gives someone a file on a share.
+set -e
+echo "Mein Film" >"$1/$2.txt"
+chown "racksail-share-$2:racksail-shares" "$1/$2.txt"
+`
+	ownerScript = `# Says whose a file on a share is.
+stat --format=%U:%G "$1/$2.txt"
+`
 )
 
 // lostServer is a run in which a server is lost and restored.
@@ -183,6 +198,22 @@ func (l *lostServer) fill(ctx context.Context, h *host) error {
 	}
 	if _, err := a.script(ctx, fillScript, "1", l.share); err != nil {
 		return fmt.Errorf("filling the share: %w", err)
+	}
+	// Which number a user gets depends on who was there before, so that a new
+	// server would give this one another.
+	var users []string
+	for _, name := range []string{"earlier", sharer} {
+		id, err := a.create(ctx, "/shares/users", map[string]any{"spec": map[string]string{"name": name}, "secrets": map[string]string{"password": rand.Text()}})
+		if err != nil {
+			return fmt.Errorf("adding %s to the shares' users: %w", name, err)
+		}
+		users = append(users, id)
+	}
+	if err := a.apply(ctx, http.MethodDelete, "/shares/users/"+users[0], nil, a.every); err != nil {
+		return fmt.Errorf("deleting a user of the shares: %w", err)
+	}
+	if _, err := a.script(ctx, ownScript, l.share, sharer); err != nil {
+		return fmt.Errorf("giving %s a file: %w", sharer, err)
 	}
 
 	it, err := readItem(filepath.Join(l.c.Repo, noteItem))
@@ -507,7 +538,7 @@ func (l *lostServer) cameBack(ctx context.Context, h *host) error {
 	defer cancel()
 	a := l.app(h, l.was)
 	if err := a.ready(ctx, map[string]int{
-		"/storage/pools": 1, "/shares/shares": 1, "/containers/apps": 1, "/web/sites": 1, "/databases/servers": 1, "/databases/databases": 1,
+		"/storage/pools": 1, "/shares/shares": 1, "/shares/users": 1, "/containers/apps": 1, "/web/sites": 1, "/databases/servers": 1, "/databases/databases": 1,
 		"/databases/users": 1, "/backups/destinations": 1, "/backups/policies": 1,
 	}); err != nil {
 		return err
@@ -526,6 +557,9 @@ func (l *lostServer) cameBack(ctx context.Context, h *host) error {
 		if holds != f.held {
 			return fmt.Errorf("%s: it holds something else than before: %s", f.what, differ(f.held, holds))
 		}
+	}
+	if owner, err := a.script(ctx, ownerScript, l.share, sharer); err != nil || strings.TrimSpace(owner) != "racksail-share-"+sharer+":racksail-shares" {
+		return errors.Join(err, fmt.Errorf("%s's file on the share is %q's now", sharer, strings.TrimSpace(owner)))
 	}
 	if err := l.answers(ctx, a); err != nil {
 		return err
