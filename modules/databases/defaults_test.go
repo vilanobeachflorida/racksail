@@ -1,10 +1,16 @@
 package databases
 
 import (
+	"context"
+	"slices"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/edge/publishing"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -18,6 +24,43 @@ func TestPortsServersAreGivenAreKept(t *testing.T) {
 		if system.KernelPicks(e.Port) {
 			t.Errorf("the kernel may pick %s's port, %d", e.Title, e.Port)
 		}
+	}
+}
+
+// Apps the edge serves at a port of the server have none a database server
+// listens on, and no new one listens on theirs.
+func TestServersAndAppsKeepApart(t *testing.T) {
+	ctx := context.Background()
+	te := newEnvWith(t, modulestest.Options{Kinds: []store.Kind{publishing.PublicationKind}})
+	id := te.server(t, "first", enginePostgreSQL, "16")
+	used, err := te.m.UsedPorts(ctx, te.Store)
+	if err != nil || !slices.Equal(used, []int{te.serverObj(t, id).Spec.Port}) {
+		t.Errorf("the ports servers use = %v, %v", used, err)
+	}
+	if err := te.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		pub := publishing.PublicationKind.New(store.ServerScope(), publishing.PublicationSpec{
+			Owner: store.NewID("app"), Name: "web", Port: 62000, Access: capabilities.EdgePublic, Permission: "containers.app.read",
+			Upstream: capabilities.EdgeUpstream{Network: "tcp", Address: "127.0.0.1:56000"},
+		})
+		r, err := publishing.PublicationKind.Encode(pub)
+		if err != nil {
+			return err
+		}
+		return tx.Create(ctx, r)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	at := func(port int) error {
+		_, err := te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{{
+			Op: changeset.OpCreate, Kind: Server.Name(), Scope: store.ServerScope(), Spec: modulestest.JSON(t, ServerSpec{Name: "second", Engine: enginePostgreSQL, Version: "16", Port: port}),
+		}}})
+		return err
+	}
+	if err := at(62000); !i18n.ErrInvalid.Is(err) {
+		t.Errorf("a server on an app's port = %v", err)
+	}
+	if err := at(62001); err != nil {
+		t.Errorf("a server on the port after it = %v", err)
 	}
 }
 

@@ -475,6 +475,42 @@ func TestEdgeAndCertificates(t *testing.T) {
 		t.Errorf("after Unpublish = %+v", list)
 	}
 
+	// A server without a full name gives what has no host a port, one for
+	// what an owner has at different paths and one to each for the rest,
+	// and lets it keep it.
+	home := NewEdge()
+	home.Nameless = true
+	at := func(who capabilities.Owner, pubs ...capabilities.EdgePublication) []int {
+		t.Helper()
+		for i := range pubs {
+			pubs[i].Upstream, pubs[i].Access = capabilities.EdgeUpstream{Network: "tcp", Address: "127.0.0.1:8096"}, capabilities.EdgePublic
+		}
+		plan, err := home.Publish(ctx, nil, capabilities.PublishRequest{Owner: who, Publications: pubs})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ports []int
+		for _, p := range plan.Publications {
+			if (p.Port != 0) == (p.Host != "") || p.Port != 0 && plan.URLs[p.Name] != "" {
+				t.Errorf("publication %+v, at %q", p, plan.URLs[p.Name])
+			}
+			ports = append(ports, p.Port)
+		}
+		return ports
+	}
+	web, api := capabilities.EdgePublication{Name: "web"}, capabilities.EdgePublication{Name: "api", Path: "/api"}
+	named := capabilities.EdgePublication{Name: "named", Host: "media.example.com", Port: 62007}
+	if ports := at(server, web); !slices.Equal(ports, []int{62000}) {
+		t.Errorf("the first owner's port = %v", ports)
+	}
+	if ports := at(app, web, api, capabilities.EdgePublication{Name: "admin"}, named); !slices.Equal(ports, []int{62001, 62001, 62002, 0}) {
+		t.Errorf("the second owner's ports = %v", ports)
+	}
+	home.Unpublish(ctx, nil, server.ID)
+	if ports := at(app, web); !slices.Equal(ports, []int{62001}) {
+		t.Errorf("the port kept = %v", ports)
+	}
+
 	c := NewCertificates()
 	mail := owner("mail.domain")
 	cp, err := c.Request(ctx, nil, capabilities.CertificateRequest{Owner: mail, Name: "mail", Hosts: []string{"mail.example.com"}, Group: "mail", Reload: []string{"postfix.service"}})

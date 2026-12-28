@@ -15,6 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/design/components/ui/table";
+import { servedAt } from "@/lib/served";
 import { execPermission } from "./api";
 import { engineLabel, firewall, StateBadge, WarningList, WebLink, webNote } from "./components";
 import {
@@ -135,12 +136,13 @@ function StackOverview({ resource }: { resource: Resource }) {
               <TableBody>
                 {web.map((w, i) => {
                   const state = status.web?.[i];
+                  const url = servedAt(state);
                   return (
                     <TableRow key={`${w.service}:${w.port}`}>
                       <TableCell translate="no">{`${w.service}:${w.port}`}</TableCell>
                       <TableCell>
-                        {state?.url ? (
-                          <WebLink url={state.url} />
+                        {url ? (
+                          <WebLink url={url} />
                         ) : (
                           <span className="text-muted-foreground text-sm">
                             {(w.publish ? webNote(intl, state) : undefined) ??

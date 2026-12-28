@@ -21,6 +21,10 @@ type Edge struct {
 	// Hostname is the server's, which temporary names are under;
 	// server.example.com when empty.
 	Hostname string
+	// Nameless is set for a server without a full hostname, as many at home
+	// are: publications without a host get ports of the server from 62000
+	// on in place of temporary names.
+	Nameless bool
 	// Manual are the DNS records Publish answers to make by hand for a
 	// host, as the panel does for one whose zone this server doesn't
 	// serve.
@@ -45,13 +49,47 @@ func (e *Edge) hostname() string {
 	return e.Hostname
 }
 
+// firstPort is the first port a nameless server's publications get.
+const firstPort = 62000
+
+// port is the port a publication without a host gets on a nameless server:
+// the one it has, else one of the owner's others with nothing at its path,
+// else the first that nothing has.
+func (e *Edge) port(owner store.ID, p capabilities.EdgePublication, asked []capabilities.EdgePublication) int {
+	for _, q := range e.published[owner] {
+		if q.Name == p.Name && q.Port != 0 {
+			return q.Port
+		}
+	}
+	at := map[int][]string{}
+	for _, q := range asked {
+		at[q.Port] = append(at[q.Port], q.Path)
+	}
+	for _, q := range asked {
+		if q.Port != 0 && !slices.Contains(at[q.Port], p.Path) {
+			return q.Port
+		}
+	}
+	for _, list := range e.published {
+		for _, q := range list {
+			at[q.Port] = append(at[q.Port], q.Path)
+		}
+	}
+	port := firstPort
+	for at[port] != nil {
+		port++
+	}
+	return port
+}
+
 // Publish implements capabilities.EdgePublishing. Publications without a
 // host, or with the temporary one they were given, get
-// <name>-<owner's ID ending>.<hostname>. Like the panel, it refuses paths
-// the edge can't serve or check. It also refuses a host another scope
-// publishes, or that another owner publishes at the same path, with
-// capabilities.ErrHostTaken, and with capabilities.ErrHostReserved the
-// hostname itself, and names under it unless the owner is the server's.
+// <name>-<owner's ID ending>.<hostname>, or a port when the server is
+// Nameless. Like the panel, it refuses paths the edge can't serve or check.
+// It also refuses a host another scope publishes, or that another owner
+// publishes at the same path, with capabilities.ErrHostTaken, and with
+// capabilities.ErrHostReserved the hostname itself, and names under it
+// unless the owner is the server's.
 func (e *Edge) Publish(ctx context.Context, rd store.Reader, req capabilities.PublishRequest) (capabilities.PublishPlan, error) {
 	if e.Err != nil {
 		return capabilities.PublishPlan{}, e.Err
@@ -64,7 +102,7 @@ func (e *Edge) Publish(ctx context.Context, rd store.Reader, req capabilities.Pu
 	plan := capabilities.PublishPlan{URLs: map[string]string{}}
 	for _, p := range req.Publications {
 		switch {
-		case p.Name == "" || plan.URLs[p.Name] != "":
+		case p.Name == "" || slices.ContainsFunc(plan.Publications, func(q capabilities.EdgePublication) bool { return q.Name == p.Name }):
 			return capabilities.PublishPlan{}, fmt.Errorf("the publications of %s need names of their own", req.Owner.ID)
 		case p.Upstream.Network != "tcp" && p.Upstream.Network != "unix" || p.Upstream.Address == "":
 			return capabilities.PublishPlan{}, fmt.Errorf("publication %s needs an upstream", p.Name)
@@ -74,6 +112,12 @@ func (e *Edge) Publish(ctx context.Context, rd store.Reader, req capabilities.Pu
 			return capabilities.PublishPlan{}, fmt.Errorf("publication %s: path %q", p.Name, p.Path)
 		case p.HealthPath != "" && !edge.ValidHealthPath(p.HealthPath):
 			return capabilities.PublishPlan{}, fmt.Errorf("publication %s: health path %q", p.Name, p.HealthPath)
+		}
+		p.Port = 0
+		if p.Host == "" && e.Nameless {
+			p.Port = e.port(req.Owner.ID, p, plan.Publications)
+			plan.Publications = append(plan.Publications, p)
+			continue
 		}
 		id := string(req.Owner.ID)
 		temporary := fmt.Sprintf("%s-%s.%s", p.Name, strings.ToLower(id[len(id)-8:]), e.hostname())

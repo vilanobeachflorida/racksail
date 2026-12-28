@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"html"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -36,6 +37,11 @@ import (
 // publication's cookie. A state cookie the check sets binds the code to the
 // browser that went to sign in, so nobody can sign someone else in as
 // themselves with a code of theirs.
+//
+// A publication at a port of the server has no host of its own to go back
+// to: it is reached where the server is, as the panel is. Its browsers sign
+// in to the panel at the very host they reach it at, and go back to that
+// host and the publication's port, nowhere else.
 const (
 	// edgePaths are the panel's paths the edge reaches for publications.
 	edgePaths = edge.PanelEdgePaths
@@ -52,10 +58,32 @@ const (
 	// comes back from signing in with its code.
 	SignInPath = "/.racksail/sign-in"
 	// CookieName is the cookie of a publication's host that carries a
-	// sign-in, or the state of one that started. The edge keeps it from the
+	// sign-in, or the state of one that started; at a port of the server,
+	// the port follows it (cookieName). The edge keeps it from the
 	// upstream.
 	CookieName = "racksail_edge"
 )
+
+// cookieName is the cookie of publications at a port, or at a host when
+// port is 0. Browsers share cookies among all ports of a host, so each port
+// has its own, and signing in at one leaves the sign-ins at the others.
+func cookieName(port int) string {
+	if port == 0 {
+		return CookieName
+	}
+	return CookieName + "_" + strconv.Itoa(port)
+}
+
+// checkPath is where the edge asks about a publication's requests. A port
+// goes along, as the check reads the cookie before it looks up what the
+// publication is.
+func checkPath(pub *publication) string {
+	path := CheckPrefix + string(pub.ID)
+	if pub.Spec.Port != 0 {
+		path += "?port=" + strconv.Itoa(pub.Spec.Port)
+	}
+	return path
+}
 
 // Secrets of the sign-in, each 32 random bytes in base64url after a prefix
 // that tells them apart.
@@ -184,9 +212,10 @@ type verdict struct {
 	until   time.Time
 	allowed bool
 	headers http.Header
-	// scope and host are the publication's, for the page of a refusal.
+	// scope, host and port are the publication's, for the page of a refusal.
 	scope store.Scope
 	host  string
+	port  int
 }
 
 type verdicts struct {
@@ -278,12 +307,23 @@ func secure(r *http.Request) bool {
 	return r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
 }
 
+// reachedAt is where the browser of a request reaches a publication: at its
+// host, or at the host of the request when it has a port instead.
+func reachedAt(host string, port int, r *http.Request) string {
+	if port == 0 {
+		return host
+	}
+	return net.JoinHostPort(edge.NormalizeHost(r.Host), strconv.Itoa(port))
+}
+
 // check answers the edge about a request to a publication.
 func (s *Service) check(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	id := store.ID(r.PathValue("publication"))
 	now := s.opts.Now()
-	cookies := r.CookiesNamed(CookieName)
+	port, _ := strconv.Atoi(r.URL.Query().Get("port"))
+	cookie := cookieName(port)
+	cookies := r.CookiesNamed(cookie)
 	for _, c := range cookies {
 		if !tokenPattern.MatchString(c.Value) {
 			continue
@@ -321,14 +361,27 @@ func (s *Service) check(w http.ResponseWriter, r *http.Request) {
 		s.page(w, r, pub, http.StatusUnauthorized, pageText{title: "edge.signin.sign_in_first.title", message: "edge.signin.sign_in_first"})
 		return
 	}
+	host := edge.NormalizeHost(r.Host)
 	base := s.panelBase()
-	if base == "" {
+	if pub.Spec.Port != 0 {
+		base = s.panelFor(host)
+	}
+	panel, err := url.Parse(base)
+	if err != nil || base == "" {
 		s.page(w, r, pub, http.StatusServiceUnavailable, pageText{title: "edge.signin.cant.title", message: "edge.signin.unreachable"})
 		return
 	}
 	uri := r.Header.Get("X-Forwarded-Uri")
 	if !strings.HasPrefix(uri, "/") || strings.HasPrefix(uri, "//") {
 		uri = cookiePath(pub)
+	}
+	if at := edge.NormalizeHost(panel.Host); pub.Spec.Port != 0 && at != host {
+		// The panel only answers at another name or address of the server,
+		// so the publication is visited there too: the way back after
+		// signing in is to the host the panel was reached at.
+		w.Header().Set("Cache-Control", "no-store")
+		http.Redirect(w, r, "https://"+net.JoinHostPort(at, strconv.Itoa(pub.Spec.Port))+uri, http.StatusFound)
+		return
 	}
 	proto := "https"
 	if !secure(r) {
@@ -337,11 +390,15 @@ func (s *Service) check(w http.ResponseWriter, r *http.Request) {
 	if state == "" {
 		state = newSecret(statePrefix)
 		http.SetCookie(w, &http.Cookie{
-			Name: CookieName, Value: state, Path: cookiePath(pub), MaxAge: int(stateLife.Seconds()),
+			Name: cookie, Value: state, Path: cookiePath(pub), MaxAge: int(stateLife.Seconds()),
 			HttpOnly: true, Secure: secure(r), SameSite: http.SameSiteLaxMode,
 		})
 	}
-	q := url.Values{"publication": {string(pub.ID)}, "to": {proto + "://" + r.Host + uri}, "state": {state}}
+	to := r.Host
+	if pub.Spec.Port != 0 {
+		to = reachedAt("", pub.Spec.Port, r)
+	}
+	q := url.Values{"publication": {string(pub.ID)}, "to": {proto + "://" + to + uri}, "state": {state}}
 	w.Header().Set("Cache-Control", "no-store")
 	http.Redirect(w, r, base+StartPath+"?"+q.Encode(), http.StatusFound)
 }
@@ -350,7 +407,7 @@ func (s *Service) check(w http.ResponseWriter, r *http.Request) {
 func (s *Service) answer(w http.ResponseWriter, r *http.Request, v verdict) {
 	if !v.allowed {
 		text := pageText{title: "edge.signin.no_access.title", message: "edge.signin.no_access"}
-		s.render(w, r, s.lookOf(r.Context(), v.scope), http.StatusForbidden, text, v.host, extra{})
+		s.render(w, r, s.lookOf(r.Context(), v.scope), http.StatusForbidden, text, reachedAt(v.host, v.port, r), extra{})
 		return
 	}
 	for k, vals := range v.headers {
@@ -396,7 +453,7 @@ func (s *Service) verify(ctx context.Context, token string, pub *publication) (*
 	if s.opts.SignedIn != nil && !s.opts.SignedIn.SignedIn(ctx, actor) {
 		return gone()
 	}
-	v := verdict{until: now.Add(verdictLife), scope: pub.Scope, host: pub.Spec.Host}
+	v := verdict{until: now.Add(verdictLife), scope: pub.Scope, host: pub.Spec.Host, port: pub.Spec.Port}
 	target := auth.Target{Scope: pub.Scope, Object: pub.Spec.Owner}
 	switch err := s.opts.Authorizer.Authorize(ctx, actor, auth.Permission(pub.Spec.Permission), target); {
 	case i18n.ErrForbidden.Is(err):
@@ -458,13 +515,23 @@ func oneLine(v string) string {
 }
 
 // destination checks where a browser goes back to after signing in: a
-// page of the publication, on its host as the browser reached it.
-func destination(pub *publication, to string) (*url.URL, bool) {
+// page of the publication, on its host as the browser reached it. One at a
+// port is on the host the browser reached the panel at, which is the
+// server's own for sure: any other could be someone else's, who would get
+// the code.
+func destination(pub *publication, to, panelHost string) (*url.URL, bool) {
 	u, err := url.Parse(to)
 	if err != nil || len(to) > 4096 || strings.ContainsAny(to, "\\\r\n") || u.Scheme != "https" || u.User != nil || u.Opaque != "" || u.Fragment != "" {
 		return nil, false
 	}
-	if edge.NormalizeHost(u.Host) != pub.Spec.Host {
+	host := pub.Spec.Host
+	if pub.Spec.Port != 0 {
+		if u.Port() != strconv.Itoa(pub.Spec.Port) {
+			return nil, false
+		}
+		host = edge.NormalizeHost(panelHost)
+	}
+	if host == "" || edge.NormalizeHost(u.Host) != host {
 		return nil, false
 	}
 	if p := u.Port(); p != "" {
@@ -504,7 +571,7 @@ func (s *Service) start(w http.ResponseWriter, r *http.Request) {
 		s.failure(w, r, nil, err, http.StatusNotFound, "edge.signin.not_published.title", "edge.signin.not_published_start")
 		return
 	}
-	dest, ok := destination(pub, q.Get("to"))
+	dest, ok := destination(pub, q.Get("to"), r.Host)
 	if !ok {
 		s.page(w, r, pub, http.StatusBadRequest, pageText{title: "edge.signin.cant.title", message: "edge.signin.wrong_destination"})
 		return
@@ -526,7 +593,11 @@ func (s *Service) start(w http.ResponseWriter, r *http.Request) {
 	target := auth.Target{Scope: pub.Scope, Object: pub.Spec.Owner}
 	if err := s.opts.Authorizer.Authorize(ctx, actor, auth.Permission(pub.Spec.Permission), target); err != nil {
 		if i18n.ErrForbidden.Is(err) {
-			s.page(w, r, pub, http.StatusForbidden, pageText{title: "edge.signin.no_access.title", message: "edge.signin.no_access_host", params: map[string]any{"host": dest.Hostname()}})
+			host := dest.Hostname()
+			if pub.Spec.Port != 0 {
+				host = dest.Host
+			}
+			s.page(w, r, pub, http.StatusForbidden, pageText{title: "edge.signin.no_access.title", message: "edge.signin.no_access_host", params: map[string]any{"host": host}})
 			return
 		}
 		s.failure(w, r, pub, err, 0, "", "")
@@ -567,8 +638,12 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		expired()
 		return
 	}
+	cookie := CookieName
+	if shown != nil {
+		cookie = cookieName(shown.Spec.Port)
+	}
 	matched := false
-	for _, c := range r.CookiesNamed(CookieName) {
+	for _, c := range r.CookiesNamed(cookie) {
 		if subtle.ConstantTimeCompare([]byte(c.Value), []byte(g.state)) == 1 {
 			matched = true
 		}
@@ -588,7 +663,7 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.SetCookie(w, &http.Cookie{
-		Name: CookieName, Value: token, Path: cookiePath(pub), MaxAge: int(sessionLife.Seconds()),
+		Name: cookieName(pub.Spec.Port), Value: token, Path: cookiePath(pub), MaxAge: int(sessionLife.Seconds()),
 		HttpOnly: true, Secure: secure(r), SameSite: http.SameSiteLaxMode,
 	})
 	http.Redirect(w, r, g.to, http.StatusSeeOther)
@@ -611,7 +686,7 @@ func (s *Service) failure(w http.ResponseWriter, r *http.Request, pub *publicati
 func (s *Service) page(w http.ResponseWriter, r *http.Request, pub *publication, status int, text pageText) {
 	scope, host := store.ServerScope(), ""
 	if pub != nil {
-		scope, host = pub.Scope, pub.Spec.Host
+		scope, host = pub.Scope, reachedAt(pub.Spec.Host, pub.Spec.Port, r)
 	}
 	s.render(w, r, s.lookOf(r.Context(), scope), status, text, host, extra{})
 }
@@ -626,5 +701,5 @@ func (s *Service) refresh(w http.ResponseWriter, r *http.Request, pub *publicati
 		body: `<p><a href="` + link + `">` + html.EscapeString(say.say("edge.signin.continue", nil)) + `</a></p>`,
 	}
 	text := pageText{title: "edge.signin.signing_in.title", message: "edge.signin.signing_in"}
-	s.render(w, r, s.lookOf(r.Context(), pub.Scope), http.StatusOK, text, pub.Spec.Host, more)
+	s.render(w, r, s.lookOf(r.Context(), pub.Scope), http.StatusOK, text, reachedAt(pub.Spec.Host, pub.Spec.Port, r), more)
 }

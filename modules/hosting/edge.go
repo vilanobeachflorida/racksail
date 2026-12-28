@@ -6,6 +6,7 @@ import (
 	"net"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/config"
@@ -17,10 +18,10 @@ import (
 )
 
 // While an account is suspended or terminated, the edge answers every name
-// its sites and apps are served at with the suspension page. The page's
-// routes belong to the account's customer and come before the routes
-// they cover, which stay as they are, so lifting the suspension only takes
-// the page's routes away.
+// its sites and apps are served at with the suspension page, and every port
+// of the server an app has in place of a name. The page's routes belong to
+// the account's customer and come before the routes they cover, which stay
+// as they are, so lifting the suspension only takes the page's routes away.
 
 // suspensionPriority puts the page's routes before any site's.
 const suspensionPriority = 1_000_000
@@ -98,15 +99,15 @@ func suspensionPage(pkg *theme.Package, c *addressee, state State, site string) 
 
 // accountHosts finds the names the edge serves an account's resources at:
 // those of every route whose owner belongs to the account, with the TLS
-// each is served with.
-func accountHosts(ctx context.Context, router edge.Router, rd store.Reader, acct store.ID, self store.ID) (map[string]edge.TLS, error) {
+// each is served with; and the ports routes have in place of names.
+func accountHosts(ctx context.Context, router edge.Router, rd store.Reader, acct store.ID, self store.ID) (hosts map[string]edge.TLS, ports []int, err error) {
 	routes, err := router.Routes(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	scope := store.AccountScope(acct)
 	owners := map[store.ID]bool{}
-	hosts := map[string]edge.TLS{}
+	hosts = map[string]edge.TLS{}
 	for _, r := range routes {
 		if r.Owner == self || r.Owner == edge.PanelOwner {
 			continue
@@ -117,7 +118,7 @@ func accountHosts(ctx context.Context, router edge.Router, rd store.Reader, acct
 			switch {
 			case store.ErrNotFound.Is(err):
 			case err != nil:
-				return nil, err
+				return nil, nil, err
 			default:
 				ours = res.Scope == scope
 			}
@@ -125,6 +126,9 @@ func accountHosts(ctx context.Context, router edge.Router, rd store.Reader, acct
 		}
 		if !ours {
 			continue
+		}
+		if r.Port != 0 && !slices.Contains(ports, r.Port) {
+			ports = append(ports, r.Port)
 		}
 		for _, h := range r.Hosts {
 			if h == edge.CatchAll || net.ParseIP(h) != nil {
@@ -137,33 +141,45 @@ func accountHosts(ctx context.Context, router edge.Router, rd store.Reader, acct
 			}
 		}
 	}
-	return hosts, nil
+	slices.Sort(ports)
+	return hosts, ports, nil
 }
 
 // suspensionRoutes are the routes that show the suspension page at hosts,
 // one for each name, since the page names the site it stands in for, with
-// the certificate each name has.
-func suspensionRoutes(owner store.ID, hosts map[string]edge.TLS, page func(host string) (string, error)) ([]edge.Route, error) {
+// the certificate each name has, and at ports of the server, where the page
+// goes by the server's own name.
+func suspensionRoutes(owner store.ID, hosts map[string]edge.TLS, ports []int, server string, page func(site string) (string, error)) ([]edge.Route, error) {
 	names := make([]string, 0, len(hosts))
 	for h := range hosts {
 		names = append(names, h)
 	}
 	sort.Strings(names)
-	out := make([]edge.Route, 0, len(names))
-	for i, h := range names {
-		body, err := page(h)
+	out := make([]edge.Route, 0, len(names)+len(ports))
+	add := func(r edge.Route, site string) error {
+		body, err := page(site)
 		if err != nil {
+			return err
+		}
+		r.Owner, r.Priority = owner, suspensionPriority
+		r.Handler = edge.Handler{Type: edge.HandleRespond, Code: 503, Body: body}
+		r.Headers = []edge.Header{
+			{Name: "Content-Type", Value: "text/html; charset=utf-8"},
+			{Name: "Cache-Control", Value: "no-store"},
+			{Name: "X-Robots-Tag", Value: "noindex"},
+		}
+		out = append(out, r)
+		return nil
+	}
+	for i, h := range names {
+		if err := add(edge.Route{ID: fmt.Sprintf("suspended-%d", i+1), Hosts: []string{h}, TLS: hosts[h]}, h); err != nil {
 			return nil, err
 		}
-		out = append(out, edge.Route{
-			ID: fmt.Sprintf("suspended-%d", i+1), Owner: owner, Hosts: []string{h}, Priority: suspensionPriority, TLS: hosts[h],
-			Handler: edge.Handler{Type: edge.HandleRespond, Code: 503, Body: body},
-			Headers: []edge.Header{
-				{Name: "Content-Type", Value: "text/html; charset=utf-8"},
-				{Name: "Cache-Control", Value: "no-store"},
-				{Name: "X-Robots-Tag", Value: "noindex"},
-			},
-		})
+	}
+	for _, p := range ports {
+		if err := add(edge.Route{ID: fmt.Sprintf("suspended-port-%d", p), Port: p}, net.JoinHostPort(server, strconv.Itoa(p))); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }

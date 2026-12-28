@@ -131,6 +131,8 @@ type CustomerStatus struct {
 	UsageAt *time.Time  `json:"usageAt,omitempty" doc:"When the usage was last measured"`
 	// Hosts are the names that show the suspension page.
 	Hosts []string `json:"hosts,omitempty" doc:"The names whose visitors see the suspension page"`
+	// Ports are those the page is at for apps without a host name.
+	Ports []int `json:"ports,omitempty" doc:"The ports of the server whose visitors see the suspension page, those of apps without a host name"`
 	// Addresses are the IP addresses dedicated to the account.
 	Addresses []string `json:"addresses,omitempty" doc:"The IP addresses dedicated to the account"`
 }

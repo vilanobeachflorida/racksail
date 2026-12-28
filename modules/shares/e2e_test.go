@@ -270,6 +270,20 @@ func signsIn(t *testing.T, te *testEnv, user, password string) bool {
 	return ok && bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) == nil
 }
 
+// On a server without a full name WebDAV has a port of the server, and a
+// share's status says which; nothing there tells what name or address of
+// the server its clients use.
+func TestWebDAVAtAPort(t *testing.T) {
+	te := newEnv(t)
+	te.edge.Nameless = true
+	docs := store.NewID(Share.Info().Prefix)
+	te.apply(t, "Share Docs", create(t, Share.Name(), docs, store.ServerScope(), ShareSpec{Name: "Docs", Protocols: Protocols{WebDAV: true}}, nil))
+	te.makeVolumes(t, docs)
+	if s := te.share(t, docs); s.Status.Phase != store.PhaseReady || s.Status.WebDAVPort != 62000 || s.Status.WebDAV != "" {
+		t.Errorf("the share is %s, at port %d and %q: %s", s.Status.Phase, s.Status.WebDAVPort, s.Status.WebDAV, s.Status.Message)
+	}
+}
+
 // Users made before any share is reached over SMB or WebDAV get their
 // Samba accounts and WebDAV sign-ins with the first one, and a user who is
 // turned off can't sign in.

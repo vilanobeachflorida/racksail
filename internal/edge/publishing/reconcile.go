@@ -40,27 +40,34 @@ const bundlePriority = -1000
 // sign-in in front.
 func (s *Service) route(obj *publication) (edge.Route, error) {
 	p := obj.Spec
+	if p.Port != 0 && obj.Server != "" {
+		// Its owner was moved to another server of the cluster since.
+		return edge.Route{}, ErrNoHostname.New("what", p.Name)
+	}
 	r := edge.Route{
-		ID: webRouteID, Owner: obj.ID, Hosts: []string{p.Host}, Path: p.Path, TLS: edge.TLS{Mode: edge.TLSAuto},
+		ID: webRouteID, Owner: obj.ID, Port: p.Port, Path: p.Path, TLS: edge.TLS{Mode: edge.TLSAuto},
 		SignIns: string(p.SignIns),
 		Handler: edge.Handler{
 			Type: edge.HandleProxy, StripPath: p.StripPath, HealthPath: p.HealthPath,
 			Upstreams: []edge.Upstream{{Network: p.Upstream.Network, Address: p.Upstream.Address, TLS: p.Upstream.TLS}},
 		},
 	}
+	if p.Host != "" {
+		r.Hosts = []string{p.Host}
+	}
 	if p.Access == capabilities.EdgePanel {
 		// The edge of another server of a cluster can't reach the panel's
 		// edge-facing socket to ask about requests.
 		if obj.Server != "" {
-			return edge.Route{}, ErrNoForwardAuth.New("host", p.Host)
+			return edge.Route{}, ErrNoForwardAuth.New("host", p.at())
 		}
 		panel, err := s.panelUpstream()
 		if err != nil {
-			return edge.Route{}, ErrNoForwardAuth.Wrap(err, "host", p.Host)
+			return edge.Route{}, ErrNoForwardAuth.Wrap(err, "host", p.at())
 		}
 		r.Auth = &edge.Auth{
-			Panel: panel, Check: CheckPrefix + string(obj.ID), SignIn: SignInPath, SignInTo: CallbackPrefix + string(obj.ID),
-			Headers: capabilities.EdgeHeaders, Cookie: CookieName,
+			Panel: panel, Check: checkPath(obj), SignIn: SignInPath, SignInTo: CallbackPrefix + string(obj.ID),
+			Headers: capabilities.EdgeHeaders, Cookie: cookieName(p.Port),
 		}
 	}
 	if err := r.Validate(); err != nil {

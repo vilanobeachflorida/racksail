@@ -135,6 +135,7 @@
   "marketplace.install.between": "Use a whole number from {min} to {max}.",
   "marketplace.install.whole": "Use a whole number.",
   "marketplace.install.domain": "Use a domain name, such as example.com.",
+  "marketplace.install.domainPort": "The panel has no full host name to put a temporary one under, so without a domain the app opens at the server's own address, on a port of its own. Its page has the link, and your browser may ask you to accept the panel's certificate there once more.",
   "marketplace.install.email": "Use an email address, such as ann@example.com.",
   "marketplace.install.pattern": "That isn't in the form it takes.",
   "marketplace.install.pick": "Choose one",

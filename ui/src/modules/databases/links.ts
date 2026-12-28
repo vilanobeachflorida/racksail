@@ -1,4 +1,5 @@
 import { type ApiClient, type Schemas, unwrap } from "@/lib/api/client";
+import { servedAt } from "@/lib/served";
 
 /*
  * What the module's entry file needs, kept apart from the screens' code so
@@ -48,9 +49,10 @@ export async function openInAdminer(
         body: user ? { user } : {},
       }),
     );
-    if (tab && link.url) {
+    const url = servedAt(link);
+    if (tab && url) {
       tab.opener = null;
-      tab.location.href = link.url;
+      tab.location.href = url;
     } else {
       tab?.close();
     }

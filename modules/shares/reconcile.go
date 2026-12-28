@@ -389,41 +389,46 @@ func (m *Module) describeShare(ctx context.Context, obj *store.Object[ShareSpec,
 			st.SnapshotsBy, st.Dataset = v.Snapshots, v.Dataset
 		}
 	}
-	st.WebDAV = ""
+	st.WebDAV, st.WebDAVPort = "", 0
 	if obj.Spec.Protocols.WebDAV {
-		if base := m.webdavBase(ctx, svc.Store); base != "" {
-			st.WebDAV = shareAddresses(obj.Spec, "", "", base).WebDAV
-		}
+		var base string
+		base, st.WebDAVPort = m.webdavAt(ctx, svc.Store)
+		st.WebDAV = shareAddresses(obj.Spec, "", "", base).WebDAV
 	}
 	if held, err := m.accountHeld(ctx, svc.Store, obj.Scope); err == nil {
 		st.Suspended = held
 	}
 }
 
-// webdavBase is where the edge serves WebDAV, empty while it doesn't.
-func (m *Module) webdavBase(ctx context.Context, rd store.Reader) string {
+// webdavAt is where the edge serves WebDAV, at an address or, without a host
+// name, at a port of the server; neither while it doesn't.
+func (m *Module) webdavAt(ctx context.Context, rd store.Reader) (base string, port int) {
 	svc := m.services()
 	if svc == nil || svc.Modules == nil || svc.Capabilities == nil {
-		return ""
+		return "", 0
 	}
 	owner, ok := svc.Modules.Resource(moduleID)
 	if !ok {
-		return ""
+		return "", 0
 	}
 	edge, err := capabilities.Edge.Get(svc.Capabilities)
 	if err != nil {
-		return ""
+		return "", 0
 	}
 	pubs, err := edge.Publications(ctx, rd, owner)
 	if err != nil {
-		return ""
+		return "", 0
 	}
 	for _, p := range pubs {
-		if p.Name == webdavPublication && p.Host != "" {
-			return "https://" + p.Host + "/"
+		if p.Name != webdavPublication {
+			continue
 		}
+		if p.Host != "" {
+			return "https://" + p.Host + "/", 0
+		}
+		return "", p.Port
 	}
-	return ""
+	return "", 0
 }
 
 // PlanAction implements reconcile.ActionPlanner.

@@ -291,7 +291,8 @@ type BridgePlan struct {
 // publications (edge.routes) and certificates for services
 // (edge.certificates), opens its ports itself: each owns openings of
 // tcp/80 and tcp/443, and publications udp/443 too, so those stay open on
-// a server without web hosting while any of them is kept.
+// a server without web hosting while any of them is kept. A publication at
+// a port in place of a name owns an opening of that port alone.
 type FirewallOpenings interface {
 	// Open returns the changes that make an owner's openings and routes the
 	// ones asked for, replacing those it asked for before. Asking for none
@@ -308,9 +309,11 @@ type FirewallOpenings interface {
 // module. The provider's firewall is the panel's own server's, so it leaves
 // out what an owner placed on another server of the cluster opens, which
 // the cluster opens in that server's firewall instead, and the cluster
-// reads all of them at once.
+// reads all of them at once. What gives resources ports of the server reads
+// them too, to give none that is taken.
 type AllFirewallOpenings interface {
-	// AllOpenings returns every owner's openings, by owner.
+	// AllOpenings returns every owner's openings, by owner, and with the
+	// firewall's own ID the forwards people made in it.
 	AllOpenings(ctx context.Context, rd store.Reader) (map[store.ID][]FirewallOpening, error)
 }
 

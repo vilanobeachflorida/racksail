@@ -25,8 +25,11 @@ import (
 type PublicationSpec struct {
 	Owner store.ID `json:"owner" doc:"The resource whose web interface this is"`
 	Name  string   `json:"name" doc:"What the resource calls it, such as web or console" example:"web"`
-	Host  string   `json:"host" doc:"The host name it is served at" example:"media.example.com"`
-	Path  string   `json:"path,omitempty" doc:"The path prefix it is served under; the whole host when left out"`
+	Host  string   `json:"host,omitempty" doc:"The host name it is served at; none when it has a port of the server instead" example:"media.example.com"`
+	// Port is where it is served in place of a host while there is no name
+	// for it, whatever name or address people reach the server by.
+	Port int    `json:"port,omitempty" minimum:"1024" maximum:"65535" doc:"The port of the server it is served at when there is no host name for it, whatever name or address people reach the server by" example:"62000"`
+	Path string `json:"path,omitempty" doc:"The path prefix it is served under; the whole host when left out"`
 	// Temporary says Host is a name the panel chose under the server's.
 	Temporary bool                      `json:"temporary,omitempty" doc:"Whether the host is a temporary name under the server's own"`
 	Upstream  capabilities.EdgeUpstream `json:"upstream" doc:"Where the edge sends its requests"`
@@ -42,7 +45,7 @@ type PublicationSpec struct {
 // PublicationStatus is how a publication stands.
 type PublicationStatus struct {
 	store.Status
-	URL string `json:"url,omitempty" doc:"Where people reach it"`
+	URL string `json:"url,omitempty" doc:"Where people reach it, when it has a host name"`
 }
 
 // ServiceCertificateSpec is a certificate the edge keeps for a service
@@ -75,9 +78,10 @@ var (
 	PublicationKind = store.Define[PublicationSpec, PublicationStatus](store.KindInfo{
 		Name: "core.publication", Prefix: "pub", Scope: store.ScopeAccount, Levels: []store.ScopeLevel{store.ScopeReseller, store.ScopeServer},
 		Title: "Publication", Plural: "publications",
-		Description: "A web interface of an app, a VM or another resource, served at a host name through the edge with HTTPS, " +
-			"and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it.",
-		Indexes: []store.Index{{Name: "host", Path: "host", Fold: true}, {Name: "owner", Path: "owner"}},
+		Description: "A web interface of an app, a VM or another resource, served through the edge with HTTPS at a host name, or at a port " +
+			"of a server that has no name for it, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it.",
+		// Publications of one owner may share a port at different paths.
+		Indexes: []store.Index{{Name: "host", Path: "host", Fold: true}, {Name: "port", Path: "port"}, {Name: "owner", Path: "owner"}},
 		// It comes and goes with what it belongs to, whose own change says
 		// how risky that is.
 		Risks:  store.Risks{Create: store.RiskLow, Update: store.RiskLow, Delete: store.RiskLow},
@@ -176,8 +180,15 @@ func checkPublication(prefix string, s PublicationSpec, runDir string) []i18n.Fi
 	if !publicationName.MatchString(s.Name) {
 		bad("name", "use up to 32 lowercase letters, digits and dashes, starting with a letter")
 	}
-	if !validHost(s.Host) {
-		bad("host", "use a fully qualified host name without a wildcard")
+	switch {
+	case s.Port == 0:
+		if !validHost(s.Host) {
+			bad("host", "use a fully qualified host name without a wildcard")
+		}
+	case s.Host != "" || s.Temporary:
+		bad("host", "leave it out for a publication at a port of the server")
+	case s.Port < 1024 || s.Port > 65535:
+		bad("port", "use a port from 1024 to 65535")
 	}
 	if s.Path != "" && (s.Path == "/" || !cleanPath(s.Path)) {
 		bad("path", "use a clean path such as /app, or none for the whole host")

@@ -1,5 +1,6 @@
 import { Container, ExternalLink, Plus } from "lucide-react";
 import { messageIds } from "@/lib/messages";
+import { servedAt } from "@/lib/served";
 import { defineRest } from "../types";
 import type entry from "./messages/en.json";
 import type messages from "./messages/rest/en.json";
@@ -92,7 +93,7 @@ export default defineRest({
       icon: ExternalLink,
       keywords: ["web", "interface", "open", "url"],
       run: ({ resource, navigate }) => {
-        const url = (resource.status as AppStatus | null)?.web?.url;
+        const url = servedAt((resource.status as AppStatus | null)?.web);
         if (url) {
           window.open(url, "_blank", "noopener,noreferrer");
         } else {

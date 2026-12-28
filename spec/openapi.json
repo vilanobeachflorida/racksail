@@ -14180,7 +14180,7 @@
             "type": "string"
           },
           "host": {
-            "description": "The host name it is served at; a temporary name under the server's when left out",
+            "description": "The host name it is served at; when left out, a temporary name under the server's, or a port of the server while the panel has no full host name",
             "examples": [
               "media.example.com"
             ],
@@ -15913,7 +15913,7 @@
             "type": "string"
           },
           "host": {
-            "description": "The host name it is served at; a temporary name when left out",
+            "description": "The host name it is served at; when left out, a temporary name under the server's, or a port of the server while the panel has no full host name",
             "maxLength": 253,
             "type": "string"
           },
@@ -16134,8 +16134,20 @@
             "description": "The values the note's message is filled in with",
             "type": "object"
           },
+          "path": {
+            "description": "Where the interface's pages start at that port; / when left out",
+            "type": "string"
+          },
+          "port": {
+            "description": "The port of the server the edge serves the interface at, when there is no host name for it: it opens over HTTPS at any name or address the server is reached at",
+            "examples": [
+              62000
+            ],
+            "format": "int64",
+            "type": "integer"
+          },
           "url": {
-            "description": "Where people reach the interface through the edge",
+            "description": "Where people reach the interface through the edge, at its host name",
             "type": "string"
           }
         },
@@ -17887,7 +17899,7 @@
       },
       "CorePublication": {
         "additionalProperties": false,
-        "description": "Publication: A web interface of an app, a VM or another resource, served at a host name through the edge with HTTPS, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it.",
+        "description": "Publication: A web interface of an app, a VM or another resource, served through the edge with HTTPS at a host name, or at a port of a server that has no name for it, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it.",
         "properties": {
           "createdAt": {
             "description": "When the resource was created",
@@ -20431,8 +20443,20 @@
             "format": "date-time",
             "type": "string"
           },
+          "path": {
+            "description": "The link's path and query at that port, which sign in once",
+            "type": "string"
+          },
+          "port": {
+            "description": "The port of the server the link is at, when Adminer has no host name: it opens over HTTPS at any name or address the server is reached at",
+            "examples": [
+              62000
+            ],
+            "format": "int64",
+            "type": "integer"
+          },
           "url": {
-            "description": "The link, which signs in once; empty for a dry run",
+            "description": "The link, which signs in once; empty for a dry run, and where Adminer has a port in place of a host name",
             "type": "string"
           },
           "username": {
@@ -20471,7 +20495,7 @@
         "description": "The settings: what should exist, which Racksail puts in place",
         "properties": {
           "host": {
-            "description": "The host name Adminer is served at; a name under the server's own when left out",
+            "description": "The host name Adminer is served at; when left out, a name under the server's own, or a port of the server while the panel has no full host name",
             "examples": [
               "adminer.example.com"
             ],
@@ -20527,8 +20551,16 @@
             ],
             "type": "string"
           },
+          "port": {
+            "description": "The port of the server Adminer is reached at, when there is no host name for it: it opens over HTTPS at any name or address the server is reached at",
+            "examples": [
+              62000
+            ],
+            "format": "int64",
+            "type": "integer"
+          },
           "url": {
-            "description": "Where Adminer is reached",
+            "description": "Where Adminer is reached, at its host name",
             "type": "string"
           }
         },
@@ -30509,7 +30541,7 @@
         "description": "The settings: what should exist, which Racksail puts in place",
         "properties": {
           "host": {
-            "description": "The host name the app is served at, such as ha.example.com; a name under the server's own when left out",
+            "description": "The host name the app is served at, such as ha.example.com; when left out, a name under the server's own, or a port of the server while the panel has no full host name",
             "examples": [
               "ha.example.com"
             ],
@@ -30608,8 +30640,16 @@
             ],
             "type": "string"
           },
+          "port": {
+            "description": "The port of the server the app is served at, when there is no host name for it: it opens over HTTPS at any name or address the server is reached at",
+            "examples": [
+              62000
+            ],
+            "format": "int64",
+            "type": "integer"
+          },
           "url": {
-            "description": "Where people reach the app",
+            "description": "Where people reach the app, at its host name",
             "type": "string"
           }
         },
@@ -33689,6 +33729,17 @@
           "plan": {
             "$ref": "#/components/schemas/HostingPlanSummary",
             "description": "The plan, as the account's own people see it"
+          },
+          "ports": {
+            "description": "The ports of the server whose visitors see the suspension page, those of apps without a host name",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "quota": {
             "$ref": "#/components/schemas/HostingQuota",
@@ -43202,6 +43253,10 @@
             "description": "What it is, in a line",
             "type": "string"
           },
+          "temporaryNames": {
+            "description": "Whether an app installed without a domain gets a temporary name under the server's; while the panel has no full host name, it gets a port of the server instead",
+            "type": "boolean"
+          },
           "theme": {
             "$ref": "#/components/schemas/MarketplaceThemePreview",
             "description": "For a theme: its colors, to preview before it is installed"
@@ -43230,6 +43285,7 @@
           "maintainers",
           "places",
           "fit",
+          "temporaryNames",
           "installed",
           "catalog",
           "catalogName",
@@ -58658,7 +58714,7 @@
             "type": "string"
           },
           "host": {
-            "description": "The host name it is served at",
+            "description": "The host name it is served at; none when it has a port of the server instead",
             "examples": [
               "media.example.com"
             ],
@@ -58683,6 +58739,16 @@
             "description": "The permission on what it belongs to that people need when the panel signs them in",
             "type": "string"
           },
+          "port": {
+            "description": "The port of the server it is served at when there is no host name for it, whatever name or address people reach the server by",
+            "examples": [
+              62000
+            ],
+            "format": "int64",
+            "maximum": 65535,
+            "minimum": 1024,
+            "type": "integer"
+          },
           "signIns": {
             "description": "The sign-ins the upstream asks for, whose failures the edge logs so the addresses that keep failing are banned",
             "enum": [
@@ -58706,7 +58772,6 @@
         "required": [
           "owner",
           "name",
-          "host",
           "upstream",
           "access"
         ],
@@ -58756,7 +58821,7 @@
             "type": "string"
           },
           "url": {
-            "description": "Where people reach it",
+            "description": "Where people reach it, when it has a host name",
             "type": "string"
           }
         },
@@ -64063,6 +64128,14 @@
               "https://webdav-0a1b2c3d.nas.example.com/Media/"
             ],
             "type": "string"
+          },
+          "webdavPort": {
+            "description": "The port of the server WebDAV clients reach the share at when there is no host name for it: https:// with any name or address the server is reached at, this port, and the share's name as the path",
+            "examples": [
+              62000
+            ],
+            "format": "int64",
+            "type": "integer"
           }
         },
         "type": "object"
@@ -105680,7 +105753,7 @@
     },
     "/api/v1/core/publications": {
       "get": {
-        "description": "A web interface of an app, a VM or another resource, served at a host name through the edge with HTTPS, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it. Lists the publications you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "description": "A web interface of an app, a VM or another resource, served through the edge with HTTPS at a host name, or at a port of a server that has no name for it, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it. Lists the publications you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
         "operationId": "listCorePublications",
         "parameters": [
           {
@@ -105732,7 +105805,7 @@
             }
           },
           {
-            "description": "The order: id, createdAt, updatedAt, generation, phase, host, owner, with - in front for the reverse",
+            "description": "The order: id, createdAt, updatedAt, generation, phase, host, port, owner, with - in front for the reverse",
             "in": "query",
             "name": "sort",
             "schema": {
@@ -105759,6 +105832,14 @@
             "description": "Only those whose host is this value, in any case",
             "in": "query",
             "name": "host",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those whose port is this value",
+            "in": "query",
+            "name": "port",
             "schema": {
               "type": "string"
             }
@@ -105830,7 +105911,7 @@
         "x-racksail-risk": "read"
       },
       "post": {
-        "description": "A web interface of an app, a VM or another resource, served at a host name through the edge with HTTPS, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "description": "A web interface of an app, a VM or another resource, served through the edge with HTTPS at a host name, or at a port of a server that has no name for it, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
         "operationId": "createCorePublication",
         "parameters": [
           {
@@ -106006,7 +106087,7 @@
         "x-racksail-risk": "low"
       },
       "get": {
-        "description": "Returns one publication: its settings (spec), and what Racksail last saw of it (status). A web interface of an app, a VM or another resource, served at a host name through the edge with HTTPS, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it.",
+        "description": "Returns one publication: its settings (spec), and what Racksail last saw of it (status). A web interface of an app, a VM or another resource, served through the edge with HTTPS at a host name, or at a port of a server that has no name for it, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it.",
         "operationId": "getCorePublication",
         "parameters": [
           {

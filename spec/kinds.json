@@ -8208,7 +8208,7 @@
                 "type": "string"
               },
               "host": {
-                "description": "The host name it is served at; a temporary name under the server's when left out",
+                "description": "The host name it is served at; when left out, a temporary name under the server's, or a port of the server while the panel has no full host name",
                 "examples": [
                   "media.example.com"
                 ],
@@ -8744,8 +8744,20 @@
                 "description": "The values the note's message is filled in with",
                 "type": "object"
               },
+              "path": {
+                "description": "Where the interface's pages start at that port; / when left out",
+                "type": "string"
+              },
+              "port": {
+                "description": "The port of the server the edge serves the interface at, when there is no host name for it: it opens over HTTPS at any name or address the server is reached at",
+                "examples": [
+                  62000
+                ],
+                "format": "int64",
+                "type": "integer"
+              },
               "url": {
-                "description": "Where people reach the interface through the edge",
+                "description": "Where people reach the interface through the edge, at its host name",
                 "type": "string"
               }
             },
@@ -9756,7 +9768,7 @@
                 "type": "string"
               },
               "host": {
-                "description": "The host name it is served at; a temporary name when left out",
+                "description": "The host name it is served at; when left out, a temporary name under the server's, or a port of the server while the panel has no full host name",
                 "maxLength": 253,
                 "type": "string"
               },
@@ -10210,8 +10222,20 @@
                 "description": "The values the note's message is filled in with",
                 "type": "object"
               },
+              "path": {
+                "description": "Where the interface's pages start at that port; / when left out",
+                "type": "string"
+              },
+              "port": {
+                "description": "The port of the server the edge serves the interface at, when there is no host name for it: it opens over HTTPS at any name or address the server is reached at",
+                "examples": [
+                  62000
+                ],
+                "format": "int64",
+                "type": "integer"
+              },
               "url": {
-                "description": "Where people reach the interface through the edge",
+                "description": "Where people reach the interface through the edge, at its host name",
                 "type": "string"
               }
             },
@@ -14485,7 +14509,7 @@
       "module": "core",
       "title": "Publication",
       "plural": "publications",
-      "description": "A web interface of an app, a VM or another resource, served at a host name through the edge with HTTPS, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it.",
+      "description": "A web interface of an app, a VM or another resource, served through the edge with HTTPS at a host name, or at a port of a server that has no name for it, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it.",
       "prefix": "pub",
       "scope": "account",
       "levels": [
@@ -14503,6 +14527,10 @@
         {
           "name": "host",
           "path": "host"
+        },
+        {
+          "name": "port",
+          "path": "port"
         },
         {
           "name": "owner",
@@ -14575,7 +14603,7 @@
             "type": "string"
           },
           "host": {
-            "description": "The host name it is served at",
+            "description": "The host name it is served at; none when it has a port of the server instead",
             "examples": [
               "media.example.com"
             ],
@@ -14600,6 +14628,16 @@
             "description": "The permission on what it belongs to that people need when the panel signs them in",
             "type": "string"
           },
+          "port": {
+            "description": "The port of the server it is served at when there is no host name for it, whatever name or address people reach the server by",
+            "examples": [
+              62000
+            ],
+            "format": "int64",
+            "maximum": 65535,
+            "minimum": 1024,
+            "type": "integer"
+          },
           "signIns": {
             "description": "The sign-ins the upstream asks for, whose failures the edge logs so the addresses that keep failing are banned",
             "enum": [
@@ -14623,7 +14661,6 @@
         "required": [
           "owner",
           "name",
-          "host",
           "upstream",
           "access"
         ],
@@ -14727,7 +14764,7 @@
             "type": "string"
           },
           "url": {
-            "description": "Where people reach it",
+            "description": "Where people reach it, when it has a host name",
             "type": "string"
           }
         },
@@ -19387,7 +19424,7 @@
         "description": "The settings: what should exist, which Racksail puts in place",
         "properties": {
           "host": {
-            "description": "The host name Adminer is served at; a name under the server's own when left out",
+            "description": "The host name Adminer is served at; when left out, a name under the server's own, or a port of the server while the panel has no full host name",
             "examples": [
               "adminer.example.com"
             ],
@@ -19497,8 +19534,16 @@
             ],
             "type": "string"
           },
+          "port": {
+            "description": "The port of the server Adminer is reached at, when there is no host name for it: it opens over HTTPS at any name or address the server is reached at",
+            "examples": [
+              62000
+            ],
+            "format": "int64",
+            "type": "integer"
+          },
           "url": {
-            "description": "Where Adminer is reached",
+            "description": "Where Adminer is reached, at its host name",
             "type": "string"
           }
         },
@@ -25173,7 +25218,7 @@
         "description": "The settings: what should exist, which Racksail puts in place",
         "properties": {
           "host": {
-            "description": "The host name the app is served at, such as ha.example.com; a name under the server's own when left out",
+            "description": "The host name the app is served at, such as ha.example.com; when left out, a name under the server's own, or a port of the server while the panel has no full host name",
             "examples": [
               "ha.example.com"
             ],
@@ -25381,8 +25426,16 @@
             ],
             "type": "string"
           },
+          "port": {
+            "description": "The port of the server the app is served at, when there is no host name for it: it opens over HTTPS at any name or address the server is reached at",
+            "examples": [
+              62000
+            ],
+            "format": "int64",
+            "type": "integer"
+          },
           "url": {
-            "description": "Where people reach the app",
+            "description": "Where people reach the app, at its host name",
             "type": "string"
           }
         },
@@ -27722,6 +27775,17 @@
           "plan": {
             "$ref": "#/$defs/HostingPlanSummary",
             "description": "The plan, as the account's own people see it"
+          },
+          "ports": {
+            "description": "The ports of the server whose visitors see the suspension page, those of apps without a host name",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "quota": {
             "$ref": "#/$defs/HostingQuota",
@@ -45248,6 +45312,14 @@
               "https://webdav-0a1b2c3d.nas.example.com/Media/"
             ],
             "type": "string"
+          },
+          "webdavPort": {
+            "description": "The port of the server WebDAV clients reach the share at when there is no host name for it: https:// with any name or address the server is reached at, this port, and the share's name as the path",
+            "examples": [
+              62000
+            ],
+            "format": "int64",
+            "type": "integer"
           }
         },
         "type": "object"

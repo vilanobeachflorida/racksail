@@ -23,6 +23,7 @@ import { useApi } from "@/lib/api/context";
 import { codedText } from "@/lib/coded";
 import { errorMessage } from "@/lib/errors";
 import { useFormat } from "@/lib/format";
+import { servedAt } from "@/lib/served";
 import {
   type AppSpec,
   type AppStatus,
@@ -521,7 +522,7 @@ function AppsSection({
             <Link to={paths.app(r.id)} className="font-medium hover:underline">
               {spec.name}
             </Link>
-            <span className="text-muted-foreground">{status.url ?? ""}</span>
+            <span className="text-muted-foreground">{servedAt(status) ?? ""}</span>
           </div>
         );
       })}

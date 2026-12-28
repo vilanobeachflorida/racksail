@@ -203,7 +203,9 @@ func TestSuspension(t *testing.T) {
 		Op: changeset.OpCreate, Kind: siteKind.Name(), ID: site, Scope: store.AccountScope(acct), Spec: modulestest.JSON(t, siteSpec{Domain: "acme.example"}),
 	}}})
 	siteRoute := edge.Route{ID: "main", Owner: site, Hosts: []string{"acme.example", "www.acme.example"}, Handler: edge.Handler{Type: edge.HandleRespond, Body: "hello"}}
-	if err := e.table.SetRoutes(ctx, site, []edge.Route{siteRoute}); err != nil {
+	// Something else of the site's has a port of the server and no name.
+	portRoute := edge.Route{ID: "app", Owner: site, Port: 62000, Handler: edge.Handler{Type: edge.HandleRespond, Body: "hello"}}
+	if err := e.table.SetRoutes(ctx, site, []edge.Route{siteRoute, portRoute}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -215,8 +217,12 @@ func TestSuspension(t *testing.T) {
 	if !ok || route.Owner != cust || route.Handler.Code != 503 || !strings.Contains(route.Handler.Body, "Your invoice is overdue.") {
 		t.Errorf("www.acme.example is answered by %+v", route)
 	}
+	route, ok = e.table.MatchPort(62000, "/deep")
+	if !ok || route.Owner != cust || route.Handler.Code != 503 || !strings.Contains(route.Handler.Body, "Your invoice is overdue.") || !strings.Contains(route.Handler.Body, ":62000 · ") {
+		t.Errorf("port 62000 is answered by %+v", route)
+	}
 	obj := e.get(t, cust)
-	if obj.Status.State != StateSuspended || obj.Status.SuspendedAt == nil || !slices.Contains(obj.Status.Hosts, "acme.example") {
+	if obj.Status.State != StateSuspended || obj.Status.SuspendedAt == nil || !slices.Contains(obj.Status.Hosts, "acme.example") || !slices.Equal(obj.Status.Ports, []int{62000}) {
 		t.Errorf("status = %+v", obj.Status)
 	}
 	// The account's owner can't change anything while it is suspended.
@@ -248,6 +254,9 @@ func TestSuspension(t *testing.T) {
 	}
 	if route, _ := e.table.Match("acme.example", "/"); route.Owner != site {
 		t.Errorf("acme.example after unsuspending is answered by %s", route.Owner)
+	}
+	if route, _ := e.table.MatchPort(62000, "/deep"); route.Owner != site || len(e.get(t, cust).Status.Ports) != 0 {
+		t.Errorf("port 62000 after unsuspending is answered by %s", route.Owner)
 	}
 	if mails := e.waitEmails(t, 3); !strings.Contains(mails[0].Title, "active again") {
 		t.Errorf("emails = %+v", mails)

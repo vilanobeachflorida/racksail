@@ -27,7 +27,8 @@ cost:
 # and shares are never offered to the internet that way. The module opens SMB's 445/tcp, NFS's
 # 2049/tcp, mDNS's 5353/udp and WS-Discovery's 3702/udp and 5357/tcp through the network module's
 # firewall, only while a share needs them and only from the networks in its settings, and each
-# change set that opens one says so in its preview. WebDAV comes through the edge's HTTPS port.
+# change set that opens one says so in its preview. WebDAV comes through the edge, at its HTTPS port
+# or, without a host name, at a port the edge opens for it.
 services:
   - {unit: smbd.service, description: Serves the shares reached over SMB.}
   - {unit: nfs-server.service, description: Serves the shares reached over NFS.}
@@ -145,8 +146,8 @@ settings:
       maxLength: 253
       pattern: "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$"
       description: >-
-        The host name WebDAV shares are served at through the edge; a name under the server's own
-        when left out.
+        The host name WebDAV shares are served at through the edge; when left out, a name under the
+        server's own, or a port of the server while the panel has no full host name.
     mdns:
       type: boolean
       default: true

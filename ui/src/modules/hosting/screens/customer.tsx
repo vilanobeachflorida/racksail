@@ -134,6 +134,11 @@ export default function CustomerScreen() {
   const PrimaryIcon = primary === "suspend" ? Pause : primary === "unsuspend" ? Play : RotateCcw;
   const st = c.status;
   const limits = st?.limits ?? {};
+  // An app without a host name shows the page at its port of the server.
+  const suspendedAt = [
+    ...(st?.hosts ?? []),
+    ...(st?.ports ?? []).map((port) => `${window.location.hostname}:${port}`),
+  ];
 
   return (
     <div className="flex flex-col gap-6">
@@ -352,8 +357,10 @@ export default function CustomerScreen() {
                   </Link>
                 </Fact>
               ) : null}
-              {st?.hosts?.length ? (
-                <Fact label={t(m("hosting.customer.hosts"))}>{st.hosts.join(", ")}</Fact>
+              {suspendedAt.length > 0 ? (
+                <Fact label={t(m("hosting.customer.hosts"))}>
+                  <span translate="no">{suspendedAt.join(", ")}</span>
+                </Fact>
               ) : null}
             </dl>
           </Section>

@@ -71,6 +71,20 @@ func TestBrowsingListsTheCatalog(t *testing.T) {
 	}
 }
 
+// The install wizard says beside an empty domain what the app gets in its
+// place: a temporary name under the server's, or a port on a server without
+// a full name to put one under.
+func TestItemsSayWhatAnEmptyDomainComesTo(t *testing.T) {
+	te := newEnv(t)
+	for host, want := range map[string]bool{"server.example.test": true, "nas": false, "192.0.2.10": false, "": false} {
+		te.Services.Config.Panel.Hostname = host
+		var item map[string]any
+		if code := te.call(t, http.MethodGet, "/api/v1/marketplace/items/test/notes", nil, &item); code != http.StatusOK || item["temporaryNames"] != want {
+			t.Errorf("on a server called %q, temporary names = %d %v, not %v", host, code, item["temporaryNames"], want)
+		}
+	}
+}
+
 // An item's description has what the install wizard needs: its recipe, how
 // far it is trusted, where it can go, whether it fits this server, and
 // where it is installed already.

@@ -26,10 +26,11 @@ const certsDir = "/etc/racksail/certs/"
 // whichever modules are on, so web hosting's ports aren't the only ones
 // that let people and certificate authorities reach it: a publication is
 // reached over HTTP, which redirects to HTTPS and answers certificate
-// challenges, HTTPS and HTTP/3, and a certificate for a service has its
-// names validated over HTTP or HTTPS. Each publication and certificate owns
-// its openings (network.firewall), so a port closes once nothing that opened
-// it is kept, unless a module's manifest keeps it open.
+// challenges, HTTPS and HTTP/3, or at the one port it has in place of a
+// name, and a certificate for a service has its names validated over HTTP
+// or HTTPS. Each publication and certificate owns its openings
+// (network.firewall), so a port closes once nothing that opened it is kept,
+// unless a module's manifest keeps it open.
 var (
 	publicationPorts = []capabilities.FirewallOpening{
 		{Name: "http", Protocol: "tcp", Port: 80, Description: "HTTP to the edge, which redirects to HTTPS and answers certificate challenges"},
@@ -38,6 +39,14 @@ var (
 	}
 	certificatePorts = publicationPorts[:2]
 )
+
+// openingsOf are the firewall openings a publication needs.
+func openingsOf(p PublicationSpec) []capabilities.FirewallOpening {
+	if p.Port == 0 {
+		return publicationPorts
+	}
+	return []capabilities.FirewallOpening{{Name: "https", Protocol: "tcp", Port: uint16(p.Port), Description: "HTTPS to the edge, for what it serves at a port in place of a name"}}
+}
 
 // openings returns the changes that make the firewall openings of a
 // publication or a certificate those of ports, or close them when ports is
@@ -59,51 +68,53 @@ func (s *Service) openings(ctx context.Context, rd store.Reader, kept capabiliti
 // openings keep them so, and turning web hosting off doesn't close them.
 func (s *Service) KeptPorts(ctx context.Context, rd store.Reader) (map[string]string, error) {
 	out := map[string]string{}
-	for _, k := range []struct {
-		kind  string
-		ports []capabilities.FirewallOpening
-		by    string
-	}{
-		{PublicationKind.Name(), publicationPorts, capabilities.Edge.Info().Title},
-		{CertificateKind.Name(), certificatePorts, capabilities.Certificates.Info().Title},
-	} {
-		ok, err := keepsAny(ctx, rd, k.kind)
+	keep := func(kind string, by string, portsOf func(*store.Resource) ([]capabilities.FirewallOpening, error)) error {
+		q := store.Query{Kind: kind, Limit: store.MaxLimit}
+		for {
+			page, err := rd.List(ctx, q)
+			if err != nil {
+				return err
+			}
+			for _, r := range page.Items {
+				if r.Deleted() {
+					continue
+				}
+				ports, err := portsOf(r)
+				if err != nil {
+					return err
+				}
+				for _, p := range ports {
+					if name := fmt.Sprintf("%s/%d", p.Protocol, p.Port); out[name] == "" {
+						out[name] = by
+					}
+				}
+			}
+			if page.Next == "" {
+				return nil
+			}
+			q.Cursor = page.Next
+		}
+	}
+	if err := keep(PublicationKind.Name(), capabilities.Edge.Info().Title, func(r *store.Resource) ([]capabilities.FirewallOpening, error) {
+		pub, err := PublicationKind.Decode(r)
 		if err != nil {
 			return nil, err
 		}
-		if !ok {
-			continue
-		}
-		for _, p := range k.ports {
-			if name := fmt.Sprintf("%s/%d", p.Protocol, p.Port); out[name] == "" {
-				out[name] = k.by
-			}
-		}
+		return openingsOf(pub.Spec), nil
+	}); err != nil {
+		return nil, err
+	}
+	if err := keep(CertificateKind.Name(), capabilities.Certificates.Info().Title, func(*store.Resource) ([]capabilities.FirewallOpening, error) {
+		return certificatePorts, nil
+	}); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
 
-// keepsAny reports whether rd shows a resource of a kind that isn't being
-// deleted.
-func keepsAny(ctx context.Context, rd store.Reader, kind string) (bool, error) {
-	q := store.Query{Kind: kind, Limit: 100}
-	for {
-		page, err := rd.List(ctx, q)
-		if err != nil {
-			return false, err
-		}
-		if slices.ContainsFunc(page.Items, func(r *store.Resource) bool { return !r.Deleted() }) {
-			return true, nil
-		}
-		if page.Next == "" {
-			return false, nil
-		}
-		q.Cursor = page.Next
-	}
-}
-
-// ErrNoHostname says a publication needs a host of its own on a server
-// without a hostname to put temporary names under.
+// ErrNoHostname says a publication needs a host of its own: there is no
+// hostname to put temporary names under, and what it belongs to runs on
+// another server of the cluster, where it can't have a port instead.
 var ErrNoHostname = i18n.Define("edge.no_hostname", http.StatusConflict,
 	"The server has no hostname to put a temporary name under, so {what} needs a host name of its own.")
 
@@ -135,7 +146,7 @@ func (s *Service) reserved(host string) bool {
 // its name and the end of its owner's ID, under the server's hostname.
 func (s *Service) temporaryHost(name string, owner store.ID) string {
 	id := string(owner)
-	return name + "-" + strings.ToLower(id[len(id)-8:]) + "." + s.opts.Hostname
+	return name + "-" + strings.ToLower(id[len(id)-8:]) + "." + s.under
 }
 
 // temporary reports whether host is the temporary name of an owner's
@@ -145,7 +156,7 @@ func (s *Service) temporary(name string, owner store.ID, old *publication, host 
 	if old != nil && old.Spec.Temporary && old.Spec.Host == host {
 		return true
 	}
-	return s.opts.Hostname != "" && host == s.temporaryHost(name, owner)
+	return s.under != "" && host == s.temporaryHost(name, owner)
 }
 
 // claimant is what asks for host names: a publication at its path, or a
@@ -311,7 +322,9 @@ func resource[S, T any](obj *store.Object[S, T]) (*store.Resource, error) {
 // Publish implements capabilities.EdgePublishing. Each publication is a
 // core.publication of the owner's scope, which the reconciler turns into a
 // route of the edge; its host gets records where this server serves the
-// zone, through dns.records, and the rest come back as Manual.
+// zone, through dns.records, and the rest come back as Manual. One without
+// a host gets a temporary name under the server's hostname, or a port of
+// the server while that has no full one, and keeps what it got.
 func (s *Service) Publish(ctx context.Context, rd store.Reader, req capabilities.PublishRequest) (capabilities.PublishPlan, error) {
 	if err := req.Owner.Validate(); err != nil {
 		return capabilities.PublishPlan{}, err
@@ -320,14 +333,34 @@ func (s *Service) Publish(ctx context.Context, rd store.Reader, req capabilities
 	if err != nil {
 		return capabilities.PublishPlan{}, err
 	}
+	away, err := elsewhere(ctx, rd, req.Owner.ID)
+	if err != nil {
+		return capabilities.PublishPlan{}, err
+	}
+	ports := s.newPortPicker(rd, req.Owner)
+	keeps := map[string]int{}
+	for _, p := range req.Publications {
+		old := have[p.Name]
+		if away || p.Host != "" || old == nil || old.Spec.Port == 0 {
+			continue
+		}
+		ok, err := ports.keep(ctx, old.Spec.Port, strings.TrimSuffix(p.Path, "/"))
+		if err != nil {
+			return capabilities.PublishPlan{}, err
+		}
+		if ok {
+			keeps[p.Name] = old.Spec.Port
+		}
+	}
 	plan := capabilities.PublishPlan{URLs: map[string]string{}}
+	asked := map[string]bool{}
 	var kept []*publication
 	ours := func(r *store.Resource) bool { return r.Labels[capabilities.OwnerLabel] == string(req.Owner.ID) }
 	claims := &claimant{owner: req.Owner, mine: ours}
 	var fields []i18n.FieldError
 	for i, p := range req.Publications {
 		prefix := fmt.Sprintf("publications[%d].", i)
-		if _, dup := plan.URLs[p.Name]; dup {
+		if asked[p.Name] {
 			fields = append(fields, i18n.Field(prefix+"name", i18n.ErrBadValue, "reason", "give each publication a name of its own"))
 			continue
 		}
@@ -352,16 +385,31 @@ func (s *Service) Publish(ctx context.Context, rd store.Reader, req capabilities
 			}
 		case old != nil && old.Spec.Temporary:
 			spec.Host, spec.Temporary = old.Spec.Host, true
-		case s.opts.Hostname == "":
-			return capabilities.PublishPlan{}, ErrNoHostname.New("what", p.Name)
+		case keeps[p.Name] != 0:
+			spec.Port = keeps[p.Name]
 		default:
-			spec.Host, spec.Temporary = s.temporaryHost(p.Name, req.Owner.ID), true
+			if port, ok := ports.share(spec.Path); ok {
+				spec.Port = port
+				break
+			}
+			if s.under != "" {
+				spec.Host, spec.Temporary = s.temporaryHost(p.Name, req.Owner.ID), true
+				break
+			}
+			if away {
+				return capabilities.PublishPlan{}, ErrNoHostname.New("what", p.Name)
+			}
+			if spec.Port, err = ports.find(ctx, p.Name, spec.Path); err != nil {
+				return capabilities.PublishPlan{}, err
+			}
 		}
 		if bad := checkPublication(prefix, spec, s.opts.RunDir); len(bad) > 0 {
 			fields = append(fields, bad...)
 			continue
 		}
-		if slices.ContainsFunc(kept, func(k *publication) bool { return k.Spec.Host == spec.Host && k.Spec.Path == spec.Path }) {
+		if slices.ContainsFunc(kept, func(k *publication) bool {
+			return k.Spec.Host == spec.Host && k.Spec.Port == spec.Port && k.Spec.Path == spec.Path
+		}) {
 			fields = append(fields, i18n.Field(prefix+"host", i18n.ErrBadValue, "reason", "publish each host and path once"))
 			continue
 		}
@@ -378,9 +426,12 @@ func (s *Service) Publish(ctx context.Context, rd store.Reader, req capabilities
 			return capabilities.PublishPlan{}, err
 		}
 		plan.Changes = append(plan.Changes, changes...)
-		p.Host = spec.Host
+		p.Host, p.Port = spec.Host, spec.Port
 		plan.Publications = append(plan.Publications, p)
-		plan.URLs[p.Name] = publicationURL(spec)
+		if url := publicationURL(spec); url != "" {
+			plan.URLs[p.Name] = url
+		}
+		asked[p.Name] = true
 		kept = append(kept, &publication{Meta: store.Meta{ID: id, Kind: PublicationKind.Name(), Scope: req.Owner.Scope}, Spec: spec})
 	}
 	if len(fields) > 0 {
@@ -388,7 +439,7 @@ func (s *Service) Publish(ctx context.Context, rd store.Reader, req capabilities
 	}
 	var gone []store.ID
 	for _, name := range sortedKeys(have) {
-		if _, ok := plan.URLs[name]; !ok {
+		if !asked[name] {
 			plan.Changes = append(plan.Changes, changeset.Change{Op: changeset.OpDelete, Kind: PublicationKind.Name(), ID: have[name].ID})
 			gone = append(gone, have[name].ID)
 		}
@@ -402,11 +453,11 @@ func (s *Service) Publish(ctx context.Context, rd store.Reader, req capabilities
 	return plan, nil
 }
 
-// publicationOpenings adds the changes that keep the edge's ports open for
-// each publication kept, and close those of the publications that go.
+// publicationOpenings adds the changes that keep open the ports each
+// publication kept is reached at, and close those of the ones that go.
 func (s *Service) publicationOpenings(ctx context.Context, rd store.Reader, owner capabilities.Owner, kept []*publication, gone []store.ID, plan *capabilities.PublishPlan) error {
 	for _, p := range kept {
-		changes, err := s.openings(ctx, rd, capabilities.Owner{ID: p.ID, Kind: PublicationKind.Name(), Scope: owner.Scope}, publicationPorts)
+		changes, err := s.openings(ctx, rd, capabilities.Owner{ID: p.ID, Kind: PublicationKind.Name(), Scope: owner.Scope}, openingsOf(p.Spec))
 		if err != nil {
 			return err
 		}
@@ -431,7 +482,14 @@ func (s *Service) publicationRecords(ctx context.Context, rd store.Reader, owner
 	if err != nil {
 		return nil
 	}
-	for _, id := range gone {
+	nameless := slices.Clone(gone)
+	for _, p := range kept {
+		if p.Spec.Port != 0 {
+			// It may have had a name before.
+			nameless = append(nameless, p.ID)
+		}
+	}
+	for _, id := range nameless {
 		changes, err := dns.Release(ctx, rd, id)
 		if err != nil {
 			return err
@@ -443,9 +501,9 @@ func (s *Service) publicationRecords(ctx context.Context, rd store.Reader, owner
 		return err
 	}
 	for _, p := range kept {
-		if p.Spec.Temporary {
+		if p.Spec.Temporary || p.Spec.Port != 0 {
 			// Temporary names are the server's, under its hostname, which
-			// its own records cover.
+			// its own records cover, and a port has no name.
 			continue
 		}
 		var records []capabilities.DNSRecord
@@ -500,8 +558,13 @@ func (s *Service) reachedAt(ctx context.Context, rd store.Reader, owner capabili
 	return out, true, nil
 }
 
-// publicationURL is where people reach a publication.
+// publicationURL is where people reach a publication. For one at a port
+// that depends on where they reach the server, so it is empty: the panel
+// knows the name or address each person uses for it.
 func publicationURL(p PublicationSpec) string {
+	if p.Port != 0 {
+		return ""
+	}
 	path := p.Path
 	if path == "" {
 		path = "/"
@@ -557,7 +620,7 @@ func (s *Service) Publications(ctx context.Context, rd store.Reader, owner store
 	for _, name := range sortedKeys(have) {
 		p := have[name].Spec
 		out = append(out, capabilities.EdgePublication{
-			Name: p.Name, Host: p.Host, Path: p.Path, Upstream: p.Upstream, StripPath: p.StripPath,
+			Name: p.Name, Host: p.Host, Port: p.Port, Path: p.Path, Upstream: p.Upstream, StripPath: p.StripPath,
 			Access: p.Access, Permission: p.Permission, HealthPath: p.HealthPath, SignIns: p.SignIns,
 		})
 	}

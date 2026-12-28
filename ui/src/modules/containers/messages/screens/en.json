@@ -123,7 +123,7 @@
   "containers.form.webPortBad": "Give the port the web interface listens on, from 1 to 65535.",
   "containers.form.publish": "Publish it with HTTPS through the server's web edge",
   "containers.form.host": "Host name",
-  "containers.form.hostHelp": "Such as media.example.com. A temporary name under the server's is used when it's left empty.",
+  "containers.form.hostHelp": "Such as media.example.com. Left empty, it gets a temporary name under the server's, or a port of its own at the server's address while the panel has no full host name.",
   "containers.form.access": "Who can reach it",
   "containers.form.accessPanel": "Only people signed in to the panel who may use it",
   "containers.form.accessPublic": "Everyone, for interfaces with a sign-in of their own",

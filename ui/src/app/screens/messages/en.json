@@ -898,7 +898,7 @@
   "core.kinds.notification_channel.actions.test.description": "Sends a test notification through the channel right away and reports what happened.",
   "core.kinds.notification_preferences.description": "What one person hears about by email, and when: the events, how urgent they have to be and their quiet hours.",
   "core.kinds.policy.description": "A rule written in CEL that refuses changes on the server when its expression is true, or fills in fields of new resources.",
-  "core.kinds.publication.description": "A web interface of an app, a virtual machine or another resource, served at a host name through the edge with HTTPS, with the panel's sign-in in front when it asks for it.",
+  "core.kinds.publication.description": "A web interface of an app, a virtual machine or another resource, served through the edge with HTTPS at a host name, or at a port of a server that has no name for it, with the panel's sign-in in front when it asks for it.",
   "core.kinds.reseller_policy.description": "A rule written in CEL that refuses changes to a reseller's resources and its customers' accounts when its expression is true, or fills in fields of new resources.",
   "core.kinds.server_installation.description": "Something installed on the server from a recipe: what it is, where the recipe came from and the resources it created. Deleting it only forgets it and leaves what it created.",
   "core.kinds.server_installation.actions.check.description": "Runs the health checks the recipe declares and records how they went, as the panel does every few minutes.",

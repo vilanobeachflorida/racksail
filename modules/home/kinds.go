@@ -490,7 +490,7 @@ var Sensors = store.Define[SensorsSpec, SensorsStatus](store.KindInfo{
 // front, so people sign in to it once, as they do to the panel.
 type SSOAppSpec struct {
 	Name string `json:"name" minLength:"1" maxLength:"64" doc:"What the app is called" example:"Home Assistant"`
-	Host string `json:"host,omitempty" maxLength:"253" doc:"The host name the app is served at, such as ha.example.com; a name under the server's own when left out" example:"ha.example.com"`
+	Host string `json:"host,omitempty" maxLength:"253" doc:"The host name the app is served at, such as ha.example.com; when left out, a name under the server's own, or a port of the server while the panel has no full host name" example:"ha.example.com"`
 	// Upstream is where the app listens, which the edge proxies to.
 	Upstream string `json:"upstream" maxLength:"300" doc:"Where the app listens, on this server or your network: an address and port such as 192.168.1.20:8123, with https:// in front for an app that only speaks HTTPS" example:"192.168.1.20:8123"`
 	// PublicPaths skip the sign-in, for apps whose phone apps or webhooks
@@ -501,8 +501,9 @@ type SSOAppSpec struct {
 // SSOAppStatus is where the app is served.
 type SSOAppStatus struct {
 	store.Status
-	URL    string                   `json:"url,omitempty" doc:"Where people reach the app"`
+	URL    string                   `json:"url,omitempty" doc:"Where people reach the app, at its host name"`
 	Host   string                   `json:"host,omitempty" doc:"The host name the app got"`
+	Port   int                      `json:"port,omitempty" doc:"The port of the server the app is served at, when there is no host name for it: it opens over HTTPS at any name or address the server is reached at" example:"62000"`
 	Manual []capabilities.DNSRecord `json:"manual,omitempty" doc:"DNS records to make where the host's zone is hosted, when this server serves none for it"`
 }
 

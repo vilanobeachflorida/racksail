@@ -1828,6 +1828,79 @@ func TestHomeServerAppsInstallAndUninstall(t *testing.T) {
 	}
 }
 
+// A server at home often has no full name, so none that a temporary name goes
+// under. Every app whose domain may be left empty is served at a port of the
+// server there, one of its own, and its recipe uses the domain for nothing
+// else, which would come out empty.
+func TestHomeAppsWithoutADomainGetPorts(t *testing.T) {
+	if testing.Short() {
+		t.Skip("plans the install of every app for home servers")
+	}
+	h := newHomeEnv(t)
+	h.edge.Nameless = true
+	ctx := context.Background()
+	at := map[int]string{}
+	for _, id := range homeAppIDs {
+		r := h.recipe(t, id)
+		raw, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inputs := map[string]any{}
+		maps.Copy(inputs, homeMore[id])
+		left := false
+		for _, in := range r.Inputs {
+			if in.Type != "domain" || in.Required {
+				continue
+			}
+			inputs[in.Name], left = "", true
+			value := "${inputs." + in.Name + "}"
+			if strings.Count(string(raw), value) != strings.Count(string(raw), `"host":"`+value+`"`) {
+				t.Errorf("%s can be installed without its %s, and uses it for more than where it is served", id, in.Name)
+			}
+		}
+		if !left {
+			continue
+		}
+		req, err := h.installRequest(t, id, inputs, homeLicense(id) != recipes.OpenSource)
+		if err != nil {
+			t.Errorf("installing %s without a domain: %s", id, homeError(err))
+			continue
+		}
+		req.DryRun = true
+		cs, err := h.Submit(t, req)
+		if err != nil {
+			t.Errorf("installing %s without a domain: %s", id, homeError(err))
+			continue
+		}
+		served := false
+		for _, c := range cs.Changes {
+			if c.Kind != containers.AppKind.Name() {
+				continue
+			}
+			pubs, err := h.edge.Publications(ctx, h.Store, c.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range pubs {
+				if p.Host != "" {
+					continue
+				}
+				if p.Port == 0 || at[p.Port] != "" {
+					t.Errorf("%s is served at port %d, where %q is", id, p.Port, at[p.Port])
+				}
+				at[p.Port], served = id, true
+			}
+		}
+		if !served {
+			t.Errorf("%s, installed without a domain, is served nowhere", id)
+		}
+	}
+	if len(at) < 70 {
+		t.Errorf("only %d apps can do without a domain", len(at))
+	}
+}
+
 // An installed app's health checks, which run every few minutes long after
 // the install, fail while its container fails its own health check, and
 // pass again once it passes, with no domain to check it at: the resource

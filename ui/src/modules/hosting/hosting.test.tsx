@@ -577,6 +577,30 @@ describe("the customers screen", () => {
 });
 
 describe("the customer screen", () => {
+  it("says where a suspended account's visitors see the suspension page", async () => {
+    const bolt = customer(
+      "cust_bolt",
+      "acct_bolt",
+      { state: "suspended" },
+      {
+        plan: { name: "Starter" },
+        state: "suspended",
+        suspendedAt: now,
+        usage: [],
+        hosts: ["bolt.example.com"],
+        ports: [62000],
+      },
+    );
+    renderShell({
+      modules: [hosting],
+      messages: allMessages,
+      path: "/hosting/customers/cust_bolt",
+      api: panel({ "GET /api/v1/hosting/customers/cust_bolt": () => json(bolt) }),
+    });
+    expect(await screen.findByText("Addresses that show the suspension page")).toBeInTheDocument();
+    expect(screen.getByText("bolt.example.com, localhost:62000")).toBeInTheDocument();
+  });
+
   it("suspends an account for the reason chosen, after a preview", async () => {
     const sent: unknown[] = [];
     const kind = {

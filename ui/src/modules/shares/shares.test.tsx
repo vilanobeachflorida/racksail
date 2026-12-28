@@ -5,7 +5,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { MessageDescriptor } from "react-intl";
 import { describe, expect, it, vi } from "vitest";
@@ -402,6 +402,26 @@ describe("a share's screen", () => {
     expect(screen.getByText("Files deleted over SMB stay 30 days.")).toBeInTheDocument();
     expect(screen.getByText("It holds 3 files, 5 MiB.")).toBeInTheDocument();
     expect(screen.getByText(volumePath)).toBeInTheDocument();
+  });
+
+  it("gives WebDAV's address, or its port where the panel is open when it has no name", async () => {
+    const films = { ...media, spec: { ...media.spec, name: "Films and music" } };
+    const reached = async (status: object) => {
+      const share = { ...films, status: { ...films.status, ...status } };
+      show(`/shares/shares/${media.id}`, {
+        [`GET /api/v1/shares/shares/${media.id}`]: () => json(share),
+      });
+      const label = await screen.findByText("WebDAV");
+      const address = label.parentElement?.querySelector("code")?.textContent;
+      cleanup();
+      return address;
+    };
+    expect(await reached({ webdav: "https://dav.example.com/Films%20and%20music/" })).toBe(
+      "https://dav.example.com/Films%20and%20music/",
+    );
+    expect(await reached({ webdavPort: 62000 })).toBe(
+      "https://localhost:62000/Films%20and%20music/",
+    );
   });
 
   it("gives the group NFS clients' users need when they keep their own IDs", async () => {

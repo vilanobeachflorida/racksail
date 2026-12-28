@@ -498,6 +498,29 @@ describe("a database's Connect tab", () => {
     expect(tab.close).not.toHaveBeenCalled();
   });
 
+  it("opens the database in an Adminer without a name at its port, where the panel is open", async () => {
+    const tab = { opener: {} as unknown, location: { href: "" }, close: vi.fn() };
+    vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
+    const api = fakeApi({
+      "GET /api/v1/kinds": () => json({ kinds }),
+      "GET /api/v1/databases/servers/dbserver_01": () => json(mariadb),
+      "GET /api/v1/databases/users": () => json({ items: [user] }),
+      "POST /api/v1/databases/databases/db_01/adminer": () =>
+        json({
+          port: 62000,
+          path: "/?racksail-ticket=abc",
+          username: "acme_shop",
+          expiresAt: "2026-10-18T09:32:00Z",
+        }),
+    });
+    renderPart(Connect, { kind: "databases.database", resource: db } as ResourceContext, api);
+    await userEvent.click(await screen.findByRole("button", { name: "Open in Adminer" }));
+    await waitFor(() =>
+      expect(tab.location.href).toBe("https://localhost:62000/?racksail-ticket=abc"),
+    );
+    expect(tab.close).not.toHaveBeenCalled();
+  });
+
   it("closes the tab it opened when Adminer can't open the database", async () => {
     const tab = { opener: {} as unknown, location: { href: "" }, close: vi.fn() };
     vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);

@@ -45,9 +45,15 @@ type Options struct {
 	// has renewed a certificate a service reads.
 	Enqueue func(id store.ID, reason string)
 	// Hostname is the server's, which the panel is reached at and
-	// temporary hosts are under. Without one, every publication needs a
-	// host of its own.
+	// temporary hosts are under. Without a full one, what is published
+	// without a host gets a port of the server.
 	Hostname string
+	// UsedPorts returns the TCP ports of the server modules' resources
+	// take, and PortFree reports whether nothing listens on one now. No
+	// publication is given a port that is taken; either may be nil, as
+	// where there is nothing else.
+	UsedPorts func(ctx context.Context, rd store.Reader) ([]int, error)
+	PortFree  func(port int) bool
 	// RunDir holds the platform's own sockets, which no publication's
 	// upstream may be.
 	RunDir string
@@ -57,6 +63,10 @@ type Options struct {
 	// PanelURL is where browsers reach the panel to sign in, such as
 	// https://panel.example.com, without a trailing slash.
 	PanelURL func() string
+	// PanelAt is where a browser that reaches the server at host, a name or
+	// an address, reaches the panel, for what is published at a port of the
+	// server. It is at another host when the panel only listens on that.
+	PanelAt func(host string) string
 	// Themes dress the edge's own pages for what a reseller's customers
 	// publish in the reseller's theme. Without them, or for what the
 	// server hosts, they wear the server's, as the edge does itself.
@@ -71,7 +81,10 @@ type Options struct {
 // answers the edge's questions about who may reach a publication with the
 // panel's sign-in in front.
 type Service struct {
-	opts  Options
+	opts Options
+	// under is the hostname temporary names are put under: the server's
+	// when it is a full one.
+	under string
 	codes *codes
 	seen  *verdicts
 	// catalog has the words of the pages people see while signing in.
@@ -80,6 +93,7 @@ type Service struct {
 	mu       sync.Mutex
 	panel    func() (edge.Upstream, error)
 	panelURL func() string
+	panelAt  func(host string) string
 }
 
 var (
@@ -105,7 +119,11 @@ func New(opts Options) *Service {
 		// rest still serve.
 		opts.Log.Warn("reading the translations of the sign-in pages", "error", err)
 	}
-	return &Service{opts: opts, codes: newCodes(), seen: newVerdicts(), catalog: catalog, panel: opts.Panel, panelURL: opts.PanelURL}
+	s := &Service{opts: opts, codes: newCodes(), seen: newVerdicts(), catalog: catalog, panel: opts.Panel, panelURL: opts.PanelURL, panelAt: opts.PanelAt}
+	if FullHostname(opts.Hostname) {
+		s.under = opts.Hostname
+	}
+	return s
 }
 
 // UsePanel changes where the edge and browsers reach the panel, for a
@@ -115,6 +133,7 @@ func (s *Service) UsePanel(upstream edge.Upstream, url string) {
 	defer s.mu.Unlock()
 	s.panel = func() (edge.Upstream, error) { return upstream, nil }
 	s.panelURL = func() string { return strings.TrimSuffix(url, "/") }
+	s.panelAt = func(string) string { return strings.TrimSuffix(url, "/") }
 }
 
 // ErrNoPanel says the edge has no way to ask the panel about requests.
@@ -138,6 +157,17 @@ func (s *Service) panelBase() string {
 		return ""
 	}
 	return strings.TrimSuffix(url(), "/")
+}
+
+// panelFor is where a browser at host reaches the panel.
+func (s *Service) panelFor(host string) string {
+	s.mu.Lock()
+	at := s.panelAt
+	s.mu.Unlock()
+	if at == nil {
+		return ""
+	}
+	return strings.TrimSuffix(at(host), "/")
 }
 
 // Hooks follow changes of the resellers' themes, which the edge's pages for

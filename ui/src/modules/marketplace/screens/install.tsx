@@ -33,6 +33,7 @@ import {
   paths,
   type RecipeInput,
   recipeOf,
+  servesAt,
   useAccounts,
   useItem,
 } from "../api";
@@ -168,12 +169,15 @@ function ResourcePicker({
 /** One of a recipe's inputs, as the control its type calls for. */
 function RecipeField({
   input,
+  note,
   value,
   error,
   account,
   onChange,
 }: {
   input: RecipeInput;
+  /** What this server makes of the input, which the recipe can't say. */
+  note: string | undefined;
   value: unknown;
   error: string | undefined;
   account: string;
@@ -200,7 +204,9 @@ function RecipeField({
       label={input.label}
       required={input.required ?? false}
       requiredLabel={intl.formatMessage(m("marketplace.install.requiredMark"))}
-      {...(input.description ? { description: input.description } : {})}
+      {...(input.description || note
+        ? { description: [input.description, note].filter(Boolean).join(" ") }
+        : {})}
       {...(error ? { error } : {})}
     >
       {input.type === "select" ? (
@@ -566,6 +572,14 @@ function Install() {
               <RecipeField
                 key={input.name}
                 input={input}
+                note={
+                  input.type === "domain" &&
+                  !input.required &&
+                  !item.temporaryNames &&
+                  servesAt(recipeOf(item), input.name)
+                    ? intl.formatMessage(m("marketplace.install.domainPort"))
+                    : undefined
+                }
                 value={current(input)}
                 error={show ? problems[input.name] : undefined}
                 account={chosenAccount}

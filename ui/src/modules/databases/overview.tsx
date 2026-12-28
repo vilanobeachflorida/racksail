@@ -18,6 +18,7 @@ import { Skeleton } from "@/design/components/ui/skeleton";
 import { EmptyState, ErrorState, StatusDot } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
 import { useFormat } from "@/lib/format";
+import { servedAt } from "@/lib/served";
 import {
   type AdminerStatus,
   databaseOf,
@@ -376,6 +377,7 @@ function AdminerCard() {
   const change = useChange();
   const adminer = (list.data?.items ?? []).find((a) => !a.deletedAt);
   const status = (adminer?.status ?? {}) as AdminerStatus;
+  const url = servedAt(status);
   return (
     <Card aria-labelledby="databases-adminer">
       <CardHeader>
@@ -406,13 +408,13 @@ function AdminerCard() {
               }
               label={intl.formatMessage(m("databases.adminer.phase"), { phase: phaseOf(adminer) })}
             />
-            {status.url ? (
+            {url ? (
               <p className="text-sm">
                 {intl.formatMessage(m("databases.adminer.reachedAt"), {
-                  url: status.url,
+                  url,
                   link: (chunks) => (
                     <a
-                      href={status.url}
+                      href={url}
                       target="_blank"
                       rel="noreferrer"
                       className="text-primary underline-offset-4 hover:underline"

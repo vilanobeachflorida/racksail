@@ -28,6 +28,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/design/components/ui/table";
+import { servedAt } from "@/lib/served";
 import type { ResourceContext } from "../types";
 import { AppState } from "./components";
 import { ContainersScreen } from "./i18n";
@@ -170,7 +171,7 @@ function AppsTable({ kind, account }: TableProps) {
                   ) : null}
                 </span>
               </TableCell>
-              <TableCell>{spec.web ? <WebLink url={status.web?.url} /> : null}</TableCell>
+              <TableCell>{spec.web ? <WebLink url={servedAt(status.web)} /> : null}</TableCell>
               {account ? null : (
                 <TableCell>
                   <OwnerText resource={r} />
@@ -238,7 +239,7 @@ function StacksTable({ kind, account }: TableProps) {
           const services = status.services ?? [];
           const running = services.filter((s) => s.container?.state === "running").length;
           const waiting = services.some((s) => s.update?.available);
-          const urls = (status.web ?? []).map((w) => w.url).filter((u): u is string => !!u);
+          const urls = (status.web ?? []).map(servedAt).filter((u) => u !== undefined);
           return (
             <TableRow key={r.id}>
               <TableCell>

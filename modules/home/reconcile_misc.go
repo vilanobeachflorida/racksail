@@ -231,8 +231,10 @@ func (r *ssoReconciler) Apply(ctx context.Context, obj *store.Object[SSOAppSpec,
 	}
 	for _, p := range pubs {
 		if p.Name == appPublication {
-			st.Host = p.Host
-			st.URL = "https://" + p.Host + "/"
+			st.Host, st.Port, st.URL = p.Host, p.Port, ""
+			if p.Host != "" {
+				st.URL = "https://" + p.Host + "/"
+			}
 		}
 	}
 	want, err := appPublications(obj.Spec, st.Host)

@@ -124,6 +124,58 @@ func TestWebInterfacesArePublishedWhole(t *testing.T) {
 	check("published again")
 }
 
+// A server at home without a full name has no name to give an interface, so
+// each gets a port of the server, says which, and keeps it while the
+// interface and the app change, until it is given a host.
+func TestInterfacesWithoutAName(t *testing.T) {
+	f := newFakes()
+	f.edge.Nameless = true
+	e := newEnv(t, f)
+	ctx := context.Background()
+	m := moduleOf(t, e)
+	was := AppSpec{Name: "plex", Image: "plexinc/pms-docker:1.43", Web: &AppWeb{Port: 32400, Path: "/web", Publish: true, Access: AccessPublic}}
+	app := create(t, e, AppKind.Name(), store.ServerScope(), was, nil)
+	stack := create(t, e, StackKind.Name(), store.ServerScope(), StackSpec{
+		Name: "wiki", Compose: "services:\n  app:\n    image: ghcr.io/example/wiki:1\n  admin:\n    image: ghcr.io/example/admin:1\n",
+		Web: []StackWeb{{Service: "app", Port: 3000, Publish: true, Access: AccessPublic}, {Service: "admin", Port: 3001, Publish: true, Access: AccessPanel}},
+	}, nil)
+	web := func() WebState {
+		t.Helper()
+		a, err := AppKind.Get(ctx, e.Store, app)
+		if err != nil || a.Status.Web == nil {
+			t.Fatalf("the app's web interface: %+v, %v", a, err)
+		}
+		return *a.Status.Web
+	}
+	if ws := web(); ws.Port != 62000 || ws.Path != "/web" || ws.URL != "" || ws.Note != "" {
+		t.Errorf("the app is at %+v", ws)
+	}
+	s, err := StackKind.Get(ctx, e.Store, stack)
+	if err != nil || len(s.Status.Web) != 2 || s.Status.Web[0].Port != 62001 || s.Status.Web[1].Port != 62002 {
+		t.Errorf("the stack's interfaces are at %+v, %v", s.Status.Web, err)
+	}
+
+	// Nothing is lost, so nothing is published again.
+	before := changesOf(t, e.Services.Pipeline, app)
+	if err := m.republish(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	if after := changesOf(t, e.Services.Pipeline, app); after != before {
+		t.Errorf("%d more changes of what is published", after-before)
+	}
+	was.Web.Access = AccessPanel
+	e.MustApply(t, changeset.Request{Title: "Ask for the panel's sign-in", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: AppKind.Name(), ID: app, Spec: spec(t, was)}}})
+	if ws := web(); ws.Port != 62000 {
+		t.Errorf("after a change the app is at %+v", ws)
+	}
+	was.Web.Host = "media.example.com"
+	e.MustApply(t, changeset.Request{Title: "Give it a name", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: AppKind.Name(), ID: app, Spec: spec(t, was)}}})
+	if ws := web(); ws.Port != 0 || ws.Path != "" || ws.URL != "https://media.example.com/web" {
+		t.Errorf("with a name the app is at %+v", ws)
+	}
+}
+
 // changesOf counts the change sets that changed a resource.
 func changesOf(t *testing.T, pipe changeset.Pipeline, id store.ID) int {
 	t.Helper()

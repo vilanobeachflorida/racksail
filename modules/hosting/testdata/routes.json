@@ -89,5 +89,34 @@
         "value": "noindex"
       }
     ]
+  },
+  {
+    "id": "suspended-port-62000",
+    "owner": "cust_01k6aaaaaaaaaaaaaaaaaaaaaa",
+    "hosts": null,
+    "port": 62000,
+    "priority": 1000000,
+    "handler": {
+      "type": "respond",
+      "code": 503,
+      "body": "page of nas:62000"
+    },
+    "tls": {
+      "mode": ""
+    },
+    "headers": [
+      {
+        "name": "Content-Type",
+        "value": "text/html; charset=utf-8"
+      },
+      {
+        "name": "Cache-Control",
+        "value": "no-store"
+      },
+      {
+        "name": "X-Robots-Tag",
+        "value": "noindex"
+      }
+    ]
   }
 ]

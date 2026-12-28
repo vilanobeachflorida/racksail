@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/api"
+	"github.com/vilanobeachflorida/racksail/internal/edge/publishing"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
@@ -37,6 +38,8 @@ type Item struct {
 	// Place is where Fit was checked for.
 	Place store.ScopeLevel `json:"place,omitempty" enum:"account,server" doc:"Where the fit was checked for"`
 	Fit   Fit              `json:"fit" doc:"Whether it can be installed on this server, check by check"`
+	// TemporaryNames says what a domain that is left empty comes to.
+	TemporaryNames bool `json:"temporaryNames" doc:"Whether an app installed without a domain gets a temporary name under the server's; while the panel has no full host name, it gets a port of the server instead"`
 	// Notice is shown before installing software that isn't open source.
 	Notice string        `json:"notice,omitempty" doc:"What installing it means, for software that isn't open source"`
 	Addon  *AddonInfo    `json:"addon,omitempty" doc:"For an add-on: what it is and everything it asks to see and do, for the permissions screen"`
@@ -110,7 +113,7 @@ func itemDetail(ctx context.Context, svc *modules.Services, catalog store.ID, it
 	}
 	out := &Item{
 		ListedItem: *it, Recipe: raw, Trust: TrustThirdParty, License: r.License, Maintainers: []Maintainer{},
-		Notice: notice(r), Installed: []Installation{},
+		Notice: notice(r), Installed: []Installation{}, TemporaryNames: publishing.FullHostname(svc.Config.Panel.Hostname),
 	}
 	if it.Official {
 		out.Trust = TrustOfficial

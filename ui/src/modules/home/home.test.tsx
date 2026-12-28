@@ -895,6 +895,12 @@ describe("app sign-in", () => {
               { name: "Home Assistant", upstream: "192.168.1.20:8123", host: "ha.example.com" },
               { phase: "ready", url: "https://ha.example.com/", host: "ha.example.com" },
             ),
+            resource(
+              "ssoapp_02",
+              "home.sso_app",
+              { name: "Printer", upstream: "192.168.1.21:80" },
+              { phase: "ready", port: 62000 },
+            ),
           ],
         }),
       "GET /api/v1/home/oidc-clients": () =>
@@ -936,6 +942,10 @@ describe("app sign-in", () => {
       "/home/sso-apps/ssoapp_01",
     );
     expect(screen.getByRole("link", { name: "https://ha.example.com/" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "https://localhost:62000/" })).toHaveAttribute(
+      "href",
+      "https://localhost:62000/",
+    );
     expect(screen.getByText("192.168.1.20:8123")).toBeInTheDocument();
     expect(await screen.findByText("nextcloud")).toBeInTheDocument();
     expect(screen.getByText("Its client secret")).toBeInTheDocument();

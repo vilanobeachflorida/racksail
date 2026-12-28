@@ -78,6 +78,7 @@ export interface Recipe {
   source?: string;
   inputs?: RecipeInput[];
   downloads?: RecipeDownload[];
+  resources?: { spec?: unknown }[];
   health?: { type: string; target: string; expect?: string; timeoutSeconds?: number }[];
   upgrade?: { strategy?: string; notes?: string };
   uninstall?: { keepData?: boolean; notes?: string };
@@ -86,6 +87,20 @@ export interface Recipe {
 /** The recipe of an item, as its description carries it. */
 export function recipeOf(item: Pick<Item, "recipe">): Recipe {
   return (item.recipe ?? {}) as Recipe;
+}
+
+/**
+ * Whether something a recipe makes is served at the host name an input
+ * gives. When that is left empty, the server gives it an address itself.
+ */
+export function servesAt(recipe: Recipe, input: string): boolean {
+  const names = (value: unknown): boolean =>
+    typeof value === "object" &&
+    value !== null &&
+    Object.entries(value).some(
+      ([key, v]) => (key === "host" && v === `\${inputs.${input}}`) || names(v),
+    );
+  return names((recipe.resources ?? []).map((r) => r.spec));
 }
 
 const base = "/marketplace";

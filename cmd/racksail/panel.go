@@ -84,9 +84,21 @@ func runPanel(ctx context.Context, cfg config.Config, errOut io.Writer, log *slo
 	if err := c.bootstrap(ctx, errOut); err != nil {
 		return err
 	}
+	// The panel's own certificate serves the apps at ports of the server
+	// too, which speak HTTPS even when the panel itself doesn't.
+	cert, err := panelCertificate(cfg.Panel.TLSCert, cfg.Panel.TLSKey, filepath.Join(cfg.Paths.State, "tls"), cfg.Panel.Hostname)
+	if err != nil && !cfg.Panel.Insecure {
+		return err
+	}
 	// The edge serves the panel at the server's addresses too, and
 	// the certificates it keeps for them reach the panel's port.
 	hosts := newPanelHosts(cfg, sockets.edge != nil, link, c.sharedAddresses, system.PublicAddress, log)
+	var panelTLS *tls.Config
+	if err != nil {
+		log.Warn("apps at ports of the server have no certificate", "error", err)
+	} else {
+		panelTLS = hosts.tlsConfig(cert)
+	}
 	c.background(func(ctx context.Context) { hosts.run(ctx, panelRefresh) })
 	c.serveConsoleRequests(ctx)
 	apiServer, err := c.apiServer(c.identity, false)
@@ -104,11 +116,7 @@ func runPanel(ctx context.Context, cfg config.Config, errOut io.Writer, log *slo
 	if cfg.Panel.Insecure {
 		return serveUntilDone(ctx, srv, false)
 	}
-	cert, err := panelCertificate(cfg.Panel.TLSCert, cfg.Panel.TLSKey, filepath.Join(cfg.Paths.State, "tls"), cfg.Panel.Hostname)
-	if err != nil {
-		return err
-	}
-	srv.TLSConfig = hosts.tlsConfig(cert)
+	srv.TLSConfig = panelTLS
 	log.Info("panel listening", "address", "https://"+cfg.Panel.Listen)
 	return serveUntilDone(ctx, srv, true)
 }

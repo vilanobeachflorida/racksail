@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { shellMessages } from "@/lib/i18n";
@@ -379,6 +379,43 @@ describe("the marketplace's screens", () => {
       scope: { level: "account", id: account },
       inputs: { title: "Welcome", password: "correct horse battery", pages: 5 },
     });
+  });
+
+  it("say what an empty domain comes to while the panel has no full host name", async () => {
+    const domain = {
+      name: "domain",
+      type: "domain",
+      label: "Domain",
+      description: "Where Notes is served.",
+    };
+    const given = `\${inputs.${domain.name}}`;
+    const web = { publish: true, host: given };
+    const offer = async (inputs: unknown[], spec: unknown, temporaryNames = false) => {
+      show(`/marketplace/items/${catalog}/notes/install`, {
+        [`GET /api/v1/marketplace/items/${catalog}/notes`]: () =>
+          json({
+            ...notes,
+            places: ["server"],
+            place: "server",
+            temporaryNames,
+            recipe: { inputs, resources: [{ name: "app", kind: "containers.app", spec }] },
+          }),
+      });
+      const field = await screen.findByRole("textbox", { name: /Domain/ });
+      const said = field.getAttribute("aria-describedby") ?? "";
+      const text = document.getElementById(said)?.textContent ?? "";
+      cleanup();
+      return text;
+    };
+    const port =
+      /^Where Notes is served\. The panel has no full host name .* on a port of its own\./;
+    expect(await offer([domain], { web })).toMatch(port);
+    // A stack's interfaces are a list.
+    expect(await offer([domain], { web: [{ service: "app", ...web }] })).toMatch(port);
+    // It gets a temporary name, it needs a domain, or its domain is for something else.
+    expect(await offer([domain], { web }, true)).toBe("Where Notes is served.");
+    expect(await offer([{ ...domain, required: true }], { web })).toBe("Where Notes is served.");
+    expect(await offer([domain], { domains: [given] })).toBe("Where Notes is served.");
   });
 
   it("check the settings of a later step as people leave them, not as they type", async () => {

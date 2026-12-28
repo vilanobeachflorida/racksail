@@ -240,7 +240,7 @@
   "shares.settings.help.workgroup": "The workgroup Windows computers see the server in.",
   "shares.settings.help.serverString": "How computers on the network describe the server.",
   "shares.settings.help.allowFrom": "The addresses and networks the firewall lets reach SMB and NFS shares and ask for the server's announcements; the private and link-local networks when left out.",
-  "shares.settings.help.webdavHost": "The host name WebDAV shares are served at through the edge; a name under the server's own when left out.",
+  "shares.settings.help.webdavHost": "The host name WebDAV shares are served at through the edge; when left out, a name under the server's own, or a port of the server while the panel has no full host name.",
   "shares.settings.help.mdns": "Announce the server and its Time Machine shares to Macs over Bonjour, so they show up in Finder and Time Machine without anyone typing the server's address.",
   "shares.settings.help.wsDiscovery": "Announce the server to Windows computers with WS-Discovery, so it shows up under Network in File Explorer.",
   "shares.settings.help.lockoutAttempts": "How many wrong passwords a share user may give within the lockout's minutes before they are locked out of SMB and WebDAV.",

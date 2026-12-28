@@ -17,11 +17,12 @@ import (
 // services that aren't websites.
 var (
 	// Edge is edge.routes: an app's or a VM's web interface served at a
-	// host name through the edge, with HTTPS and, when asked, the panel's
-	// sign-in in front. Containers, VMs and home use it.
+	// host name through the edge, or at a port of a server that has no name
+	// for it, with HTTPS and, when asked, the panel's sign-in in front.
+	// Containers, VMs and home use it.
 	Edge = Define[EdgePublishing](Info{
 		Name: "edge.routes", Title: "Publishing through the edge", Core: true,
-		Description: "Serves an app's or a VM's web interface at a host name through the edge, with HTTPS and optionally the panel's sign-in in front.",
+		Description: "Serves an app's or a VM's web interface through the edge at a host name, or at a port of a server that has no name for it, with HTTPS and optionally the panel's sign-in in front.",
 	})
 	// Certificates is edge.certificates: certificates the edge obtains and
 	// renews for services that aren't websites, such as mail's IMAP and
@@ -44,7 +45,7 @@ type EdgePublishing interface {
 	// owner off the edge.
 	Unpublish(ctx context.Context, rd store.Reader, owner store.ID) ([]changeset.Change, error)
 	// Publications lists what is published for an owner, with the host
-	// names it got.
+	// names or ports it got.
 	Publications(ctx context.Context, rd store.Reader, owner store.ID) ([]EdgePublication, error)
 }
 
@@ -71,7 +72,7 @@ var (
 	ErrHostTaken = i18n.Define("capabilities.host_taken", http.StatusConflict,
 		"{host} belongs to someone else on this server, so {what} can't use it. Choose another host name.")
 	ErrHostReserved = i18n.Define("capabilities.host_reserved", http.StatusConflict,
-		"{host} is one of the server's own names, so {what} can't use it. Leave the host out for a name under the server's, or choose one of your own.")
+		"{host} is one of the server's own names, so {what} can't use it. Leave the host out to have the server give it an address, or choose a name of your own.")
 	ErrCertificateNameTaken = i18n.Define("capabilities.certificate_name_taken", http.StatusConflict,
 		"Another service keeps a certificate called {name} on this server already. Choose another name.")
 )
@@ -110,9 +111,14 @@ type EdgePublication struct {
 	// Name tells the owner's publications apart, such as "web" or
 	// "console".
 	Name string `json:"name" doc:"What the owner calls the publication" example:"web"`
-	// Host is the name it is served at; empty asks for a temporary name
-	// under the server's hostname, which Publish answers with.
-	Host string `json:"host,omitempty" doc:"The host name it is served at; a temporary name under the server's when left out" example:"media.example.com"`
+	// Host is the name it is served at. Empty asks for whatever the server
+	// has for it: a temporary name under its hostname, or a port while it
+	// has no full one. Publish answers with which it is.
+	Host string `json:"host,omitempty" doc:"The host name it is served at; when left out, a temporary name under the server's, or a port of the server while the panel has no full host name" example:"media.example.com"`
+	// Port is the port of the server it is served at in place of a host,
+	// whatever name or address of the server people use. Publish gives it
+	// and answers with it; what a request has here counts for nothing.
+	Port int `json:"port,omitempty" doc:"The port of the server it is served at when there is no host name for it, which the panel gives it" example:"62000"`
 	// Path is a path prefix; the whole host when empty.
 	Path     string       `json:"path,omitempty" doc:"The path prefix it is served under; the whole host when left out"`
 	Upstream EdgeUpstream `json:"upstream" doc:"Where the edge sends its requests"`
@@ -146,10 +152,11 @@ type PublishRequest struct {
 // PublishPlan is what Publish answers.
 type PublishPlan struct {
 	Changes []changeset.Change
-	// Publications are those asked for, with temporary host names filled
-	// in.
+	// Publications are those asked for, with temporary host names and
+	// ports filled in.
 	Publications []EdgePublication
-	// URLs are where people reach each publication, by its name.
+	// URLs are where people reach each publication that has a host, by its
+	// name. One at a port is wherever people reach the server.
 	URLs map[string]string
 	// Manual are DNS records to make where a host's zone is hosted, when
 	// this server serves none for it.

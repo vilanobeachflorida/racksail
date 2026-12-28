@@ -122,7 +122,11 @@ type adminerInput struct {
 
 // AdminerLink is a one-time link that opens a database in Adminer.
 type AdminerLink struct {
-	URL       string    `json:"url,omitempty" doc:"The link, which signs in once; empty for a dry run"`
+	URL string `json:"url,omitempty" doc:"The link, which signs in once; empty for a dry run, and where Adminer has a port in place of a host name"`
+	// Port and Path are the link where Adminer has no host name: which name
+	// or address of the server it starts with is for whoever opens it.
+	Port      int       `json:"port,omitempty" doc:"The port of the server the link is at, when Adminer has no host name: it opens over HTTPS at any name or address the server is reached at" example:"62000"`
+	Path      string    `json:"path,omitempty" doc:"The link's path and query at that port, which sign in once"`
 	ExpiresAt time.Time `json:"expiresAt,omitzero" doc:"When the link stops working if nobody used it"`
 	Username  string    `json:"username" doc:"The database user Adminer signs in as"`
 }
@@ -446,8 +450,8 @@ func (m *Module) openAdminer(ctx context.Context, svc *modules.Services, id, use
 	if len(adminers) == 0 || adminers[0].Deleted() || adminers[0].Status.Phase != store.PhaseReady {
 		return AdminerLink{}, ErrAdminerNotReady.New()
 	}
-	base, _ := m.adminerURL(ctx, adminers[0].ID)
-	if base == "" {
+	base, port, _ := m.adminerAt(ctx, adminers[0].ID)
+	if base == "" && port == 0 {
 		return AdminerLink{}, ErrAdminerNotReady.New()
 	}
 	user, password, err := adminerUser(ctx, svc, actor, db, userID)
@@ -476,7 +480,12 @@ func (m *Module) openAdminer(ctx context.Context, svc *modules.Services, id, use
 		Type: EventAdminerOpened, Severity: events.SeverityInfo, Subject: db.ID, Kind: Database.Name(), Scope: db.Scope, Actor: actor,
 		Message: actor.Name + " opened " + db.Spec.Name + " in Adminer.",
 	}, AdminerOpened{Database: db.Spec.Name, Username: user.Spec.Username})
-	link.URL, link.ExpiresAt = base+"?racksail-ticket="+ticket, expires
+	link.ExpiresAt = expires
+	if signIn := "?racksail-ticket=" + ticket; port != 0 {
+		link.Port, link.Path = port, "/"+signIn
+	} else {
+		link.URL = base + signIn
+	}
 	return link, nil
 }
 

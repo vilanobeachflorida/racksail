@@ -91,10 +91,17 @@ type signInEnv struct {
 
 func newSignInEnv(t *testing.T, path string) *signInEnv {
 	t.Helper()
-	te := newEnv(t, "server.example.test", nil)
-	scope := te.Account(t)
 	p := web("web", capabilities.EdgePanel)
 	p.Host, p.Path = "media.example.org", path
+	return newSignInEnvFor(t, "server.example.test", p)
+}
+
+// newSignInEnvFor is newSignInEnv on a server with the given hostname, for
+// the publication given.
+func newSignInEnvFor(t *testing.T, hostname string, p capabilities.EdgePublication) *signInEnv {
+	t.Helper()
+	te := newEnv(t, hostname, nil)
+	scope := te.Account(t)
 	app := te.newApp(t, scope, appSpec{Publications: []capabilities.EdgePublication{p}})
 	e := &signInEnv{testEnv: te, pub: te.publications(t, app)["web"], now: time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)}
 	alice := auth.DirectoryUser{ID: store.NewID("user"), Username: "alice", Name: "Alice Liddell", Email: "alice@example.org",
@@ -137,23 +144,39 @@ func overSocket(req *http.Request) *http.Request {
 
 // edgeAsks is the check the edge makes for a request of the browser's.
 func (e *signInEnv) edgeAsks(b *browser, method, uri string) *http.Response {
-	req := overSocket(httptest.NewRequest(http.MethodGet, CheckPrefix+string(e.pub.ID), nil))
-	req.Host = "media.example.org"
+	return e.edgeAsksAt(b, e.pub, "media.example.org", method, uri)
+}
+
+// edgeAsksAt is the check the edge makes for a request of the browser's to
+// a publication, whose route says where, at a host the browser reached it
+// at. Browsers keep cookies by host, whatever the port.
+func (e *signInEnv) edgeAsksAt(b *browser, pub *publication, at, method, uri string) *http.Response {
+	r, err := e.service.route(pub)
+	if err != nil {
+		panic(err)
+	}
+	req := overSocket(httptest.NewRequest(http.MethodGet, r.Auth.Check, nil))
+	req.Host = at
 	req.Header.Set("X-Forwarded-Method", method)
 	req.Header.Set("X-Forwarded-Uri", uri)
 	req.Header.Set("X-Forwarded-Proto", "https")
-	b.send("media.example.org", req)
+	b.send(edge.NormalizeHost(at), req)
 	w := httptest.NewRecorder()
 	e.panel.ServeHTTP(w, req)
 	resp := w.Result()
-	b.keep("media.example.org", resp)
+	b.keep(edge.NormalizeHost(at), resp)
 	return resp
 }
 
 // visitPanel is the browser on the panel's host.
 func (e *signInEnv) visitPanel(b *browser, target, actor string, header http.Header) *http.Response {
+	return e.visitPanelAt("panel.example.test", target, actor, header)
+}
+
+// visitPanelAt is a browser at one of the panel's hosts.
+func (e *signInEnv) visitPanelAt(at, target, actor string, header http.Header) *http.Response {
 	req := httptest.NewRequest(http.MethodGet, target, nil)
-	req.Host = "panel.example.test"
+	req.Host = at
 	for k, v := range header {
 		req.Header[k] = v
 	}
@@ -168,8 +191,12 @@ func (e *signInEnv) visitPanel(b *browser, target, actor string, header http.Hea
 // comeBack is the browser coming back to the publication's host from
 // signing in, which the edge passes to the panel.
 func (e *signInEnv) comeBack(b *browser, location string) *http.Response {
+	return e.comeBackTo(b, e.pub, location)
+}
+
+func (e *signInEnv) comeBackTo(b *browser, pub *publication, location string) *http.Response {
 	u, _ := url.Parse(location)
-	req := overSocket(httptest.NewRequest(http.MethodGet, CallbackPrefix+string(e.pub.ID)+"?"+u.RawQuery, nil))
+	req := overSocket(httptest.NewRequest(http.MethodGet, CallbackPrefix+string(pub.ID)+"?"+u.RawQuery, nil))
 	req.Host = u.Host
 	req.Header.Set("X-Forwarded-Proto", "https")
 	b.send(u.Hostname(), req)

@@ -170,9 +170,10 @@ type AppWeb struct {
 	Port   uint16 `json:"port" minimum:"1" maximum:"65535" doc:"The port of the web interface inside the container" example:"8096"`
 	Path   string `json:"path,omitempty" maxLength:"512" doc:"The path its pages start at; / when left out"`
 	Scheme string `json:"scheme,omitempty" enum:"http,https" doc:"Whether the interface speaks http or https inside; http when left out"`
-	// Publish serves it through the edge, at Host or a temporary name.
+	// Publish serves it through the edge, at Host or, without one, at what
+	// the edge gives it: a temporary name, or a port of the server.
 	Publish bool   `json:"publish,omitempty" doc:"Whether the edge serves the interface with HTTPS"`
-	Host    string `json:"host,omitempty" maxLength:"253" doc:"The host name it is served at; a temporary name under the server's when left out" example:"media.example.com"`
+	Host    string `json:"host,omitempty" maxLength:"253" doc:"The host name it is served at; when left out, a temporary name under the server's, or a port of the server while the panel has no full host name" example:"media.example.com"`
 	Access  string `json:"access,omitempty" enum:"public,panel" doc:"public lets everyone reach it, for interfaces with a sign-in of their own; panel lets in only people signed in to the panel who may use the app"`
 	// LocalPort is where the server reaches the interface, on loopback.
 	LocalPort uint16 `json:"localPort,omitempty" maximum:"65535" doc:"The port on the server's loopback address the edge reaches the interface at; chosen when left out"`
@@ -285,7 +286,12 @@ type VolumeState struct {
 
 // WebState is where an app's web interface is.
 type WebState struct {
-	URL   string `json:"url,omitempty" doc:"Where people reach the interface through the edge"`
+	URL string `json:"url,omitempty" doc:"Where people reach the interface through the edge, at its host name"`
+	// Port is what an interface without a host name is reached at while the
+	// server has no full name to give it one under. The server can't tell
+	// which name or address of its people use, so there is no URL.
+	Port  int    `json:"port,omitempty" doc:"The port of the server the edge serves the interface at, when there is no host name for it: it opens over HTTPS at any name or address the server is reached at" example:"62000"`
+	Path  string `json:"path,omitempty" doc:"Where the interface's pages start at that port; / when left out"`
 	Local string `json:"local,omitempty" doc:"Where the server reaches it, on loopback"`
 	// Note says why an interface asked to be published isn't, in English;
 	// NoteCode and NoteParams translate it, as an error's code does.
@@ -327,7 +333,7 @@ type StackWeb struct {
 	Path       string `json:"path,omitempty" maxLength:"512" doc:"The path its pages start at"`
 	Scheme     string `json:"scheme,omitempty" enum:"http,https" doc:"Whether it speaks http or https inside"`
 	Publish    bool   `json:"publish,omitempty" doc:"Whether the edge serves it with HTTPS"`
-	Host       string `json:"host,omitempty" maxLength:"253" doc:"The host name it is served at; a temporary name when left out"`
+	Host       string `json:"host,omitempty" maxLength:"253" doc:"The host name it is served at; when left out, a temporary name under the server's, or a port of the server while the panel has no full host name"`
 	Access     string `json:"access,omitempty" enum:"public,panel" doc:"public or panel, as for an app"`
 	LocalPort  uint16 `json:"localPort,omitempty" maximum:"65535" doc:"The port on the server's loopback address the edge reaches it at; chosen when left out"`
 	HealthPath string `json:"healthPath,omitempty" maxLength:"512" doc:"A path that answers when the service works"`

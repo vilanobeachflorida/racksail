@@ -21,6 +21,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui
 import { useApi } from "@/lib/api/context";
 import { codedText } from "@/lib/coded";
 import { useFormat } from "@/lib/format";
+import { servedAt } from "@/lib/served";
 import {
   asResource,
   macAddress,
@@ -260,8 +261,13 @@ function Connect({ share }: { share: Share }) {
       value: `mount -t nfs4 ${s.nfs} /mnt/${share.spec.name}`,
     });
   }
-  if (s?.webdav) {
-    rows.push({ label: intl.formatMessage(m("shares.connect.webdav")), value: s.webdav });
+  const webdav = servedAt({
+    url: s?.webdav,
+    port: s?.webdavPort,
+    path: `/${encodeURIComponent(share.spec.name)}/`,
+  });
+  if (webdav) {
+    rows.push({ label: intl.formatMessage(m("shares.connect.webdav")), value: webdav });
   }
   return (
     <Section

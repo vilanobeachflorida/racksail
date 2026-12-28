@@ -18,6 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/design/components/ui/table";
+import { servedAt } from "@/lib/served";
 import {
   type AppSpec,
   type AppStatus,
@@ -139,6 +140,7 @@ function BehindSignIn({
           <TableBody>
             {items.map((r) => {
               const { spec, status } = partsOf<AppSpec, AppStatus>(r);
+              const url = servedAt(status);
               return (
                 <TableRow key={r.id}>
                   <TableCell>
@@ -147,14 +149,14 @@ function BehindSignIn({
                     </Link>
                   </TableCell>
                   <TableCell>
-                    {status.url ? (
+                    {url ? (
                       <a
-                        href={status.url}
+                        href={url}
                         target="_blank"
                         rel="noreferrer noopener"
                         className="hover:underline"
                       >
-                        {status.url}
+                        {url}
                       </a>
                     ) : (
                       <span className="text-muted-foreground">

@@ -23,7 +23,8 @@ func newEdgeCommand() *cobra.Command {
 		Short: "Run the edge, the web server in front of every site and app",
 		Long: "Runs the edge as the racksail-edge user: an embedded Caddy serving the routing table the panel sends " +
 			"over /run/racksail/edge.sock, which systemd holds for it through racksail-edge.socket and starts it on. " +
-			"It listens on ports 80 and 443 from the first route, obtains certificates through ACME, and keeps its " +
+			"It listens on ports 80 and 443 while it serves something under a name, and on the ports it serves apps " +
+			"at in place of names, obtains certificates through ACME, and keeps its " +
 			"certificates, settings and the last routing table in its state directory, so a restarted edge serves " +
 			"its sites before the panel gets in touch. Started by hand, without a socket from systemd, it creates " +
 			"the socket itself, at --socket, reachable only by the user running it.",

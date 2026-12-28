@@ -11,6 +11,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/edge/publishing"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -376,13 +377,14 @@ var User = store.Define[UserSpec, UserStatus](store.KindInfo{
 // AdminerSpec is Adminer, the web interface to databases.
 type AdminerSpec struct {
 	// Host is the name Adminer is served at.
-	Host string `json:"host,omitempty" doc:"The host name Adminer is served at; a name under the server's own when left out" example:"adminer.example.com"`
+	Host string `json:"host,omitempty" doc:"The host name Adminer is served at; when left out, a name under the server's own, or a port of the server while the panel has no full host name" example:"adminer.example.com"`
 }
 
 // AdminerStatus is where Adminer is reached.
 type AdminerStatus struct {
 	store.Status
-	URL string `json:"url,omitempty" doc:"Where Adminer is reached"`
+	URL  string `json:"url,omitempty" doc:"Where Adminer is reached, at its host name"`
+	Port int    `json:"port,omitempty" doc:"The port of the server Adminer is reached at, when there is no host name for it: it opens over HTTPS at any name or address the server is reached at" example:"62000"`
 	// Access is panel when the edge signs people in through the panel, and
 	// tickets when only one-time links from the panel sign them in.
 	Access string `json:"access,omitempty" doc:"panel when the edge lets only people signed in to the panel through, tickets when Adminer takes one-time links from the panel alone"`
@@ -529,6 +531,18 @@ func freePort(ctx context.Context, rd store.Reader, start int, self store.ID) (i
 	return 0, fmt.Errorf("no port is free from %d", start)
 }
 
+// UsedPorts implements modules.PortProvider: the ports database servers
+// listen on.
+func (m *Module) UsedPorts(ctx context.Context, rd store.Reader) ([]int, error) {
+	var out []int
+	err := eachServer(ctx, rd, func(s *store.Object[ServerSpec, ServerStatus]) {
+		if s.Spec.Port != 0 {
+			out = append(out, s.Spec.Port)
+		}
+	})
+	return out, err
+}
+
 // eachServer calls fn with every server that isn't being deleted.
 func eachServer(ctx context.Context, rd store.Reader, fn func(*store.Object[ServerSpec, ServerStatus])) error {
 	q := store.Query{Limit: store.MaxLimit}
@@ -637,6 +651,15 @@ func validateServer(ctx context.Context, obj, old *store.Object[ServerSpec, Serv
 	rd, ok := store.ReaderFrom(ctx)
 	if !ok {
 		return nil
+	}
+	if s.Port != 0 && (old == nil || old.Spec.Port != s.Port) {
+		served, err := publishing.AtPort(ctx, rd, s.Port)
+		if err != nil {
+			return err
+		}
+		if len(served) > 0 {
+			return i18n.Invalid(i18n.Field("spec.port", i18n.ErrBadValue, "reason", "an app is reached at the port"))
+		}
 	}
 	if s.Default {
 		var other string

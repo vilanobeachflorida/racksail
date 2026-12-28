@@ -76,10 +76,13 @@ type ShareStatus struct {
 	SnapshotsBy string `json:"snapshotsBy,omitempty" enum:"btrfs,zfs" doc:"How the share's volume takes snapshots: as a Btrfs subvolume or a ZFS dataset; none when left out"`
 	Dataset     string `json:"dataset,omitempty" doc:"The ZFS dataset that holds the share's data, on a ZFS pool"`
 	// SMB, NFS and WebDAV are where clients reach the share.
-	SMB       string         `json:"smb,omitempty" doc:"The share's SMB address" example:"\\\\nas\\Media"`
-	NFS       string         `json:"nfs,omitempty" doc:"What NFS clients mount" example:"nas:/mnt/racksail/tank/shares/share_01k7/data"`
-	WebDAV    string         `json:"webdav,omitempty" doc:"The share's WebDAV address" example:"https://webdav-0a1b2c3d.nas.example.com/Media/"`
-	Snapshots []SnapshotInfo `json:"snapshots,omitempty" doc:"The share's snapshots, newest first"`
+	SMB    string `json:"smb,omitempty" doc:"The share's SMB address" example:"\\\\nas\\Media"`
+	NFS    string `json:"nfs,omitempty" doc:"What NFS clients mount" example:"nas:/mnt/racksail/tank/shares/share_01k7/data"`
+	WebDAV string `json:"webdav,omitempty" doc:"The share's WebDAV address" example:"https://webdav-0a1b2c3d.nas.example.com/Media/"`
+	// WebDAVPort is there in place of an address while the server has no
+	// full name to give WebDAV one under.
+	WebDAVPort int            `json:"webdavPort,omitempty" doc:"The port of the server WebDAV clients reach the share at when there is no host name for it: https:// with any name or address the server is reached at, this port, and the share's name as the path" example:"62000"`
+	Snapshots  []SnapshotInfo `json:"snapshots,omitempty" doc:"The share's snapshots, newest first"`
 	// NFSGroupID is the ID of the group the share's files belong to. The
 	// users of an NFS client who keep their own IDs open the share only
 	// as members of a group with that ID on their machine.

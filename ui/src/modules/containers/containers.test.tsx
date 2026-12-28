@@ -1597,6 +1597,49 @@ describe("publishing a web interface", () => {
     });
   });
 
+  it("opens an interface without a name at its port, where the panel is open", async () => {
+    const served = app({
+      status: {
+        phase: "ready",
+        engine: "docker",
+        container: { name: "jellyfin", state: "running" },
+        web: { port: 62000, path: "/web/", local: "http://127.0.0.1:56000" },
+      },
+    } as Partial<Resource>);
+    const { unmount } = render(
+      "/containers/apps/app_01jq0000000000000000000001",
+      panel({ "GET /api/v1/containers/apps/app_01jq0000000000000000000001": () => json(served) })
+        .api,
+    );
+    expect(await screen.findByRole("link", { name: "localhost:62000/web/" })).toHaveAttribute(
+      "href",
+      "https://localhost:62000/web/",
+    );
+    expect(screen.getByRole("link", { name: "Open the web interface" })).toHaveAttribute(
+      "href",
+      "https://localhost:62000/web/",
+    );
+    unmount();
+
+    const cloud = {
+      ...stack,
+      status: { ...(stack.status as object), web: [{ port: 62001 }, { port: 62001, path: "/a" }] },
+    } as unknown as Resource;
+    render(
+      "/containers",
+      panel({
+        "GET /api/v1/core/accounts": accounts,
+        "GET /api/v1/containers/apps": () => json({ items: [served] }),
+        "GET /api/v1/containers/stacks": () => json({ items: [cloud] }),
+      }).api,
+    );
+    const apps = await screen.findByRole("table", { name: "Apps" });
+    expect(within(apps).getByRole("link", { name: "localhost:62000/web/" })).toBeInTheDocument();
+    const stacks = await screen.findByRole("table", { name: "Compose stacks" });
+    expect(within(stacks).getByRole("link", { name: "localhost:62001/" })).toBeInTheDocument();
+    expect(within(stacks).getByRole("link", { name: "localhost:62001/a" })).toBeInTheDocument();
+  });
+
   it("says why an interface isn't published yet, in the person's words", async () => {
     const waiting = app({
       status: {
@@ -1633,7 +1676,7 @@ describe("publishing a web interface", () => {
           { service: "admin", port: 8080, publish: false },
         ],
       },
-      status: { ...(stack.status as object), web: [{ url: "https://cloud.example.com" }, {}] },
+      status: { ...(stack.status as object), web: [{ port: 62000 }, {}] },
     } as unknown as Resource;
     render(
       "/containers/stacks/stack_01jq0000000000000000000001",
@@ -1643,6 +1686,10 @@ describe("publishing a web interface", () => {
     );
     const web = await screen.findByRole("table", { name: "Web interfaces" });
     const rows = within(web).getAllByRole("row");
+    expect(within(rows[1] as HTMLElement).getByRole("link")).toHaveAttribute(
+      "href",
+      "https://localhost:62000/",
+    );
     expect(
       within(rows[1] as HTMLElement).getByText(
         "Everyone, for interfaces with a sign-in of their own",

@@ -3,7 +3,9 @@
 // (edge.routes), which serves an app's or a VM's web interface at a host
 // name, and capabilities.Certificates (edge.certificates), which keeps a
 // certificate for a service that isn't a website, whichever modules are
-// on.
+// on. What is published without a host name gets a temporary name under
+// the server's, or a port of the server while that has no full name
+// (ports.go).
 //
 // Publish keeps an owner's publications as core.publication resources and
 // Request its certificates as core.service_certificate resources, both in
@@ -22,6 +24,9 @@
 // whose sign-in still holds lets the request through with who the person
 // is, and anyone else is sent to the panel (SignIn, among the API's
 // routes), which sends them back with a one-time code the panel trades for
-// that cookie. Sign-ins are kept as the hashes of their cookies (Sessions)
-// and end with the panel session they came from.
+// that cookie. At a port of the server the cookie has a name of the port's
+// own, since browsers share cookies among a host's ports, and the way back
+// is to the host the panel was reached at. Sign-ins are kept as the hashes
+// of their cookies (Sessions) and end with the panel session they came
+// from.
 package publishing

@@ -122,6 +122,7 @@
   "shares.kinds.share.status.usedBytes": "Used, in bytes",
   "shares.kinds.share.status.volume": "Storage volume",
   "shares.kinds.share.status.webdav": "WebDAV address",
+  "shares.kinds.share.status.webdavPort": "WebDAV port",
   "shares.kinds.share.statusValues.snapshotsBy.btrfs": "Btrfs",
   "shares.kinds.share.statusValues.snapshotsBy.zfs": "ZFS",
   "shares.kinds.share.actions.snapshot.output.name": "Snapshot",

@@ -5205,13 +5205,13 @@ export interface paths {
         };
         /**
          * List publications
-         * @description A web interface of an app, a VM or another resource, served at a host name through the edge with HTTPS, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it. Lists the publications you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         * @description A web interface of an app, a VM or another resource, served through the edge with HTTPS at a host name, or at a port of a server that has no name for it, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it. Lists the publications you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
          */
         get: operations["listCorePublications"];
         put?: never;
         /**
          * Create a publication
-         * @description A web interface of an app, a VM or another resource, served at a host name through the edge with HTTPS, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         * @description A web interface of an app, a VM or another resource, served through the edge with HTTPS at a host name, or at a port of a server that has no name for it, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
          */
         post: operations["createCorePublication"];
         delete?: never;
@@ -5229,7 +5229,7 @@ export interface paths {
         };
         /**
          * Get a publication
-         * @description Returns one publication: its settings (spec), and what Racksail last saw of it (status). A web interface of an app, a VM or another resource, served at a host name through the edge with HTTPS, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it.
+         * @description Returns one publication: its settings (spec), and what Racksail last saw of it (status). A web interface of an app, a VM or another resource, served through the edge with HTTPS at a host name, or at a port of a server that has no name for it, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it.
          */
         get: operations["getCorePublication"];
         /**
@@ -26045,7 +26045,7 @@ export interface components {
             /** @description A path that answers when the app works, which monitoring checks */
             healthPath?: string;
             /**
-             * @description The host name it is served at; a temporary name under the server's when left out
+             * @description The host name it is served at; when left out, a temporary name under the server's, or a port of the server while the panel has no full host name
              * @example media.example.com
              */
             host?: string;
@@ -26843,7 +26843,7 @@ export interface components {
             access?: "public" | "panel";
             /** @description A path that answers when the service works */
             healthPath?: string;
-            /** @description The host name it is served at; a temporary name when left out */
+            /** @description The host name it is served at; when left out, a temporary name under the server's, or a port of the server while the panel has no full host name */
             host?: string;
             /**
              * Format: int32
@@ -26943,7 +26943,15 @@ export interface components {
             noteParams?: {
                 [key: string]: unknown;
             };
-            /** @description Where people reach the interface through the edge */
+            /** @description Where the interface's pages start at that port; / when left out */
+            path?: string;
+            /**
+             * Format: int64
+             * @description The port of the server the edge serves the interface at, when there is no host name for it: it opens over HTTPS at any name or address the server is reached at
+             * @example 62000
+             */
+            port?: number;
+            /** @description Where people reach the interface through the edge, at its host name */
             url?: string;
         };
         Contribution: {
@@ -27832,7 +27840,7 @@ export interface components {
             /** @description The rule's new settings, which replace the old ones whole */
             spec: components["schemas"]["PolicySpec"];
         };
-        /** @description Publication: A web interface of an app, a VM or another resource, served at a host name through the edge with HTTPS, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it. */
+        /** @description Publication: A web interface of an app, a VM or another resource, served through the edge with HTTPS at a host name, or at a port of a server that has no name for it, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it. */
         CorePublication: {
             /**
              * Format: date-time
@@ -29129,7 +29137,15 @@ export interface components {
              * @description When the link stops working if nobody used it
              */
             expiresAt?: string;
-            /** @description The link, which signs in once; empty for a dry run */
+            /** @description The link's path and query at that port, which sign in once */
+            path?: string;
+            /**
+             * Format: int64
+             * @description The port of the server the link is at, when Adminer has no host name: it opens over HTTPS at any name or address the server is reached at
+             * @example 62000
+             */
+            port?: number;
+            /** @description The link, which signs in once; empty for a dry run, and where Adminer has a port in place of a host name */
             url?: string;
             /** @description The database user Adminer signs in as */
             username: string;
@@ -29144,7 +29160,7 @@ export interface components {
         /** @description The settings: what should exist, which Racksail puts in place */
         DatabasesAdminerSpec: {
             /**
-             * @description The host name Adminer is served at; a name under the server's own when left out
+             * @description The host name Adminer is served at; when left out, a name under the server's own, or a port of the server while the panel has no full host name
              * @example adminer.example.com
              */
             host?: string;
@@ -29172,7 +29188,13 @@ export interface components {
              * @enum {string}
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
-            /** @description Where Adminer is reached */
+            /**
+             * Format: int64
+             * @description The port of the server Adminer is reached at, when there is no host name for it: it opens over HTTPS at any name or address the server is reached at
+             * @example 62000
+             */
+            port?: number;
+            /** @description Where Adminer is reached, at its host name */
             url?: string;
         };
         /** @description New settings for a adminer. */
@@ -33796,7 +33818,7 @@ export interface components {
         /** @description The settings: what should exist, which Racksail puts in place */
         HomeSSOAppSpec: {
             /**
-             * @description The host name the app is served at, such as ha.example.com; a name under the server's own when left out
+             * @description The host name the app is served at, such as ha.example.com; when left out, a name under the server's own, or a port of the server while the panel has no full host name
              * @example ha.example.com
              */
             host?: string;
@@ -33838,7 +33860,13 @@ export interface components {
              * @enum {string}
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
-            /** @description Where people reach the app */
+            /**
+             * Format: int64
+             * @description The port of the server the app is served at, when there is no host name for it: it opens over HTTPS at any name or address the server is reached at
+             * @example 62000
+             */
+            port?: number;
+            /** @description Where people reach the app, at its host name */
             url?: string;
         };
         HomeSensorAlert: {
@@ -35387,6 +35415,8 @@ export interface components {
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
             /** @description The plan, as the account's own people see it */
             plan?: components["schemas"]["HostingPlanSummary"];
+            /** @description The ports of the server whose visitors see the suspension page, those of apps without a host name */
+            ports?: number[] | null;
             /** @description How the account's disk space is limited */
             quota?: components["schemas"]["HostingQuota"];
             /**
@@ -39749,6 +39779,8 @@ export interface components {
             sha256: string;
             /** @description What it is, in a line */
             summary: string;
+            /** @description Whether an app installed without a domain gets a temporary name under the server's; while the panel has no full host name, it gets a port of the server instead */
+            temporaryNames: boolean;
             /** @description For a theme: its colors, to preview before it is installed */
             theme?: components["schemas"]["MarketplaceThemePreview"];
             /**
@@ -47094,10 +47126,10 @@ export interface components {
             /** @description A path that answers when the upstream works */
             healthPath?: string;
             /**
-             * @description The host name it is served at
+             * @description The host name it is served at; none when it has a port of the server instead
              * @example media.example.com
              */
-            host: string;
+            host?: string;
             /**
              * @description What the resource calls it, such as web or console
              * @example web
@@ -47109,6 +47141,12 @@ export interface components {
             path?: string;
             /** @description The permission on what it belongs to that people need when the panel signs them in */
             permission?: string;
+            /**
+             * Format: int64
+             * @description The port of the server it is served at when there is no host name for it, whatever name or address people reach the server by
+             * @example 62000
+             */
+            port?: number;
             /**
              * @description The sign-ins the upstream asks for, whose failures the edge logs so the addresses that keep failing are banned
              * @enum {string}
@@ -47142,7 +47180,7 @@ export interface components {
              * @enum {string}
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
-            /** @description Where people reach it */
+            /** @description Where people reach it, when it has a host name */
             url?: string;
         };
         QuarantineOutputBody: {
@@ -49594,6 +49632,12 @@ export interface components {
              * @example https://webdav-0a1b2c3d.nas.example.com/Media/
              */
             webdav?: string;
+            /**
+             * Format: int64
+             * @description The port of the server WebDAV clients reach the share at when there is no host name for it: https:// with any name or address the server is reached at, this port, and the share's name as the path
+             * @example 62000
+             */
+            webdavPort?: number;
         };
         /** @description New settings for a share. */
         SharesShareUpdateRequest: {
@@ -70314,7 +70358,7 @@ export interface operations {
                 phase?: string[];
                 /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
                 q?: string;
-                /** @description The order: id, createdAt, updatedAt, generation, phase, host, owner, with - in front for the reverse */
+                /** @description The order: id, createdAt, updatedAt, generation, phase, host, port, owner, with - in front for the reverse */
                 sort?: string;
                 /** @description Also list those being removed */
                 includeDeleted?: boolean;
@@ -70322,6 +70366,8 @@ export interface operations {
                 fields?: string;
                 /** @description Only those whose host is this value, in any case */
                 host?: string;
+                /** @description Only those whose port is this value */
+                port?: string;
                 /** @description Only those whose owner is this value */
                 owner?: string;
                 /** @description Continues a list where the page before it ended: the next of that page */

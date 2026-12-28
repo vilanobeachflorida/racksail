@@ -487,8 +487,8 @@ func TestHostsOtherModulesServe(t *testing.T) {
 	}
 }
 
-// What Publish refuses: upstreams that are Racksail's own, bad names and
-// paths, and publications without a host on a server without a hostname.
+// What Publish refuses: upstreams that are Racksail's own, and bad names
+// and paths.
 func TestPublishRefuses(t *testing.T) {
 	te := newEnv(t, "", nil)
 	scope := te.Account(t)
@@ -513,7 +513,6 @@ func TestPublishRefuses(t *testing.T) {
 		"a health query":      func(p *capabilities.EdgePublication) { p.HealthPath = "/health?deep=1" },
 		"two slashes at last": func(p *capabilities.EdgePublication) { p.HealthPath = "/health//" },
 		"a long health path":  func(p *capabilities.EdgePublication) { p.HealthPath = "/" + strings.Repeat("h", maxPathLen) },
-		"no host or hostname": func(p *capabilities.EdgePublication) { p.Host = "" },
 		"unknown sign-ins":    func(p *capabilities.EdgePublication) { p.SignIns = "ldap" },
 	}
 	for name, change := range bad {
@@ -533,9 +532,6 @@ func TestPublishRefuses(t *testing.T) {
 	same[0].Host, same[1].Host = "a.example.org", "a.example.org"
 	if err := te.refused(appIn(scope), appSpec{Publications: same}); err == nil {
 		t.Error("two publications at one host and path passed")
-	}
-	if err := te.refused(appIn(scope), appSpec{Publications: []capabilities.EdgePublication{web("web", capabilities.EdgePublic)}}); !ErrNoHostname.Is(err) {
-		t.Errorf("a temporary name without a hostname = %v", err)
 	}
 	// What passes Publish passes the kind's own checks too. Some
 	// applications only answer their health check with a slash at the end.

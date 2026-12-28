@@ -915,6 +915,30 @@ func TestSSOAppFlow(t *testing.T) {
 	}
 }
 
+// On a server without a full name an app behind sign-in without a host gets
+// a port of the server, which its public paths are at too, until it is
+// given a host.
+func TestSSOAppAtAPort(t *testing.T) {
+	te := newEnv(t)
+	te.edge.Nameless = true
+	ctx := context.Background()
+	app := store.NewID(SSOApp.Info().Prefix)
+	spec := SSOAppSpec{Name: "Home Assistant", Upstream: "192.168.1.20:8123", PublicPaths: []string{"/api"}}
+	te.apply(t, "Put Home Assistant behind sign-in", create(t, SSOApp.Name(), app, spec, nil))
+	pubs, err := te.edge.Publications(ctx, te.Store, app)
+	if err != nil || len(pubs) != 2 || pubs[0].Port != 62000 || pubs[1].Port != 62000 {
+		t.Fatalf("the publications: %+v, %v", pubs, err)
+	}
+	if a := get(t, te, SSOApp, app); a.Status.Port != 62000 || a.Status.URL != "" || a.Status.Host != "" {
+		t.Errorf("the status at a port: %+v", a.Status)
+	}
+	spec.Host = "ha.example.com"
+	te.apply(t, "Give it a name", changeset.Change{Op: changeset.OpUpdate, Kind: SSOApp.Name(), ID: app, Spec: mustJSON(spec)})
+	if a := get(t, te, SSOApp, app); a.Status.Port != 0 || a.Status.URL != "https://ha.example.com/" || a.Status.Host != "ha.example.com" {
+		t.Errorf("the status at a name: %+v", a.Status)
+	}
+}
+
 // The people who may use an app are listed with how: through their role on
 // the whole server, because it was given to them, or not at all.
 func TestAccess(t *testing.T) {

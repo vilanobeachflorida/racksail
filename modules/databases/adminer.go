@@ -258,30 +258,34 @@ func (r *adminerReconciler) Apply(ctx context.Context, obj *store.Object[Adminer
 	st := obj.Status
 	err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, time.Now())
 	if err == nil && !obj.Deleted() {
-		st.URL, st.Access = r.m.adminerURL(ctx, obj.ID)
+		st.URL, st.Port, st.Access = r.m.adminerAt(ctx, obj.ID)
 	}
 	return st, err
 }
 
-// adminerURL is where the edge publishes Adminer, and who it lets through.
-func (m *Module) adminerURL(ctx context.Context, id store.ID) (string, string) {
+// adminerAt is where the edge serves Adminer, at an address or, without a
+// host name, at a port of the server, and who it lets through.
+func (m *Module) adminerAt(ctx context.Context, id store.ID) (url string, port int, access string) {
 	svc := m.services()
 	if svc == nil {
-		return "", ""
+		return "", 0, ""
 	}
 	edge, err := capabilities.Edge.Get(svc.Capabilities)
 	if err != nil {
-		return "", ""
+		return "", 0, ""
 	}
 	pubs, err := edge.Publications(ctx, svc.Store, id)
 	if err != nil || len(pubs) == 0 {
-		return "", ""
+		return "", 0, ""
 	}
-	access := "tickets"
+	access = "tickets"
 	if pubs[0].Access == capabilities.EdgePanel {
 		access = string(capabilities.EdgePanel)
 	}
-	return "https://" + pubs[0].Host + "/", access
+	if pubs[0].Port != 0 {
+		return "", pubs[0].Port, access
+	}
+	return "https://" + pubs[0].Host + "/", 0, access
 }
 
 // adminerPublication is Adminer as the edge serves it: behind the panel's

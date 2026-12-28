@@ -24,13 +24,21 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
-// fakePanelEdge records the panel's routes and hands out the certificates
-// it was given.
+// fakePanelEdge records the panel's routes and how it serves itself, and
+// hands out the certificates it was given.
 type fakePanelEdge struct {
 	mu     sync.Mutex
 	routes []*edge.Route
+	tls    edge.PanelTLS
 	certs  map[string]edge.ExportedCertificate
 	fail   error
+}
+
+func (f *fakePanelEdge) SetPanelTLS(_ context.Context, t edge.PanelTLS) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tls = t
+	return nil
 }
 
 func (f *fakePanelEdge) SetPanel(_ context.Context, route *edge.Route) error {
@@ -137,6 +145,16 @@ func TestThePanelIsServedAtTheServersAddresses(t *testing.T) {
 	if up := fake.routes[0].Handler.Upstreams; len(up) != 1 || up[0].Address != system.PanelSocket {
 		t.Errorf("the edge reaches the panel at %+v", up)
 	}
+	// The edge serves the apps at ports of the server the same way: at the
+	// same hosts and addresses with its own certificates, and with the
+	// panel's elsewhere.
+	if told := fake.tls; told.Certificate != own.Certificate || !slices.Equal(told.Hosts, want) || len(told.At) != 3 ||
+		told.At[netip.MustParseAddr("10.0.0.5")] != "198.51.100.20" || told.At[netip.MustParseAddr("203.0.113.10")] != "203.0.113.10" {
+		t.Errorf("the edge was told %v %v", told.Hosts, told.At)
+	}
+	if pair, err := tls.X509KeyPair([]byte(fake.tls.Certificate), []byte(fake.tls.Key)); err != nil || !pair.Leaf.Equal(ownPair.Leaf) {
+		t.Errorf("the certificate the edge was given: %v", err)
+	}
 	served := func(name, local string) *x509.Certificate {
 		t.Helper()
 		cert, err := conf.GetCertificate(&tls.ClientHelloInfo{ServerName: name, Conn: arrivedAt(local)})
@@ -185,6 +203,9 @@ func TestThePanelIsServedAtTheServersAddresses(t *testing.T) {
 	p.refresh(ctx)
 	if len(fake.routes) != 2 || !slices.Equal(fake.routes[1].Hosts, want[:2]) {
 		t.Fatalf("the panel's routes = %+v", fake.routes)
+	}
+	if !slices.Equal(fake.tls.Hosts, want[:2]) || len(fake.tls.At) != 1 {
+		t.Errorf("the edge was told %v %v", fake.tls.Hosts, fake.tls.At)
 	}
 	if leaf := served("", "10.0.0.5:8443"); !leaf.Equal(ownPair.Leaf) {
 		t.Error("an address the panel is no longer served at keeps the edge's certificate")
@@ -255,10 +276,19 @@ func TestAConfiguredCertificateWinsOverTheEdges(t *testing.T) {
 		if len(p.certs) != 0 {
 			t.Errorf("%+v: the panel fetched the edge's certificates", cfg.Panel)
 		}
+		if fake.tls.Certificate != "" {
+			t.Errorf("%+v: the edge was told of a certificate the panel hasn't yet", cfg.Panel)
+		}
 		conf := p.tlsConfig(pair)
 		if conf.GetCertificate != nil || len(conf.Certificates) != 1 {
 			t.Errorf("%+v: the panel's port = %+v", cfg.Panel, conf)
 		}
+		// Apps at ports of the server have that one alone too.
+		p.refresh(ctx)
+		if fake.tls.Certificate != own.Certificate || len(fake.tls.Hosts) != 0 || len(fake.tls.At) != 0 {
+			t.Errorf("%+v: the edge was told %v %v", cfg.Panel, fake.tls.Hosts, fake.tls.At)
+		}
+		fake.tls = edge.PanelTLS{}
 	}
 	// The edge still serves the panel at the address, on its own ports.
 	if len(fake.routes) != 2 || !slices.Equal(fake.routes[0].Hosts, []string{"203.0.113.10"}) {
@@ -268,8 +298,9 @@ func TestAConfiguredCertificateWinsOverTheEdges(t *testing.T) {
 
 // Once the edge serves a site, it keeps a certificate for the address the
 // panel is served at, and the panel's own port hands that certificate to
-// clients that reach the address. The test's edge issues everything from
-// its local CA, and loopback stands in for the server's public address.
+// clients that reach the address, as does the port of an app that has one
+// in place of a name. The test's edge issues everything from its local CA,
+// and loopback stands in for the server's public address.
 func TestThePanelsPortServesTheEdgesCertificate(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -326,20 +357,38 @@ func TestThePanelsPortServesTheEdgesCertificate(t *testing.T) {
 			}()
 		}
 	}()
-	handshake := func() *x509.Certificate {
+	handshakeAt := func(addr string) *x509.Certificate {
 		t.Helper()
-		conn, err := tls.Dial("tcp", panel.Addr().String(), &tls.Config{InsecureSkipVerify: true})
+		conn, err := tls.Dial("tcp", addr, &tls.Config{InsecureSkipVerify: true})
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer conn.Close()
 		return conn.ConnectionState().PeerCertificates[0]
 	}
+	handshake := func() *x509.Certificate {
+		t.Helper()
+		return handshakeAt(panel.Addr().String())
+	}
 
 	// With no site the edge doesn't run, and the panel keeps its own.
 	p.refresh(ctx)
 	if leaf := handshake(); !leaf.Equal(own.Leaf) || e.Running() {
 		t.Fatalf("before any site: %s, the edge runs: %v", leaf.Issuer, e.Running())
+	}
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := free.Addr().(*net.TCPAddr)
+	free.Close()
+	if err := link.SetRoutes(ctx, store.NewID("app"), []edge.Route{{ID: "web", Port: app.Port, Handler: edge.Handler{Type: edge.HandleRespond}}}); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(30 * time.Second); len(e.Health().Ports) == 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the edge never listened on the app's port: %+v", e.Health())
+		}
 	}
 	site := store.NewID("site")
 	if err := link.SetRoutes(ctx, site, []edge.Route{{ID: "main", Hosts: []string{"site.test"}, Handler: edge.Handler{Type: edge.HandleRespond}}}); err != nil {
@@ -354,6 +403,9 @@ func TestThePanelsPortServesTheEdgesCertificate(t *testing.T) {
 	leaf := handshake()
 	if !edge.IssuedByLocalCA(leaf.Issuer.CommonName) || len(leaf.IPAddresses) != 1 || !leaf.IPAddresses[0].Equal(net.IPv4(127, 0, 0, 1)) {
 		t.Errorf("the panel's port served %v from %s", leaf.IPAddresses, leaf.Issuer)
+	}
+	if beside := handshakeAt(app.String()); !beside.Equal(leaf) {
+		t.Errorf("the app's port served %v from %s", beside.IPAddresses, beside.Issuer)
 	}
 	routes, err := link.Routes(ctx)
 	if err != nil {

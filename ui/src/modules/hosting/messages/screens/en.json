@@ -37,7 +37,7 @@
   "hosting.customer.contactName": "{name} <{email}>",
   "hosting.customer.customer": "Customer",
   "hosting.customer.failed": "This account's hosting couldn't be loaded",
-  "hosting.customer.hosts": "Names that show the suspension page",
+  "hosting.customer.hosts": "Addresses that show the suspension page",
   "hosting.customer.measured": "Measured {when}",
   "hosting.customer.more": "More",
   "hosting.customer.noContact": "The account's own people",

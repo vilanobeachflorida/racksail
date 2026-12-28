@@ -13,6 +13,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/edge/publishing"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -32,7 +33,8 @@ var allRisks = []string{RiskPrivileged, RiskDockerSocket, RiskHostNetwork}
 // hands out takes another's: the databases module's accounts' servers have
 // 20000-29999, sites' applications 30000-45999 and their previews
 // 46000-55999, and the mail module listens on a few loopback ports below
-// 20000. Apps and stacks take the next ranges.
+// 20000. Apps and stacks take the next ranges, and what is published
+// through the edge at a port in place of a name the one after those.
 
 // The ports the server's loopback address keeps for apps' web interfaces,
 // which the edge reaches them at.
@@ -832,6 +834,22 @@ func allUsedPorts(ctx context.Context, rd store.Reader, except store.ID) ([]used
 	return out, nil
 }
 
+// UsedPorts implements modules.PortProvider: the ports apps and stacks
+// publish on the server.
+func (m *Module) UsedPorts(ctx context.Context, rd store.Reader) ([]int, error) {
+	used, err := allUsedPorts(ctx, rd, "")
+	if err != nil {
+		return nil, err
+	}
+	var out []int
+	for _, u := range used {
+		if u.protocol == "tcp" {
+			out = append(out, int(u.port))
+		}
+	}
+	return out, nil
+}
+
 // freeLocalPort picks the lowest port of the web interfaces' range that
 // nothing takes.
 func freeLocalPort(ctx context.Context, rd store.Reader, self store.ID) (uint16, error) {
@@ -881,9 +899,10 @@ func freeLocalPorts(ctx context.Context, rd store.Reader, self store.ID, n int, 
 }
 
 // checkNamesAndPorts refuses an app or stack whose containers would be
-// called as another's, and ports another publishes already. The port of
-// an app or a stack of the same owner is said by its name; one of another
-// owner, whose names aren't the owner's to know, isn't.
+// called as another's, and ports another publishes, or the edge serves one
+// at, already. The port of an app or a stack of the same owner is said by
+// its name; one of another owner, whose names aren't the owner's to know,
+// isn't.
 func checkNamesAndPorts(ctx context.Context, rd store.Reader, self store.ID, scope store.Scope, name string, services []string, ports []usedPort) error {
 	containers := map[string]bool{name: true}
 	for _, svc := range services {
@@ -932,6 +951,18 @@ func checkNamesAndPorts(ctx context.Context, rd store.Reader, self store.ID, sco
 			if u.scope == scope {
 				return ErrPortTaken.New("port", p.port, "protocol", p.protocol, "name", u.name)
 			}
+			return ErrPortTakenElsewhere.New("port", p.port, "protocol", p.protocol)
+		}
+		// The edge serves apps at ports of the server too, on all of its
+		// addresses.
+		if p.protocol != "tcp" {
+			continue
+		}
+		served, err := publishing.AtPort(ctx, rd, int(p.port))
+		if err != nil {
+			return err
+		}
+		if len(served) > 0 {
 			return ErrPortTakenElsewhere.New("port", p.port, "protocol", p.protocol)
 		}
 	}

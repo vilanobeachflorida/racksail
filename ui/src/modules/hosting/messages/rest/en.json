@@ -141,6 +141,7 @@
   "hosting.kinds.customer.status.plan.isolation": "Isolation",
   "hosting.kinds.customer.status.plan.name": "Name",
   "hosting.kinds.customer.status.plan.shell": "Shell access",
+  "hosting.kinds.customer.status.ports": "Ports showing the suspension page",
   "hosting.kinds.customer.status.quota": "Disk quota",
   "hosting.kinds.customer.status.quota.enforced": "Enforced by the file system",
   "hosting.kinds.customer.status.quota.limitBytes": "Limit, in bytes",

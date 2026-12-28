@@ -93,6 +93,52 @@ func TestPublicationOnAnotherServer(t *testing.T) {
 	}
 }
 
+// The other servers of a cluster have no ports to give in place of names:
+// people reach the panel, and its certificate, on its own server alone. So
+// what runs there needs a host of its own, and one whose account moved
+// there says so until it has one.
+func TestNoPortsOnAnotherServer(t *testing.T) {
+	ctx := context.Background()
+	servers := &otherServers{tables: map[store.ID]*edge.Table{}}
+	te := newEnv(t, "nas", map[string][]capabilities.Provision{"cluster": {capabilities.Servers.Provide(servers)}})
+	servers.agent = te.Agent
+	scope := te.Account(t)
+	app := te.newApp(t, scope, appSpec{Publications: []capabilities.EdgePublication{web("web", capabilities.EdgePublic)}})
+	pub := te.publications(t, app)["web"]
+	if pub.Spec.Port == 0 {
+		t.Fatalf("on the panel's own server = %+v", pub.Spec)
+	}
+	web2 := store.NewID("srv")
+	if err := te.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		for _, id := range []store.ID{app, pub.ID} {
+			r, err := tx.Get(ctx, id)
+			if err != nil {
+				return err
+			}
+			r.Server = web2
+			if err := tx.Update(ctx, r); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	moved := te.publications(t, app)["web"]
+	if _, err := (publicationReconciler{te.service}).Plan(ctx, moved, reconcile.Request{}); !ErrNoHostname.Is(err) {
+		t.Errorf("a port on another server's edge = %v", err)
+	}
+	owner := capabilities.Owner{ID: app, Kind: appKind.Name(), Scope: scope}
+	if err := te.refused(owner, appSpec{Publications: []capabilities.EdgePublication{web("web", capabilities.EdgePublic)}}); !ErrNoHostname.Is(err) {
+		t.Errorf("publishing without a host there = %v", err)
+	}
+	named := web("web", capabilities.EdgePublic)
+	named.Host = "media.example.org"
+	if err := te.refused(owner, appSpec{Publications: []capabilities.EdgePublication{named}}); err != nil {
+		t.Errorf("publishing at a host there = %v", err)
+	}
+}
+
 // accountElsewhere stands in for a cluster with one account on its other
 // server, whose public addresses are given.
 type accountElsewhere struct {

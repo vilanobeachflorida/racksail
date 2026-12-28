@@ -110,7 +110,15 @@ var docker = system.EngineRef{Runtime: system.RuntimeDocker}
 // newEnv is a panel with the module and the modules it works with on.
 func newEnv(t *testing.T, f *fakes) *modulestest.Env {
 	t.Helper()
-	e := modulestest.New(t, modulestest.Options{Capabilities: f.core()}, append(f.standIns(), New())...)
+	return newEnvWith(t, f, modulestest.Options{})
+}
+
+// newEnvWith is newEnv with a panel set up by opts, such as with more of
+// the core's kinds.
+func newEnvWith(t *testing.T, f *fakes, opts modulestest.Options) *modulestest.Env {
+	t.Helper()
+	opts.Capabilities = f.core()
+	e := modulestest.New(t, opts, append(f.standIns(), New())...)
 	f.passwords.secrets = e.Services.Secrets
 	for _, id := range []string{"storage", "shares", "backups", "databases", "containers"} {
 		e.TurnOn(t, id)

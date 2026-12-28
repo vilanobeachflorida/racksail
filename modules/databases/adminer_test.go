@@ -94,6 +94,25 @@ func TestAdminer(t *testing.T) {
 		t.Errorf("a dry run: %+v %v", link, err)
 	}
 
+	// On a server without a full name Adminer has a port in place of a
+	// host name, and the link says which and what to open there.
+	f.edge.Unpublish(ctx, f.Store, id)
+	f.edge.Nameless = true
+	f.apply(t, "Publish Adminer again", changeset.Change{Op: changeset.OpUpdate, Kind: Adminer.Name(), ID: id, Spec: mustJSON(AdminerSpec{})})
+	if a, err = Adminer.Get(ctx, f.Store, id); err != nil || a.Status.URL != "" || a.Status.Port != 62000 || a.Status.Access != string(capabilities.EdgePanel) {
+		t.Fatalf("Adminer's status at a port: %+v %v", a.Status, err)
+	}
+	link, err = f.m.openAdminer(ctx, f.Services, f.db, "", false)
+	if err != nil || link.URL != "" || link.Port != 62000 || !strings.HasPrefix(link.Path, "/?racksail-ticket=") {
+		t.Errorf("the link at a port: %+v %v", link, err)
+	}
+	if _, err := f.Machine.Backend().Files.Stat(ctx, adminerTickets+"/"+strings.TrimPrefix(link.Path, "/?racksail-ticket=")+".json"); err != nil {
+		t.Errorf("the ticket of the link at a port: %v", err)
+	}
+	if link, err := f.m.openAdminer(ctx, f.Services, f.db, "", true); err != nil || link.Port != 0 || link.Path != "" {
+		t.Errorf("a dry run at a port: %+v %v", link, err)
+	}
+
 	// A database nobody may change has no one to sign in as.
 	u := f.userObj(t, f.user)
 	spec := u.Spec

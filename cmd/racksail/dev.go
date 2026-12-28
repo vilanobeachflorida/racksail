@@ -221,6 +221,10 @@ func newDevServerOn(ctx context.Context, cfg config.Config, dataDir string, on d
 		machine.Close()
 		return nil, err
 	}
+	// Apps at ports of the server have the certificate the panel would.
+	if err := d.servePorts(ctx, cfg); err != nil {
+		log.Warn("apps at ports of the server have no certificate", "error", err)
+	}
 	// Nothing reaches outside the simulated server: recipes' downloads come
 	// from its own, and their health checks visit sites on the edge here.
 	reach := outside{downloads: simulatedUpstream(backend), visits: edgeVisitor(d.edge)}
@@ -283,6 +287,21 @@ func newDevServerOn(ctx context.Context, cfg config.Config, dataDir string, on d
 		}
 	}()
 	return d, nil
+}
+
+// servePorts gives the edge the certificate a panel on a server has of its
+// own, for the apps at ports of the server. The panel in development
+// speaks plain HTTP.
+func (d *devServer) servePorts(ctx context.Context, cfg config.Config) error {
+	cert, err := panelCertificate(cfg.Panel.TLSCert, cfg.Panel.TLSKey, filepath.Join(cfg.Paths.State, "tls"), cfg.Panel.Hostname)
+	if err != nil {
+		return err
+	}
+	t, err := edge.NewPanelTLS(cert, nil, nil)
+	if err != nil {
+		return err
+	}
+	return d.edge.SetPanelTLS(ctx, t)
 }
 
 // listening lists, each time it is asked, the addresses racksail dev's

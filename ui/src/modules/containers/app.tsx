@@ -27,6 +27,7 @@ import {
   TableRow,
 } from "@/design/components/ui/table";
 import { useFormat } from "@/lib/format";
+import { servedAt } from "@/lib/served";
 import { execPermission } from "./api";
 import { AppForm } from "./app-form";
 import { AppState, engineLabel, firewall, WebLink, webNote } from "./components";
@@ -85,6 +86,7 @@ function AppOverview({ resource }: { resource: Resource }) {
   const network = useResource(netKind, networkID);
   const addresses = Object.entries(c?.addresses ?? {});
   const volumes = (spec.volumes ?? []).filter((v) => v.type !== "tmpfs");
+  const web = servedAt(status.web);
   return (
     <>
       <Card aria-labelledby="container-title">
@@ -191,8 +193,8 @@ function AppOverview({ resource }: { resource: Resource }) {
             ) : null}
             <Facts>
               <Fact term={intl.formatMessage(m.detailWebAt)}>
-                {status.web?.url ? (
-                  <WebLink url={status.web.url} />
+                {web ? (
+                  <WebLink url={web} />
                 ) : (
                   <span className="text-muted-foreground">
                     {intl.formatMessage(m.appsNotPublished)}
@@ -406,7 +408,7 @@ function appView(intl: IntlShape, allowed: (p: string) => boolean) {
     const spec = resource.spec as AppSpec;
     const status = (resource.status ?? {}) as AppStatus;
     const context = { kind: kind.name, resource };
-    const url = status.web?.url;
+    const url = servedAt(status.web);
     const waiting = Boolean(status.update?.available);
     // One action leads: starting a stopped app, an update waiting, or
     // opening its web interface.

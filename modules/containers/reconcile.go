@@ -843,10 +843,15 @@ func (m *Module) published(ctx context.Context, ws *WebState, owner store.ID, na
 		return
 	}
 	for _, p := range pubs {
-		if p.Name == name {
-			ws.URL = "https://" + p.Host + start
-			return
+		if p.Name != name {
+			continue
 		}
+		if p.Port != 0 {
+			ws.Port, ws.Path = p.Port, start
+		} else {
+			ws.URL = "https://" + p.Host + start
+		}
+		return
 	}
 	// The background work publishes it again, as after the panel's state
 	// was restored from a backup, which keeps no publications.

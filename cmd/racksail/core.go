@@ -2,15 +2,20 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -423,7 +428,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	}
 	// The edge is the core's, so publishing through it is too, whichever
 	// modules are on.
-	edges, err := newPublishing(ctx, cfg, db, svc, router, authorizer, runner, sockets.edge != nil, log)
+	edges, err := newPublishing(ctx, cfg, db, svc, reg, router, authorizer, runner, sockets.edge != nil, log)
 	if err != nil {
 		return nil, err
 	}
@@ -620,7 +625,7 @@ var _ modules.PortKeeper = (*publishing.Service)(nil)
 // newPublishing builds the panel's publishing through the edge, which asks
 // the panel about requests where the edge's panel route reaches it, and
 // sends browsers to sign in where people reach the panel.
-func newPublishing(ctx context.Context, cfg config.Config, db *store.DB, svc *modules.Services, router edge.Router,
+func newPublishing(ctx context.Context, cfg config.Config, db *store.DB, svc *modules.Services, reg *modules.Registry, router edge.Router,
 	authorizer auth.Authorizer, runner *reconcile.Runner, socket bool, log *slog.Logger) (*publishing.Service, error) {
 	sessions, err := publishing.NewSQLSessions(ctx, db)
 	if err != nil {
@@ -637,8 +642,26 @@ func newPublishing(ctx context.Context, cfg config.Config, db *store.DB, svc *mo
 		Panel: func() (edge.Upstream, error) {
 			return edge.PanelUpstream(cfg.Panel.Listen, path, !cfg.Panel.Insecure)
 		},
-		PanelURL: func() string { return panelURL(cfg) },
+		PanelURL:  func() string { return panelURL(cfg) },
+		PanelAt:   func(host string) string { return panelAt(cfg, host) },
+		UsedPorts: modules.UsedPortsOf(reg),
+		PortFree:  func(port int) bool { return portFree(cfg.Edge.HTTPS, port) },
 	}), nil
+}
+
+// portFree reports whether nothing listens on a port of the addresses the
+// edge serves HTTPS on, which it would then serve something at.
+func portFree(https string, port int) bool {
+	host, _, err := net.SplitHostPort(https)
+	if err != nil {
+		return true
+	}
+	ln, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+	if err != nil {
+		return !errors.Is(err, syscall.EADDRINUSE)
+	}
+	ln.Close()
+	return true
 }
 
 // panelURL is where browsers reach the panel: under its hostname on the
@@ -652,6 +675,31 @@ func panelURL(cfg config.Config) string {
 		return strings.TrimSuffix(link(events.Event{}), "/")
 	}
 	return ""
+}
+
+// panelAt is where a browser that reaches the server at host, a name or an
+// address, reaches the panel: on the panel's own port there, as it listens
+// on every address unless it is told to keep to one.
+func panelAt(cfg config.Config, host string) string {
+	addr, port, err := net.SplitHostPort(cfg.Panel.Listen)
+	if err != nil {
+		return ""
+	}
+	if ip, err := netip.ParseAddr(addr); err == nil && !ip.IsUnspecified() {
+		if ip.IsLoopback() {
+			// Browsers elsewhere reach it through the edge.
+			return panelURL(cfg)
+		}
+		host = addr
+	}
+	if host == "" {
+		return ""
+	}
+	scheme := "https"
+	if cfg.Panel.Insecure {
+		scheme = "http"
+	}
+	return scheme + "://" + net.JoinHostPort(host, port)
 }
 
 // background runs f as part of the core's background work, which stop

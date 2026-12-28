@@ -213,3 +213,47 @@ func hasCertificate(list agent.CertificateList, name string) bool {
 	}
 	return false
 }
+
+// A browser at an app that has a port of the server signs in to the panel
+// where it is: on the panel's own port at the same name or address, or at
+// the one address the panel listens on.
+func TestPanelAt(t *testing.T) {
+	for _, c := range []struct{ listen, hostname, host, want string }{
+		{"[::]:8443", "", "nas", "https://nas:8443"},
+		{"0.0.0.0:8443", "", "192.0.2.10", "https://192.0.2.10:8443"},
+		{":8443", "panel.example.com", "2001:db8::10", "https://[2001:db8::10]:8443"},
+		{"192.0.2.10:8443", "", "nas", "https://192.0.2.10:8443"},
+		{"192.0.2.10:8443", "", "192.0.2.10", "https://192.0.2.10:8443"},
+		{"127.0.0.1:8443", "panel.example.com", "panel.example.com", "https://panel.example.com"},
+		{"[::]:8443", "", "", ""},
+		{"nonsense", "", "nas", ""},
+	} {
+		cfg := config.Default()
+		cfg.Panel.Listen, cfg.Panel.Hostname = c.listen, c.hostname
+		if got := panelAt(cfg, c.host); got != c.want {
+			t.Errorf("listening on %s, called %q, from %s: %q, want %q", c.listen, c.hostname, c.host, got, c.want)
+		}
+	}
+	cfg := config.Default()
+	cfg.Panel.Listen, cfg.Panel.Insecure = "[::]:8080", true
+	if got := panelAt(cfg, "nas"); got != "http://nas:8080" {
+		t.Errorf("over plain HTTP: %q", got)
+	}
+}
+
+// A port something listens on, on any of the server's addresses, isn't
+// free for the edge.
+func TestPortFree(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	if portFree("127.0.0.1:443", port) {
+		t.Error("a port with a listener is free")
+	}
+	ln.Close()
+	if !portFree("127.0.0.1:443", port) {
+		t.Error("the port isn't free once nothing listens")
+	}
+}

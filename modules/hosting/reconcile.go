@@ -375,8 +375,7 @@ func (r *customerReconciler) Apply(ctx context.Context, obj *store.Object[Custom
 		st.Usage, st.UsageAt = lines, at
 	}
 	st.Addresses = dedicatedAddresses(ctx, svc.Capabilities, svc.Store, obj.Scope.ID)
-	hosts, err := r.m.applySuspensionPage(ctx, obj, state)
-	st.Hosts = hosts
+	st.Hosts, st.Ports, err = r.m.applySuspensionPage(ctx, obj, state)
 	if err != nil {
 		r.m.log().Warn("showing the suspension page", "customer", obj.ID, "error", err)
 		markDegraded(&st.Status, obj.Generation, err, now)
@@ -388,37 +387,36 @@ func (r *customerReconciler) Apply(ctx context.Context, obj *store.Object[Custom
 
 // applySuspensionPage puts the suspension page in front of a suspended or
 // terminated account's sites, on the edge that serves them, or takes it
-// away, and returns the names it covers.
-func (m *Module) applySuspensionPage(ctx context.Context, obj *store.Object[CustomerSpec, CustomerStatus], state State) ([]string, error) {
+// away, and returns the names and the ports it covers.
+func (m *Module) applySuspensionPage(ctx context.Context, obj *store.Object[CustomerSpec, CustomerStatus], state State) (names []string, ports []int, err error) {
 	svc := m.services()
 	router, err := m.edgeOf(ctx, obj)
 	if err != nil || router == nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if state == StateActive {
-		return nil, router.DeleteRoutes(ctx, obj.ID)
+		return nil, nil, router.DeleteRoutes(ctx, obj.ID)
 	}
-	hosts, err := accountHosts(ctx, router, svc.Store, obj.Scope.ID, obj.ID)
+	hosts, ports, err := accountHosts(ctx, router, svc.Store, obj.Scope.ID, obj.ID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	if len(hosts) == 0 {
-		return nil, router.DeleteRoutes(ctx, obj.ID)
+	if len(hosts) == 0 && len(ports) == 0 {
+		return nil, nil, router.DeleteRoutes(ctx, obj.ID)
 	}
 	c, err := m.addresseeOf(ctx, svc.Store, obj)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	pkg := m.sellerTheme(ctx, svc.Store, c.seller)
-	routes, err := suspensionRoutes(obj.ID, hosts, func(host string) (string, error) { return suspensionPage(pkg, c, state, host) })
+	routes, err := suspensionRoutes(obj.ID, hosts, ports, m.serverName(ctx), func(site string) (string, error) { return suspensionPage(pkg, c, state, site) })
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	names := make([]string, 0, len(hosts))
 	for h := range hosts {
 		names = append(names, h)
 	}
-	return sortedStrings(names), router.SetRoutes(ctx, obj.ID, routes)
+	return sortedStrings(names), ports, router.SetRoutes(ctx, obj.ID, routes)
 }
 
 // dedicatedAddresses lists the addresses the network module dedicated to

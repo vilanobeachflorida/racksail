@@ -107,13 +107,20 @@ func TestSuspensionGolden(t *testing.T) {
 		"acme.example": {Mode: edge.TLSAuto}, "www.acme.example": {Mode: edge.TLSAuto},
 		"shop.acme.example": {Mode: edge.TLSCertificate, Certificate: "shop"},
 	}
-	routes, err := suspensionRoutes(sub.ID, hosts, func(host string) (string, error) { return "page of " + host, nil })
+	routes, err := suspensionRoutes(sub.ID, hosts, []int{62000}, "nas", func(site string) (string, error) { return "page of " + site, nil })
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, r := range routes {
 		if err := r.Validate(); err != nil {
 			t.Error(err)
+		}
+		// An app without a name has its page at its port of the server.
+		if r.Port != 0 {
+			if r.Port != 62000 || len(r.Hosts) != 0 || r.Handler.Body != "page of nas:62000" {
+				t.Errorf("the route at a port = %+v", r)
+			}
+			continue
 		}
 		if len(r.Hosts) != 1 || r.Handler.Body != "page of "+r.Hosts[0] || r.TLS != hosts[r.Hosts[0]] {
 			t.Errorf("route %s = %+v", r.ID, r)
