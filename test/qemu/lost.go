@@ -614,8 +614,13 @@ LogLevel VERBOSE
 
 // startBackupHost starts it, with its keys and what it is sent in dir.
 func startBackupHost(ctx context.Context, dir, logFile string) (*backupHost, error) {
+	// It goes to the top directory once it listens, and every connection opens
+	// the log again.
 	dir, err := filepath.Abs(dir)
 	if err != nil {
+		return nil, err
+	}
+	if logFile, err = filepath.Abs(logFile); err != nil {
 		return nil, err
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {

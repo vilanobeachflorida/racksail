@@ -36,13 +36,15 @@ func TestBackupHost(t *testing.T) {
 			t.Skip(program + " isn't installed")
 		}
 	}
-	dir := filepath.Join(t.TempDir(), "backups")
-	b, err := startBackupHost(t.Context(), dir, filepath.Join(t.TempDir(), "sshd.txt"))
+	// Its directories are named from where the harness runs, as they are for
+	// the nightly runs.
+	t.Chdir(t.TempDir())
+	b, err := startBackupHost(t.Context(), "backups", "sshd.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer b.stop()
-	port := strconv.Itoa(b.port)
+	dir, port := b.dir, strconv.Itoa(b.port)
 	keys, err := exec.CommandContext(t.Context(), "ssh-keyscan", "-T", "10", "-p", port, "-t", "ed25519", "127.0.0.1").Output()
 	if err != nil || !strings.Contains(string(keys), " "+b.hostKey+"\n") {
 		t.Errorf("it shows the host key %q (%v), not %q", keys, err, b.hostKey)
