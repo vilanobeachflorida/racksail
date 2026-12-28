@@ -277,34 +277,37 @@ var ApplyKernelDefaults = Register(Def[KernelDefaultsInput, Result]{
 		if err != nil {
 			return Result{}, err
 		}
-		var effects []system.Effect
+		units := env.System.Units
+		st, err := units.Status(ctx, zramUnit)
+		on := err == nil && st.Active()
 		files := []fileChange{{system.KernelSysctlFile, sysctlFile}, {system.ModulesLoadFile, modules}}
 		if in.Zram {
-			pkg, err := ensurePackage(ctx, env, system.ZramPackage)
-			if err != nil {
-				return Result{}, err
-			}
-			effects = append(effects, pkg...)
 			zram, err := in.ZramConfig.Render()
 			if err != nil {
 				return Result{}, err
 			}
 			files = append(files, fileChange{system.ZramGeneratorFile, zram})
 		}
-		written, err := syncFiles(ctx, env, files)
+		effects, err := syncFiles(ctx, env, files)
 		if err != nil {
 			return Result{}, err
 		}
-		effects = append(effects, written...)
-		zramChanged := slices.ContainsFunc(written, func(e system.Effect) bool { return e.Target == system.ZramGeneratorFile })
-		if !in.Zram {
-			if _, err := env.System.Files.Stat(ctx, system.ZramGeneratorFile); err == nil {
-				effects = append(effects, system.Effect{Type: system.EffectFile, Action: "delete", Target: system.ZramGeneratorFile})
-				zramChanged = true
-				if !env.Check {
-					if err := env.System.Files.Remove(ctx, system.ZramGeneratorFile); err != nil {
-						return Result{}, err
-					}
+		zramChanged := slices.ContainsFunc(effects, func(e system.Effect) bool { return e.Target == system.ZramGeneratorFile })
+		if in.Zram {
+			// Once the package is there, any service that starts brings the
+			// swap up, with the settings it finds. So those come first.
+			pkg, err := ensurePackage(ctx, env, system.ZramPackage)
+			if err != nil {
+				return Result{}, err
+			}
+			effects = append(effects, pkg...)
+			zramChanged = zramChanged || len(pkg) > 0
+		} else if _, err := env.System.Files.Stat(ctx, system.ZramGeneratorFile); err == nil {
+			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "delete", Target: system.ZramGeneratorFile})
+			zramChanged = true
+			if !env.Check {
+				if err := env.System.Files.Remove(ctx, system.ZramGeneratorFile); err != nil {
+					return Result{}, err
 				}
 			}
 		}
@@ -328,23 +331,22 @@ var ApplyKernelDefaults = Register(Def[KernelDefaultsInput, Result]{
 			}
 		}
 		if zramChanged && !env.Check {
-			units := env.System.Units
-			st, err := units.Status(ctx, zramUnit)
-			on := err == nil && st.Active()
+			if in.Zram && on {
+				// It takes its new size when it is set up again. A restart
+				// starts the swap once for each of its device's names, which
+				// systemd refuses as too many when it only just came up.
+				if err := units.Stop(ctx, zramUnit); err != nil {
+					return Result{}, err
+				}
+			}
 			if err := units.DaemonReload(ctx); err != nil {
 				return Result{}, err
 			}
 			if in.Zram {
-				// Once systemd knows of the swap, any service it starts brings
-				// the swap up too. A restart in the middle of that would kill
-				// the setup and leave the device half made, which no later try
-				// gets past. A start waits for one that is under way, so only
-				// swap that was on before is restarted, to take its new size.
-				set := units.Start
-				if on {
-					set = units.Restart
-				}
-				if err := set(ctx, zramUnit); err != nil {
+				// The swap may be coming up already. Stopping it in the middle
+				// of that would leave the device half made, which no later try
+				// gets past, while a start waits for the one under way.
+				if err := units.Start(ctx, zramUnit); err != nil {
 					return Result{}, err
 				}
 				effects = append(effects, system.Effect{Type: system.EffectService, Action: "start", Target: zramUnit})

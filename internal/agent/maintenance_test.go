@@ -128,10 +128,11 @@ func TestKernelDefaults(t *testing.T) {
 	ctx := context.Background()
 	m, c := newLocal(t)
 	b := m.Backend()
-	// did says how the swap was turned on since the last time.
+	// did says what was done about the swap since the last time.
 	did := func() (ops []string) {
 		for _, call := range m.Calls() {
-			if call.Area == "units" && call.Target == zramUnit && call.Op != "status" {
+			if call.Area == "units" && call.Target == zramUnit && call.Op != "status" || strings.HasPrefix(call.Target, system.ZramPackage) && call.Op == "install" ||
+				call.Target == system.ZramGeneratorFile && call.Op == "write" {
 				ops = append(ops, call.Op)
 			}
 		}
@@ -143,8 +144,9 @@ func TestKernelDefaults(t *testing.T) {
 	if err != nil || !res.Changed {
 		t.Fatalf("apply = %+v, %v", res, err)
 	}
-	// systemd may be at it already, which a restart would break off.
-	if ops := did(); !slices.Equal(ops, []string{"start"}) {
+	// systemd may bring the swap up as soon as the package is there, which
+	// has to be with its own settings and isn't to be broken off.
+	if ops := did(); !slices.Equal(ops, []string{"write", "install", "start"}) {
 		t.Errorf("the swap was turned on with %q", ops)
 	}
 	for k, want := range map[string]string{
@@ -179,8 +181,20 @@ func TestKernelDefaults(t *testing.T) {
 	if res, err := ApplyKernelDefaults.Call(ctx, c, in, CallOptions{}); err != nil || !res.Changed {
 		t.Errorf("with another size = %+v, %v", res, err)
 	}
-	if ops := did(); !slices.Equal(ops, []string{"restart"}) {
+	if ops := did(); !slices.Equal(ops, []string{"write", "stop", "start"}) {
 		t.Errorf("the swap took its new size with %q", ops)
+	}
+
+	// Without its package it is off, whatever its settings say.
+	if err := errors.Join(b.Units.Stop(ctx, zramUnit), b.Packages.Remove(ctx, false, system.ZramPackage)); err != nil {
+		t.Fatal(err)
+	}
+	did()
+	if res, err := ApplyKernelDefaults.Call(ctx, c, in, CallOptions{}); err != nil || !res.Changed {
+		t.Errorf("without the package = %+v, %v", res, err)
+	}
+	if ops := did(); !slices.Equal(ops, []string{"install", "start"}) {
+		t.Errorf("the swap came back with %q", ops)
 	}
 
 	// Turning zram off removes its configuration and stops it.
