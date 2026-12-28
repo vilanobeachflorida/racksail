@@ -50058,7 +50058,7 @@ export interface components {
         SnapraidProgress: {
             /**
              * Format: int64
-             * @description How many minutes the rest takes at the pace it has now, once that is known
+             * @description About how many minutes the rest takes, once that is known
              */
             minutesLeft?: number;
             /**

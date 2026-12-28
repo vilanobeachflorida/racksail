@@ -379,7 +379,7 @@ func (t *progressTeller) tell(p system.SnapraidProgress) {
 	if t.began.IsZero() {
 		t.began = now
 	}
-	p.Run = t.run
+	p.Run, p.MinutesLeft = t.run, usualLeft(p, now.Sub(t.began))
 	if t.noted.IsZero() || now.Sub(t.noted) >= noteProgressEvery {
 		t.noted = now
 		_ = t.notes.put(system.SnapraidProgressNote, p)
@@ -391,6 +391,21 @@ func (t *progressTeller) tell(p system.SnapraidProgress) {
 		t.said, t.percent = now, p.Percent
 		fmt.Fprintf(t.stdout, "%d%% done, %s.\n", p.Percent, p.Left())
 	}
+}
+
+// usualLeft is how many minutes the rest of a run takes that has gone on for
+// that long. SnapRAID reckons it from the last minute or two alone, so while
+// something else keeps the disks busy that comes to weeks. What the run took
+// for its work so far says more then.
+func usualLeft(p system.SnapraidProgress, took time.Duration) int {
+	if p.Percent < 2 || took < 10*time.Minute {
+		return p.MinutesLeft
+	}
+	usual := int(took.Minutes()) * (100 - p.Percent) / p.Percent
+	if p.MinutesLeft > max(3*usual, 5) {
+		return usual
+	}
+	return p.MinutesLeft
 }
 
 // done takes the note away, as what it says is over.

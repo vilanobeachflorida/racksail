@@ -21501,7 +21501,7 @@
         "additionalProperties": false,
         "properties": {
           "minutesLeft": {
-            "description": "How many minutes the rest takes at the pace it has now, once that is known",
+            "description": "About how many minutes the rest takes, once that is known",
             "format": "int64",
             "type": "integer"
           },

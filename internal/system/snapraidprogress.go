@@ -20,10 +20,10 @@ const SnapraidProgressNote = "progress.json"
 type SnapraidProgress struct {
 	// Run is what SnapRAID does, its command: sync, scrub, fix or check.
 	Run string `json:"run" enum:"sync,scrub,fix,check" doc:"What runs: a sync, a scrub, a fix from parity, or the check of damaged blocks"`
-	// Percent is how much of its work is done, and MinutesLeft what the rest
-	// takes at the pace it has now: 0 while SnapRAID hasn't measured that.
+	// Percent is how much of its work is done, and MinutesLeft about what
+	// the rest takes: 0 while SnapRAID hasn't measured that.
 	Percent     int `json:"percent" minimum:"0" maximum:"100" doc:"How much of it is done, in percent"`
-	MinutesLeft int `json:"minutesLeft,omitempty" doc:"How many minutes the rest takes at the pace it has now, once that is known"`
+	MinutesLeft int `json:"minutesLeft,omitempty" doc:"About how many minutes the rest takes, once that is known"`
 }
 
 // Left says how long the rest takes, such as "about 26 hours left", to the

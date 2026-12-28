@@ -690,3 +690,51 @@ func TestProgressTellerShortRun(t *testing.T) {
 		t.Errorf("said %q", said.String())
 	}
 }
+
+// While something else keeps the disks busy, SnapRAID comes to weeks, as it
+// goes by the last minutes alone.
+func TestUsualLeft(t *testing.T) {
+	for _, tt := range []struct {
+		name          string
+		percent, left int
+		took          time.Duration
+		want          int
+	}{
+		{"as fast as before", 35, 1130, 10 * time.Hour, 1130},
+		{"faster than before", 35, 600, 10 * time.Hour, 600},
+		{"at half its pace", 35, 2300, 10 * time.Hour, 2300},
+		{"behind a program that reads for hours", 35, 48000, 10 * time.Hour, 1114},
+		{"the same just after its start", 1, 48000, 15 * time.Minute, 48000},
+		{"not measured yet", 35, 0, 10 * time.Hour, 0},
+		{"soon done", 99, 2, 15 * time.Minute, 2},
+		{"done", 100, 0, 10 * time.Hour, 0},
+	} {
+		if got := usualLeft(system.SnapraidProgress{Percent: tt.percent, MinutesLeft: tt.left}, tt.took); got != tt.want {
+			t.Errorf("%s: %d minutes left, want %d", tt.name, got, tt.want)
+		}
+	}
+}
+
+// What the pool's page shows during a standstill stays near what it showed
+// before, and the journal doesn't repeat it.
+func TestProgressTellerStandstill(t *testing.T) {
+	notes, at := t.TempDir(), time.Date(2026, 12, 28, 1, 0, 0, 0, time.UTC)
+	var said strings.Builder
+	far := &progressTeller{notes: notesDir{dir: notes, log: io.Discard}, run: "sync", stdout: &said, now: func() time.Time { return at }}
+	for minute := range 360 {
+		far.tell(system.SnapraidProgress{Percent: minute / 15, MinutesLeft: 1500 - minute})
+		at = at.Add(time.Minute)
+	}
+	lines := strings.Count(said.String(), "\n")
+	for range 180 {
+		far.tell(system.SnapraidProgress{Percent: 23, MinutesLeft: 60000})
+		at = at.Add(time.Minute)
+		var p system.SnapraidProgress
+		if err := json.Unmarshal(readNote(t, notes, system.SnapraidProgressNote), &p); err != nil || p.Percent != 23 || p.MinutesLeft < 1100 || p.MinutesLeft > 1900 {
+			t.Fatalf("at %s the page says %+v, %v", at.Format("15:04"), p, err)
+		}
+	}
+	if more := strings.Count(said.String(), "\n") - lines; more != 0 {
+		t.Errorf("said %d more lines while it stood still:\n%s", more, said.String())
+	}
+}
