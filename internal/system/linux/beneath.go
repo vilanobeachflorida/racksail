@@ -206,7 +206,7 @@ func (d *fdDir) info(dirfd int, name, shown string, st *unix.Stat_t, db *account
 		Path: shown, Mode: statMode(st), UID: int(st.Uid), GID: int(st.Gid), Size: st.Size,
 		ModTime: time.Unix(sec, nsec).UTC(), ChangeTime: time.Unix(csec, cnsec).UTC(),
 		Owner: db.userName(int(st.Uid)), Group: db.groupName(int(st.Gid)),
-		Taken: st.Blocks * 512 / max(int64(st.Nlink), 1),
+		Taken: st.Blocks * 512 / max(int64(st.Nlink), 1), Dev: uint64(st.Dev),
 	}
 	if info.IsSymlink() {
 		if target, err := readlinkAt(dirfd, name); err == nil {

@@ -1190,6 +1190,11 @@ func (z simZFS) Export(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
+	for _, mt := range m.secondMounts() {
+		if dataset, _, _ := strings.Cut(mt.Source, "/"); mt.FSType == "zfs" && dataset == name {
+			return invalid("cannot export '%s': pool is busy", name)
+		}
+	}
 	m.unmountZPool(p)
 	p.Imported = false
 	return nil

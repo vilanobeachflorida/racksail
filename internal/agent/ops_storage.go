@@ -281,8 +281,7 @@ type snapshotTaker struct {
 	label        string
 	mounts       []system.Mount
 	onSystemDisk func(system.Mount) bool
-	// subvolumes are those of each Btrfs filesystem, by what it is mounted
-	// from.
+	// subvolumes are those that each mount asked about lists.
 	subvolumes map[string][]system.Subvolume
 	// tops says of each mount asked about whether its filesystem is mounted
 	// there from its top.
@@ -348,6 +347,12 @@ func (t *snapshotTaker) take(ctx context.Context, p string) error {
 			source = mt.Target
 		}
 	}
+	// A snapshot has an empty directory where another subvolume is, so what
+	// lies in one that wasn't listed is as good as left out.
+	if source != "" && !t.holds(ctx, source, p) {
+		t.warn("what is to be snapshotted isn't in the subvolume it was found in", "path", p, "subvolume", source)
+		source = ""
+	}
 	// A subvolume Racksail may read in full is snapshotted where
 	// Racksail reads; the system's own, and those that hold a
 	// private directory, are kept from the panel. A system that lies
@@ -400,6 +405,18 @@ func (t *snapshotTaker) take(ctx context.Context, p string) error {
 	return nil
 }
 
+// holds reports whether a path is in a subvolume itself, rather than in one
+// or on a filesystem further down. What isn't there is in none of those.
+func (t *snapshotTaker) holds(ctx context.Context, subvolume, p string) bool {
+	files := t.env.System.Files.Beneath("/")
+	top, err := files.Stat(ctx, subvolume)
+	if err != nil {
+		return true
+	}
+	info, err := files.Stat(ctx, p)
+	return err != nil || info.Dev == top.Dev
+}
+
 // topLevel reports whether a mount shows its filesystem from the top. What
 // lies there is in no subvolume the filesystem lists.
 func (t *snapshotTaker) topLevel(ctx context.Context, mt system.Mount) (bool, error) {
@@ -415,16 +432,16 @@ func (t *snapshotTaker) topLevel(ctx context.Context, mt system.Mount) (bool, er
 }
 
 // list lists the subvolumes of the Btrfs filesystem of a mount. Every mount
-// of a filesystem lists all of them.
+// of a filesystem lists all of them, those it shows itself where it does.
 func (t *snapshotTaker) list(ctx context.Context, mt system.Mount) ([]system.Subvolume, error) {
-	if svs, ok := t.subvolumes[mt.Source]; ok {
+	if svs, ok := t.subvolumes[mt.Target]; ok {
 		return svs, nil
 	}
 	svs, err := t.env.System.Btrfs.Subvolumes(ctx, mt.Target)
 	if err != nil {
 		return nil, err
 	}
-	t.subvolumes[mt.Source] = svs
+	t.subvolumes[mt.Target] = svs
 	return svs, nil
 }
 
@@ -452,12 +469,11 @@ func (t *snapshotTaker) below(ctx context.Context, paths []string) ([]string, er
 		}
 		return ""
 	}
-	// The filesystems that matter are those a path is on and those mounted
-	// below one.
-	fss := map[string]system.Mount{}
+	// The mounts that matter are those a path is on and those below one.
+	on := map[string]system.Mount{}
 	for p := range given {
 		if mt, ok := mountOf(t.mounts, p); ok && mt.FSType == "btrfs" {
-			fss[mt.Source] = mt
+			on[mt.Target] = mt
 		}
 	}
 	var others []string
@@ -466,17 +482,15 @@ func (t *snapshotTaker) below(ctx context.Context, paths []string) ([]string, er
 		case within(mt.Target) == "":
 		case mt.FSType == "btrfs":
 			others = append(others, mt.Target)
-			if _, ok := fss[mt.Source]; !ok {
-				fss[mt.Source] = mt
-			}
+			on[mt.Target] = mt
 		case slices.Contains(localFilesystems, mt.FSType):
 			others = append(others, mt.Target)
 		}
 	}
 	found := map[string][]string{}
 	seen := map[string]bool{}
-	for _, source := range slices.Sorted(maps.Keys(fss)) {
-		svs, err := t.list(ctx, fss[source])
+	for _, at := range slices.Sorted(maps.Keys(on)) {
+		svs, err := t.list(ctx, on[at])
 		if err != nil {
 			return nil, err
 		}

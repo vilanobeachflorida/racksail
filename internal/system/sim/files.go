@@ -94,7 +94,19 @@ func (f simFiles) Stat(ctx context.Context, p string) (system.FileInfo, error) {
 	if !ok {
 		return system.FileInfo{}, notFound(p)
 	}
-	return m.info(p, n), nil
+	info := m.info(p, n)
+	info.Dev = m.deviceNumber(p)
+	return info, nil
+}
+
+// deviceNumber is the number of what a path is on: a filesystem, or on Btrfs
+// a subvolume. The caller holds m.mu.
+func (m *Machine) deviceNumber(p string) uint64 {
+	mt, _ := m.mountOf(p)
+	if at := m.subvolumeOf(p); at != "" && len(at) >= len(mt.Target) {
+		return hash(m.subvols[at].UUID)
+	}
+	return hash(mt.Source)
 }
 
 func (f simFiles) ReadFile(ctx context.Context, p string, max int64) ([]byte, error) {

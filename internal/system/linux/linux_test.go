@@ -1015,6 +1015,59 @@ func TestWhereSubvolumesAre(t *testing.T) {
 	}
 }
 
+// A folder that an app, an SFTP login or the VMs' storage uses is mounted for
+// them too, and an administrator may show one elsewhere. Each subvolume is
+// where it was made all the same, or what is in it would be missing from
+// backups and its volume would look like a plain folder.
+func TestSubvolumesInUseAreWhereTheyWereMade(t *testing.T) {
+	disks := map[string][]testSubvolume{
+		"/dev/vda3": {
+			{id: 256, in: 5, path: "@"}, {id: 258, in: 5, path: "@srv"}, {id: 259, in: 5, path: "@snapshots"}, {id: 261, in: 258, path: "accounts/blog"},
+			{id: 262, in: 258, path: "vms/pool"}, {id: 263, in: 262, path: "virtual-machines/desk"}, {id: 264, in: 259, path: "racksail/bkrun_1/blog-1"},
+		},
+		"/dev/vdb": {{id: 256, in: 5, path: "films"}, {id: 257, in: 256, path: "old"}, {id: 258, in: 5, path: "photos"}},
+	}
+	own := `22 1 0:21 /@ / rw,noatime shared:1 - btrfs /dev/vda3 rw,subvolid=256,subvol=/@
+23 22 0:21 /@srv /srv/racksail rw,noatime shared:2 - btrfs /dev/vda3 rw,subvolid=258,subvol=/@srv
+24 22 0:21 /@snapshots /.snapshots rw,noatime shared:3 - btrfs /dev/vda3 rw,subvolid=259,subvol=/@snapshots
+`
+	tank := "25 22 0:40 / /mnt/racksail/tank rw,noatime shared:4 - btrfs /dev/vdb rw,subvolid=5,subvol=/\n"
+	users := `40 22 0:21 /@srv/accounts/blog /run/racksail-sftp/blog-anna/files rw,nosuid,nodev,noexec shared:2 - btrfs /dev/vda3 rw,subvolid=261,subvol=/@srv/accounts/blog
+41 22 0:40 /films /run/racksail-pins/docker/plex/1 ro,nosuid,nodev shared:4 - btrfs /dev/vdb rw,subvolid=256,subvol=/films
+42 22 0:21 /@srv/vms/pool /var/lib/incus/storage-pools/racksail rw,noatime shared:2 - btrfs /dev/vda3 rw,subvolid=262,subvol=/@srv/vms/pool
+43 22 0:40 /films /srv/films rw,noatime shared:4 - btrfs /dev/vdb rw,subvolid=256,subvol=/films
+`
+	system := map[uint64]string{
+		256: "/", 258: "/srv/racksail", 259: "/.snapshots", 261: "/srv/racksail/accounts/blog", 262: "/srv/racksail/vms/pool",
+		263: "/srv/racksail/vms/pool/virtual-machines/desk", 264: "/.snapshots/racksail/bkrun_1/blog-1",
+	}
+	b, _, _, root := newTestBackend(t, nil)
+	for _, tc := range []struct {
+		mounts, asked string
+		want          map[uint64]string
+	}{
+		{own + tank + users, "/", system},
+		{own + tank + users, "/srv/racksail/accounts", system},
+		{own + tank + users, "/.snapshots/racksail", system},
+		{own + tank + users, "/mnt/racksail/tank", map[uint64]string{256: "/mnt/racksail/tank/films", 257: "/mnt/racksail/tank/films/old", 258: "/mnt/racksail/tank/photos"}},
+		{own + tank + users, "/srv/films", map[uint64]string{256: "/srv/films", 257: "/srv/films/old", 258: "/mnt/racksail/tank/photos"}},
+		// One mounted again while an app has it comes after what the app has.
+		{own + users[:strings.LastIndex(users, "43 ")] + tank, "/mnt/racksail/tank", map[uint64]string{256: "/mnt/racksail/tank/films", 257: "/mnt/racksail/tank/films/old", 258: "/mnt/racksail/tank/photos"}},
+		// What only the app has is there.
+		{own + users[:strings.LastIndex(users, "43 ")], "/run/racksail-pins/docker/plex/1", map[uint64]string{256: "/run/racksail-pins/docker/plex/1", 257: "/run/racksail-pins/docker/plex/1/old"}},
+	} {
+		withSubvolumes(t, b, root, tc.mounts, disks)
+		svs, err := b.Btrfs.Subvolumes(t.Context(), tc.asked)
+		got := map[uint64]string{}
+		for _, sv := range svs {
+			got[sv.ID] = sv.Path
+		}
+		if err != nil || !maps.Equal(got, tc.want) {
+			t.Errorf("asked about %s, there are\n%v, %v, not\n%v\nwith the mounts\n%s", tc.asked, got, err, tc.want, tc.mounts)
+		}
+	}
+}
+
 // A list that can't be had is an error, not an empty one, which would leave
 // what is in subvolumes out of backups without a word.
 func TestSubvolumesThatCannotBeListed(t *testing.T) {

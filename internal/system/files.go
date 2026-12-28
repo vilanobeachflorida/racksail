@@ -73,6 +73,9 @@ type FileInfo struct {
 	// Taken is the room the file takes on its disk, which each of its names
 	// has an equal part of. Only a Tree says.
 	Taken int64 `json:"-"`
+	// Dev is a number of the filesystem the file is on, or on Btrfs of the
+	// subvolume, that no other has while it is mounted. Only Stat says.
+	Dev uint64 `json:"-"`
 }
 
 // Access the permission bits grant, as Allows takes them.

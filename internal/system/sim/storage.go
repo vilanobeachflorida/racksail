@@ -935,7 +935,41 @@ func (s simMounts) List(ctx context.Context) ([]system.Mount, error) {
 		mt.Options = slices.Clone(mt.Options)
 		out[i] = mt
 	}
-	return out, nil
+	return append(out, m.secondMounts()...), nil
+}
+
+// secondMounts are the folders mounted again for what uses them, as the
+// mount table shows them: from the device they are on, like any other mount
+// of it. The caller holds m.mu.
+func (m *Machine) secondMounts() []system.Mount {
+	var out []system.Mount
+	add := func(target, source, device, fsType string, options ...string) {
+		if mt, ok := m.mountOf(source); ok && device == "" {
+			device, fsType = mt.Source, mt.FSType
+		}
+		out = append(out, system.Mount{Source: device, Target: target, FSType: fsType, Options: options})
+	}
+	access := func(readOnly bool) string {
+		if readOnly {
+			return "ro"
+		}
+		return "rw"
+	}
+	for target, pin := range m.pins {
+		add(target, pin.source(), pin.Device, pin.FSType, access(pin.ReadOnly || pin.MountReadOnly), "nosuid", "nodev")
+	}
+	if m.logins != nil {
+		for target, b := range m.logins.Binds {
+			add(target, path.Join(b.Root, b.Dir), b.Device, b.FSType, access(b.ReadOnly), "nosuid", "nodev", "noexec")
+		}
+	}
+	if m.virt != nil {
+		for name, p := range m.virt.Pools {
+			add(path.Join(system.VirtPoolsDir, name), p.Source, "", "", "rw")
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Target < out[j].Target })
+	return out
 }
 
 func (s simMounts) Mount(ctx context.Context, mt system.Mount) error {
@@ -1389,7 +1423,7 @@ func (m *Machine) deviceUnused(dev string, wiping bool) error {
 	if p != nil {
 		path, uuid = p.Path, p.UUID
 	}
-	for _, mt := range m.mounts {
+	for _, mt := range slices.Concat(m.mounts, m.secondMounts()) {
 		if mt.Source == path {
 			return invalid("%s is mounted at %s", path, mt.Target)
 		}
@@ -1468,7 +1502,7 @@ func (m *Machine) holdersOf(dev string) []string {
 // them. The caller holds m.mu.
 func (m *Machine) mountPointsOf(dev string) []string {
 	var out []string
-	for _, mt := range m.mounts {
+	for _, mt := range slices.Concat(m.mounts, m.secondMounts()) {
 		if mt.Source == dev {
 			out = append(out, mt.Target)
 		}

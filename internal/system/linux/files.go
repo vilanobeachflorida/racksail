@@ -53,6 +53,9 @@ func (f *files) info(db *accountDB, p string, fi fs.FileInfo) system.FileInfo {
 		Path: p, Mode: fi.Mode(), UID: uid, GID: gid, Size: fi.Size(), ModTime: fi.ModTime().UTC(), ChangeTime: changeTime(fi),
 		Owner: db.userName(uid), Group: db.groupName(gid),
 	}
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+		info.Dev = uint64(st.Dev)
+	}
 	if fi.Mode()&fs.ModeSymlink != 0 {
 		if target, err := os.Readlink(f.h.path(p)); err == nil {
 			info.Target = target

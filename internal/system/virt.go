@@ -307,6 +307,9 @@ const (
 	// DefaultVirtPoolSource is where the default storage pool keeps
 	// instances' disks.
 	DefaultVirtPoolSource = "/srv/racksail/vms/pool"
+	// VirtPoolsDir is where Incus mounts the folder of each storage pool
+	// for itself.
+	VirtPoolsDir = "/var/lib/incus/storage-pools"
 )
 
 // ErrNoBridge is what starting an instance answers when the bridge one of

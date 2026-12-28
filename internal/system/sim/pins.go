@@ -18,9 +18,10 @@ type simPin struct {
 	Root     string `json:"root"`
 	Rel      string `json:"rel"`
 	ReadOnly bool   `json:"readOnly,omitempty"`
-	// Device is what the source was mounted from, and MountReadOnly whether
-	// it was mounted read-only, which the pin stays.
+	// Device is what the source was mounted from, with the filesystem on it,
+	// and MountReadOnly whether it was mounted read-only, which the pin stays.
 	Device        string `json:"device,omitempty"`
+	FSType        string `json:"fsType,omitempty"`
 	MountReadOnly bool   `json:"mountReadOnly,omitempty"`
 	// node is nil for a pin read back from a saved machine, which takes
 	// what is at its source then.
@@ -102,7 +103,7 @@ func (p simPins) Pin(ctx context.Context, root, rel, target string, readOnly boo
 	}
 	pin := &simPin{Root: root, Rel: clean, ReadOnly: readOnly, node: n}
 	if mt, ok := m.mountOf(pin.source()); ok {
-		pin.Device, pin.MountReadOnly = mt.Source, slices.Contains(mt.Options, "ro")
+		pin.Device, pin.FSType, pin.MountReadOnly = mt.Source, mt.FSType, slices.Contains(mt.Options, "ro")
 	}
 	m.pinTable()[target] = pin
 	return nil

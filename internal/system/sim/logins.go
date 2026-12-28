@@ -22,11 +22,14 @@ type loginState struct {
 	NextID   int                   `json:"nextId,omitempty"`
 }
 
-// simBind is a directory mounted on an SFTP login's jail.
+// simBind is a directory mounted on an SFTP login's jail, with the device
+// and the filesystem it was on then.
 type simBind struct {
 	Root     string `json:"root"`
 	Dir      string `json:"dir"`
 	ReadOnly bool   `json:"readOnly,omitempty"`
+	Device   string `json:"device,omitempty"`
+	FSType   string `json:"fsType,omitempty"`
 }
 
 // loginsState returns the machine's login state, making it the first
@@ -230,7 +233,11 @@ func (l simLogins) Bind(ctx context.Context, root, dir, target string, readOnly 
 	if err := m.record("logins", "bind", target); err != nil {
 		return err
 	}
-	m.loginsState().Binds[target] = simBind{Root: root, Dir: clean, ReadOnly: readOnly}
+	b := simBind{Root: root, Dir: clean, ReadOnly: readOnly}
+	if mt, ok := m.mountOf(src); ok {
+		b.Device, b.FSType = mt.Source, mt.FSType
+	}
+	m.loginsState().Binds[target] = b
 	return nil
 }
 

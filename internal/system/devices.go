@@ -32,6 +32,16 @@ var systemMountPoints = []string{"/", "/boot", "/boot/efi", "/usr", "/var"}
 // running system, so the disk holding it is the system disk.
 func IsSystemMountPoint(p string) bool { return slices.Contains(systemMountPoints, p) }
 
+// secondMountDirs are where folders are mounted a second time, for what uses
+// them: containers, SFTP logins and the storage pools of VMs.
+var secondMountDirs = []string{PinsDir, SFTPJailsDir, VirtPoolsDir}
+
+// IsSecondMountPoint reports whether what is mounted at p has its own place
+// elsewhere, and is there as well for as long as something uses it.
+func IsSecondMountPoint(p string) bool {
+	return slices.ContainsFunc(secondMountDirs, func(dir string) bool { return strings.HasPrefix(p, dir+"/") })
+}
+
 // BlockDevice is a disk, or a partition of one, as the inventory lists it.
 type BlockDevice struct {
 	Disk Disk

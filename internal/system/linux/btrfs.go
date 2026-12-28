@@ -54,7 +54,7 @@ func (b *btrfs) Subvolumes(_ context.Context, mount string) ([]system.Subvolume,
 	var out []system.Subvolume
 	for _, sv := range all {
 		if full, ok := from[sv.ID]; ok {
-			if sv.Path, ok = livePath(mounts, m.Source, full); ok {
+			if sv.Path, ok = livePath(mounts, m, full); ok {
 				out = append(out, sv.Subvolume)
 			}
 		}
@@ -79,22 +79,28 @@ func (b *btrfs) open(p string) (*fdDir, error) {
 
 // livePath turns a path from the top of a Btrfs filesystem, such as
 // "/@srv/accounts/blog", into one where the same can be reached, such as
-// "/srv/racksail/accounts/blog", if a mount shows it: the one that shows the
-// least around it. Where the start of a server on a USB stick has its data
-// pool counts only for what can't be reached anywhere else.
-func livePath(mounts []mountEntry, device, full string) (string, bool) {
-	best, bestLen, bestOwn := "", -1, false
+// "/srv/racksail/accounts/blog", if a mount shows it: the mount asked about,
+// or else the one that shows the least around it. Those that show it for
+// something that uses it, such as an app or an SFTP login, count only for what
+// can't be reached anywhere else, and so does where the start of a server on a
+// USB stick has its data pool.
+func livePath(mounts []mountEntry, asked mountEntry, full string) (string, bool) {
+	same := func(a, b mountEntry) bool { return a.Target == b.Target && a.Source == b.Source && a.Root == b.Root }
+	best, bestLen, bestSecond := "", -1, false
 	for _, m := range mounts {
-		if m.FSType != "btrfs" || m.Source != device || !isUnderPath(full, m.Root) {
+		if m.FSType != "btrfs" || m.Source != asked.Source || !isUnderPath(full, m.Root) {
 			continue
 		}
 		p := path.Join(m.Target, strings.TrimPrefix(full, m.Root))
-		if on, _ := holdingMount(mounts, p); on.Target != m.Target || on.Source != device || on.Root != m.Root || len(p) > maxPath {
+		if on, _ := holdingMount(mounts, p); !same(on, m) || len(p) > maxPath {
 			continue // another mount hides it
 		}
-		own := isUnderPath(m.Target, path.Dir(system.StickStateFile))
-		if bestLen < 0 || bestOwn && !own || bestOwn == own && len(m.Root) > bestLen {
-			best, bestLen, bestOwn = p, len(m.Root), own
+		second := system.IsSecondMountPoint(m.Target) || isUnderPath(m.Target, path.Dir(system.StickStateFile))
+		if same(m, asked) && !second {
+			return p, true
+		}
+		if bestLen < 0 || bestSecond && !second || bestSecond == second && len(m.Root) > bestLen {
+			best, bestLen, bestSecond = p, len(m.Root), second
 		}
 	}
 	return best, bestLen >= 0

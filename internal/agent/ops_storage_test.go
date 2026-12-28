@@ -122,6 +122,40 @@ func (g ghosts) Subvolumes(ctx context.Context, mount string) ([]system.Subvolum
 	return append(svs, system.Subvolume{ID: 9999, Path: g.path}), err
 }
 
+// hidden leaves a subvolume out of what is listed.
+type hidden struct {
+	system.Btrfs
+	path string
+}
+
+func (h hidden) Subvolumes(ctx context.Context, mount string) ([]system.Subvolume, error) {
+	svs, err := h.Btrfs.Subvolumes(ctx, mount)
+	return slices.DeleteFunc(svs, func(sv system.Subvolume) bool { return sv.Path == h.path }), err
+}
+
+// A snapshot has an empty directory where another subvolume is. When the one
+// that holds a path isn't where it was looked for, no snapshot counts as one
+// of the path, so that a backup reads the files themselves instead of none.
+func TestNoSnapshotStandsInForAnotherSubvolume(t *testing.T) {
+	ctx := t.Context()
+	m, _ := newLocal(t)
+	b := m.Backend()
+	const share, films = "/srv/racksail/share", "/srv/racksail/share/films"
+	if err := b.Btrfs.CreateSubvolume(ctx, share); err != nil {
+		t.Fatal(err)
+	}
+	mkdirs(t, b.Files, films)
+	in := SnapshotPathsInput{Label: "chg_01hidden", Paths: []string{films, "/srv/racksail"}}
+	if res := must(t, SnapshotPaths, NewLocal(b, nil), in); len(res.Snapshots) != 2 || res.Snapshots[0].Source != share || res.Unprotected != nil {
+		t.Fatalf("snapshots = %+v", res)
+	}
+	b.Btrfs = hidden{b.Btrfs, share}
+	in.Label = "chg_02hidden"
+	if res := must(t, SnapshotPaths, NewLocal(b, nil), in); len(res.Snapshots) != 1 || res.Snapshots[0].Source != "/srv/racksail" || !slices.Equal(res.Unprotected, []string{films}) {
+		t.Errorf("snapshots without the share's subvolume = %+v", res)
+	}
+}
+
 // onTop is a system whose files lie directly on its disk, as when it was
 // installed without subvolumes.
 type onTop struct{ system.Btrfs }
