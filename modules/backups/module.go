@@ -36,6 +36,8 @@ type Module struct {
 	// inUse is what the work that goes on now keeps, and the slots it holds,
 	// which the module's concurrency limits.
 	inUse inUse
+	// starting is held while a restore is given its job, for it to get one.
+	starting sync.Mutex
 	// following stops following the change sets applied, which start the
 	// jobs of imports applied from their previews.
 	following func()

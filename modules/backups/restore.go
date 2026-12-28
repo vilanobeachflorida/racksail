@@ -201,10 +201,21 @@ func (r *restoreReconciler) Apply(ctx context.Context, obj *store.Object[Restore
 	return st, nil
 }
 
-// startRestore starts the job of a restore that has none.
+// startRestore starts the job of a restore that has none. Whoever tries one
+// again and a reconcile of it may both be about to: the first to get here does,
+// and both hear of the same job.
 func (m *Module) startRestore(ctx context.Context, svc *modules.Services, obj *store.Object[RestoreSpec, RestoreStatus]) (*jobs.Job, error) {
+	m.starting.Lock()
+	defer m.starting.Unlock()
+	f, _, err := factsOf[restoreFacts](ctx, m.records(), obj.ID)
+	if err != nil {
+		return nil, err
+	}
+	if f.Job != "" {
+		return svc.Jobs.Get(ctx, f.Job)
+	}
 	typ := jobRestore
-	if factsOr(ctx, m.records(), obj.ID, restoreFacts{}).Long {
+	if f.Long {
 		typ = jobRestoreLong
 	}
 	job, err := svc.Jobs.Enqueue(ctx, typ, restoreArgs{Restore: obj.ID}, jobs.Options{

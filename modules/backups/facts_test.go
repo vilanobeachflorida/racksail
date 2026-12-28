@@ -212,12 +212,30 @@ func TestARestoreTriedAgainGoesByItsNewJob(t *testing.T) {
 	if err != nil || r.Status.State != StateFailed {
 		t.Fatalf("the restore = %+v, %v", r.Status, err)
 	}
-	q := &lateQueue{queued: func() { te.m.restoreEnded(ctx, last) }}
+	// A reconcile that sees it without a job, and would start one, comes too.
+	came := make(chan struct{})
+	q := &lateQueue{queued: func() {
+		te.m.restoreEnded(ctx, last)
+		go func() {
+			defer close(came)
+			if err := te.Runner.Reconcile(ctx, r.ID, nil); err != nil {
+				t.Error(err)
+			}
+		}()
+		select {
+		case <-came:
+		case <-time.After(100 * time.Millisecond):
+		}
+	}}
 	svc := te.goBy(q)
 	facts := func() restoreFacts { return factsOr(ctx, te.m.records(), r.ID, restoreFacts{}) }
 
 	if st := te.retried(t, r.ID); st.State != StateFailed || facts().Tries != 2 {
 		t.Errorf("tried again as its last job ended, the restore = %+v after %d tries", st, facts().Tries)
+	}
+	<-came
+	if had := te.restoreJobs(t, r.ID); len(had) != 2 {
+		t.Errorf("tried twice, the restore had %d jobs", len(had))
 	}
 
 	mended()
@@ -231,7 +249,6 @@ func TestARestoreTriedAgainGoesByItsNewJob(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	state(StateRunning)
 	var job *jobs.Job
 	q.mu.Lock()
 	q.asked = func() {
@@ -241,11 +258,16 @@ func TestARestoreTriedAgainGoesByItsNewJob(t *testing.T) {
 		}
 	}
 	q.mu.Unlock()
+	state(StateRunning)
 	if err := te.Runner.Reconcile(ctx, r.ID, nil); err != nil {
 		t.Fatal(err)
 	}
 	if f := facts(); f.State != StatePending || job == nil || f.Job != job.ID {
 		t.Errorf("to a reconcile that saw its last try, the restore = %+v", f)
+	}
+	// One that a reconcile gave its job is tried again by that.
+	if its, err := te.m.startRestore(ctx, svc, r); err != nil || its.ID != facts().Job || len(te.restoreJobs(t, r.ID)) != 3 {
+		t.Errorf("tried again when it had its job, the restore was given %+v, %v", its, err)
 	}
 	held()
 	st := statusOf(t, te, Restore, r.ID, "the restore's end", func(st RestoreStatus) bool { return st.State == StateDone })
