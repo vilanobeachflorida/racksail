@@ -95,10 +95,11 @@ func (m *Module) Reconcilers() []reconcile.Reconciler {
 }
 
 // Capabilities implements modules.CapabilityProvider: what migrations run
-// is watched like everything else.
+// is watched like everything else, and what they made starts once its data
+// is there.
 func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
 	m.bind(svc)
-	return []capabilities.Provision{capabilities.Monitoring.Provide(monitoring{m: m})}
+	return []capabilities.Provision{capabilities.Monitoring.Provide(monitoring{m: m}), capabilities.Restores.Provide(waiting{})}
 }
 
 // Start implements modules.Starter: the module's jobs, the names of sites'

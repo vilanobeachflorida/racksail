@@ -246,6 +246,73 @@ func TestImportAppliedUnseenGetsItsJobFromTheScheduler(t *testing.T) {
 	}
 }
 
+// What an import makes starts once the import put its data in place, or
+// failed to, however long after its changes the import's job starts.
+func TestWhatAnImportMakesStartsWithItsData(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// preview is whether a preview is applied, and unseen whether nothing
+		// starts its job until the scheduler does.
+		preview, unseen bool
+		// fails is whether the data can't be put in place.
+		fails bool
+	}{
+		{name: "asked for"},
+		{name: "applied from its preview", preview: true},
+		{name: "applied unseen", preview: true, unseen: true},
+		{name: "without its data", fails: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			te := newEnv(t)
+			te.runs.turnOn(nil)
+			data := te.exportArchive(t)
+			other, slug := te.account(t)
+			upload := accountHome(slug) + "/shop.tar.zst"
+			te.put(t, upload, data)
+			if tc.fails {
+				te.write(t, importedFrom(slug, "shop"), map[string]string{"in": "the way"})
+			}
+			_, out, _ := te.importArchive(t, other.ID, upload, tc.preview)
+			if out.ChangeSet == nil {
+				t.Fatalf("the import = %+v", out)
+			}
+			made := te.keptImport(t, out.ChangeSet.ID).Made
+			if tc.preview {
+				if tc.unseen {
+					if err := te.m.Stop(ctx); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if _, err := te.Pipeline.Apply(ctx, changeset.ApplyRequest{Actor: te.Admin, ChangeSet: out.ChangeSet.ID}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if done, err := waitChangeSet(ctx, te.Services, out.ChangeSet.ID); err != nil || done.State != changeset.StateApplied {
+				t.Fatalf("the import's change set: %+v, %v", done, err)
+			}
+			if tc.unseen {
+				if waits := te.awaiting(t); len(made) == 0 || !waits[made[0]] || te.running(slug, "shop") {
+					t.Fatalf("before the import's job, %v of %v wait; the site runs: %v", waits, made, te.running(slug, "shop"))
+				}
+				te.m.tick(ctx, te.Services, te.m.clock())
+			}
+			eventually(t, "the site running", func() bool { return te.running(slug, "shop") })
+			started := te.did("files.write", func(p string) bool { return p == runningFile(slug, "shop") })
+			placed := te.did("files.write", func(p string) bool { return p == importedFrom(slug, "shop") })
+			list := te.importJobs(t, other)
+			if len(list) != 1 {
+				t.Fatalf("the import has %d jobs", len(list))
+			}
+			if job := te.wait(t, list[0].ID); (job.State == jobs.StateSucceeded) == tc.fails || !tc.fails && (placed < 0 || started < placed) {
+				t.Errorf("the job = %s %+v; the site's data was put in place at %d and the site started at %d", job.State, job.Error, placed, started)
+			}
+			if waits := te.awaiting(t); len(waits) != 0 {
+				t.Errorf("after the import, %v wait", waits)
+			}
+		})
+	}
+}
+
 // The panel database keeps imports, and queues an import's job in the
 // same transaction as the write that names it, so a job queued by an
 // update that fails goes with it.

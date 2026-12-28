@@ -564,7 +564,16 @@ func TestOperationsFakes(t *testing.T) {
 			t.Errorf("AwaitsData = %v, %v; want %v", got, err, want)
 		}
 	}
+	imports := NewRestores()
+	if err := reg.Add("migration", capabilities.Restores.Provide(imports)); err != nil {
+		t.Fatal(err)
+	}
+	imports.Await(other)
+	if got, err := capabilities.AllAwaiting(ctx, reg, nil); err != nil || len(got) != 2 || !got[waiting] || !got[other] {
+		t.Errorf("with one waiting for a restore and one for an import, %v wait: %v", got, err)
+	}
 	waits.Await()
+	imports.Await()
 	if got, err := capabilities.AllAwaiting(ctx, reg, nil); err != nil || len(got) != 0 {
 		t.Errorf("once the restore ended, %v wait: %v", got, err)
 	}

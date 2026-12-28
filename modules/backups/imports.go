@@ -223,44 +223,115 @@ func (m *Module) startAppliedImports(ctx context.Context, svc *modules.Services)
 	return errors.Join(errs...)
 }
 
+// importing are the resources archives' imports make whose data isn't in
+// place yet, so nothing starts on the empty places it goes to.
+func (m *Module) importing(ctx context.Context, svc *modules.Services) ([]store.ID, error) {
+	if svc == nil || svc.Jobs == nil {
+		return nil, nil
+	}
+	list, err := m.records().Imports(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []store.ID
+	for _, imp := range list {
+		if len(imp.Made) == 0 {
+			continue
+		}
+		waits, err := importWaits(ctx, svc, imp)
+		if err != nil {
+			return nil, err
+		}
+		if waits {
+			out = append(out, imp.Made...)
+		}
+	}
+	return out, nil
+}
+
+// importWaits reports whether an import's data is still to be put in place:
+// its job hasn't ended, or, before that is queued, its change set hasn't
+// failed.
+func importWaits(ctx context.Context, svc *modules.Services, imp importRecord) (bool, error) {
+	if imp.Job != "" {
+		job, err := svc.Jobs.Get(ctx, imp.Job)
+		if store.ErrNotFound.Is(err) {
+			return false, nil
+		}
+		return err == nil && !job.State.Done(), err
+	}
+	cs, err := madeBy(ctx, svc, imp)
+	if err != nil {
+		return false, err
+	}
+	return cs == nil || cs.State != changeset.StateFailed && cs.State != changeset.StateUndone, nil
+}
+
+// importEnded has what an import made reconciled once its job ended, however
+// it did: that waited for its data.
+func (m *Module) importEnded(ctx context.Context, job *jobs.Job) {
+	list, err := m.records().Imports(ctx)
+	if err != nil {
+		if svc := m.services(); svc != nil && svc.Log != nil {
+			svc.Log.Warn("backups: starting what an import made", "job", job.ID, "error", err)
+		}
+		return
+	}
+	for _, imp := range list {
+		if imp.Job == job.ID {
+			for _, id := range imp.Made {
+				m.refresh(id, "the import it waited for ended")
+			}
+		}
+	}
+}
+
 // appliedBy is the change set that applied an import, the one that made
 // the first resource it makes while that is there, or its own when it
 // makes none it names; empty until such a change set was applied.
 func appliedBy(ctx context.Context, svc *modules.Services, imp importRecord) (store.ID, error) {
-	cs := imp.ChangeSet
 	if len(imp.Made) > 0 {
 		res, err := svc.Store.Get(ctx, imp.Made[0])
-		switch {
-		case store.ErrNotFound.Is(err):
-			return "", nil
-		case err != nil:
-			return "", err
-		case res.DeletedAt != nil:
+		if store.ErrNotFound.Is(err) || err == nil && res.DeletedAt != nil {
 			return "", nil
 		}
-		history, err := svc.Store.History(ctx, imp.Made[0])
-		if err != nil || len(history) == 0 {
+		if err != nil {
 			return "", err
 		}
-		cs = history[0].ChangeSet
 	}
-	if cs == "" {
-		return "", nil
+	cs, err := madeBy(ctx, svc, imp)
+	if err != nil || cs == nil || cs.DryRun || cs.State != changeset.StateApplied {
+		return "", err
+	}
+	return cs.ID, nil
+}
+
+// madeBy is the change set that made the first resource an import makes, or
+// the import's own when it makes none it names; nil until one did.
+func madeBy(ctx context.Context, svc *modules.Services, imp importRecord) (*changeset.ChangeSet, error) {
+	id := imp.ChangeSet
+	if len(imp.Made) > 0 {
+		history, err := svc.Store.History(ctx, imp.Made[0])
+		if store.ErrNotFound.Is(err) || err == nil && len(history) == 0 {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		id = history[0].ChangeSet
+	}
+	if id == "" {
+		return nil, nil
 	}
 	g, ok := svc.Pipeline.(interface {
 		Get(ctx context.Context, id store.ID) (*changeset.ChangeSet, error)
 	})
 	if !ok {
-		return "", errors.New("the change pipeline can't be asked about change sets here")
+		return nil, errors.New("the change pipeline can't be asked about change sets here")
 	}
-	got, err := g.Get(ctx, cs)
-	switch {
-	case store.ErrNotFound.Is(err):
-		return "", nil
-	case err != nil:
-		return "", err
-	case got.DryRun || got.State != changeset.StateApplied:
-		return "", nil
+	cs, err := g.Get(ctx, id)
+	if store.ErrNotFound.Is(err) {
+		return nil, nil
 	}
-	return cs, nil
+	return cs, err
 }

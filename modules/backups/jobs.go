@@ -62,7 +62,7 @@ func (m *Module) handleJobs(svc *modules.Services) error {
 		{Name: jobRestore, Timeout: longestJob, Resume: true, Run: m.runRestore, Ended: m.restoreEnded},
 		{Name: jobRestoreLong, Timeout: longestJob, Resume: true, Workers: 2, Run: m.runRestore, Ended: m.restoreEnded},
 		{Name: jobArchive, Timeout: longestJob, Run: m.runArchive, Ended: m.archiveEnded},
-		{Name: jobImport, Timeout: longestJob, Run: m.runImport},
+		{Name: jobImport, Timeout: longestJob, Run: m.runImport, Ended: m.importEnded},
 		{Name: jobServerRestore, Timeout: longestJob, Run: m.runServerRestore, Ended: m.serverRestoreEnded},
 	}
 	for _, t := range types {

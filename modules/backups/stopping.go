@@ -39,7 +39,7 @@ func (r restores) Awaiting(ctx context.Context, rd store.Reader) (map[store.ID]b
 }
 
 // awaiting are the resources that wait for a restore other than the one called
-// but, or for the data of a server that was restored.
+// but, for the data of a server that was restored, or for an archive's import.
 func (m *Module) awaiting(ctx context.Context, rd store.Reader, but store.ID) (map[store.ID]bool, error) {
 	o, err := m.outstanding(ctx, rd, but)
 	if err != nil {
@@ -73,6 +73,13 @@ func (m *Module) awaiting(ctx context.Context, rd store.Reader, but store.ID) (m
 		for _, id := range awaitedBy(obj, f) {
 			out[id] = true
 		}
+	}
+	made, err := m.importing(ctx, m.services())
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range made {
+		out[id] = true
 	}
 	return out, nil
 }

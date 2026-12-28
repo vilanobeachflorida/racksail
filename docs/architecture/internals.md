@@ -637,7 +637,7 @@ Each fake keeps in memory what its provider would, as if the plans it answered w
 | `hosting.suspensions` | `AccountSuspensions` | hosting | files, mail, databases, shares: whatever lets an account's people in other than through the edge |
 | `hosting.plans` | `AccountPlans` | hosting | every module that offers what a plan decides: web, files, backups, containers, performance, ai, monitoring; and the rules engine, for `plan` |
 | `backups.snapshots` | `SnapshotRequests` | backups | containers, web, databases, performance |
-| `backups.restores` | `DataRestores` | backups | containers, home |
+| `backups.restores` | `DataRestores` | backups, migration | containers, home, web |
 | `files.access` | `AccountFiles` | files | files, security, migration |
 | `accounts.archive` | `AccountArchive` | every module that keeps an account's things: hosting, dns, web, databases, mail, files, shares, containers, vms, monitoring | backups, migration |
 | `builder.runtimes` | `RuntimeBuilds` | builder | web |
@@ -714,9 +714,9 @@ Every kind is backed up unless its `store.Backup` says why not (`Exclude`, `Reas
 
 `capabilities.Snapshots`, `backups.snapshots`. `Before` returns the agent steps that snapshot a resource's data, as `core.data` names it, quiescing it meanwhile; the consumer runs them first in its own action's plan, as an app's update does before it pulls the new image, and the backups module lists the snapshot as a restore point for `Keep` once they ran. A snapshot is named by the resource, its generation and the request's `Reason`, so a preview and its apply, which both plan, answer the same steps for one snapshot, and steps run again take no second one; a reason therefore names what is about to happen, such as the version an update goes to. `Restore` returns the changes of a restore from one of them.
 
-### Restores under way
+### Data under way
 
-`capabilities.Restores`, `backups.restores`. `Awaiting` lists the resources that wait for a restore: those it was asked to put the data of back, from the moment it is in the store, and those whose program it stopped, until it is over. A reconciler of a kind with `Stop` and `Start` asks `capabilities.AwaitsData` as it plans, makes everything but doesn't start the program of one that waits, and says so in its status; what already runs goes on until the restore stops it. The restore starts what it stopped itself, and has everything that waited reconciled once it ended, whichever way. On a server that was restored whole, what waits is everything until it is known which data comes back from where, then each resource whose data isn't back, and those with `Stop` whose `Uses` or `Reads` have some of it, until the restore that puts it back is done or deleted.
+`capabilities.Restores`, `backups.restores`. Several modules provide it, and `capabilities.AllAwaiting` answers for all of them. `Awaiting` lists the resources that wait for their data. For a restore, those are what it was asked to put the data of back, from the moment it is in the store, and what it stopped the program of, until it is over; for an import, of an account's archive or from another server, what it makes, until its data is in place. A reconciler of a kind with `Stop` and `Start` asks `capabilities.AwaitsData` as it plans, makes everything but doesn't start the program of one that waits, and says so in its status; what already runs goes on until the restore stops it. The restore starts what it stopped itself, and has everything that waited reconciled once it ended, whichever way. What a migration made waits on after an import that failed, so that it finds its data once that is tried again, until the migration is finished, rolled back or deleted. On a server that was restored whole, what waits is everything until it is known which data comes back from where, then each resource whose data isn't back, and those with `Stop` whose `Uses` or `Reads` have some of it, until the restore that puts it back is done or deleted.
 
 ### Account files
 

@@ -1102,6 +1102,7 @@ func (m *Module) runLoad(ctx context.Context, job *jobs.Job, raw json.RawMessage
 	}); err != nil {
 		return nil, err
 	}
+	m.startWaiting([]ImportRecord{*rec})
 	// The imported sites get their previews now, rather than at the next
 	// reconcile.
 	if fresh, err := Migration.Get(ctx, svc.Store, mig.ID); err == nil {
@@ -1131,6 +1132,7 @@ func importRecord(st *MigrationStatus, cs store.ID) *ImportRecord {
 func setImport(st *MigrationStatus, cs store.ID, state, msg string) {
 	if rec := importRecord(st, cs); rec != nil {
 		rec.State, rec.Error = state, msg
+		rec.Waiting = rec.Waiting && (state == "loading" || state == "failed")
 	}
 }
 
@@ -1244,9 +1246,13 @@ func (m *Module) runFinish(ctx context.Context, job *jobs.Job, raw json.RawMessa
 	if err := m.setStatus(ctx, mig.ID, func(st *MigrationStatus) {
 		st.Stage, st.FinishedAt, st.Previews = StageFinished, now, nil
 		st.Transfers = nil
+		for i := range st.Imports {
+			st.Imports[i].Waiting = false
+		}
 	}); err != nil {
 		return nil, err
 	}
+	m.startWaiting(mig.Status.Imports)
 	rep.Progress(2, 2, "Done")
 	m.publish(ctx, mig.ID, EventFinishCompleted, events.SeverityInfo, mig.Spec.Name+" finished.", nil)
 	return nil, nil

@@ -457,7 +457,7 @@ func makes(rec ImportRecord, ids []store.ID) bool {
 
 // addPending remembers an import until its change set is applied.
 func (m *Module) addPending(ctx context.Context, id store.ID, rec ImportRecord) error {
-	rec.State = "pending"
+	rec.State, rec.Waiting = "pending", len(rec.Loads) > 0
 	if rec.At.IsZero() {
 		rec.At = time.Now().UTC()
 	}

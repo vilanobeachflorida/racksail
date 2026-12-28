@@ -87,4 +87,4 @@ upstream:
       When a migration's source is an archive fetched over HTTPS or an HTTPS API, or an add-on's importer,
       to download what the source serves into the staging directory, carrying on where a cut-off download stopped.
 capabilities:
-  provides: [monitoring.targets]
+  provides: [backups.restores, monitoring.targets]

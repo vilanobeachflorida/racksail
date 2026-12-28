@@ -42,7 +42,7 @@ Change the names and the accounts that come over, untick single items that stay 
 
 ## 4. Import
 
-**Import the accounts** previews one change with every account, plan, site, database, mailbox and zone it makes, and a user for each account's owner when the old server has the owner's email. Applying it makes them, then a job puts the data in place: files copied into each site, dumps loaded and mail imported, messages the mailbox has already left out. The preview can be applied later from **Changes** too; the migration notices and puts the data in place all the same. Accounts that are already imported aren't imported again, so you can import some accounts now and the rest later.
+**Import the accounts** previews one change with every account, plan, site, database, mailbox and zone it makes, and a user for each account's owner when the old server has the owner's email. Applying it makes them, then a job puts the data in place: files copied into each site, dumps loaded and mail imported, messages the mailbox has already left out. Sites and apps start once that is done, each with the data it had. The preview can be applied later from **Changes** too; the migration notices and puts the data in place all the same. Accounts that are already imported aren't imported again, so you can import some accounts now and the rest later.
 
 An import that stops part way, as when the disk fills up, keeps what it made and says why it stopped. **Try the import again** goes on from there once that is fixed, and **Roll back** removes what it made.
 

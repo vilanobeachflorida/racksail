@@ -314,6 +314,11 @@ type ImportRecord struct {
 	// loading, loaded, failed or rolled_back.
 	State string `json:"state" enum:"pending,applying,loading,loaded,failed,rolled_back" doc:"Where the import is"`
 	Error string `json:"error,omitempty" doc:"Why it failed"`
+	// Waiting is whether the apps and sites it made wait for their data. One
+	// that starts before that is in place sets itself up anew, and its own
+	// data finds its place taken. After an import that failed they go on
+	// waiting, as it can be tried again.
+	Waiting bool `json:"waiting,omitempty" doc:"Whether the apps and sites it made start only once their data is in place, or the migration finishes without it"`
 }
 
 // ModuleLoad is what a module's import does to put the data in place.

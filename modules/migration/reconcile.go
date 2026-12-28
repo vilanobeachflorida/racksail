@@ -136,6 +136,7 @@ func (r *reconciler) Apply(ctx context.Context, obj *store.Object[MigrationSpec,
 			}
 		}
 		r.m.forgetSecrets(ctx, obj.ID)
+		r.m.startWaiting(st.Imports)
 		return st, nil
 	}
 	// Imports applied from their previews whose hook didn't run become

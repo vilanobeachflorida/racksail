@@ -35088,6 +35088,10 @@
                   "rolled_back"
                 ],
                 "type": "string"
+              },
+              "waiting": {
+                "description": "Whether the apps and sites it made start only once their data is in place, or the migration finishes without it",
+                "type": "boolean"
               }
             },
             "required": [

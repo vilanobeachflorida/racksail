@@ -40259,6 +40259,8 @@ export interface components {
              * @enum {string}
              */
             state: "pending" | "applying" | "loading" | "loaded" | "failed" | "rolled_back";
+            /** @description Whether the apps and sites it made start only once their data is in place, or the migration finishes without it */
+            waiting?: boolean;
         };
         MigrationJobOutput: {
             /** @description The job doing the work, which reports its progress */
