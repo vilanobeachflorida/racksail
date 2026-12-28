@@ -259,7 +259,10 @@ var phpExtensions = []Extension{
 		peclBuild("5.4", "5.6", pecl("redis", "4.3.0", "c0f04cec349960a842b60920fb8a433656e2e494eaed6e663397d67102a51ba2", 241883), nil),
 		peclBuild("7.0", "7.1", pecl("redis", "5.3.7", "b958166ccda4f40bd17c6998f9e2239021ae644467cd8ad5c15def420aad65b0", 275200), nil),
 		peclBuild("7.2", "7.3", pecl("redis", "6.0.2", "01aeccb0e14f897fe56f0509be6e6991ff0ad459f9d34e95e4556d02699b9a03", 365966), nil),
-		peclBuild("7.4", "", pecl("redis", "6.3.0", "0d5141f634bd1db6c1ddcda053d25ecf2c4fc1c395430d534fd3f8d51dd7f0b5", 399284), nil),
+		{From: "7.4", PECL: []PECLRelease{
+			pecl("redis", "6.4.0", "d57629a0f312a0b5e6ff7c8b68c57774c743904682ee0e7ac13a2f050cd1a97a", 486128),
+			pecl("redis", "6.3.0", "0d5141f634bd1db6c1ddcda053d25ecf2c4fc1c395430d534fd3f8d51dd7f0b5", 399284),
+		}},
 	}},
 	{Name: "shmop", Summary: "Shared memory segments", Builds: []ExtensionBuild{bundled("5.4", "", []string{"--enable-shmop"})}},
 	{Name: "snmp", Summary: "SNMP queries", Builds: []ExtensionBuild{bundled("5.4", "", []string{"--with-snmp"}, "libsnmp-dev")}},
