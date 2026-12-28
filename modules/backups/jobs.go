@@ -21,6 +21,7 @@ const (
 	jobPrune         = "backups.prune"
 	jobReplicate     = "backups.replicate"
 	jobRestore       = "backups.restore"
+	jobRestoreLong   = "backups.restore_long"
 	jobArchive       = "backups.archive"
 	jobImport        = "backups.import"
 	jobServerRestore = "backups.server_restore"
@@ -40,7 +41,7 @@ const longestAlone = 48 * time.Hour
 // the rest, which would otherwise not run for days.
 const slotHeld = 3 * time.Hour
 
-var jobTypes = []string{jobRun, jobSnapshot, jobCheck, jobPrune, jobReplicate, jobRestore, jobArchive, jobImport, jobServerRestore}
+var jobTypes = []string{jobRun, jobSnapshot, jobCheck, jobPrune, jobReplicate, jobRestore, jobRestoreLong, jobArchive, jobImport, jobServerRestore}
 
 // handleJobs registers the module's job types on the panel's queue, once
 // per queue.
@@ -57,6 +58,7 @@ func (m *Module) handleJobs(svc *modules.Services) error {
 		{Name: jobPrune, Timeout: longestJob, Run: m.runPrune},
 		{Name: jobReplicate, Timeout: longestJob, Run: m.runReplicate, Ended: m.replicateEnded},
 		{Name: jobRestore, Timeout: longestJob, Run: m.runRestore, Ended: m.restoreEnded},
+		{Name: jobRestoreLong, Timeout: longestJob, Workers: 2, Run: m.runRestore, Ended: m.restoreEnded},
 		{Name: jobArchive, Timeout: longestJob, Run: m.runArchive, Ended: m.archiveEnded},
 		{Name: jobImport, Timeout: longestJob, Run: m.runImport},
 		{Name: jobServerRestore, Timeout: longestJob, Run: m.runServerRestore, Ended: m.serverRestoreEnded},

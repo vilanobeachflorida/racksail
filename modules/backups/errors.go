@@ -39,6 +39,7 @@ var (
 	ErrNotStopped    = i18n.Define("backups.not_stopped", http.StatusConflict, "{what} couldn't be stopped, so nothing was put in the place of its files: {reason}.")
 	ErrNotAllBack    = i18n.Define("backups.not_all_back", http.StatusConflict, "Not everything is back. {what} couldn't be restored: {reason}.")
 	ErrNotFailed     = i18n.Define("backups.not_failed", http.StatusConflict, "Only a restore that failed can be tried again.")
+	ErrNotBack       = i18n.Define("backups.not_back", http.StatusConflict, "{what} hasn't been put back yet since the server was restored.")
 	ErrFolderGone    = i18n.Define("backups.folder_gone", http.StatusNotFound, "There's nothing at {path} any more.")
 	ErrHostKey       = i18n.Define("backups.host_key", http.StatusUnprocessableEntity, "{host} answered with no key, or one that isn't valid: {reason}.")
 	ErrRunning       = i18n.Define("backups.running", http.StatusConflict, "The {what} is running already. Wait for it to end.")

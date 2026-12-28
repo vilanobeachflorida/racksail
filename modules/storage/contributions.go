@@ -163,7 +163,8 @@ func poolInUse(ctx context.Context, rd store.Reader, cs *changeset.ChangeSet, id
 // directory on its pool.
 func (m *Module) Backups() []modules.Backup {
 	return []modules.Backup{{
-		Kind: Volume.Name(),
+		Kind:  Volume.Name(),
+		Large: true,
 		Paths: func(ctx context.Context, r *store.Resource) ([]string, error) {
 			obj, err := Volume.Decode(r)
 			if err != nil {

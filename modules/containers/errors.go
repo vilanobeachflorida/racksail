@@ -82,7 +82,7 @@ var (
 
 // ErrAwaitsData is what the status of an app or a stack says while a
 // restore puts its data back, and why it can't be started until then.
-var ErrAwaitsData = i18n.Define("containers.awaits_data", http.StatusConflict, "The data of {name} is being put back. It starts once that is done.")
+var ErrAwaitsData = i18n.Define("containers.awaits_data", http.StatusConflict, "{name} starts once the data it works with is back. If a restore of that failed, try it again or delete it on the Restores page of Backups.")
 
 // ErrUnhealthy is what the status of an app or a stack says while one of
 // its containers fails its health check: it is degraded until the check

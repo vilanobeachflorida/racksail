@@ -34,21 +34,34 @@ type restores struct{ m *Module }
 
 // Awaiting implements capabilities.DataRestores.
 func (r restores) Awaiting(ctx context.Context, rd store.Reader) (map[store.ID]bool, error) {
+	return r.m.awaiting(ctx, rd, "")
+}
+
+// awaiting are the resources that wait for a restore other than the one called
+// but, or for the data of a server that was restored.
+func (m *Module) awaiting(ctx context.Context, rd store.Reader, but store.ID) (map[store.ID]bool, error) {
+	o, err := m.outstanding(ctx, rd, but)
+	if err != nil {
+		return nil, err
+	}
+	out, err := m.waitsFor(ctx, m.services(), rd, o)
+	if err != nil {
+		return nil, err
+	}
 	list, err := listAll(ctx, rd, Restore.Name(), nil)
 	if err != nil {
 		return nil, err
 	}
-	out := map[store.ID]bool{}
 	for _, res := range list {
 		obj, err := Restore.Decode(res)
 		if err != nil {
 			return nil, err
 		}
-		if obj.Status.State == StateDone {
+		if obj.Status.State == StateDone || obj.ID == but {
 			continue
 		}
 		// One that failed may be tried again, which its facts say first.
-		f, ok, err := factsOf[restoreFacts](ctx, r.m.records(), obj.ID)
+		f, ok, err := factsOf[restoreFacts](ctx, m.records(), obj.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -251,18 +264,25 @@ func (m *Module) stopHolder(ctx context.Context, svc *modules.Services, client a
 func isGone(err error) bool { return errors.Is(err, system.ErrNotFound) || agent.ErrNotFound.Is(err) }
 
 // startHolders starts again what stopHolders stopped, the last first, unless
-// it was stopped by a person or removed meanwhile. What doesn't start is left
-// to its reconcile, which the restore's end asks for and which says why. When
-// the panel stops, the restore isn't over, and what it stopped waits.
-func (m *Module) startHolders(ctx context.Context, svc *modules.Services, client agent.Client, held []holder, r jobs.Reporter) {
-	if jobs.ErrInterrupted.Is(jobs.Stopped(ctx)) {
+// it was stopped by a person or removed meanwhile, or waits for another restore
+// too. What doesn't start is left to its reconcile, which the restore's end
+// asks for and which says why. When the panel stops, the restore isn't over,
+// and what it stopped waits.
+func (m *Module) startHolders(ctx context.Context, svc *modules.Services, client agent.Client, restore store.ID, held []holder, r jobs.Reporter) {
+	if len(held) == 0 || jobs.ErrInterrupted.Is(jobs.Stopped(ctx)) {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	waits, err := m.awaiting(ctx, svc.Store, restore)
+	if err != nil {
+		r.Log(slog.LevelWarn, "Can't tell what else what was stopped waits for, so it starts once the restore is over", "error", m.said(err))
 		return
 	}
 	for _, h := range slices.Backward(held) {
-		if !h.stopped {
+		if !h.stopped || waits[h.Resource.ID] {
 			continue
 		}
-		if err := startHolder(context.WithoutCancel(ctx), svc, client, h); err != nil && !isGone(err) {
+		if err := startHolder(ctx, svc, client, h); err != nil && !isGone(err) {
 			r.Log(slog.LevelWarn, "Couldn't start it again after its files were put back, which is tried again once the restore is over",
 				"what", resourceWhat(svc, h.Resource), "error", m.said(err))
 		}

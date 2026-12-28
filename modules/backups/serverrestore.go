@@ -5,10 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
-	"maps"
 	"os"
 	"slices"
 	"sort"
@@ -16,8 +14,6 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
-	"github.com/vilanobeachflorida/racksail/internal/changeset"
-	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
@@ -30,8 +26,8 @@ import (
 // credentials and the backup key as it was saved. The module lists the
 // backups of the server there, restores the panel's state from the one
 // chosen and puts it in place of the new panel's, which restarts as the
-// old one. That panel then puts every account's data back from the
-// backups of the same run, once their resources are made again.
+// old one. That panel then puts the data back, once what its settings
+// describe is made again (comeback.go).
 
 // ServerSource is where a server's backups are, as someone restoring it
 // has it.
@@ -232,12 +228,16 @@ func (m *Module) runServerRestore(ctx context.Context, job *jobs.Job, raw json.R
 		return nil, err
 	}
 	r.Log(slog.LevelInfo, "The backup holds the server's own data too", "resources", len(data.Resources), "directories", len(data.Paths))
+	marker := &ServerRestoreMarker{Snapshot: b.Snapshot, Location: display(src.Destination), Time: b.Time, Started: m.clock(), Server: data}
+	if id := store.ID(b.Policy); id.Valid() {
+		marker.Policy = id
+	}
+	if there, err := InitRepository.Call(ctx, svc.Agent, InitInput{Repo: repo}, agent.CallOptions{Check: true}); err == nil && !there.Changed {
+		marker.Repository = there.ID
+	}
 	r.Progress(2, 3, "Putting the panel's state in place; the panel restarts as the old one")
 	r.Log(slog.LevelWarn, "The panel restarts with the restored server's settings and people; sign in as one of them")
-	if _, err := RestorePanelState.Call(ctx, svc.Agent, PanelStateInput{
-		Archive: staging + panel,
-		Marker:  &ServerRestoreMarker{Snapshot: b.Snapshot, Location: display(src.Destination), Time: b.Time, Started: m.clock(), Server: data},
-	}, agent.CallOptions{}); err != nil {
+	if _, err := RestorePanelState.Call(ctx, svc.Agent, PanelStateInput{Archive: staging + panel, Marker: marker}, agent.CallOptions{}); err != nil {
 		return nil, err
 	}
 	r.Progress(3, 3, "The panel is restarting")
@@ -320,154 +320,4 @@ func (m *Module) serverRestoreEnded(ctx context.Context, job *jobs.Job) {
 	if err := svc.Secrets.Delete(context.WithoutCancel(ctx), secrets.NewRef(args.Ref, "source")); err != nil && !secrets.ErrNotFound.Is(err) && svc.Log != nil {
 		svc.Log.Warn("backups: forgetting what a server's restore was given", "error", err)
 	}
-}
-
-// finishServerRestore finishes restoring a server, in the panel restored
-// from its backup: once the resources the backup's accounts had are made
-// again, each account's data is put back from its backup of the same run.
-// What that one lacks, or never took, comes from the newest before it that
-// holds it.
-func (m *Module) finishServerRestore(ctx context.Context, svc *modules.Services) {
-	raw, err := agent.ReadFile.Call(ctx, svc.Agent, agent.ReadFileInput{Path: markerFile, MaxBytes: markerMaxBytes}, agent.CallOptions{})
-	if err != nil {
-		return
-	}
-	var marker ServerRestoreMarker
-	if json.Unmarshal(raw.Content, &marker) != nil {
-		return
-	}
-	log := func(msg string, args ...any) {
-		if svc.Log != nil {
-			svc.Log.Warn("backups: "+msg, args...)
-		}
-	}
-	dest := m.destinationAt(ctx, svc, marker.Location)
-	if dest == "" {
-		log("finishing a server's restore: the restored panel has no destination at its backups' location", "location", marker.Location)
-		_, _ = agent.RemovePath.Call(ctx, svc.Agent, agent.RemovePathInput{Path: markerFile}, agent.CallOptions{})
-		return
-	}
-	// points are the backups of each scope, newest first.
-	points := map[store.Scope][]Point{}
-	f := PointFilter{Destination: dest, Source: SourceBackup, Before: marker.Time.Add(time.Minute), Limit: maxPage}
-	for {
-		page, next, err := m.records().Points(ctx, f)
-		if err != nil {
-			log("finishing a server's restore", "error", err)
-			return
-		}
-		for _, p := range page {
-			// What ran on the cluster's other servers is still there, and
-			// isn't put back over with what a backup took of it.
-			if p.Server == "" {
-				points[p.Scope] = append(points[p.Scope], p)
-			}
-		}
-		if next == "" {
-			break
-		}
-		f.Cursor = next
-	}
-	for _, list := range points {
-		slices.SortStableFunc(list, func(a, b Point) int { return b.Time.Compare(a.Time) })
-	}
-	// The server's own data comes back from the backup the panel's state
-	// came from, which the restored panel learns of only now.
-	own := points[store.ServerScope()]
-	delete(points, store.ServerScope())
-	if server := marker.Server; len(server.Resources) > 0 || len(server.Paths) > 0 || len(server.Lacks) > 0 {
-		p := Point{
-			ID: backupPointID(dest, marker.Snapshot), Source: SourceBackup, Time: marker.Time, Scope: store.ServerScope(), Destination: dest,
-			Snapshot: marker.Snapshot, Resources: server.Resources, Paths: server.Paths, Panel: true, Lacks: server.Lacks,
-		}
-		if err := m.records().PutPoints(ctx, []Point{p}); err != nil {
-			log("finishing a server's restore", "error", err)
-			return
-		}
-		points[p.Scope] = append([]Point{p}, slices.DeleteFunc(own, func(o Point) bool { return o.ID == p.ID })...)
-	}
-	wanted := func(id store.ID) bool {
-		res, err := svc.Store.Get(ctx, id)
-		return err == nil && !res.Deleted() && res.Server == ""
-	}
-	from := map[store.Scope][]source{}
-	for scope, list := range points {
-		from[scope] = sourcesOf(list, wanted)
-	}
-	// Restores wait for what they put data into to be made again.
-	deadline := time.Now().Add(time.Hour)
-	for _, src := range slices.Concat(slices.Collect(maps.Values(from))...) {
-		for _, id := range src.Resources {
-			for time.Now().Before(deadline) {
-				res, err := svc.Store.Get(ctx, id)
-				if err != nil || res.Deleted() {
-					break
-				}
-				var st store.Status
-				if json.Unmarshal(res.Status, &st) == nil && (st.Phase == store.PhaseReady || st.Phase == store.PhaseFailed) {
-					break
-				}
-				select {
-				case <-ctx.Done():
-					return
-				case <-time.After(5 * time.Second):
-				}
-			}
-		}
-	}
-	var changes []changeset.Change
-	accounts := 0
-	scopes := slices.Collect(maps.Keys(from))
-	// Accounts first, then the server, in a stable order.
-	sort.Slice(scopes, func(i, j int) bool {
-		if (scopes[i].Level == store.ScopeServer) != (scopes[j].Level == store.ScopeServer) {
-			return scopes[j].Level == store.ScopeServer
-		}
-		return scopes[i].ID < scopes[j].ID
-	})
-	for _, scope := range scopes {
-		restored := false
-		for _, src := range from[scope] {
-			var res []RestoreResource
-			for _, id := range src.Resources {
-				if wanted(id) {
-					res = append(res, RestoreResource{ID: id})
-				}
-			}
-			if len(res) == 0 && len(src.Paths) == 0 {
-				continue
-			}
-			spec, _ := json.Marshal(RestoreSpec{Point: src.Point, Resources: res, Paths: src.Paths, Replace: true, NoSnapshot: true, KeepPools: true, Description: "Restoring the server"})
-			changes = append(changes, changeset.Change{Op: changeset.OpCreate, Kind: Restore.Name(), ID: store.NewID(Restore.Info().Prefix), Scope: scope, Spec: spec})
-			restored = true
-		}
-		if restored && scope.Level == store.ScopeAccount {
-			accounts++
-		}
-	}
-	if len(changes) > 0 && svc.Pipeline != nil {
-		if _, err := svc.Pipeline.Submit(ctx, changeset.Request{Title: "Put back the data of the restored server", Changes: changes, Actor: systemActor()}); err != nil {
-			log("finishing a server's restore", "error", err)
-			return
-		}
-	}
-	_, _ = agent.RemovePath.Call(ctx, svc.Agent, agent.RemovePathInput{Path: markerFile}, agent.CallOptions{})
-	publish(ctx, svc, events.Event{Type: EventServerRestored, Severity: events.SeverityWarning, Kind: Destination.Name(), Subject: dest, Scope: store.ServerScope(),
-		Message: fmt.Sprintf("The server was restored from its backup of %s, and the data of %d accounts and of the server is being put back.", marker.Time.Format(time.RFC3339), accounts)},
-		ServerRestoredEvent{Snapshot: marker.Snapshot, Time: marker.Time.Format(time.RFC3339), Accounts: accounts})
-}
-
-// destinationAt is the destination whose repository is at a location.
-func (m *Module) destinationAt(ctx context.Context, svc *modules.Services, location string) store.ID {
-	list, err := listAll(ctx, svc.Store, Destination.Name(), nil)
-	if err != nil {
-		return ""
-	}
-	for _, res := range list {
-		d, err := Destination.Decode(res)
-		if err == nil && !d.Deleted() && display(d.Spec) == location {
-			return d.ID
-		}
-	}
-	return ""
 }

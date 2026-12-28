@@ -175,14 +175,55 @@ func (m *Module) backupEnded(ctx context.Context, job *jobs.Job) {
 			return
 		}
 	}
-	rec.Outcome, rec.Finished = OutcomeFailed, m.clock()
-	if job.Error != nil {
-		rec.Message = job.Error.Message
+	marker, err := m.restoredFrom(ctx, svc)
+	if err == nil && marker != nil && rec.Outcome == OutcomeRunning && rec.Policy == marker.Policy && rec.Started.Before(marker.Time) {
+		var dest *store.Object[DestinationSpec, DestinationStatus]
+		if id, err := destinationOf(ctx, svc, marker); err == nil && id != "" {
+			dest, _ = Destination.Get(ctx, svc.Store, id)
+		}
+		rec.tookServer(marker, dest)
 	} else {
-		rec.Message = "The backup was canceled."
+		rec.Outcome, rec.Finished = OutcomeFailed, m.clock()
+		if job.Error != nil {
+			rec.Message = job.Error.Message
+		} else {
+			rec.Message = "The backup was canceled."
+		}
 	}
 	_ = m.records().PutRun(ctx, rec)
 	m.policyFinished(ctx, args.Policy, rec)
+}
+
+// tookServer ends the record of the run that a server was restored from, which
+// was still running when the panel's state was saved: the server's own backup
+// comes last. That one is at dest, unless this panel doesn't know where it is.
+func (rec *RunRecord) tookServer(marker *ServerRestoreMarker, dest *store.Object[DestinationSpec, DestinationStatus]) {
+	at := -1
+	if dest != nil {
+		at = slices.IndexFunc(rec.Destinations, func(d DestinationRun) bool { return d.Destination == dest.ID })
+		if at < 0 {
+			at = len(rec.Destinations)
+			rec.Destinations = append(rec.Destinations, DestinationRun{Destination: dest.ID, Name: dest.Spec.Name, Outcome: OutcomeRunning})
+		}
+	}
+	for i := range rec.Destinations {
+		d := &rec.Destinations[i]
+		if i != at {
+			if d.Outcome != OutcomeFailed {
+				d.Outcome, d.Message = OutcomePartial, "The server was restored from this backup, whose state doesn't say how it ended here."
+			}
+			continue
+		}
+		d.Snapshots++
+		for _, l := range marker.Server.Lacks {
+			d.Problems = appendProblem(d.Problems, "server: without "+l.What)
+		}
+		if d.Outcome = OutcomeSucceeded; len(d.Problems) > 0 {
+			d.Outcome = OutcomePartial
+		}
+	}
+	rec.Finished = marker.Time
+	rec.conclude()
 }
 
 // RunOutcome is what a backup job answers with.
@@ -303,6 +344,10 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 		}
 	}
 	hosts := map[store.ID]string{}
+	// The copy of the panel's state in the server's backup says what is known
+	// by then of the run that takes it, which a panel restored from it goes by.
+	syncDests()
+	_ = m.records().PutRun(ctx, *rec)
 	for _, w := range parts {
 		if err := ctx.Err(); err != nil {
 			return out, err
@@ -462,21 +507,28 @@ func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.O
 		rec.Processed += d.Run.Processed
 	}
 	syncDests()
-	rec.Outcome = overall(rec.Destinations)
-	if rec.Outcome != OutcomeSucceeded && rec.Message == "" {
-		for _, d := range rec.Destinations {
-			if d.Message != "" {
-				rec.Message = d.Name + ": " + d.Message
-				break
-			}
-			if len(d.Problems) > 0 {
-				rec.Message = d.Name + ": " + d.Problems[0]
-				break
-			}
-		}
-	}
+	rec.conclude()
 	out.Outcome = rec.Outcome
 	return out, nil
+}
+
+// conclude says how a run went as a whole from how it went at each
+// destination, and why it didn't all work.
+func (rec *RunRecord) conclude() {
+	rec.Outcome = overall(rec.Destinations)
+	if rec.Outcome == OutcomeSucceeded || rec.Message != "" {
+		return
+	}
+	for _, d := range rec.Destinations {
+		if d.Message != "" {
+			rec.Message = d.Name + ": " + d.Message
+			return
+		}
+		if len(d.Problems) > 0 {
+			rec.Message = d.Name + ": " + d.Problems[0]
+			return
+		}
+	}
 }
 
 // OutcomeHeld is a backup a hook held back, which runs at its next time.
@@ -703,9 +755,14 @@ func (m *Module) prepare(ctx context.Context, svc *modules.Services, client agen
 	if err == nil {
 		err = w.onlyMounted(ctx, svc, client, p)
 	}
+	var o outstanding
+	if err == nil {
+		o, err = m.outstanding(ctx, svc.Store, "")
+	}
 	if err != nil {
 		return out, err
 	}
+	w.onlyBack(svc, o)
 	dir := stagingOf(w.Scope)
 	steps := []agent.Step{
 		agent.RemovePath.Titled("Clear the staging of "+w.Slug, agent.RemovePathInput{Path: dir, Recursive: true}),

@@ -394,13 +394,14 @@ func TestServerRestorePutsTheServerBack(t *testing.T) {
 	}
 
 	// The restored panel starts and finishes the restore.
-	te.m.finishServerRestore(ctx, te.Services)
+	te.startsAgain()
+	te.comesBack(t)
 	if te.exists(markerFile) {
 		t.Error("the marker outlived the restore")
 	}
-	eventually(t, "the account's and the server's data back", func() bool {
-		return te.read(t, siteDir(slug, "blog")+"/index.html") == "hello" && te.read(t, "/srv/racksail/shared/notes.txt") == "the server's own"
-	})
+	if site, notes := te.read(t, siteDir(slug, "blog")+"/index.html"), te.read(t, "/srv/racksail/shared/notes.txt"); site != "hello" || notes != "the server's own" {
+		t.Errorf("back are %q and %q", site, notes)
+	}
 	restores, err := listAll(ctx, te.Store, Restore.Name(), nil)
 	if err != nil {
 		t.Fatal(err)

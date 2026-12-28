@@ -48,6 +48,12 @@ type Module struct {
 	// after that storage pools that aren't mounted are waited for.
 	started     time.Time
 	poolsWithin time.Duration
+	// marker is what a server's restore left for its panel to finish, once
+	// markerKnown says that it was looked for, and waited are the resources
+	// that waited for the server's data the last time that was looked after.
+	marker      *ServerRestoreMarker
+	markerKnown bool
+	waited      map[store.ID]bool
 	// now is the module's clock, which tests set.
 	now func() time.Time
 	// panelState makes a copy of the panel's state for a backup of the
@@ -74,6 +80,9 @@ func (m *Module) use(svc *modules.Services) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.svc != svc {
+		m.marker, m.markerKnown, m.waited = nil, false, nil
+	}
 	m.svc = svc
 	if m.ceremonies == nil {
 		m.ceremonies = newCeremonies()
@@ -155,8 +164,9 @@ func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
 
 // Start implements modules.Starter: it handles the module's jobs on the
 // panel's queue, follows the change sets applied for the imports they
-// make, and starts the scheduler, which starts backups, snapshots,
-// checks, restore tests and copies when they are due.
+// make, puts back the data of a server that was restored, and starts the
+// scheduler, which starts backups, snapshots, checks, restore tests and
+// copies when they are due.
 func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	m.use(svc)
 	if err := m.handleJobs(svc); err != nil {
@@ -175,8 +185,13 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	m.stop, m.done = cancel, make(chan struct{})
 	go func(done chan struct{}) {
 		defer close(done)
-		m.restoreFromInstaller(loop, svc)
-		m.schedule(loop)
+		var both sync.WaitGroup
+		both.Go(func() { m.comeBack(loop) })
+		both.Go(func() {
+			m.restoreFromInstaller(loop, svc)
+			m.schedule(loop)
+		})
+		both.Wait()
 	}(m.done)
 	return nil
 }

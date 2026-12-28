@@ -59,6 +59,15 @@ type Backup struct {
 	// when they aren't just Paths: those of its own that aren't backed up,
 	// and other directories of the server that it writes to.
 	Uses func(ctx context.Context, r *store.Resource) ([]string, error)
+	// Reads returns the other directories of the server that the program only
+	// reads, such as a media server its films. No restore of those stops it,
+	// but on a server that was restored it doesn't start before they are back:
+	// it would take what isn't there for deleted. It may be nil.
+	Reads func(ctx context.Context, r *store.Resource) ([]string, error)
+	// Large says that one of these can hold so much that putting it back
+	// takes hours, as a share can, so nothing else of a restored server
+	// waits for it.
+	Large bool
 	// Dump returns steps that write a consistent dump under dir, for data
 	// that isn't plain files, such as databases. It may be nil. Nothing is
 	// paused while dumps are written.

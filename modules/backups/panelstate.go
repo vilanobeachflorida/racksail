@@ -271,16 +271,21 @@ func (m *Module) stagePanel(ctx context.Context, svc *modules.Services, dir stri
 }
 
 // ServerRestoreMarker is what a server's restore leaves for the restored
-// panel, which finishes it once it starts: it puts each account's data
-// back from the backups of the same run, and the server's own from the
-// backup of the server.
+// panel, which puts the data of the server and its accounts back once it
+// has started, and removes it when that is over.
 type ServerRestoreMarker struct {
 	// Snapshot is the backup of the server the panel's state came from,
 	// at Destination, taken at Time.
-	Snapshot    string    `json:"snapshot" doc:"The backup of the server the panel's state came from"`
-	Destination store.ID  `json:"destination,omitempty" doc:"The destination it is at, as the restored panel knows it"`
-	Location    string    `json:"location" doc:"Where its repository is, without credentials"`
-	Time        time.Time `json:"time" doc:"When the backup was taken"`
+	Snapshot    string   `json:"snapshot" doc:"The backup of the server the panel's state came from"`
+	Destination store.ID `json:"destination,omitempty" doc:"The destination it is at, as the restored panel knows it"`
+	Location    string   `json:"location" doc:"Where its repository is, without credentials"`
+	// Repository tells the destination too when its repository is somewhere
+	// else now than the restored panel's settings say.
+	Repository string    `json:"repository,omitempty" doc:"The repository's own ID, which stays the same wherever it is copied"`
+	Time       time.Time `json:"time" doc:"When the backup was taken"`
+	// Policy is the policy whose backup it is. The restored panel was
+	// saved in the middle of that.
+	Policy store.ID `json:"policy,omitempty" doc:"The policy that took the backup"`
 	// Started is when the restore began.
 	Started time.Time `json:"started" doc:"When the restore began"`
 	// Server is what the same backup holds of the server's own data.
@@ -316,7 +321,8 @@ func (in PanelStateInput) Validate() error {
 	if in.Marker == nil {
 		return nil
 	}
-	if !snapshotIDPattern.MatchString(in.Marker.Snapshot) || len(in.Marker.Location) > 1024 || !printable(in.Marker.Location) {
+	if !snapshotIDPattern.MatchString(in.Marker.Snapshot) || len(in.Marker.Location) > 1024 || !printable(in.Marker.Location) ||
+		in.Marker.Repository != "" && !snapshotIDPattern.MatchString(in.Marker.Repository) || in.Marker.Policy != "" && !in.Marker.Policy.Valid() {
 		return fmt.Errorf("the restore's marker names no backup")
 	}
 	return in.Marker.Server.Validate()

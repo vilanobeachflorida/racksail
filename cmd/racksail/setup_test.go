@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -239,17 +240,32 @@ func TestAServerComesBackFromItsBackup(t *testing.T) {
 		o, err := containers.AppKind.Get(ctx, s.core.services.Store, app)
 		return err == nil && o.Status.Phase == store.PhaseReady
 	})
+	calls := s.machine.Calls()
+	put := slices.IndexFunc(calls, func(c sim.Call) bool { return c.Area == "files" && c.Op == "write" && c.Target == notes })
+	if started := slices.IndexFunc(calls, func(c sim.Call) bool { return c.Area == "containers" && c.Op == "start" && c.Target == "notes" }); put < 0 || started < put {
+		t.Errorf("the app started as %d, and its data was put back as %d", started, put)
+	}
+	timeline := func(q events.Query) []events.Event {
+		t.Helper()
+		q.Limit = 200
+		list, _, err := s.core.timeline.QueryEvents(ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list
+	}
+	s.wait("the end of the restore", func() bool { return len(timeline(events.Query{Types: []string{backups.EventServerBack}})) > 0 })
 	s.wait("the server to settle", func() bool {
 		st := s.core.runner.Stats()
 		return st.Resyncs > 0 && st.Queued == 0 && st.Running == 0
 	})
-	list, _, err := s.core.timeline.QueryEvents(ctx, events.Query{Limit: 200})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, e := range list {
+	for _, e := range timeline(events.Query{}) {
 		if strings.HasSuffix(e.Type, ".drifted") {
 			t.Errorf("what was set up counts as changed by hand: %s", e.Message)
 		}
+	}
+	// The backup it came from had worked, which its panel couldn't know yet.
+	if o, err := backups.Policy.Get(ctx, s.core.services.Store, pol); err != nil || o.Status.Last == nil || o.Status.Last.Outcome != backups.OutcomeSucceeded || !o.Status.LastSuccess.Equal(there.Backups[0].Time) {
+		t.Errorf("the policy's last backup is %+v (%v), not the one of %s", o.Status, err, there.Backups[0].Time)
 	}
 }

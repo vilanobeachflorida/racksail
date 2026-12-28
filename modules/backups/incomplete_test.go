@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -218,6 +219,7 @@ func TestSourcesOfARestoredServer(t *testing.T) {
 	const home = "/srv/racksail/accounts/ann"
 	for name, tc := range map[string]struct {
 		points []Point
+		dirs   []string
 		want   []source
 	}{
 		"nothing there": {},
@@ -245,21 +247,44 @@ func TestSourcesOfARestoredServer(t *testing.T) {
 				{ID: "2", Resources: []PointResource{res("site", "", home+"/sites/blog"), res("db", "/dumps/db")}},
 				{ID: "1", Resources: []PointResource{res("designer", "", home), res("site", "", home+"/sites/blog"), res("writer", "", home+"/sites/blog/posts")}},
 			},
-			want: []source{{Point: "2", Resources: []store.ID{"db"}}, {Point: "1", Resources: []store.ID{"designer"}}},
+			want: []source{{Point: "2", Resources: []store.ID{"db"}}, {Point: "1", Resources: []store.ID{"designer"}, With: map[string][]string{"designer": {"site", "writer"}}}},
 		},
 		"a folder that wasn't there": {
 			points: []Point{
-				{ID: "3", Paths: []string{"/srv/racksail/shared"}, Lacks: []Lack{{Path: "/mnt/racksail/tank/media"}}},
-				{ID: "2", Paths: []string{"/srv/racksail/shared"}, Lacks: []Lack{{Path: "/mnt/racksail/tank/media"}}},
-				{ID: "1", Paths: []string{"/srv/racksail/shared", "/mnt/racksail/tank/media"}},
+				{ID: "3", Paths: []string{"/srv/racksail/shared"}, Lacks: []Lack{{Path: tank + "/media"}}},
+				{ID: "2", Paths: []string{"/srv/racksail/shared"}, Lacks: []Lack{{Path: tank + "/media"}}},
+				{ID: "1", Paths: []string{"/srv/racksail/shared", tank + "/media"}},
 			},
-			want: []source{{Point: "3", Paths: []string{"/srv/racksail/shared"}}, {Point: "1", Paths: []string{"/mnt/racksail/tank/media"}}},
+			dirs: []string{"/srv/racksail/shared", tank + "/media"},
+			want: []source{{Point: "3", Paths: []string{"/srv/racksail/shared"}}, {Point: "1", Paths: []string{tank + "/media"}}},
+		},
+		"a folder of another policy": {
+			points: []Point{
+				{ID: "2", Resources: []PointResource{res("dns", "/dumps/dns")}},
+				{ID: "1", Paths: []string{tank}},
+			},
+			dirs: []string{tank + "/media", "/srv/racksail/new"},
+			want: []source{{Point: "2", Resources: []store.ID{"dns"}}, {Point: "1", Paths: []string{tank + "/media"}}},
+		},
+		"a folder that a backup has only some of": {
+			points: []Point{
+				{ID: "2", Paths: []string{tank}, Lacks: []Lack{{Path: tank + "/films"}}},
+				{ID: "1", Paths: []string{tank}},
+			},
+			dirs: []string{tank},
+			want: []source{{Point: "1", Paths: []string{tank}}},
+		},
+		"folders in one another": {
+			points: []Point{{ID: "1", Paths: []string{tank, tank + "/media"}, Resources: []PointResource{res("share", "", tank+"/media/films")}}},
+			dirs:   []string{tank + "/media", tank},
+			want:   []source{{Point: "1", Resources: []store.ID{"share"}, Paths: []string{tank}, With: map[string][]string{tank: {tank + "/media"}}}},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := sourcesOf(tc.points, func(id store.ID) bool { return id != "gone" })
+			got := sourcesOf(tc.points, func(id store.ID) bool { return id != "gone" }, tc.dirs)
 			if !slices.EqualFunc(got, tc.want, func(a, b source) bool {
-				return a.Point == b.Point && slices.Equal(a.Resources, b.Resources) && slices.Equal(a.Paths, b.Paths)
+				return a.Point == b.Point && slices.Equal(a.Resources, b.Resources) && slices.Equal(a.Paths, b.Paths) &&
+					maps.EqualFunc(a.With, b.With, func(a, b []string) bool { return slices.Equal(a, b) })
 			}) {
 				t.Errorf("the sources are %+v, not %+v", got, tc.want)
 			}
@@ -305,10 +330,11 @@ func TestServerRestoreTakesWhatIsMissingFromBefore(t *testing.T) {
 	if job := te.wait(t, out.Body.Job); job.State != jobs.StateSucceeded {
 		t.Fatalf("the restore's job = %s %+v", job.State, job.Error)
 	}
-	te.m.finishServerRestore(ctx, te.Services)
-	eventually(t, "the site's last and the database's older data back", func() bool {
-		return te.read(t, siteDir(slug, "blog")+"/index.html") == "the last day" && te.exists(loadedFrom(slug, "shop"))
-	})
+	te.startsAgain()
+	te.comesBack(t)
+	if got := te.read(t, siteDir(slug, "blog")+"/index.html"); got != "the last day" || !te.exists(loadedFrom(slug, "shop")) {
+		t.Errorf("the site's page is %q, and the database's older data is back: %t", got, te.exists(loadedFrom(slug, "shop")))
+	}
 	restores, _, err := Restore.List(ctx, te.Store, store.Query{Limit: store.MaxLimit})
 	if err != nil {
 		t.Fatal(err)

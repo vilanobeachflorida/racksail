@@ -678,7 +678,7 @@ func (in HeldInput) Validate() error {
 
 // HeldResult says which places have something in them.
 type HeldResult struct {
-	Paths []string `json:"paths,omitempty" doc:"Those of the places that are a file, or a directory with more in it than directories, however deep"`
+	Paths []string `json:"paths,omitempty" doc:"Those of the places that are a file, or a directory with more in it than directories, however deep. What Racksail keeps for itself at the top of a storage pool doesn't count"`
 }
 
 // HoldsFiles tells which places have files in them, which a restore of a
@@ -708,7 +708,8 @@ var HoldsFiles = agent.Register(agent.Def[HeldInput, HeldResult]{
 })
 
 // holdsFiles reports whether something is a file, or a directory with one in
-// it.
+// it. What Racksail keeps for itself at the top of a storage pool is none,
+// which a pool has that was only just made.
 func holdsFiles(ctx context.Context, files system.Files, p string) (bool, error) {
 	info, err := files.Stat(ctx, p)
 	if errors.Is(err, system.ErrNotFound) {
@@ -733,10 +734,14 @@ func holdsFiles(ctx context.Context, files system.Files, p string) (bool, error)
 			return false, err
 		}
 		for _, e := range entries {
+			name := path.Base(e.Path)
+			if dir == "." && path.Dir(p) == system.DataDisksDir && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "snapraid.")) {
+				continue
+			}
 			if !e.IsDir() {
 				return true, nil
 			}
-			next = append(next, path.Join(dir, path.Base(e.Path)))
+			next = append(next, path.Join(dir, name))
 		}
 	}
 	return false, nil

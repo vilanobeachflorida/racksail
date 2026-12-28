@@ -181,6 +181,52 @@ func TestNothingStartsWhatWaitsForItsData(t *testing.T) {
 	}
 }
 
+// What two restores put the files of back starts once both have, not as soon as
+// the first that stopped it is over.
+func TestAProgramWaitsForAllItsRestores(t *testing.T) {
+	te := newEnv(t)
+	te.key(t)
+	scope, slug := te.account(t)
+	te.runs.turnOn(nil)
+	blog := te.site(t, scope, "blog", map[string]string{"index.html": "v1", "data/app.db": "one"})
+	p := te.nightly(t, scope, te.destination(t, "disk").ID)
+	dir := siteDir(slug, "blog")
+	te.write(t, dir, map[string]string{"index.html": "v2", "data/app.db": "two"})
+
+	first, second := store.NewID(Restore.Info().Prefix), store.NewID(Restore.Info().Prefix)
+	goOn, err := te.m.hold(ctx, nil, alone("restore", second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := func(st RestoreStatus) bool { return st.State == StateDone }
+	begin := func(id store.ID, spec RestoreSpec) {
+		t.Helper()
+		if _, err := te.Submit(t, changeset.Request{Title: "Restore", Changes: []changeset.Change{{
+			Op: changeset.OpCreate, Kind: Restore.Name(), ID: id, Scope: scope, Spec: modulestest.JSON(t, spec),
+		}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	begin(second, RestoreSpec{Point: p.ID, Resources: []RestoreResource{{ID: blog}}, Replace: true})
+	if !te.running(slug, "blog") {
+		t.Error("the blog stopped before a restore put anything in place")
+	}
+	begin(first, RestoreSpec{Point: p.ID, Paths: []string{dir + "/data"}, Replace: true})
+	statusOf(t, te, Restore, first, "the first restore's end", done)
+	if got := te.read(t, dir+"/data/app.db"); got != "one" {
+		t.Fatalf("after the first restore the database is %q", got)
+	}
+	if te.running(slug, "blog") {
+		t.Error("the blog runs again before its second restore is over")
+	}
+	goOn()
+	statusOf(t, te, Restore, second, "the second restore's end", done)
+	eventually(t, "the blog running again", func() bool { return te.running(slug, "blog") })
+	if got := te.read(t, dir+"/index.html"); got != "v1" {
+		t.Errorf("the page is %q", got)
+	}
+}
+
 // awaitsNow is whether a restore has said that it stops a resource.
 func (te *testEnv) awaitsNow(id store.ID) bool {
 	list, _, err := te.Queue.List(ctx, jobs.Filter{Type: jobRestore, Limit: 10})

@@ -30,6 +30,8 @@ const (
 	EventKeyShown         = "backups.key.shown"
 	EventKeyRotationDue   = "backups.key.rotation_due"
 	EventServerRestored   = "backups.server.restored"
+	EventServerBack       = "backups.server.completed"
+	EventServerUnfinished = "backups.server.unfinished"
 )
 
 // RunEvent says how a backup went.
@@ -98,9 +100,19 @@ type KeyEvent struct {
 
 // ServerRestoredEvent says the server was restored from a backup.
 type ServerRestoredEvent struct {
-	Snapshot string `json:"snapshot" doc:"The backup of the server it was restored from"`
-	Time     string `json:"time" doc:"When that backup was taken"`
-	Accounts int    `json:"accounts" doc:"How many accounts' data was restored"`
+	Snapshot string   `json:"snapshot" doc:"The backup of the server it was restored from"`
+	Time     string   `json:"time" doc:"When that backup was taken"`
+	Accounts int      `json:"accounts" doc:"How many accounts' data is put back"`
+	Lacking  []string `json:"lacking,omitempty" doc:"What no backup holds anything of, and no disk of the server kept, up to a hundred names"`
+}
+
+// ServerDataEvent says how putting back a restored server's data ended.
+type ServerDataEvent struct {
+	Snapshot string     `json:"snapshot" doc:"The backup of the server it was restored from"`
+	Time     string     `json:"time" doc:"When that backup was taken"`
+	Missing  []string   `json:"missing,omitempty" doc:"What wasn't put back, or is in no backup, up to a hundred names"`
+	Restores []store.ID `json:"restores,omitempty" doc:"The restores that failed"`
+	Message  string     `json:"message,omitempty" doc:"Why the first of them failed"`
 }
 
 // runAbout tells backups of a policy apart: one that works says a failed
@@ -130,7 +142,9 @@ func (m *Module) Events() []events.Type {
 		{Name: EventArchiveFailed, Description: "An account archive couldn't be made.", Severity: events.SeverityError, Data: ArchiveEvent{}},
 		{Name: EventKeyShown, Description: "Someone was shown a new backup key in the key ceremony.", Severity: events.SeverityNotice, Data: KeyEvent{}},
 		{Name: EventKeyRotationDue, Description: "The backup key is older than the module's settings keep one, so a new one is suggested.", Severity: events.SeverityNotice, Data: KeyEvent{}},
-		{Name: EventServerRestored, Description: "The server was restored from a backup, its panel and its accounts' data.", Severity: events.SeverityWarning, Data: ServerRestoredEvent{}},
+		{Name: EventServerRestored, Description: "The server was restored from a backup: its panel is back, and its data is being put back.", Severity: events.SeverityWarning, Data: ServerRestoredEvent{}},
+		{Name: EventServerBack, Description: "A server that was restored has its data back.", Severity: events.SeverityNotice, Data: ServerDataEvent{}, Ends: []string{EventServerRestored, EventServerUnfinished}},
+		{Name: EventServerUnfinished, Description: "Some of a restored server's data couldn't be put back.", Severity: events.SeverityError, Data: ServerDataEvent{}, Ends: []string{EventServerRestored}},
 	}
 }
 

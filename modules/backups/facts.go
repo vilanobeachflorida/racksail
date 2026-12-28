@@ -150,11 +150,14 @@ type restoreFacts struct {
 	Stopped []store.ID `json:"stopped,omitempty"`
 	// Tries is how often the restore was tried, and Back are the pieces a
 	// try that failed did put back, by name, which the next one leaves as
-	// they are. Begun are the places on storage pools where one
-	// began to put files.
+	// they are. Begun are the places on storage pools where one began to put
+	// files, or that had none when a server that came back was looked at.
 	Tries int      `json:"tries,omitempty"`
 	Back  []string `json:"back,omitempty"`
 	Begun []string `json:"begun,omitempty"`
+	// Long says that it is one of the restores of a whole server that may
+	// take hours, few of which go on at once and beside all others.
+	Long bool `json:"long,omitempty"`
 }
 
 func restoreFactsOf(st RestoreStatus) restoreFacts {

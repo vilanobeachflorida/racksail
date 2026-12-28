@@ -116,54 +116,86 @@ func (p Point) lacks(id store.ID) bool {
 	return slices.ContainsFunc(p.Lacks, func(l Lack) bool { return l.Resource == id && id != "" })
 }
 
-// source is what a server's restore takes from one backup.
+// lacksIn reports whether a backup goes without a directory, or without
+// something in it.
+func (p Point) lacksIn(dir string) bool {
+	return slices.ContainsFunc(p.Lacks, func(l Lack) bool {
+		return l.Path != "" && (underAny(l.Path, []string{dir}) || underAny(dir, []string{l.Path}))
+	})
+}
+
+// source is what a server's restore takes from one backup. With is what comes
+// back in the folders of each of those besides, all by ID or path.
 type source struct {
 	Point     string
 	Resources []store.ID
 	Paths     []string
+	With      map[string][]string
 }
 
-// sourcesOf says from which backups of an account, or of the server, newest
-// first, a server's restore takes what: the data of each resource wanted from
-// the newest that holds all of it, or else the newest that holds any, and the
-// newest's directories, with those it lacks from the newest that has them.
-func sourcesOf(points []Point, wanted func(store.ID) bool) []source {
+// sourcesOf says from which backups of an account, or of the server, the best
+// first, a server's restore takes what: the data of each resource wanted and
+// each of some further directories, from the best that holds all of it, or
+// else the best that holds any.
+func sourcesOf(points []Point, wanted func(store.ID) bool, dirs []string) []source {
 	type pick struct {
-		at int
-		PointResource
+		at    int
+		name  string
+		dir   bool
+		dumps bool
+		paths []string
 	}
 	var picks []pick
+	missing := func(name string) bool {
+		return !slices.ContainsFunc(picks, func(o pick) bool { return o.name == name })
+	}
 	for _, partly := range []bool{false, true} {
 		for i, p := range points {
 			for _, r := range p.Resources {
-				if !partly && p.lacks(r.ID) || slices.ContainsFunc(picks, func(o pick) bool { return o.ID == r.ID }) || !wanted(r.ID) {
-					continue
+				if (partly || !p.lacks(r.ID)) && missing(string(r.ID)) && wanted(r.ID) {
+					picks = append(picks, pick{at: i, name: string(r.ID), dumps: r.Dumps != "", paths: r.Paths})
 				}
-				picks = append(picks, pick{i, r})
+			}
+			for _, dir := range dirs {
+				if (partly || !p.lacksIn(dir)) && missing(dir) && underAny(dir, p.Paths) {
+					picks = append(picks, pick{at: i, name: dir, dir: true, paths: []string{dir}})
+				}
 			}
 		}
+	}
+	// Restores go on side by side. What lies in the folders of something that
+	// comes from another backup comes with it, or one of them might put the
+	// older files over the newer. A directory in another one needs no naming
+	// at all. in is what each comes back in, if it does.
+	in := make([]int, len(picks))
+	for i, p := range picks {
+		in[i] = slices.IndexFunc(picks, func(o pick) bool {
+			switch {
+			case p.dumps || o.name == p.name || !holdsAll(o.paths, p.paths):
+				return false
+			case o.at == p.at:
+				return o.dir && p.dir
+			}
+			return o.at < p.at || !holdsAll(p.paths, o.paths)
+		})
 	}
 	out := make([]source, len(points))
 	for i, p := range points {
-		out[i].Point = p.ID
+		out[i].Point, out[i].With = p.ID, map[string][]string{}
 	}
-	for _, p := range picks {
-		// Restores go on side by side. What lies in the folders of something
-		// that comes from another backup comes with it, or one of them might
-		// put the older files over the newer.
-		if p.Dumps == "" && slices.ContainsFunc(picks, func(o pick) bool {
-			return o.at != p.at && holdsAll(o.Paths, p.Paths) && (o.at < p.at || !holdsAll(p.Paths, o.Paths))
-		}) {
-			continue
+	for i, p := range picks {
+		at := i
+		for in[at] >= 0 {
+			at = in[at]
 		}
-		out[p.at].Resources = append(out[p.at].Resources, p.ID)
-	}
-	if len(points) > 0 {
-		out[0].Paths = points[0].Paths
-		for _, l := range points[0].Lacks {
-			if i := slices.IndexFunc(points, func(p Point) bool { return l.Path != "" && slices.Contains(p.Paths, l.Path) }); i > 0 {
-				out[i].Paths = append(out[i].Paths, l.Path)
-			}
+		src := &out[picks[at].at]
+		switch {
+		case at != i:
+			src.With[picks[at].name] = append(src.With[picks[at].name], p.name)
+		case p.dir:
+			src.Paths = append(src.Paths, p.name)
+		default:
+			src.Resources = append(src.Resources, store.ID(p.name))
 		}
 	}
 	return slices.DeleteFunc(out, func(s source) bool { return len(s.Resources)+len(s.Paths) == 0 })

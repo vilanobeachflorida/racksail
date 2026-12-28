@@ -109,6 +109,7 @@ func publish(ctx context.Context, svc *modules.Services, e events.Event, data an
 func (m *Module) Backups() []modules.Backup {
 	return []modules.Backup{{
 		Kind:    Share.Name(),
+		Large:   true,
 		Exclude: []string{recycleDir},
 		Paths: func(ctx context.Context, r *store.Resource) ([]string, error) {
 			s, err := Share.Decode(r)

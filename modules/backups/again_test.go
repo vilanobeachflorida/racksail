@@ -246,6 +246,7 @@ func TestARestoreStopsWhenItsDestinationIsGone(t *testing.T) {
 	pol := te.policy(t, PolicySpec{Name: "data", Target: Target{Paths: all}, Frequency: FrequencyDaily, Destinations: []store.ID{dest.ID}})
 	te.run(t, pol)
 	point := te.points(t, PointFilter{Source: SourceBackup})[0]
+	// Once a backup is there, the destination is looked at again.
 	te.idleQueue(t)
 	asked, back := away(t, "offsite")
 	var runs atomic.Int32

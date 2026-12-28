@@ -145,8 +145,8 @@ func (r *restoreReconciler) Apply(ctx context.Context, obj *store.Object[Restore
 		if err := rec.DeleteFacts(ctx, obj.ID); err != nil {
 			return st, err
 		}
-		// What waited for one that never ran goes on without it.
-		if !ended(f.State) {
+		// What still waits for it goes on without it.
+		if f.State != StateDone {
 			r.m.refreshAll(awaitedBy(obj, f))
 		}
 		return st, nil
@@ -195,7 +195,11 @@ func (r *restoreReconciler) Apply(ctx context.Context, obj *store.Object[Restore
 
 // startRestore starts the job of a restore that has none.
 func (m *Module) startRestore(ctx context.Context, svc *modules.Services, obj *store.Object[RestoreSpec, RestoreStatus]) (*jobs.Job, error) {
-	job, err := svc.Jobs.Enqueue(ctx, jobRestore, restoreArgs{Restore: obj.ID}, jobs.Options{
+	typ := jobRestore
+	if factsOr(ctx, m.records(), obj.ID, restoreFacts{}).Long {
+		typ = jobRestoreLong
+	}
+	job, err := svc.Jobs.Enqueue(ctx, typ, restoreArgs{Restore: obj.ID}, jobs.Options{
 		Title: "Restore from " + obj.Spec.Point, Actor: actorOf(ctx), Scope: obj.Scope, Resource: obj.ID,
 	})
 	if err != nil {
@@ -234,11 +238,20 @@ func (r *restoreReconciler) ApplyAction(ctx context.Context, req reconcile.Actio
 	if svc == nil {
 		return nil, i18n.ErrUnavailable.New("what", "Backups")
 	}
-	if _, err := currentFacts(ctx, r.m.records(), obj.ID, restoreFactsOf(obj.Status)); err != nil {
+	job, err := r.m.restoreAgain(ctx, svc, obj)
+	if err != nil {
+		return nil, err
+	}
+	return RunOutput{Job: job.ID}, nil
+}
+
+// restoreAgain starts the job that tries a restore that failed again.
+func (m *Module) restoreAgain(ctx context.Context, svc *modules.Services, obj *store.Object[RestoreSpec, RestoreStatus]) (*jobs.Job, error) {
+	if _, err := currentFacts(ctx, m.records(), obj.ID, restoreFactsOf(obj.Status)); err != nil {
 		return nil, err
 	}
 	failed := false
-	if err := updateFacts(ctx, r.m.records(), obj.ID, func(f *restoreFacts) {
+	if err := updateFacts(ctx, m.records(), obj.ID, func(f *restoreFacts) {
 		if failed = f.State == StateFailed; failed {
 			// What it stopped the last time was started again.
 			f.State, f.Job, f.Error, f.Finished, f.Stopped = StatePending, "", "", time.Time{}, nil
@@ -249,12 +262,12 @@ func (r *restoreReconciler) ApplyAction(ctx context.Context, req reconcile.Actio
 	if !failed {
 		return nil, ErrNotFailed.New()
 	}
-	job, err := r.m.startRestore(ctx, svc, obj)
+	job, err := m.startRestore(ctx, svc, obj)
 	if err != nil {
 		return nil, err
 	}
-	r.m.refresh(obj.ID, "it is tried again")
-	return RunOutput{Job: job.ID}, nil
+	m.refresh(obj.ID, "it is tried again")
+	return job, nil
 }
 
 // stopRestore has a restore that is deleted stop, if it runs or waits to,
@@ -944,7 +957,7 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 	// once the restore has everything it needs, and starts again when all of
 	// it is in place.
 	var held []holder
-	defer func() { m.startHolders(ctx, svc, client, held, r) }()
+	defer func() { m.startHolders(ctx, svc, client, obj.ID, held, r) }()
 	stop := func() (err error) {
 		held, err = m.stopHolders(ctx, svc, client, server, obj.ID, w.places, obj.Spec.Replace, r)
 		return err

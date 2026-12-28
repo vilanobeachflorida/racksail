@@ -2279,7 +2279,7 @@ export interface paths {
         put?: never;
         /**
          * Restore the whole server from a backup
-         * @description Restores a server from one of its backups, as the installer does on a newly installed one: the panel's settings, people and secrets are brought back and put in place of this panel's, which restarts as the old one, and that panel then puts every account's data back from the backups of the same run. What this panel had is kept aside. A dry run checks the backup can be reached, installing restic first when it isn't, and restores nothing.
+         * @description Restores a server from one of its backups, as the installer does on a newly installed one: the panel's settings, people and secrets are brought back and put in place of this panel's, which restarts as the old one. That panel sets up what they describe, and then puts the data of the server and its accounts back, each thing from the newest backup until this one that holds it, in restores of their own. What this panel had is kept aside. A dry run checks the backup can be reached, installing restic first when it isn't, and restores nothing.
          */
         post: operations["restoreBackupsServer"];
         delete?: never;

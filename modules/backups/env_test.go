@@ -180,6 +180,8 @@ type programs struct {
 	// writes are the directories sites' programs write to besides their own,
 	// by the sites' names.
 	writes map[string][]string
+	// reads are the directories they only read, by the sites' names.
+	reads map[string][]string
 	// stopped are the sites whose programs a person stopped.
 	stopped map[string]bool
 }
@@ -188,6 +190,14 @@ func (p *programs) turnOn(writes map[string][]string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.on, p.writes, p.stopped = true, writes, map[string]bool{}
+}
+
+// shows has sites' programs show what is in some directories, by the sites'
+// names.
+func (p *programs) shows(reads map[string][]string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.reads = reads
 }
 
 // stop is a person stopping a site's program, whose reconcile does it.
@@ -262,6 +272,15 @@ func (w fakeWeb) Backups() []modules.Backup {
 			w.programs.mu.Lock()
 			defer w.programs.mu.Unlock()
 			return w.programs.writes[s.Spec.Name], nil
+		},
+		Reads: func(ctx context.Context, r *store.Resource) ([]string, error) {
+			s, err := siteKind.Decode(r)
+			if err != nil {
+				return nil, err
+			}
+			w.programs.mu.Lock()
+			defer w.programs.mu.Unlock()
+			return w.programs.reads[s.Spec.Name], nil
 		},
 	}}
 }

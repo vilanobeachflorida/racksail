@@ -1,6 +1,7 @@
 package backups
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -152,9 +153,15 @@ func (m *Module) replicate(ctx context.Context, svc *modules.Services, rp *store
 	if err != nil {
 		return 0, nil, err
 	}
+	o, err := m.outstanding(ctx, svc.Store, "")
+	if err != nil {
+		return 0, nil, err
+	}
 	for _, w := range work {
+		// The copies that the standby has hold what isn't back here yet.
+		w.onlyBack(svc, o)
 		for _, l := range w.Lacks {
-			return 0, nil, fmt.Errorf("finding the data of %s: %w", l.Resource, l.Err)
+			return 0, nil, fmt.Errorf("finding the data of %s: %w", cmp.Or(string(l.Resource), l.Path), l.Err)
 		}
 	}
 	prev, _, err := factsOf[replicationFacts](ctx, m.records(), rp.ID)

@@ -114,9 +114,6 @@ func again(id string, tried time.Time, s settings) time.Time {
 func (m *Module) schedule(ctx context.Context) {
 	svc := m.services()
 	waits := svc != nil && waitsForPool(ctx, svc)
-	if svc != nil && !waits {
-		m.finishServerRestore(ctx, svc)
-	}
 	timer := time.NewTimer(10 * time.Second)
 	defer timer.Stop()
 	daily := time.Time{}
@@ -127,19 +124,28 @@ func (m *Module) schedule(ctx context.Context) {
 		case <-timer.C:
 		}
 		if svc := m.services(); svc != nil {
-			now := m.clock()
-			if !waits {
-				m.tick(ctx, svc, now)
-			}
 			m.mu.Lock()
 			m.lastTick = time.Now()
 			m.mu.Unlock()
-			if !waits && now.Sub(daily) >= 24*time.Hour {
-				daily = now
-				m.daily(ctx, svc, now)
+			if !waits {
+				m.look(ctx, svc, m.clock(), &daily)
 			}
 		}
 		timer.Reset(tickEvery)
+	}
+}
+
+// look starts what is due, and does once a day what else needs doing. Nothing
+// is due while a restored server's data still comes back: a backup would hold
+// little of it, and a copy take the place of a good one.
+func (m *Module) look(ctx context.Context, svc *modules.Services, now time.Time, daily *time.Time) {
+	if m.comingBack(ctx, svc, now) {
+		return
+	}
+	m.tick(ctx, svc, now)
+	if now.Sub(*daily) >= 24*time.Hour {
+		*daily = now
+		m.daily(ctx, svc, now)
 	}
 }
 

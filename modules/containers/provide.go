@@ -267,6 +267,7 @@ func (m *Module) Backups() []modules.Backup {
 			Stop:    func(ctx context.Context, r *store.Resource) ([]agent.Step, error) { return appControl(r, "stop") },
 			Start:   func(ctx context.Context, r *store.Resource) ([]agent.Step, error) { return appControl(r, "start") },
 			Uses:    func(ctx context.Context, r *store.Resource) ([]string, error) { return appUses(r) },
+			Reads:   func(ctx context.Context, r *store.Resource) ([]string, error) { return appReads(r) },
 		},
 		{
 			Kind: StackKind.Name(),
@@ -293,6 +294,7 @@ func (m *Module) Backups() []modules.Backup {
 			},
 			Start: func(ctx context.Context, r *store.Resource) ([]agent.Step, error) { return stackControl(r, "start") },
 			Uses:  func(ctx context.Context, r *store.Resource) ([]string, error) { return stackUses(r) },
+			Reads: func(ctx context.Context, r *store.Resource) ([]string, error) { return stackReads(r) },
 		},
 	}
 }
@@ -307,18 +309,37 @@ func appUses(r *store.Resource) ([]string, error) {
 	}
 	var out []string
 	for _, v := range obj.Spec.Volumes {
-		switch v.Type {
-		case VolumeData:
+		if v.Type == VolumeData {
 			out = append(out, path.Join(obj.Spec.DataDir, v.Name))
-		case VolumeShare, VolumeHost:
-			for _, st := range obj.Status.Volumes {
-				if st.Name == v.Path && !v.ReadOnly && hostPath(st.Path) {
-					out = append(out, st.Path)
-				}
+		}
+	}
+	return append(out, appMounts(obj, false)...), nil
+}
+
+// appReads are the directories of the server whose files an app only reads.
+func appReads(r *store.Resource) ([]string, error) {
+	obj, err := AppKind.Decode(r)
+	if err != nil {
+		return nil, err
+	}
+	return appMounts(obj, true), nil
+}
+
+// appMounts are the shares and other directories of the server an app is given
+// to read, or to write to as well.
+func appMounts(obj *store.Object[AppSpec, AppStatus], readOnly bool) []string {
+	var out []string
+	for _, v := range obj.Spec.Volumes {
+		if v.Type != VolumeShare && v.Type != VolumeHost || v.ReadOnly != readOnly {
+			continue
+		}
+		for _, st := range obj.Status.Volumes {
+			if st.Name == v.Path && hostPath(st.Path) {
+				out = append(out, st.Path)
 			}
 		}
 	}
-	return out, nil
+	return out
 }
 
 // stackUses are the directories whose files a stack's services have open.
@@ -331,14 +352,31 @@ func stackUses(r *store.Resource) ([]string, error) {
 	if obj.Spec.DataDir != "" {
 		out = append(out, obj.Spec.DataDir)
 	}
+	return append(out, stackMounts(obj, false)...), nil
+}
+
+// stackReads are the directories of the server whose files a stack's services
+// only read.
+func stackReads(r *store.Resource) ([]string, error) {
+	obj, err := StackKind.Decode(r)
+	if err != nil {
+		return nil, err
+	}
+	return stackMounts(obj, true), nil
+}
+
+// stackMounts are the directories of the server beyond its own that a stack's
+// services are given to read, or to write to as well.
+func stackMounts(obj *store.Object[StackSpec, StackStatus], readOnly bool) []string {
 	// Nothing runs of a compose file that can't be read.
 	mounts, _ := stackHostMounts(obj.Spec)
+	var out []string
 	for _, m := range mounts {
-		if m.written {
+		if m.written != readOnly {
 			out = append(out, m.path)
 		}
 	}
-	return out, nil
+	return out
 }
 
 // appControl pauses or unpauses an app's container around a snapshot, or

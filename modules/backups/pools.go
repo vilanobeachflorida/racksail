@@ -202,13 +202,9 @@ func keepPools(ctx context.Context, client agent.Client, p pools, w *serverResto
 			on = append(on, pl.To)
 		}
 	}
-	var kept []string
-	for some := range slices.Chunk(dedupe(on), maxHeld) {
-		res, err := HoldsFiles.Call(ctx, client, HeldInput{Paths: some}, agent.CallOptions{})
-		if err != nil {
-			return nil, err
-		}
-		kept = append(kept, res.Paths...)
+	kept, err := heldOn(ctx, client, on)
+	if err != nil {
+		return nil, err
 	}
 	w.places = slices.DeleteFunc(w.places, func(pl placement) bool {
 		if !slices.Contains(kept, pl.To) {
@@ -218,4 +214,17 @@ func keepPools(ctx context.Context, client agent.Client, p pools, w *serverResto
 		return true
 	})
 	return kept, nil
+}
+
+// heldOn are those of some places on a server that have files in them.
+func heldOn(ctx context.Context, client agent.Client, places []string) ([]string, error) {
+	var held []string
+	for some := range slices.Chunk(dedupe(places), maxHeld) {
+		res, err := HoldsFiles.Call(ctx, client, HeldInput{Paths: some}, agent.CallOptions{})
+		if err != nil {
+			return nil, err
+		}
+		held = append(held, res.Paths...)
+	}
+	return held, nil
 }

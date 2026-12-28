@@ -88,7 +88,8 @@ func metricsOf(list []system.Instance) []capabilities.MetricSample {
 func (m *Module) Backups() []modules.Backup {
 	return []modules.Backup{
 		{
-			Kind: Machine.Name(),
+			Kind:  Machine.Name(),
+			Large: true,
 			Dump: func(ctx context.Context, r *store.Resource, dir string) ([]agent.Step, error) {
 				obj, err := Machine.Decode(r)
 				if err != nil {
@@ -117,7 +118,8 @@ func (m *Module) Backups() []modules.Backup {
 			},
 		},
 		{
-			Kind: ISO.Name(),
+			Kind:  ISO.Name(),
+			Large: true,
 			Paths: func(ctx context.Context, r *store.Resource) ([]string, error) {
 				return []string{isoPath(r.ID)}, nil
 			},

@@ -269,7 +269,8 @@ volumes:
 }
 
 // What an app or a stack has files open in is its own data, what isn't
-// backed up of it included, and the server's folders it writes to.
+// backed up of it included, and the server's folders it writes to. Those it
+// can't write to it only reads.
 func TestWhatContainersHaveOpen(t *testing.T) {
 	f := newFakes()
 	e := newEnv(t, f)
@@ -296,18 +297,23 @@ volumes:
   state:
 `}, nil)
 	for id, tc := range map[store.ID]struct {
-		kind string
-		want []string
+		kind        string
+		uses, reads []string
 	}{
-		app:   {AppKind.Name(), []string{"/srv/racksail/apps/media/config", "/srv/racksail/apps/media/cache", "/mnt/racksail/tank/downloads"}},
-		stack: {StackKind.Name(), []string{"/srv/racksail/apps/fetch", "/mnt/racksail/tank/downloads"}},
+		app: {AppKind.Name(), []string{"/srv/racksail/apps/media/config", "/srv/racksail/apps/media/cache", "/mnt/racksail/tank/downloads"},
+			[]string{"/mnt/racksail/tank/films"}},
+		stack: {StackKind.Name(), []string{"/srv/racksail/apps/fetch", "/mnt/racksail/tank/downloads"}, []string{"/mnt/racksail/tank/films"}},
 	} {
 		r, err := e.Store.Get(ctx, id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, err := backupOf(t, e, tc.kind).Uses(ctx, r); err != nil || !slices.Equal(got, tc.want) {
-			t.Errorf("%s has files open in %v, %v; want %v", tc.kind, got, err, tc.want)
+		b := backupOf(t, e, tc.kind)
+		if got, err := b.Uses(ctx, r); err != nil || !slices.Equal(got, tc.uses) {
+			t.Errorf("%s has files open in %v, %v; want %v", tc.kind, got, err, tc.uses)
+		}
+		if got, err := b.Reads(ctx, r); err != nil || !slices.Equal(got, tc.reads) {
+			t.Errorf("%s only reads %v, %v; want %v", tc.kind, got, err, tc.reads)
 		}
 	}
 }

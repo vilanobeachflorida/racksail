@@ -452,6 +452,9 @@ func (m *Module) runArchive(ctx context.Context, job *jobs.Job, raw json.RawMess
 		return nil, nil
 	}
 	m.refresh(arc.ID, "its archive is being made")
+	if err := m.allBack(ctx, svc, arc.Scope); err != nil {
+		return nil, err
+	}
 	dir := archiveDir(arc.ID)
 	r.Progress(0, 4, "Asking each module what it keeps of the account")
 	if _, err := agent.Execute(ctx, svc.Agent, []agent.Step{

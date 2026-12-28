@@ -1072,7 +1072,7 @@
         "additionalProperties": false,
         "properties": {
           "paths": {
-            "description": "Those of the places that are a file, or a directory with more in it than directories, however deep",
+            "description": "Those of the places that are a file, or a directory with more in it than directories, however deep. What Racksail keeps for itself at the top of a storage pool doesn't count",
             "items": {
               "type": "string"
             },
@@ -2061,6 +2061,14 @@
           },
           "location": {
             "description": "Where its repository is, without credentials",
+            "type": "string"
+          },
+          "policy": {
+            "description": "The policy that took the backup",
+            "type": "string"
+          },
+          "repository": {
+            "description": "The repository's own ID, which stays the same wherever it is copied",
             "type": "string"
           },
           "server": {
@@ -25303,7 +25311,7 @@
   "info": {
     "description": "The typed operations the panel can ask the agent to run. Every operation validates its input and is idempotent; with check=true it reports what it would change without changing anything. Every call is recorded in the agent's audit trail. Streams move data too large for JSON, such as Btrfs send streams.",
     "title": "Racksail agent protocol",
-    "version": "4.17.0"
+    "version": "4.18.0"
   },
   "openapi": "3.1.0",
   "paths": {
