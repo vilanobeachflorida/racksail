@@ -356,7 +356,8 @@ func TestARestoredSiteGoesOnWithWhatWasLive(t *testing.T) {
 }
 
 // The edge is let in to a site's files once, and anew when they are of a
-// server where it had another number, or a restore put others there.
+// server where it had another number, or a restore put others there. Then it
+// isn't let in to what the account closed since.
 func TestTheEdgeIsLetInToTheFilesThatAreThere(t *testing.T) {
 	e := newTestEnv(t)
 	ctx := context.Background()
@@ -378,13 +379,14 @@ func TestTheEdgeIsLetInToTheFilesThatAreThere(t *testing.T) {
 	if want := []string{pass, read}; !slices.Equal(calls, want) || strings.TrimSpace(e.file(t, marker)) != number {
 		t.Fatalf("a new site has %q done, and keeps %q", calls, e.file(t, marker))
 	}
+	read = "-R -P --no-mask --modify u:racksail-edge:rX,d:u:racksail-edge:rX --"
 	for name, tc := range map[string]struct {
 		marker string
 		again  bool
 		want   []string
 	}{
 		"as it was":                          {number, false, nil},
-		"files of another server":            {"77", false, []string{"--remove u:77 -- " + home, "-R -P --remove u:77,d:u:77 --", pass, read}},
+		"files of another server":            {"77", false, []string{"--remove u:77 -- " + home, "-R -P --no-mask --remove u:77,d:u:77 --", pass, read}},
 		"let in by an earlier release":       {"", false, []string{pass, read}},
 		"what the account wrote there":       {"x:y", false, []string{pass, read}},
 		"other files put there by a restore": {number, true, []string{pass, read}},

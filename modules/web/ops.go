@@ -1339,11 +1339,16 @@ func (in EdgeAccessInput) Validate() error { return in.Site.Validate() }
 // stayed on its disks when this one took its place, have the number the edge
 // had there. So the site keeps the number it let in, and lets the edge in anew
 // when that isn't its own.
+//
+// The group's part of a file's mode is the most its list gives anyone, its
+// mask: with chmod 600 the account closes a file to the edge as well. setfacl
+// opens the mask again for what it adds, so it leaves the masks alone wherever
+// the edge was let in before.
 var EnsureEdgeAccess = agent.Register(agent.Def[EdgeAccessInput, agent.Result]{
 	Name:    "web.EnsureEdgeAccess",
 	Summary: "Let the edge read a site's files",
 	Description: "Gives the edge's user permission to pass through the account's directory and to read the site's directory " +
-		"and what is created in it later, with access control lists.",
+		"and what is created in it later, with access control lists. Given anew, it leaves closed what the account closed since.",
 	Effects: func(in EdgeAccessInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "allow", Target: in.Site.Path(), Detail: "read access for the edge"}}
 	},
@@ -1376,16 +1381,20 @@ var EnsureEdgeAccess = agent.Register(agent.Def[EdgeAccessInput, agent.Result]{
 		}
 		parents := []string{system.AccountDir(in.Site.Account), path.Dir(dir)}
 		// -P keeps setfacl from following a link the account planted.
+		below := []string{"-R", "-P"}
+		if given {
+			below = append(below, "--no-mask")
+		}
 		if n, err := strconv.ParseUint(before, 10, 32); err == nil && before != number {
 			old := "u:" + strconv.FormatUint(n, 10)
-			if err := errors.Join(setfacl(append([]string{"--remove", old, "--"}, parents...)...), setfacl("-R", "-P", "--remove", old+",d:"+old, "--", dir)); err != nil {
+			if err := errors.Join(setfacl(append([]string{"--remove", old, "--"}, parents...)...), setfacl(slices.Concat(below, []string{"--remove", old + ",d:" + old, "--", dir})...)); err != nil {
 				return agent.Result{}, err
 			}
 		}
 		if err := setfacl(append([]string{"--modify", "u:" + edgeUser + ":--x", "--"}, parents...)...); err != nil {
 			return agent.Result{}, err
 		}
-		if err := setfacl("-R", "-P", "--modify", "u:"+edgeUser+":rX,d:u:"+edgeUser+":rX", "--", dir); err != nil {
+		if err := setfacl(slices.Concat(below, []string{"--modify", "u:" + edgeUser + ":rX,d:u:" + edgeUser + ":rX", "--", dir})...); err != nil {
 			return agent.Result{}, err
 		}
 		if err := mkdirAll(ctx, files, path.Dir(marker), system.Owner{}); err != nil {

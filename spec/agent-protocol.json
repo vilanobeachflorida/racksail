@@ -81835,7 +81835,7 @@
     },
     "/v1/ops/web.EnsureEdgeAccess": {
       "post": {
-        "description": "Gives the edge's user permission to pass through the account's directory and to read the site's directory and what is created in it later, with access control lists.",
+        "description": "Gives the edge's user permission to pass through the account's directory and to read the site's directory and what is created in it later, with access control lists. Given anew, it leaves closed what the account closed since.",
         "operationId": "web.EnsureEdgeAccess",
         "parameters": [
           {
