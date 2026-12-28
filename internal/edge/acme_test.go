@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -199,33 +200,41 @@ func TestACMECertificates(t *testing.T) {
 		}
 	}
 
-	handshake := func(serverName string) *x509.Certificate {
+	// The edge uses a certificate a moment after it kept it. Until then it
+	// shows another one that covers the name, or none.
+	handshake := func(serverName, subject string) *x509.Certificate {
 		t.Helper()
-		conn, err := tls.Dial("tcp", httpsAddr, &tls.Config{ServerName: serverName, InsecureSkipVerify: true})
-		if err != nil {
-			t.Fatalf("handshake for %q: %v", serverName, err)
+		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+			var names []string
+			conn, err := tls.Dial("tcp", httpsAddr, &tls.Config{ServerName: serverName, InsecureSkipVerify: true})
+			if err == nil {
+				leaf := conn.ConnectionState().PeerCertificates[0]
+				conn.Close()
+				names = leaf.DNSNames
+				for _, ip := range leaf.IPAddresses {
+					names = append(names, ip.String())
+				}
+				if slices.Equal(names, []string{subject}) {
+					return leaf
+				}
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("who asks for %q is shown the certificate of %q (%v), not that of %s", serverName, names, err, subject)
+			}
 		}
-		defer conn.Close()
-		return conn.ConnectionState().PeerCertificates[0]
 	}
-	if leaf := handshake("app.racksail.test"); len(leaf.DNSNames) != 1 || leaf.DNSNames[0] != "app.racksail.test" {
-		t.Errorf("app = %v", leaf.DNSNames)
-	}
+	handshake("app.racksail.test", "app.racksail.test")
 	// Names under the wildcard share its certificate, validated over DNS.
-	if leaf := handshake("shop.racksail.test"); len(leaf.DNSNames) != 1 || leaf.DNSNames[0] != "*.racksail.test" {
-		t.Errorf("wildcard = %v", leaf.DNSNames)
-	}
+	handshake("shop.racksail.test", "*.racksail.test")
 	// A client reaching the IP address sends no name; the certificate is
 	// for the address, and short-lived.
-	ip := handshake("")
-	if len(ip.IPAddresses) != 1 || !ip.IPAddresses[0].Equal(net.ParseIP("127.0.0.1")) {
-		t.Errorf("IP certificate = %v", ip.IPAddresses)
-	} else if life := ip.NotAfter.Sub(ip.NotBefore); life > 7*24*time.Hour {
+	ip := handshake("", "127.0.0.1")
+	if life := ip.NotAfter.Sub(ip.NotBefore); life > 7*24*time.Hour {
 		t.Errorf("an IP certificate should be short-lived, not %s", life)
 	}
 	// On-demand certificates are obtained at the first handshake.
-	if leaf := handshake("a.demand.racksail.test"); len(leaf.DNSNames) != 1 || leaf.DNSNames[0] != "a.demand.racksail.test" || !strings.Contains(leaf.Issuer.CommonName, "Pebble") {
-		t.Errorf("on demand = %v by %s", leaf.DNSNames, leaf.Issuer.CommonName)
+	if leaf := handshake("a.demand.racksail.test", "a.demand.racksail.test"); !strings.Contains(leaf.Issuer.CommonName, "Pebble") {
+		t.Errorf("the certificate obtained on demand is by %s", leaf.Issuer.CommonName)
 	}
 
 	// A bundle route's hosts share one certificate from the CA.
