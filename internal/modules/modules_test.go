@@ -382,6 +382,42 @@ func (u users) InUse(ctx context.Context, r *store.Resource) (bool, error) {
 	return u.used[r.ID], nil
 }
 
+// taker is a module whose resources take ports of the server.
+type taker struct {
+	Base
+	ports []int
+	err   error
+}
+
+func (m taker) UsedPorts(context.Context, store.Reader) ([]int, error) { return m.ports, m.err }
+
+// What the panel publishes at a port of the server gets none that a
+// module's resources take, whether the module is on or not. A module that
+// can't say which those are leaves them unknown, so none is given out.
+func TestUsedPortsOf(t *testing.T) {
+	reg := NewRegistry()
+	add := func(m Module) {
+		t.Helper()
+		if err := reg.Add(m, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(taker{Base: NewBase(manifestYAML("apps", "dependencies: {}\n")), ports: []int{8080, 62001}})
+	add(testModule{NewBase(manifestYAML("web", "dependencies: {}\n"))})
+	add(taker{Base: NewBase(manifestYAML("db", "dependencies: {}\n")), ports: []int{5432}})
+	ctx, rd := context.Background(), store.NewMemory(store.NewKindRegistry())
+	used := UsedPortsOf(reg)
+	got, err := used(ctx, rd)
+	slices.Sort(got)
+	if err != nil || !slices.Equal(got, []int{5432, 8080, 62001}) {
+		t.Errorf("used ports = %v, %v", got, err)
+	}
+	add(taker{Base: NewBase(manifestYAML("lost", "dependencies: {}\n")), err: errors.New("no reader")})
+	if got, err := used(ctx, rd); err == nil {
+		t.Errorf("with a module that can't say, the used ports are %v", got)
+	}
+}
+
 // The recipe engine asks the module a resource's kind belongs to whether
 // something else still uses it; other modules' resources are used by
 // nothing else.

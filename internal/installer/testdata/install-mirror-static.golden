@@ -329,7 +329,7 @@
    | net.ipv4.conf.default.accept_redirects = 0
    | net.ipv4.conf.default.rp_filter = 2
    | net.ipv4.ip_local_port_range = 10000 19999
-   | net.ipv4.ip_local_reserved_ports = 10143,10587-10589,11211,14190,20000-61999
+   | net.ipv4.ip_local_reserved_ports = 10143,10587-10589,11211,14190,20000-62999
    | net.ipv4.tcp_congestion_control = bbr
    | net.ipv4.tcp_fastopen = 3
    | net.ipv4.tcp_fin_timeout = 30

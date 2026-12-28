@@ -295,10 +295,11 @@ func (f forwardRange) overlaps(g forwardRange) bool {
 	return slices.ContainsFunc(f.to, func(a netip.Addr) bool { return slices.Contains(g.to, a) })
 }
 
-// checkForwards refuses forwards that would send on what SSH or the panel
-// should answer, which would shut everyone out, and forwards that take
-// traffic another forward already takes, which would never get it, as the
-// firewall and the openings leave them.
+// checkForwards refuses forwards that would send on what SSH, the panel or
+// an app at a port in place of a name should answer, which would shut
+// everyone out, and forwards that take traffic another forward already
+// takes, which would never get it, as the firewall and the openings leave
+// them.
 func (m *Module) checkForwards(ctx context.Context, change *changeset.ResourceChange) error {
 	rd, ok := store.ReaderFrom(ctx)
 	if !ok || change == nil {
@@ -370,10 +371,16 @@ func (m *Module) checkForwards(ctx context.Context, change *changeset.ResourceCh
 	if svc := m.services(); svc != nil {
 		reserved = append(reserved, reservedPort{panelPort(svc.Config.Panel.Listen), "the panel"})
 	}
+	served := cfg.servedPorts()
 	for i, f := range forwards {
 		for _, r := range reserved {
 			if f.protocol == "tcp" && f.lo <= r.port && r.port <= f.hi {
 				return ErrForwardReserved.New("forward", f.name, "port", strconv.Itoa(r.port), "service", r.what)
+			}
+		}
+		for _, s := range served {
+			if f.overlaps(s) {
+				return ErrForwardReserved.New("forward", f.name, "port", strconv.Itoa(s.lo), "service", s.name)
 			}
 		}
 		for _, g := range forwards[i+1:] {
@@ -383,6 +390,30 @@ func (m *Module) checkForwards(ctx context.Context, change *changeset.ResourceCh
 		}
 	}
 	return nil
+}
+
+// servedPorts are the ports the edge serves apps at in place of names, on
+// the addresses they are reached at: every one where the network knows of
+// none.
+func (c *netConfig) servedPorts() []forwardRange {
+	var out []forwardRange
+	for _, o := range c.openings {
+		if !slices.Contains(edgeKinds(), o.Spec.OwnerKind) {
+			continue
+		}
+		var to []netip.Addr
+		for _, a := range reachedBy(c.addresses, reachCandidates(o.Spec.Owner, c.owners[o.Spec.Owner])) {
+			if ip, err := netip.ParseAddr(a.Spec.Address); err == nil {
+				to = append(to, ip.Unmap())
+			}
+		}
+		for _, op := range o.Spec.Openings {
+			if !edgePort(op) {
+				out = append(out, forwardRange{name: "an app", protocol: op.Protocol, lo: int(op.Port), hi: int(max(op.Port, op.ToPort)), to: to})
+			}
+		}
+	}
+	return out
 }
 
 // portRange reads a port or a range such as 8000-8100.

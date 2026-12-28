@@ -193,6 +193,35 @@ func InUseOf(reg *Registry) func(ctx context.Context, r *store.Resource) (bool, 
 	}
 }
 
+// PortProvider says which TCP ports of the server a module's resources
+// take, those of what is stopped too, such as the ones a stopped app
+// publishes. What the panel publishes at a port of the server gets none of
+// them.
+type PortProvider interface {
+	UsedPorts(ctx context.Context, rd store.Reader) ([]int, error)
+}
+
+// UsedPortsOf asks every module that says which ports its resources take,
+// whether it is on or not, for the panel's publishing
+// (publishing.Options.UsedPorts).
+func UsedPortsOf(reg *Registry) func(ctx context.Context, rd store.Reader) ([]int, error) {
+	return func(ctx context.Context, rd store.Reader) ([]int, error) {
+		var out []int
+		for _, m := range reg.All() {
+			pp, ok := m.(PortProvider)
+			if !ok {
+				continue
+			}
+			ports, err := pp.UsedPorts(ctx, rd)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, ports...)
+		}
+		return out, nil
+	}
+}
+
 // CapabilityProvider provides capabilities to other modules: an
 // implementation of a contract in internal/capabilities for each name the
 // manifest lists under capabilities.provides that has one. What it returns

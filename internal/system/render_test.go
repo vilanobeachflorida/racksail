@@ -553,7 +553,7 @@ func TestTuningGolden(t *testing.T) {
 		t.Errorf("defaults for 1 GiB = %v", small)
 	}
 	const ports = `net.ipv4.ip_local_port_range = 10000 19999
-net.ipv4.ip_local_reserved_ports = 10143,10587-10589,11211,14190,20000-61999
+net.ipv4.ip_local_reserved_ports = 10143,10587-10589,11211,14190,20000-62999
 net.ipv4.tcp_rfc1337 = 0
 `
 	if got, err := RenderSysctl(KeepGivenPorts()); err != nil || string(got) != GeneratedHeader+"\n"+ports {

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -183,6 +185,48 @@ func TestModifyContributionsAndConflicts(t *testing.T) {
 	}
 	if len(cs.Conflicts) != 1 || cs.Conflicts[0].Path != "cdn" || len(cs.Conflicts[0].Sources) != 2 {
 		t.Errorf("conflicts = %+v", cs.Conflicts)
+	}
+}
+
+// What a modify hook calls, such as another module's capability, sees the
+// change set as it stands: what the hooks before it added, and what the hook
+// itself has added so far, which the state hooks read doesn't show yet.
+func TestModifyHooksCarryTheirDraft(t *testing.T) {
+	ctx := context.Background()
+	r := newRegistry()
+	// ports is what a capability would find given out in the change set.
+	ports := func(ctx context.Context) []string {
+		var out []string
+		for _, c := range changeset.DraftFrom(ctx).Changes {
+			if c.Kind == "dns.zone" {
+				out = append(out, string(c.After))
+			}
+		}
+		return out
+	}
+	var seen [][]string
+	for _, owner := range []string{"module:first", "module:second"} {
+		if err := r.Register(Registration{Point: "web.site.create.plan", Kind: Modify, Owner: owner, OnModify: func(ctx context.Context, c *Context) error {
+			for range 2 {
+				seen = append(seen, ports(ctx))
+				c.ChangeSet.Changes = append(c.ChangeSet.Changes, changeset.ResourceChange{
+					Op: changeset.OpCreate, Kind: "dns.zone", ID: store.NewID("zone"), After: json.RawMessage(strconv.Itoa(len(seen))),
+				})
+			}
+			return nil
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cs := testChangeSet()
+	if err := (&Runner{Registry: r}).Modify(ctx, "web.site.create.plan", cs, []int{0}); err != nil {
+		t.Fatal(err)
+	}
+	if want := [][]string{nil, {"1"}, {"1", "2"}, {"1", "2", "3"}}; !reflect.DeepEqual(seen, want) {
+		t.Errorf("the hooks saw %v given out, not %v", seen, want)
+	}
+	if changeset.DraftFrom(ctx) != nil {
+		t.Error("a draft where no hook runs")
 	}
 }
 

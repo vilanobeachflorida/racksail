@@ -129,6 +129,11 @@ func (m *Module) checkOwnersOpening(ctx context.Context, c *hooks.Context) error
 		}
 		lo, hi := int(op.Port), int(max(op.Port, op.ToPort))
 		for _, t := range taken {
+			// Publishing gives the ports publications have in place of
+			// names, and one owner's at different paths share one.
+			if edge && t.edge {
+				continue
+			}
 			if t.protocol == op.Protocol && t.lo <= hi && lo <= t.hi && t.overlapsAddresses(to) {
 				return i18n.Invalid(ErrOwnerPortTaken.New("opening", op.Name, "port", strconv.Itoa(max(lo, t.lo)), "by", t.by).At(at + ".port"))
 			}
@@ -159,6 +164,8 @@ type takenPort struct {
 	by       string
 	// to is the addresses it is taken on; all of them when empty.
 	to []netip.Addr
+	// edge says the edge answers on it, for a publication or a certificate.
+	edge bool
 }
 
 func (t takenPort) overlapsAddresses(to []netip.Addr) bool {
@@ -200,7 +207,7 @@ func (m *Module) takenPorts(cfg *netConfig, in firewallInputs, owner store.ID) [
 			if len(to) == 0 && op.Forward == nil {
 				to = reached
 			}
-			out = append(out, takenPort{protocol: op.Protocol, lo: int(op.Port), hi: int(max(op.Port, op.ToPort)), by: o.Spec.OwnerKind + " " + string(o.Spec.Owner), to: to})
+			out = append(out, takenPort{protocol: op.Protocol, lo: int(op.Port), hi: int(max(op.Port, op.ToPort)), by: o.Spec.OwnerKind + " " + string(o.Spec.Owner), to: to, edge: slices.Contains(edgeKinds(), o.Spec.OwnerKind)})
 		}
 	}
 	return out

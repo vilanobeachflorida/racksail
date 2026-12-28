@@ -514,6 +514,55 @@ func TestForwardsKeepToTheirOwnPorts(t *testing.T) {
 	}
 }
 
+// What the edge serves at a port in place of a name is reached at that port
+// alone, so no forward takes it from there, while one for another of the
+// server's addresses, such as a VM's own, leaves it be. What gives such
+// ports out sees the firewall's forwards with every other opening.
+func TestForwardsLeaveAppsTheirPorts(t *testing.T) {
+	e, _ := started(t, modulestest.Options{})
+	ctx := context.Background()
+	fw := firewallOf(t, e)
+	update := func(forwards ...Forward) error {
+		next := firewallOf(t, e).Spec
+		next.Forwards = forwards
+		cs, err := e.Submit(t, changeset.Request{Title: "Forward", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Firewall.Name(), ID: fw.ID, Spec: spec(t, next)}}})
+		if err == nil && cs.State != changeset.StateApplied {
+			t.Fatalf("the forwards ended %s: %s", cs.State, cs.Error)
+		}
+		return err
+	}
+	e.MustApply(t, changeset.Request{Title: "An app at a port", Changes: []changeset.Change{
+		{Op: changeset.OpCreate, Kind: Address.Name(), Scope: store.ServerScope(), Spec: spec(t, AddressSpec{
+			Address: "192.0.2.30", Prefix: 24, Interface: "enp9s0", External: true, Role: capabilities.AddressDedicated, Owner: e.Account(t).ID,
+		})},
+		{Op: changeset.OpCreate, Kind: Opening.Name(), Scope: store.ServerScope(), Spec: spec(t, OpeningSpec{
+			Owner: store.NewID("pub"), OwnerKind: "core.publication", Openings: []capabilities.FirewallOpening{{Name: "https", Protocol: "tcp", Port: 62000, Description: "HTTPS"}},
+		})},
+	}})
+	if err := update(Forward{Name: "Games", Protocol: "tcp", Ports: "61000-63000", Address: "10.64.0.9"}); !ErrForwardReserved.Is(err) || !strings.Contains(err.Error(), "port 62000") {
+		t.Errorf("forwarding an app's port = %v", err)
+	}
+	if err := update(
+		Forward{Name: "Calls", Protocol: "udp", Ports: "62000", Address: "10.64.0.9"},
+		Forward{Name: "VM", Protocol: "tcp", Ports: "61000-63000", Address: "10.64.0.9", To: []string{"192.0.2.30"}},
+	); err != nil {
+		t.Errorf("forwarding it over UDP, and on a VM's address = %v", err)
+	}
+	openings, err := capabilities.Firewall.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := openings.(capabilities.AllFirewallOpenings).AllOpenings(ctx, e.Store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := all[fw.ID]
+	if len(got) != 2 || got[0].Protocol != "udp" || got[0].Port != 62000 || got[0].ToPort != 0 || len(got[0].To) != 0 ||
+		got[1].Port != 61000 || got[1].ToPort != 63000 || !slices.Equal(got[1].To, []netip.Addr{netipAddr("192.0.2.30")}) || got[1].Forward == nil {
+		t.Errorf("the firewall's forwards among the openings = %+v", got)
+	}
+}
+
 // What an account's resource opens to every address is open on the
 // addresses the account is reached at, its own when it has some and the
 // shared ones otherwise, never on another account's; what the server's

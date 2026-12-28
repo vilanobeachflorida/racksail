@@ -80,10 +80,11 @@ func KernelDefaults(memoryBytes int64, zram bool) map[string]string {
 
 // The ports Racksail gives out: 20000-29999 to accounts' database servers,
 // 30000-45999 to sites and 46000-55999 to their previews, 56000-56999 to
-// apps' web interfaces and 57000-61999 to what accounts' apps publish.
+// apps' web interfaces, 57000-61999 to what accounts' apps publish and
+// 62000-62999 to what the edge serves at a port in place of a name.
 const (
 	FirstGivenPort = 20000
-	LastGivenPort  = 61999
+	LastGivenPort  = 62999
 )
 
 // The ports the kernel picks from, for every connection the server makes

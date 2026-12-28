@@ -912,7 +912,7 @@ func (r *Runner) Modify(ctx context.Context, point string, cs *changeset.ChangeS
 			return err
 		}
 		hc := &Context{Point: Point(point), ChangeSet: work, Changes: slices.Clone(changes), Actor: cs.Actor.Clone()}
-		err = call(ctx, reg.Deadline, func(ctx context.Context) error { return reg.OnModify(ctx, hc) })
+		err = call(changeset.WithDraft(ctx, work), reg.Deadline, func(ctx context.Context) error { return reg.OnModify(ctx, hc) })
 		refused := refusal(ctx, err)
 		if err == nil {
 			err = overstep(orig, work, changes)

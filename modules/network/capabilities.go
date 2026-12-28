@@ -528,6 +528,30 @@ func (f *firewallOpenings) AllOpenings(ctx context.Context, rd store.Reader) (ma
 			out[o.Spec.Owner] = append(out[o.Spec.Owner], o.Spec.Openings...)
 		}
 	}
+	fw, err := singleton(ctx, rd, Firewall)
+	if err != nil || fw == nil || fw.Deleted() {
+		return out, err
+	}
+	for _, f := range fw.Spec.Forwards {
+		lo, hi, ok := portRange(f.Ports)
+		to, err := netip.ParseAddr(f.Address)
+		if !ok || err != nil {
+			continue
+		}
+		o := capabilities.FirewallOpening{
+			Name: f.Name, Protocol: f.Protocol, Port: uint16(lo), Description: "A forward of the firewall",
+			Forward: &capabilities.PortForward{Address: to, Port: uint16(f.Port)},
+		}
+		if hi != lo {
+			o.ToPort = uint16(hi)
+		}
+		for _, s := range f.To {
+			if p, ok := parseAddrOrPrefix(s); ok {
+				o.To = append(o.To, p.Addr())
+			}
+		}
+		out[fw.ID] = append(out[fw.ID], o)
+	}
 	return out, nil
 }
 

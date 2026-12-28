@@ -218,6 +218,23 @@ func TestOwnersOpeningsReachOnlyWhatIsTheirs(t *testing.T) {
 	if err := check(owner, https); err == nil || !strings.Contains(fmt.Sprint(i18n.From(err).Fields), string(ErrOwnerPortTaken.Code)) {
 		t.Errorf("an app's HTTPS where a publication has it: %v", err)
 	}
+	// Nor can it have the port another account's publication has in place
+	// of a name. The panel gives those out, and gives publications of one
+	// app the same.
+	atPort := capabilities.FirewallOpening{Name: "https", Protocol: "tcp", Port: 62000, To: []netip.Addr{shared}, Description: "HTTPS"}
+	e.MustApply(t, changeset.Request{Title: "A publication at a port", Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Opening.Name(), Scope: store.ServerScope(), Spec: spec(t, OpeningSpec{
+		Owner: e.Account(t).ID, OwnerKind: "core.publication", Openings: []capabilities.FirewallOpening{atPort},
+	})}}})
+	if err := check(owner, atPort); err == nil || !strings.Contains(fmt.Sprint(i18n.From(err).Fields), string(ErrOwnerPortTaken.Code)) {
+		t.Errorf("an app's opening where a publication has a port: %v", err)
+	}
+	if err := checkAs(owner, "core.publication", atPort); err != nil {
+		t.Errorf("a publication beside another at one port: %v", err)
+	}
+	ssh := capabilities.FirewallOpening{Name: "https", Protocol: "tcp", Port: 22, To: []netip.Addr{shared}, Description: "HTTPS"}
+	if err := checkAs(owner, "core.publication", ssh); err == nil || !strings.Contains(fmt.Sprint(i18n.From(err).Fields), string(ErrOwnerPortTaken.Code)) {
+		t.Errorf("a publication at SSH's port: %v", err)
+	}
 	// A server admin makes any of them.
 	if err := check(e.Admin, forward(nil, "10.64.0.50")); err != nil {
 		t.Errorf("an admin's forward: %v", err)
