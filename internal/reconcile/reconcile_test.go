@@ -760,15 +760,23 @@ func TestFailedReconcilesAreRetried(t *testing.T) {
 	bus := events.NewMemory(100)
 	failed := bus.Subscribe(events.Filter{Types: []string{"test.note.failed"}}, 4)
 	defer failed.Close()
+	// The first look at everything can queue what isn't set up yet twice, so
+	// what the test counts comes after it.
+	add := func(r *Runner, name string) store.ID {
+		run(t, r, time.Hour)
+		waitFor(t, "looked at everything", func() bool { return r.Stats().Resyncs == 1 })
+		id := createNote(t, s, name)
+		r.Enqueue(id, "it is new")
+		return id
+	}
 	r := &Runner{Store: s, Registry: recs, Events: bus, Backoff: 10 * time.Millisecond, Log: slog.New(slog.DiscardHandler)}
-	id := createNote(t, s, "flaky")
-	run(t, r, time.Hour)
+	id := add(r, "flaky")
 	waitFor(t, "succeeded after its retries", func() bool {
 		got, _ := noteKind.Get(ctx, s, id)
-		return got.Status.Phase == store.PhaseReady
+		return got.Status.Phase == store.PhaseReady && r.Failures(id) == 0
 	})
-	if calls.Load() != 3 || r.Failures(id) != 0 {
-		t.Errorf("calls = %d, failures = %d", calls.Load(), r.Failures(id))
+	if calls.Load() != 3 {
+		t.Errorf("calls = %d", calls.Load())
 	}
 	// Only the first failure in a row is news.
 	if e := <-failed.C; e.Subject != id || e.Severity != events.SeverityError {
@@ -785,8 +793,7 @@ func TestFailedReconcilesAreRetried(t *testing.T) {
 	failures.Store(100)
 	calls.Store(0)
 	r2 := &Runner{Store: s, Registry: recs, Backoff: time.Millisecond, MaxRetries: 2, Log: slog.New(slog.DiscardHandler)}
-	other := createNote(t, s, "hopeless")
-	run(t, r2, time.Hour)
+	other := add(r2, "hopeless")
 	waitFor(t, "gave up", func() bool { return r2.Failures(other) == 3 })
 	time.Sleep(50 * time.Millisecond)
 	if r2.Failures(other) != 3 {
