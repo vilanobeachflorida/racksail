@@ -80,6 +80,14 @@ type monitoringTargets struct{ m *Module }
 // Targets implements capabilities.MonitoringTargets.
 func (t *monitoringTargets) Targets(ctx context.Context, rd store.Reader) ([]capabilities.MonitoringTarget, error) {
 	var out []capabilities.MonitoringTarget
+	// What waits for a restore to put its files back answers once they are.
+	var awaiting map[store.ID]bool
+	if svc := t.m.services(); svc != nil {
+		var err error
+		if awaiting, err = capabilities.AllAwaiting(ctx, svc.Capabilities, rd); err != nil {
+			return nil, err
+		}
+	}
 	apps, err := listAll(ctx, rd, AppKind, store.Query{})
 	if err != nil {
 		return nil, err
@@ -94,7 +102,7 @@ func (t *monitoringTargets) Targets(ctx context.Context, rd store.Reader) ([]cap
 		if c := a.Status.Container; c != nil {
 			target.Units = scopeUnits(e, c.ID)
 		}
-		if w := a.Spec.Web; w != nil {
+		if w := a.Spec.Web; w != nil && !awaiting[a.ID] {
 			port := w.LocalPort
 			if a.Spec.Network.Mode == NetworkHost {
 				port = w.Port
@@ -126,7 +134,7 @@ func (t *monitoringTargets) Targets(ctx context.Context, rd store.Reader) ([]cap
 		}
 		p, _ := ParseCompose([]byte(s.Spec.Compose), stackVars(s.Spec))
 		for _, w := range s.Spec.Web {
-			if port := webPort(p, w); port != 0 {
+			if port := webPort(p, w); port != 0 && !awaiting[s.ID] {
 				target.Checks = append(target.Checks, webCheck(s.Spec.Name+" "+w.Service+" web interface", port, w.Scheme, w.HealthPath, w.Path))
 			}
 		}
@@ -268,6 +276,13 @@ func (m *Module) Backups() []modules.Backup {
 			Start:   func(ctx context.Context, r *store.Resource) ([]agent.Step, error) { return appControl(r, "start") },
 			Uses:    func(ctx context.Context, r *store.Resource) ([]string, error) { return appUses(r) },
 			Reads:   func(ctx context.Context, r *store.Resource) ([]string, error) { return appReads(r) },
+			Needs: func(ctx context.Context, r *store.Resource) ([]store.ID, error) {
+				obj, err := AppKind.Decode(r)
+				if err != nil || obj.Spec.Database == nil || obj.Spec.Database.ID == "" {
+					return nil, err
+				}
+				return []store.ID{obj.Spec.Database.ID}, nil
+			},
 		},
 		{
 			Kind: StackKind.Name(),

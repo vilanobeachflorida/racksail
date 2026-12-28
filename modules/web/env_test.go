@@ -68,6 +68,9 @@ type testEnvOptions struct {
 	// ReleaseChecks, when set, stand in for security scanning's checks of
 	// the releases plans build.
 	ReleaseChecks *capabilitiestest.ReleaseChecks
+	// Restores, when set, stand in for the backups module's restores and
+	// imports, which sites wait for.
+	Restores *capabilitiestest.Restores
 }
 
 // newTestEnvWith builds the panel as the options say.
@@ -90,6 +93,9 @@ func newTestEnvWith(t *testing.T, opts testEnvOptions, extra ...modules.Module) 
 	}
 	if opts.ReleaseChecks != nil {
 		fakes["security"] = []capabilities.Provision{capabilities.ReleaseChecks.Provide(opts.ReleaseChecks)}
+	}
+	if opts.Restores != nil {
+		fakes["backups"] = []capabilities.Provision{capabilities.Restores.Provide(opts.Restores)}
 	}
 	e := modulestest.New(t, modulestest.Options{Kinds: opts.Kinds, Reconcilers: opts.Reconcilers, Capabilities: fakes}, append(mods, mod)...)
 	e.Services.Edge = fe

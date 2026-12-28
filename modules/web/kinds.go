@@ -31,6 +31,9 @@ var (
 	ErrUserMissing     = i18n.Define("web.user_missing", http.StatusNotFound, "{path} has no user called {user}.")
 	ErrNotGit          = i18n.Define("web.not_git", http.StatusConflict, "{site} doesn't deploy from Git.")
 	ErrPreviewsOff     = i18n.Define("web.previews_off", http.StatusConflict, "{site} doesn't deploy previews of branches.")
+	// ErrAwaitsData is what a site says, and hears, while a restore or an
+	// import puts its files in place.
+	ErrAwaitsData = i18n.Define("web.awaits_data", http.StatusConflict, "{name} goes on once its files are in place. If a restore of those failed, try it again or delete it on the Restores page of Backups; if an import from another server did, try that again or finish its migration.")
 	// ErrDatabaseElsewhere and ErrStagingElsewhere refuse what reaches
 	// another account: a database's password, or a site's files and data.
 	ErrDatabaseElsewhere = i18n.Define("web.database_elsewhere", http.StatusForbidden, "The database {database} belongs to another account, so a site of this one can't use it.")

@@ -687,9 +687,9 @@ func (m *Module) backupsAt(ctx context.Context, svc *modules.Services, dest stor
 }
 
 // partsOf splits what comes back from one backup into restores. A folder, and
-// what a program waits for or is large, get one of their own, unless the
-// folders of some lie in one another. Everything else, such as an account's
-// sites with their databases, comes back together.
+// what an app waits for or is large, get one of their own, unless the folders
+// of some lie in one another. Everything else, such as an account's sites with
+// their databases, comes back together.
 func partsOf(svc *modules.Services, data capabilities.DataContributions, p Point, src source) []comebackPart {
 	var w serverRestore
 	pieces := map[string]comebackPiece{}
@@ -704,7 +704,7 @@ func partsOf(svc *modules.Services, data capabilities.DataContributions, p Point
 	for _, id := range src.Resources {
 		pr, _ := p.Holds(id)
 		b, _ := data.Backup(pr.Kind)
-		alone[string(id)] = b.Stop != nil || b.Large
+		alone[string(id)] = b.Stop != nil && !b.Together || b.Large
 		add(string(id), kindTitle(svc.Kinds, pr.Kind)+" "+cmp.Or(pr.Title, string(id)), pr.Paths)
 	}
 	for _, dir := range src.Paths {
@@ -1030,8 +1030,9 @@ func (m *Module) outstanding(ctx context.Context, rd store.Reader, but store.ID)
 }
 
 // waitsFor are the resources that wait for data that isn't back: those it
-// belongs to, and those whose programs work with files where it goes, such as a
-// media server with a share. That would take what isn't there for deleted.
+// belongs to, those whose programs work with it, such as a site with its
+// database, and those that work with files where it goes, such as a media
+// server with a share. That would take what isn't there for deleted.
 func (m *Module) waitsFor(ctx context.Context, svc *modules.Services, rd store.Reader, o outstanding) (map[store.ID]bool, error) {
 	out := map[store.ID]bool{}
 	if o.none() {
@@ -1053,6 +1054,10 @@ func (m *Module) waitsFor(ctx context.Context, svc *modules.Services, rd store.R
 		}
 		for _, res := range list {
 			if res.Deleted() || res.Server != "" || out[res.ID] {
+				continue
+			}
+			if needsAny(ctx, b, res, o.ids) {
+				out[res.ID] = true
 				continue
 			}
 			dirs, err := opens(ctx, b, res, true)

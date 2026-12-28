@@ -384,7 +384,7 @@
   "backups.restores.againTitle": "Try the restore again",
   "backups.restores.brought": "Brought back",
   "backups.restores.delete": "Delete",
-  "backups.restores.deleteHelp": "What it put back stays. What it couldn't put back isn't tried again, and an app that waits for that starts without it.",
+  "backups.restores.deleteHelp": "What it put back stays. What it couldn't put back isn't tried again, and a site or an app that waits for that starts without it.",
   "backups.restores.deleteTitle": "Delete the restore",
   "backups.restores.description": "Every restore, newest first, with how far it is.",
   "backups.restores.done": "Done",

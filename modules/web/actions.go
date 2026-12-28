@@ -163,8 +163,14 @@ func (r *siteReconciler) PlanAction(ctx context.Context, req reconcile.ActionReq
 			if err := decodeInput(req.Input, &in); err != nil {
 				return reconcile.ActionPlan{}, err
 			}
+			if err := r.m.mayRun(ctx, req.Read, obj.ID, obj.Spec.Name); err != nil {
+				return reconcile.ActionPlan{}, err
+			}
 		}
 		return reconcile.ActionPlan{}, nil
+	}
+	if err := r.m.mayRun(ctx, req.Read, obj.ID, obj.Spec.Name); err != nil {
+		return reconcile.ActionPlan{}, err
 	}
 	c, _, err := r.config(ctx, obj, req.Request)
 	if err != nil {
@@ -349,6 +355,9 @@ func (r *siteReconciler) releaseSource(ctx context.Context, req reconcile.Reques
 		if from.Scope != obj.Scope || from.ID == obj.ID {
 			return nil, "", "", fmt.Errorf("deploys copy from another site of the same account")
 		}
+		if err := r.m.mayRun(ctx, req.Read, from.ID, from.Spec.Name); err != nil {
+			return nil, "", "", err
+		}
 		src := path.Join(siteDirOf(c.Account, from.Spec.Name), "current")
 		if from.Spec.Source.Type == SourceDirect || from.Spec.Source.Type == "" {
 			src = path.Join(siteDirOf(c.Account, from.Spec.Name), "files")
@@ -406,7 +415,7 @@ func (r *siteReconciler) planTransfer(ctx context.Context, obj *store.Object[Sit
 	if obj.Spec.Staging == nil {
 		return reconcile.ActionPlan{}, ErrNotStaging.New("site", obj.Spec.Name)
 	}
-	prod, err := productionOf(ctx, req.Read, obj)
+	prod, err := r.productionToCopy(ctx, req.Read, obj)
 	if err != nil {
 		return reconcile.ActionPlan{}, err
 	}
@@ -490,6 +499,17 @@ func (r *siteReconciler) copyFiles(ctx context.Context, rd store.Reader, from, t
 	return steps, nil
 }
 
+// productionToCopy is the production site of a staging copy whose files and
+// data are copied to it or from it, which they aren't while it waits for its
+// own.
+func (r *siteReconciler) productionToCopy(ctx context.Context, rd store.Reader, obj *store.Object[SiteSpec, SiteStatus]) (*store.Object[SiteSpec, SiteStatus], error) {
+	prod, err := productionOf(ctx, rd, obj)
+	if err != nil {
+		return nil, err
+	}
+	return prod, r.m.mayRun(ctx, rd, prod.ID, prod.Spec.Name)
+}
+
 // productionOf is the production site of a staging copy, which has to be
 // of the copy's own account: its files and data are copied both ways.
 func productionOf(ctx context.Context, rd store.Reader, obj *store.Object[SiteSpec, SiteStatus]) (*store.Object[SiteSpec, SiteStatus], error) {
@@ -542,7 +562,7 @@ func (r *siteReconciler) copyDatabase(ctx context.Context, req reconcile.Request
 
 // planClone fills a new staging site from its production site.
 func (r *siteReconciler) planClone(ctx context.Context, obj *store.Object[SiteSpec, SiteStatus], req reconcile.Request, c *siteConfig, _ bool) ([]agent.Step, error) {
-	prod, err := productionOf(ctx, req.Read, obj)
+	prod, err := r.productionToCopy(ctx, req.Read, obj)
 	if err != nil {
 		return nil, err
 	}

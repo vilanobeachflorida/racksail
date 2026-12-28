@@ -401,6 +401,12 @@ func (r *siteReconciler) Plan(ctx context.Context, req reconcile.Request) (recon
 	// before its first build is in place, and started as the builder
 	// switches to it.
 	waiting := c.Runtime.waiting()
+	// One whose files a restore or an import puts in place is set up, and
+	// goes on once they are: nothing of it starts, and what is live stays.
+	held, err := r.m.awaitsData(ctx, req.Read, obj.ID)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
 	steps := []agent.Step{
 		agent.SetSysctl.Titled("Keep the ports sites and apps are given", agent.SysctlInput{Name: "ports", Values: system.KeepGivenPorts()}),
 		agent.EnsureDir.Titled("Make the site's directory", agent.EnsureDirInput{Path: c.Dir, Mode: 0o750, Owner: owner, Parents: true}),
@@ -430,10 +436,10 @@ func (r *siteReconciler) Plan(ctx context.Context, req reconcile.Request) (recon
 		}
 		steps = append(steps, access...)
 	}
-	if c.Source != SourceDirect && c.Release != "" {
+	if c.Source != SourceDirect && c.Release != "" && !held {
 		steps = append(steps, SwitchRelease.Titled("Make release "+c.Release+" live", SwitchInput{Site: site, Release: c.Release, IfReady: true}))
 	}
-	if a := obj.Spec.Source.Archive; a != nil {
+	if a := obj.Spec.Source.Archive; a != nil && !held {
 		switch {
 		case c.Source == SourceDirect && !obj.Status.Filled:
 			steps = append(steps, FetchRelease.Titled("Fill the site's files from "+path.Base(a.URL), FetchReleaseInput{
@@ -442,10 +448,22 @@ func (r *siteReconciler) Plan(ctx context.Context, req reconcile.Request) (recon
 		case c.Source == SourceArchive && obj.Spec.Release == "":
 			// The site runs its app's release: the newest release built
 			// from it, or a new one when there is none.
-			if built := releaseOf(obj.Status.Releases, a.SHA256); built != "" {
+			built := releaseOf(obj.Status.Releases, a.SHA256)
+			deploys := built == "" && obj.Status.Attempted != a.SHA256 && !waiting
+			as := obj
+			if deploys {
+				// Files put back since the site was looked at, or before it
+				// first was, may hold one, and others whose numbers are taken.
+				if as, err = r.withReleases(ctx, obj, site); err != nil {
+					return reconcile.Plan{}, err
+				}
+				built = releaseOf(as.Status.Releases, a.SHA256)
+			}
+			switch {
+			case built != "":
 				steps = append(steps, SwitchRelease.Titled("Make release "+built+" live", SwitchInput{Site: site, Release: built, IfReady: true}))
-			} else if obj.Status.Attempted != a.SHA256 && !waiting {
-				deploy, _, err := r.deploySteps(ctx, obj, req, c, DeployInput{}, false)
+			case deploys:
+				deploy, _, err := r.deploySteps(ctx, as, req, c, DeployInput{}, false)
 				if err != nil {
 					return reconcile.Plan{}, err
 				}
@@ -471,7 +489,7 @@ func (r *siteReconciler) Plan(ctx context.Context, req reconcile.Request) (recon
 		steps = append(steps, EnsureContainerUnit.Step(*container))
 		wanted = append(wanted, container.Unit)
 	}
-	apacheSteps, apacheUnits, err := r.planApache(ctx, obj, req, c)
+	apacheSteps, apacheUnits, err := r.planApache(ctx, obj, req, c, !held)
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
@@ -482,22 +500,25 @@ func (r *siteReconciler) Plan(ctx context.Context, req reconcile.Request) (recon
 			steps = append(steps, agent.RemoveUnit.Step(agent.UnitInput{Name: u}))
 		}
 	}
-	if len(out.Enable) > 0 {
+	if len(out.Enable) > 0 && !held {
 		steps = append(steps, agent.EnableUnits.Step(agent.UnitsInput{Names: out.Enable}))
 	}
 	for _, u := range out.Start {
-		if waiting {
+		if waiting || held {
 			continue
 		}
 		steps = append(steps, agent.StartUnit.Step(agent.UnitInput{Name: u}))
 		runsNow = runsNow || strings.HasSuffix(u, ".service")
 	}
 	var waitEffects []system.Effect
-	if waiting && len(out.Start) > 0 {
+	switch {
+	case held && len(out.Start) > 0:
+		waitEffects = append(waitEffects, system.Effect{Type: system.EffectService, Action: "start", Target: c.Base, Detail: "once its files are back"})
+	case waiting && len(out.Start) > 0:
 		waitEffects = append(waitEffects, system.Effect{Type: system.EffectService, Action: "start", Target: c.Base,
 			Detail: "once the first build of " + runtimeTitle(c.Runtime) + " the builder makes for the site is in place"})
 	}
-	if obj.Spec.Staging != nil && !obj.Status.Cloned && !waiting {
+	if obj.Spec.Staging != nil && !obj.Status.Cloned && !waiting && !held {
 		clone, err := r.planClone(ctx, obj, req, c, false)
 		if err != nil {
 			return reconcile.Plan{}, err
@@ -625,6 +646,22 @@ func missingRuntimes(missing []RuntimeSpec, arch string) ([]agent.Step, error) {
 	return steps, nil
 }
 
+// withReleases is a site with the releases that are on its server now,
+// rather than those it had when it was last looked at.
+func (r *siteReconciler) withReleases(ctx context.Context, obj *store.Object[SiteSpec, SiteStatus], site SiteDir) (*store.Object[SiteSpec, SiteStatus], error) {
+	client, err := r.m.agentOf(ctx, r.m.svc(), obj.Server)
+	if err != nil {
+		return nil, err
+	}
+	there, err := ListReleases.Call(ctx, client, ListReleasesInput{Site: site}, agent.CallOptions{})
+	if err != nil {
+		return nil, err
+	}
+	now := *obj
+	now.Status.Releases, now.Status.Release = there.Releases, there.Live
+	return &now, nil
+}
+
 // releaseOf is the newest complete release built from an app's release,
 // by its checksum, or "".
 func releaseOf(releases []Release, sha string) string {
@@ -733,8 +770,9 @@ func routeEffects(routes []edge.Route) []system.Effect {
 
 // planApache plans the account's Apache when the site is an .htaccess
 // site, or was one: its configuration covers every such site of the
-// account, and it goes with the last of them.
-func (r *siteReconciler) planApache(ctx context.Context, obj *store.Object[SiteSpec, SiteStatus], req reconcile.Request, self *siteConfig) ([]agent.Step, []string, error) {
+// account, and it goes with the last of them. A site that mustn't start yet
+// leaves starting it out.
+func (r *siteReconciler) planApache(ctx context.Context, obj *store.Object[SiteSpec, SiteStatus], req reconcile.Request, self *siteConfig, start bool) ([]agent.Step, []string, error) {
 	wasApache := slices.Contains(obj.Status.Units, apacheBase(self.Account)+".socket")
 	if self.Stack != StackApache && !wasApache {
 		return nil, nil, nil
@@ -769,9 +807,11 @@ func (r *siteReconciler) planApache(ctx context.Context, obj *store.Object[SiteS
 	for _, name := range slices.Sorted(maps.Keys(units)) {
 		steps = append(steps, agent.EnsureUnit.Step(agent.EnsureUnitInput{Name: name, Content: units[name]}))
 	}
-	steps = append(steps, agent.EnableUnits.Step(agent.UnitsInput{Names: enable}))
-	for _, u := range enable {
-		steps = append(steps, agent.StartUnit.Step(agent.UnitInput{Name: u}))
+	if start {
+		steps = append(steps, agent.EnableUnits.Step(agent.UnitsInput{Names: enable}))
+		for _, u := range enable {
+			steps = append(steps, agent.StartUnit.Step(agent.UnitInput{Name: u}))
+		}
 	}
 	return steps, names, nil
 }
@@ -823,7 +863,7 @@ func (r *siteReconciler) planDelete(ctx context.Context, obj *store.Object[SiteS
 		steps = append(steps, agent.RemoveUnit.Step(agent.UnitInput{Name: u}))
 	}
 	self := &siteConfig{ID: obj.ID, Account: slug, Name: obj.Spec.Name, Stack: obj.Spec.Stack}
-	apache, _, err := r.planApache(ctx, obj, req, self)
+	apache, _, err := r.planApache(ctx, obj, req, self, true)
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
@@ -855,6 +895,10 @@ func (r *siteReconciler) Apply(ctx context.Context, req reconcile.Request, plan 
 	}
 	wasDown := obj.Status.Unreachable
 	fetched(&st, plan.Steps, len(results), runErr)
+	// A staging copy is filled once, by the plan that copies the files.
+	if runErr == nil && obj.Spec.Staging != nil && slices.ContainsFunc(plan.Steps, func(s agent.Step) bool { return s.Op == CopyTree.Name() }) {
+		st.Cloned = true
+	}
 	waiting := false
 	if buildsRuntime(obj.Spec) {
 		if rt, err := r.m.builtRuntime(ctx, req.Read, obj); err == nil {
@@ -862,8 +906,22 @@ func (r *siteReconciler) Apply(ctx context.Context, req reconcile.Request, plan 
 		}
 	}
 	var down *SiteDown
+	// held is whether the site waits for its files, and idle whether it has
+	// nothing to answer with meanwhile.
+	held, idle := false, false
 	if runErr == nil {
-		down = r.observe(&st, results, now)
+		var files bool
+		down, files = r.observe(&st, results, now)
+		if held, err = r.m.awaitsData(ctx, req.Read, obj.ID); err != nil {
+			return st, err
+		}
+		if down != nil && !starts(plan.Steps, down.Unit) {
+			held = true
+		}
+		if held && down != nil {
+			st.Unreachable = wasDown
+		}
+		idle = down != nil || obj.Spec.Stack != StackIncus && (released(obj.Spec) && st.Release == "" || !released(obj.Spec) && !files)
 		// Nothing runs before the build is in place; the builder starts the
 		// site's services on it.
 		if !waiting {
@@ -889,16 +947,19 @@ func (r *siteReconciler) Apply(ctx context.Context, req reconcile.Request, plan 
 	err = reconcile.ApplySteps(ctx, obj.Generation, reconcile.Plan{}, failedRun{runErr}, &st.Status, now)
 	switch {
 	case err != nil:
+	case held && idle:
+		e := i18n.From(ErrAwaitsData.New("name", obj.Spec.Name))
+		st.Phase, st.Message, st.Code, st.Params = store.PhasePending, e.Message, e.Code, e.Params
 	case waiting && st.Runtime != nil:
 		e := ErrBuildPending.New("runtime", st.Runtime.Title())
 		st.Phase, st.Message, st.Code, st.Params = store.PhasePending, e.Message, e.Code, e.Params
 	case down != nil:
 		e := ErrSiteDown.New("unit", down.Unit, "state", down.State)
 		st.Phase, st.Message, st.Code, st.Params = store.PhaseDegraded, e.Message, e.Code, e.Params
-	case st.Phase == store.PhaseReady && obj.Spec.Source.Type != SourceDirect && obj.Spec.Source.Type != "" && st.Release == "" && obj.Spec.Stack != StackIncus:
+	case st.Phase == store.PhaseReady && released(obj.Spec) && st.Release == "" && obj.Spec.Stack != StackIncus:
 		st.Phase, st.Message, st.Code, st.Params = store.PhaseDegraded, "Nothing has been deployed yet. Deploy the site to put it online.", ErrNothingDeployed.Code, nil
 	}
-	if down != nil && !wasDown {
+	if down != nil && !held && !wasDown {
 		r.m.publish(ctx, eventUnreachable, events.Event{Subject: obj.ID, Kind: Site.Name(), Scope: obj.Scope,
 			Message: siteTitle(obj.Spec) + " isn't running: " + down.Unit + " is " + down.State + "."}, down)
 	}
@@ -907,6 +968,12 @@ func (r *siteReconciler) Apply(ctx context.Context, req reconcile.Request, plan 
 			Message: siteTitle(obj.Spec) + " runs again: " + unit + " is active."}, SiteUp{Unit: unit})
 	}
 	return st, err
+}
+
+// released reports whether a site runs releases, rather than one copy of its
+// files that people edit in place.
+func released(spec SiteSpec) bool {
+	return spec.Source.Type != SourceDirect && spec.Source.Type != ""
 }
 
 // runningUnit is the unit that answers the site's visitors when the plan
@@ -943,9 +1010,9 @@ type failedRun struct{ err error }
 func (f failedRun) Run(context.Context, []agent.Step) ([]agent.StepResult, error) { return nil, f.err }
 
 // observe records what the plan's reads found, and returns the unit that
-// answers the site's visitors when it isn't running.
-func (r *siteReconciler) observe(st *SiteStatus, results []agent.StepResult, now time.Time) *SiteDown {
-	var down *SiteDown
+// answers the site's visitors when it isn't running, and whether the site has
+// files.
+func (r *siteReconciler) observe(st *SiteStatus, results []agent.StepResult, now time.Time) (down *SiteDown, files bool) {
 	st.Unreachable = false
 	for _, res := range results {
 		switch res.Step.Op {
@@ -957,6 +1024,7 @@ func (r *siteReconciler) observe(st *SiteStatus, results []agent.StepResult, now
 		case Inspect.Name():
 			var in Inspection
 			if json.Unmarshal(res.Output, &in) == nil && in.Found {
+				files = true
 				st.Detected = in.Detection.Framework
 				st.EntryPoints = in.Detection.Hints
 			}
@@ -993,7 +1061,7 @@ func (r *siteReconciler) observe(st *SiteStatus, results []agent.StepResult, now
 			}
 		}
 	}
-	return down
+	return down, files
 }
 
 // uptimeHours is how many hours of uptime a site keeps.
@@ -1105,9 +1173,6 @@ func (r *siteReconciler) restartIfChanged(ctx context.Context, obj *store.Object
 // finish records the site's state and gives the edge its routes, after
 // checking its domains.
 func (r *siteReconciler) finish(ctx context.Context, obj *store.Object[SiteSpec, SiteStatus], req reconcile.Request, st *SiteStatus, now time.Time) error {
-	if obj.Spec.Staging != nil {
-		st.Cloned = true
-	}
 	if checked, ok := r.m.verifyNow.LoadAndDelete(obj.ID); ok {
 		st.Domains = checked.([]DomainStatus)
 	}

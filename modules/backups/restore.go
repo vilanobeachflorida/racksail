@@ -655,20 +655,28 @@ func (m *Module) restore(ctx context.Context, svc *modules.Services, obj *store.
 				continue
 			}
 		}
+		// What goes into another one has the folders that one has, which may
+		// be fewer.
+		froms, tos := pr.Paths, pr.Paths
+		if into != rr.ID {
+			tos = targetPaths[:min(len(targetPaths), len(froms))]
+			froms = froms[:len(tos)]
+		}
+		loads := pr.Dumps != "" && b.Restore != nil
+		if left := pr.Paths[len(tos):]; len(left) > 0 {
+			r.Log(slog.LevelWarn, "It has no folder for what the restore point holds, which isn't put back", "what", what, "paths", someOf(left))
+			if len(tos) == 0 && !loads {
+				out.Failed = append(out.Failed, notBack{piece{name, what}, ErrRestoreTo.New("reason", what+" has no folder for it")})
+				continue
+			}
+		}
 		w := on(target.Server)
 		w.pieces = append(w.pieces, piece{name, what})
 		w.what = firstNonEmpty(w.what, what)
-		for i, from := range pr.Paths {
-			to := from
-			if into != rr.ID {
-				if i >= len(targetPaths) {
-					break
-				}
-				to = targetPaths[i]
-			}
-			w.places = append(w.places, placement{DataPlace{From: from, To: to}, name})
+		for i, from := range froms {
+			w.places = append(w.places, placement{DataPlace{From: from, To: tos[i]}, name})
 		}
-		if pr.Dumps != "" && b.Restore != nil {
+		if loads {
 			w.loads = append(w.loads, load{Resource: target, Backup: b, Dumps: pr.Dumps, of: name})
 		}
 	}
@@ -995,7 +1003,7 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 		}
 	}()
 	stop := func() (err error) {
-		held, err = m.stopHolders(ctx, svc, client, server, obj.ID, w.places, obj.Spec.Replace, r)
+		held, err = m.stopHolders(ctx, svc, client, server, obj.ID, w, obj.Spec.Replace, r)
 		return err
 	}
 	sources := map[string]string{}
@@ -1234,7 +1242,11 @@ func (m *Module) restoreOn(ctx context.Context, svc *modules.Services, client ag
 			out.Empty = append(out.Empty, p)
 		}
 	}
-	return out, loadAll(true)
+	if err := loadAll(true); err != nil {
+		return out, err
+	}
+	m.setRight(ctx, svc, held, r)
+	return out, nil
 }
 
 // loadDumps loads a resource's dumps back from where they were brought to.

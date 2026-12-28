@@ -154,7 +154,7 @@ func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
 }
 
 // Backups implements modules.BackupProvider.
-func (m *Module) Backups() []modules.Backup { return backups() }
+func (m *Module) Backups() []modules.Backup { return m.backups() }
 
 // Events implements modules.EventProvider: what happens to sites besides
 // the generated events of their kinds and actions.

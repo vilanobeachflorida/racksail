@@ -16,11 +16,12 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
-// A program such as an app's keeps the files of its data open. It would go
-// on with those after a restore put others in their place, and write what it
-// holds of them over what came back. So a restore stops what has files open
-// where it puts its own, once it has everything it needs, and starts it again
-// when all is in place, whatever comes of the restore. Until the restore has
+// A program such as an app's or a site's keeps the files of its data open. It
+// would go on with those after a restore put others in their place, and write
+// what it holds of them over what came back. So a restore stops what has files
+// open where it puts its own, or works with a database it loads, once it has
+// everything it needs, and starts it again when all is in place, whatever
+// comes of the restore. Until the restore has
 // ended, nothing else starts it either, nor what the restore was asked to put
 // the data of back, such as an app made anew for it: they wait for their
 // data, which restores tells the modules that run them.
@@ -125,22 +126,29 @@ func (m *Module) refreshAll(ids []store.ID) {
 type holder struct {
 	Resource *store.Resource
 	Backup   capabilities.Backup
+	// files is whether the restore puts files where it may have some open,
+	// rather than only loading what it works with, such as its database.
+	files bool
 	// stopped is whether it was asked to stop, rather than being stopped
 	// already.
 	stopped bool
 }
 
 // holders are the resources on a server whose programs may have files open
-// that a restore puts back or replaces. One whose folders can't be told holds
-// no restore of others up.
-func (m *Module) holders(ctx context.Context, svc *modules.Services, server store.ID, places []placement, replace bool, r jobs.Reporter) ([]holder, error) {
+// that a restore puts back or replaces, or work with a database it loads. One
+// whose folders can't be told holds no restore of others up.
+func (m *Module) holders(ctx context.Context, svc *modules.Services, server store.ID, w *serverRestore, replace bool, r jobs.Reporter) ([]holder, error) {
 	data, err := capabilities.Data.Get(svc.Capabilities)
 	if err != nil {
 		return nil, err
 	}
 	var into []string
-	for _, pl := range places {
+	for _, pl := range w.places {
 		into = append(into, pl.To)
+	}
+	loaded := map[store.ID]bool{}
+	for _, l := range w.loads {
+		loaded[l.Resource.ID] = true
 	}
 	var out []holder
 	for _, kind := range data.Kinds() {
@@ -161,14 +169,25 @@ func (m *Module) holders(ctx context.Context, svc *modules.Services, server stor
 				r.Log(slog.LevelWarn, "Can't tell which files it has open, so it isn't stopped", "what", resourceWhat(svc, res), "error", m.said(err))
 				continue
 			}
-			if slices.ContainsFunc(dirs, func(dir string) bool {
+			files := slices.ContainsFunc(dirs, func(dir string) bool {
 				return underAny(dir, into) || slices.ContainsFunc(into, func(p string) bool { return underAny(p, []string{dir}) })
-			}) {
-				out = append(out, holder{Resource: res, Backup: b})
+			})
+			if files || needsAny(ctx, b, res, loaded) {
+				out = append(out, holder{Resource: res, Backup: b, files: files})
 			}
 		}
 	}
 	return out, nil
+}
+
+// needsAny reports whether a resource's program works with the data of any of
+// some others. One that can't tell doesn't.
+func needsAny(ctx context.Context, b capabilities.Backup, res *store.Resource, of map[store.ID]bool) bool {
+	if b.Needs == nil || len(of) == 0 {
+		return false
+	}
+	ids, err := b.Needs(ctx, res)
+	return err == nil && slices.ContainsFunc(ids, func(id store.ID) bool { return of[id] })
 }
 
 // opens are the directories a resource's program may have files open in that
@@ -207,8 +226,8 @@ func moduleOff(svc *modules.Services, kind string) bool {
 // stopHolders stops what may have files open that a restore puts back or
 // replaces on a server, for startHolders to start again. What can't be
 // stopped fails the restore, before it touched anything.
-func (m *Module) stopHolders(ctx context.Context, svc *modules.Services, client agent.Client, server, restore store.ID, places []placement, replace bool, r jobs.Reporter) ([]holder, error) {
-	held, err := m.holders(ctx, svc, server, places, replace, r)
+func (m *Module) stopHolders(ctx context.Context, svc *modules.Services, client agent.Client, server, restore store.ID, w *serverRestore, replace bool, r jobs.Reporter) ([]holder, error) {
+	held, err := m.holders(ctx, svc, server, w, replace, r)
 	if err != nil || len(held) == 0 {
 		return nil, err
 	}
@@ -258,6 +277,26 @@ func (m *Module) stopHolder(ctx context.Context, svc *modules.Services, client a
 		}
 	}
 	return true, nil
+}
+
+// setRight has what goes by the files a restore put in place set right, for
+// each it stopped that keeps some there, before they start on them.
+func (m *Module) setRight(ctx context.Context, svc *modules.Services, held []holder, r jobs.Reporter) {
+	for _, h := range held {
+		if h.Backup.Restored == nil || !h.files || ctx.Err() != nil {
+			continue
+		}
+		res, err := svc.Store.Get(ctx, h.Resource.ID)
+		if store.ErrNotFound.Is(err) || err == nil && res.Deleted() {
+			continue
+		}
+		if err == nil {
+			err = h.Backup.Restored(ctx, res)
+		}
+		if err != nil {
+			r.Log(slog.LevelWarn, "Its files are back, but not everything that goes by them could be set right", "what", resourceWhat(svc, h.Resource), "error", m.said(err))
+		}
+	}
 }
 
 // isGone reports whether what a step was about isn't there.

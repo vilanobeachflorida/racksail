@@ -45,16 +45,23 @@ type Backup struct {
 	Quiesce func(ctx context.Context, r *store.Resource) ([]agent.Step, error)
 	Resume  func(ctx context.Context, r *store.Resource) ([]agent.Step, error)
 	// Stop and Start return steps that stop the program that keeps a
-	// resource's files open, such as an app's container, and start it
-	// again, for a restore that replaces them: it would go on with the
-	// files it opened, whatever took their place, and write what it holds
-	// of them over what was put back. Both are nil for what no program
-	// keeps open. What was asked to stop is asked to start whatever comes
-	// of the restore, so Start does no harm to what runs, and gives no
-	// steps for what a person stopped. Until then the resource waits for
-	// its data, as Restores says, and its reconcile doesn't start it.
+	// resource's files open, such as an app's container or a site's
+	// services, and start it again, for a restore that replaces them: it
+	// would go on with the files it opened, whatever took their place, and
+	// write what it holds of them over what was put back. Both are nil for
+	// what no program keeps open. What was asked to stop is asked to start
+	// whatever comes of the restore, so Start does no harm to what runs,
+	// and gives no steps for what a person stopped. Until then the resource
+	// waits for its data, as Restores says, and its reconcile doesn't start
+	// it.
 	Stop  func(ctx context.Context, r *store.Resource) ([]agent.Step, error)
 	Start func(ctx context.Context, r *store.Resource) ([]agent.Step, error)
+	// Restored has what goes by a resource's files set right once a restore
+	// has put them in place and before the program starts on them, such as
+	// which of a site's releases its settings name. The files are back
+	// whatever comes of it. It may be nil, and is only asked of what has a
+	// Stop.
+	Restored func(ctx context.Context, r *store.Resource) error
 	// Uses returns the directories whose files that program may have open,
 	// when they aren't just Paths: those of its own that aren't backed up,
 	// and other directories of the server that it writes to.
@@ -64,6 +71,15 @@ type Backup struct {
 	// but on a server that was restored it doesn't start before they are back:
 	// it would take what isn't there for deleted. It may be nil.
 	Reads func(ctx context.Context, r *store.Resource) ([]string, error)
+	// Needs returns the other resources whose data the program works with,
+	// such as a site's database. A restore that loads theirs stops it
+	// meanwhile, and on a server that was restored it doesn't start before
+	// that is back. It may be nil.
+	Needs func(ctx context.Context, r *store.Resource) ([]store.ID, error)
+	// Together says that one of these comes back with everything else of
+	// its account when a server is restored, as a site does with its
+	// databases, rather than by a restore of its own.
+	Together bool
 	// Large says that one of these can hold so much that putting it back
 	// takes hours, as a share can, so nothing else of a restored server
 	// waits for it.

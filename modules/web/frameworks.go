@@ -82,6 +82,8 @@ type CopyRule struct {
 type fileFacts struct {
 	Exists   map[string]bool   `json:"exists"`
 	Contents map[string]string `json:"contents"`
+	// Any is whether there are files at all.
+	Any bool `json:"any"`
 }
 
 func (f fileFacts) has(names ...string) bool {

@@ -1,6 +1,6 @@
 # The agent protocol as a panel calls it, recorded at its version by
 # go test ./cmd/racksail -run TestAgentProtocolVersion -update
-version 4.18.0
+version 4.19.0
 GET /v1/events in
 GET /v1/events out by drift drift.kind! drift.owner drift.reason! drift.target! fingerprint message time! token type! undone
 GET /v1/health in
@@ -1003,7 +1003,7 @@ POST /v1/ops/web.CopyTree in ?Racksail-Owner ?check account! from! ifExists merg
 POST /v1/ops/web.CopyTree out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/web.EnsureContainerUnit in ?Racksail-Owner ?check command cpuPercent description! envFile! envNames image! innerPort! memoryMB port! site! site.account! site.name! site.sub unit!
 POST /v1/ops/web.EnsureContainerUnit out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
-POST /v1/ops/web.EnsureEdgeAccess in ?Racksail-Owner ?check site! site.account! site.name! site.sub
+POST /v1/ops/web.EnsureEdgeAccess in ?Racksail-Owner ?check again site! site.account! site.name! site.sub
 POST /v1/ops/web.EnsureEdgeAccess out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/web.FetchRelease in ?Racksail-Owner ?check archive! archive.format archive.sha256! archive.size! archive.strip archive.url! dest! onlyIfEmpty site! site.account! site.name! site.sub
 POST /v1/ops/web.FetchRelease out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! kept

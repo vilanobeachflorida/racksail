@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
@@ -221,6 +222,78 @@ func TestTheDataOfARestoredServerComesBack(t *testing.T) {
 		if j, err := te.Queue.Get(ctx, r.Status.Job); err != nil || j.Type != typ || !r.Spec.Replace || !r.Spec.KeepPools || !r.Spec.NoSnapshot {
 			t.Errorf("the restore %+v ran as %+v (%v)", r.Spec, j, err)
 		}
+	}
+}
+
+// What works with a database waits for it on a restored server as well, once
+// its own files are back.
+func TestWhatNeedsADatabaseWaitsForIt(t *testing.T) {
+	te := newEnv(t)
+	te.key(t)
+	scope, slug := te.account(t)
+	te.runs.turnOn(nil)
+	shop := te.site(t, scope, "shop", map[string]string{"index.php": "shop"})
+	te.site(t, scope, "blog", map[string]string{"index.php": "blog"})
+	te.runs.needsData(map[string][]store.ID{"shop": {te.database(t, scope, "orders")}})
+	dest := te.destination(t, "offsite")
+	te.everything(t, dest)
+	for _, name := range []string{"shop", "blog"} {
+		if err := te.Machine.Backend().Files.RemoveAll(ctx, siteDir(slug, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	te.lost(t, dest)
+	arrives := make(chan struct{})
+	te.loads.turnOn(func(ctx context.Context, _ string) {
+		select {
+		case <-arrives:
+		case <-ctx.Done():
+		}
+	})
+	te.goesOnUntil(t, "all but the database back", func(c comeback) bool {
+		return len(c.Parts) == 3 && !slices.ContainsFunc(c.Parts, func(p comebackPart) bool { return !p.Settled && !strings.HasPrefix(p.Pieces[0].What, "Database") })
+	})
+	eventually(t, "the blog running", func() bool { return te.running(slug, "blog") })
+	if got := te.awaiting(t); !got[shop] || te.running(slug, "shop") {
+		t.Errorf("before its database is back the shop runs: %v, and %v wait", te.running(slug, "shop"), got)
+	}
+	close(arrives)
+	te.comesBack(t)
+	eventually(t, "the shop running", func() bool { return te.running(slug, "shop") })
+}
+
+// dataOf says what data kinds have, by their names.
+type dataOf map[string]capabilities.Backup
+
+func (d dataOf) Backup(kind string) (capabilities.Backup, bool) { b, ok := d[kind]; return b, ok }
+
+func (d dataOf) Kinds() []string { return slices.Sorted(maps.Keys(d)) }
+
+// An account's sites come back with their databases, by one restore that loads
+// those first, and what an app waits for by one of its own.
+func TestSitesComeBackWithTheirDatabases(t *testing.T) {
+	stop := func(context.Context, *store.Resource) ([]agent.Step, error) { return nil, nil }
+	data := dataOf{"t.site": {Stop: stop, Together: true}, "t.app": {Stop: stop}, "t.db": {}, "t.share": {Large: true}}
+	te := newEnv(t)
+	p := Point{ID: "bkpt_1"}
+	var src source
+	for _, r := range []PointResource{
+		{ID: "site_1", Kind: "t.site", Title: "blog", Paths: []string{"/a/blog"}}, {ID: "app_1", Kind: "t.app", Title: "wiki", Paths: []string{"/b/wiki"}},
+		{ID: "db_1", Kind: "t.db", Title: "blog"}, {ID: "site_2", Kind: "t.site", Title: "shop", Paths: []string{"/a/shop"}},
+		{ID: "share_1", Kind: "t.share", Title: "films", Paths: []string{"/c/films"}},
+	} {
+		p.Resources, src.Resources = append(p.Resources, r), append(src.Resources, r.ID)
+	}
+	var got []string
+	for _, part := range partsOf(te.Services, data, p, src) {
+		var ids []string
+		for _, t := range part.Pieces {
+			ids = append(ids, t.Name)
+		}
+		got = append(got, fmt.Sprint(part.Long, ids))
+	}
+	if want := []string{"true [app_1]", "true [share_1]", "false [site_1 db_1 site_2]"}; !slices.Equal(got, want) {
+		t.Errorf("they come back as %q, want %q", got, want)
 	}
 }
 

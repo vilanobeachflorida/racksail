@@ -63,7 +63,11 @@ type monitoringTargets struct{ m *Module }
 func (t monitoringTargets) Targets(ctx context.Context, rd store.Reader) ([]capabilities.MonitoringTarget, error) {
 	var out []capabilities.MonitoringTarget
 	apaches := map[string]capabilities.MonitoringTarget{}
-	err := eachSite(ctx, rd, store.Query{}, func(s *store.Object[SiteSpec, SiteStatus]) {
+	awaiting, err := capabilities.AllAwaiting(ctx, t.m.caps(), rd)
+	if err != nil {
+		return nil, err
+	}
+	err = eachSite(ctx, rd, store.Query{}, func(s *store.Object[SiteSpec, SiteStatus]) {
 		target := capabilities.MonitoringTarget{Name: siteTitle(s.Spec), Resource: s.ID, Kind: Site.Name(), Scope: s.Scope}
 		for _, u := range s.Status.Units {
 			if strings.HasPrefix(u, "racksail-apache-") {
@@ -80,7 +84,8 @@ func (t monitoringTargets) Targets(ctx context.Context, rd store.Reader) ([]capa
 				target.Units = append(target.Units, u)
 			}
 		}
-		if s.Status.URL != "" && s.Spec.Suspended == nil {
+		// One whose files a restore is putting back answers once they are.
+		if s.Status.URL != "" && s.Spec.Suspended == nil && !awaiting[s.ID] {
 			target.Checks = append(target.Checks, reconcile.HealthCheck{Name: "answers", Type: "http", Target: s.Status.URL, Expect: ""})
 		}
 		if s.Spec.Database != "" {
@@ -257,7 +262,20 @@ func (m *Module) backups() []capabilities.Backup {
 			}
 			return []string{s.Status.Dir}, nil
 		},
-		Exclude: siteExclude,
+		Exclude:  siteExclude,
+		Stop:     func(ctx context.Context, r *store.Resource) ([]agent.Step, error) { return siteControl(r, stopSteps) },
+		Start:    func(ctx context.Context, r *store.Resource) ([]agent.Step, error) { return siteControl(r, startSteps) },
+		Restored: m.filesBack,
+		Needs: func(ctx context.Context, r *store.Resource) ([]store.ID, error) {
+			s, err := Site.Decode(r)
+			if err != nil || s.Spec.Database == "" {
+				return nil, err
+			}
+			return []store.ID{s.Spec.Database}, nil
+		},
+		// A site's database is loaded before its files are put in place, by
+		// the same restore.
+		Together: true,
 	}}
 }
 

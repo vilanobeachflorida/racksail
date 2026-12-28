@@ -184,6 +184,10 @@ type programs struct {
 	writes map[string][]string
 	// reads are the directories they only read, by the sites' names.
 	reads map[string][]string
+	// needs are the databases they work with, by the sites' names.
+	needs map[string][]store.ID
+	// restored is told whose files a restore put back.
+	restored func(name string) error
 	// stopped are the sites whose programs a person stopped.
 	stopped map[string]bool
 }
@@ -200,6 +204,20 @@ func (p *programs) shows(reads map[string][]string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.reads = reads
+}
+
+// needsData has sites' programs work with some databases, by the sites' names.
+func (p *programs) needsData(needs map[string][]store.ID) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.needs = needs
+}
+
+// setRight has a test told whose files a restore put back.
+func (p *programs) setRight(restored func(name string) error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.restored = restored
 }
 
 // stop is a person stopping a site's program, whose reconcile does it.
@@ -229,8 +247,12 @@ func (p *programs) stopStep(slug, name string) agent.Step {
 	return agent.RemovePath.Titled("Stop "+name, agent.RemovePathInput{Path: runningFile(slug, name)})
 }
 
-// unknownSite is a site whose folder can't be told.
-const unknownSite = "unknown"
+// unknownSite is a site whose folder can't be told, and homelessSite one that
+// has none.
+const (
+	unknownSite  = "unknown"
+	homelessSite = "homeless"
+)
 
 // pausedFile is among a site's files for as long as it is paused.
 const pausedFile = "paused"
@@ -245,8 +267,11 @@ func (w fakeWeb) Backups() []modules.Backup {
 			if err != nil {
 				return nil, err
 			}
-			if s.Spec.Name == unknownSite {
+			switch s.Spec.Name {
+			case unknownSite:
 				return nil, i18n.ErrNotFound.New("what", "The site's folder")
+			case homelessSite:
+				return nil, nil
 			}
 			return []string{siteDir(slugOf(ctx, w.st(), r.Scope), s.Spec.Name)}, nil
 		},
@@ -283,6 +308,28 @@ func (w fakeWeb) Backups() []modules.Backup {
 			w.programs.mu.Lock()
 			defer w.programs.mu.Unlock()
 			return w.programs.reads[s.Spec.Name], nil
+		},
+		Needs: func(ctx context.Context, r *store.Resource) ([]store.ID, error) {
+			s, err := siteKind.Decode(r)
+			if err != nil {
+				return nil, err
+			}
+			w.programs.mu.Lock()
+			defer w.programs.mu.Unlock()
+			return w.programs.needs[s.Spec.Name], nil
+		},
+		Restored: func(ctx context.Context, r *store.Resource) error {
+			s, err := siteKind.Decode(r)
+			if err != nil {
+				return err
+			}
+			w.programs.mu.Lock()
+			restored := w.programs.restored
+			w.programs.mu.Unlock()
+			if restored == nil {
+				return nil
+			}
+			return restored(s.Spec.Name)
 		},
 	}}
 }

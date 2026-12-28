@@ -1321,6 +1321,9 @@ func waitActive(ctx context.Context, units system.Units, name string) error {
 // EdgeAccessInput gives the edge read access to a site's files.
 type EdgeAccessInput struct {
 	Site SiteDir `json:"site" doc:"The site"`
+	// Again gives it anew where it was given before, for files that were put
+	// there without it.
+	Again bool `json:"again,omitempty" doc:"Give it anew where it was given before, as after a restore put other files in place"`
 }
 
 // Validate checks the site.
@@ -1331,6 +1334,11 @@ func (in EdgeAccessInput) Validate() error { return in.Site.Validate() }
 // with the same for what is created in it later. It uses access control
 // lists rather than groups, so the edge sees nothing of the account's
 // other files and the account nothing of the edge.
+//
+// Lists name users by number, and files that come from another server, or
+// stayed on its disks when this one took its place, have the number the edge
+// had there. So the site keeps the number it let in, and lets the edge in anew
+// when that isn't its own.
 var EnsureEdgeAccess = agent.Register(agent.Def[EdgeAccessInput, agent.Result]{
 	Name:    "web.EnsureEdgeAccess",
 	Summary: "Let the edge read a site's files",
@@ -1345,8 +1353,17 @@ var EnsureEdgeAccess = agent.Register(agent.Def[EdgeAccessInput, agent.Result]{
 		if _, err := files.Stat(ctx, dir); err != nil {
 			return agent.Result{}, err
 		}
-		marker := path.Join(dir, ".racksail", "edge-access")
-		if _, err := files.Stat(ctx, marker); err == nil {
+		edge, err := env.System.Users.LookupUser(ctx, edgeUser)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		marker, number := path.Join(dir, ".racksail", "edge-access"), strconv.Itoa(edge.UID)
+		data, err := files.ReadFile(ctx, marker, 64)
+		if err != nil && !errors.Is(err, system.ErrNotFound) {
+			return agent.Result{}, err
+		}
+		given, before := err == nil, strings.TrimSpace(string(data))
+		if given && before == number && !in.Again || !given && in.Again {
 			return agent.Unchanged(), nil
 		}
 		effect := system.Effect{Type: system.EffectFile, Action: "allow", Target: dir, Detail: "read access for the edge"}
@@ -1357,17 +1374,24 @@ var EnsureEdgeAccess = agent.Register(agent.Def[EdgeAccessInput, agent.Result]{
 			_, err := env.System.Exec.Run(ctx, system.Command{Path: "/usr/bin/setfacl", Args: args, Timeout: 30 * time.Minute})
 			return err
 		}
-		if err := setfacl("--modify", "u:"+edgeUser+":--x", "--", system.AccountDir(in.Site.Account), path.Dir(dir)); err != nil {
+		parents := []string{system.AccountDir(in.Site.Account), path.Dir(dir)}
+		// -P keeps setfacl from following a link the account planted.
+		if n, err := strconv.ParseUint(before, 10, 32); err == nil && before != number {
+			old := "u:" + strconv.FormatUint(n, 10)
+			if err := errors.Join(setfacl(append([]string{"--remove", old, "--"}, parents...)...), setfacl("-R", "-P", "--remove", old+",d:"+old, "--", dir)); err != nil {
+				return agent.Result{}, err
+			}
+		}
+		if err := setfacl(append([]string{"--modify", "u:" + edgeUser + ":--x", "--"}, parents...)...); err != nil {
 			return agent.Result{}, err
 		}
-		// -P keeps setfacl from following a link the account planted.
 		if err := setfacl("-R", "-P", "--modify", "u:"+edgeUser+":rX,d:u:"+edgeUser+":rX", "--", dir); err != nil {
 			return agent.Result{}, err
 		}
 		if err := mkdirAll(ctx, files, path.Dir(marker), system.Owner{}); err != nil {
 			return agent.Result{}, err
 		}
-		if err := files.WriteFile(ctx, marker, nil, 0o644, system.Owner{}); err != nil {
+		if err := files.WriteFile(ctx, marker, []byte(number+"\n"), 0o644, system.Owner{}); err != nil {
 			return agent.Result{}, err
 		}
 		return agent.Changed(effect), nil
@@ -1401,9 +1425,11 @@ type Inspection struct {
 // inspectFiles reads the marker files of a release.
 func inspectFiles(ctx context.Context, files system.Files, dir string) (fileFacts, error) {
 	f := fileFacts{Exists: map[string]bool{}, Contents: map[string]string{}}
-	if _, err := files.Stat(ctx, dir); err != nil {
+	entries, err := files.ReadDir(ctx, dir)
+	if err != nil {
 		return f, err
 	}
+	f.Any = len(entries) > 0
 	for _, name := range markerFiles {
 		if _, err := files.Stat(ctx, path.Join(dir, name)); err == nil {
 			f.Exists[name] = true
@@ -1448,7 +1474,7 @@ var Inspect = agent.Register(agent.Def[InspectInput, Inspection]{
 		if err != nil {
 			return Inspection{}, err
 		}
-		return Inspection{Detection: detect(facts), Found: true}, nil
+		return Inspection{Detection: detect(facts), Found: facts.Any}, nil
 	},
 })
 

@@ -9,6 +9,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
@@ -70,10 +71,26 @@ func TestAnAppWaitsForItsData(t *testing.T) {
 	f.restores.Await(id)
 	e.MustApply(t, changeset.Request{Changes: []changeset.Change{{
 		Op: changeset.OpCreate, Kind: AppKind.Name(), ID: id, Scope: store.ServerScope(), Spec: spec(t, AppSpec{
-			Name: "wiki", Image: "nginx:1.27", Volumes: []AppVolume{{Name: "data", Path: "/data"}},
+			Name: "wiki", Image: "nginx:1.27", Volumes: []AppVolume{{Name: "data", Path: "/data"}}, Web: &AppWeb{Port: 80},
 			HealthCheck: &AppHealthCheck{Shell: "curl -f http://localhost/"},
 		}),
 	}}})
+	// checks counts what says that it is down when it doesn't answer.
+	checks := func() int {
+		t.Helper()
+		targets, err := (&monitoringTargets{moduleOf(t, e)}).Targets(ctx, e.Store)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(targets, func(m capabilities.MonitoringTarget) bool { return m.Resource == id })
+		if i < 0 {
+			t.Fatal("the app isn't watched at all")
+		}
+		return len(targets[i].Checks)
+	}
+	if n := checks(); n != 0 {
+		t.Errorf("%d checks say the app that waits is down", n)
+	}
 	if got := stateOf(e, "wiki"); got == "running" || got == "not there" {
 		t.Fatalf("the app that waits for its data is %s", got)
 	}
@@ -98,6 +115,9 @@ func TestAnAppWaitsForItsData(t *testing.T) {
 	}
 	if st := appStatus(t, e, id); stateOf(e, "wiki") != "running" || st.Phase != store.PhaseReady || st.Code != "" {
 		t.Errorf("once its data is back it is %s, its status %+v", stateOf(e, "wiki"), st)
+	}
+	if n := checks(); n != 1 {
+		t.Errorf("once its data is back it has %d checks", n)
 	}
 }
 

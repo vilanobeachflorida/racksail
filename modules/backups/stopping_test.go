@@ -434,6 +434,79 @@ func TestWhichProgramsARestoreStops(t *testing.T) {
 	}
 }
 
+// A program doesn't write to a database while a restore loads it: what works
+// with one stops for that as well, also when none of its files come back.
+func TestARestoreStopsWhatNeedsItsDatabase(t *testing.T) {
+	te := newEnv(t)
+	te.key(t)
+	scope, slug := te.account(t)
+	te.runs.turnOn(nil)
+	orders := te.database(t, scope, "orders")
+	te.site(t, scope, "shop", map[string]string{"index.php": "shop"})
+	te.site(t, scope, "blog", map[string]string{"index.php": "blog"})
+	te.runs.needsData(map[string][]store.ID{"shop": {orders}})
+	te.runs.setRight(func(name string) error {
+		t.Errorf("%s was told that its files are back, of which none were restored", name)
+		return nil
+	})
+	p := te.nightly(t, scope, te.destination(t, "disk").ID)
+	loaded := false
+	te.loads.turnOn(func(context.Context, string) {
+		if loaded = true; te.running(slug, "shop") || !te.running(slug, "blog") {
+			t.Errorf("while its database is loaded the shop runs: %v, and the blog, which has none: %v", te.running(slug, "shop"), te.running(slug, "blog"))
+		}
+	})
+	if st := te.restore(t, scope, RestoreSpec{Point: p.ID, Resources: []RestoreResource{{ID: orders}}, Replace: true}, nil).Status; st.State != StateDone || !loaded {
+		t.Fatalf("the restore = %+v, and loaded the database: %v", st, loaded)
+	}
+	if !te.running(slug, "shop") {
+		t.Error("the shop doesn't run after the restore")
+	}
+}
+
+// What goes by a program's files is set right once they are back and before it
+// starts on them. That it can't be keeps nothing from having been restored.
+func TestWhatGoesByRestoredFilesIsSetRight(t *testing.T) {
+	te := newEnv(t)
+	te.key(t)
+	scope, slug := te.account(t)
+	te.runs.turnOn(nil)
+	blog := te.site(t, scope, "blog", map[string]string{"index.html": "v1"})
+	te.site(t, scope, "shop", map[string]string{"index.html": "v1"})
+	p := te.nightly(t, scope, te.destination(t, "disk").ID)
+	index := siteDir(slug, "blog") + "/index.html"
+	te.write(t, siteDir(slug, "blog"), map[string]string{"index.html": "v2"})
+	var told []string
+	te.runs.setRight(func(name string) error {
+		told = append(told, name)
+		if te.read(t, index) != "v1" || te.running(slug, "blog") {
+			t.Errorf("%s was to be set right with %q in place, running: %v", name, te.read(t, index), te.running(slug, "blog"))
+		}
+		return errors.New("no luck")
+	})
+	st := te.restore(t, scope, RestoreSpec{Point: p.ID, Resources: []RestoreResource{{ID: blog}}, Replace: true}, nil).Status
+	if st.State != StateDone || !slices.Equal(told, []string{"blog"}) || !te.running(slug, "blog") {
+		t.Errorf("the restore = %+v, and set %q right; the blog runs: %v", st, told, te.running(slug, "blog"))
+	}
+	if lines, err := te.Queue.Logs(ctx, st.Job); err != nil || !slices.ContainsFunc(lines, func(l jobs.LogLine) bool { return strings.Contains(l.Message, "could be set right") }) {
+		t.Errorf("the restore's log says %+v, %v", lines, err)
+	}
+}
+
+// Data that goes into something with no folder for it isn't back.
+func TestARestoreIntoWhatHasNoFolderSaysSo(t *testing.T) {
+	te := newEnv(t)
+	te.key(t)
+	scope, _ := te.account(t)
+	blog := te.site(t, scope, "blog", map[string]string{"index.html": "v1"})
+	p := te.nightly(t, scope, te.destination(t, "disk").ID)
+	other := te.site(t, scope, homelessSite, nil)
+	st := te.restore(t, scope, RestoreSpec{Point: p.ID, Resources: []RestoreResource{{ID: blog, Into: other}}, Replace: true}, nil).Status
+	if want := "The restore can't go there: Site homeless has no folder for it."; st.State != StateFailed || st.Error != want {
+		t.Errorf("the restore = %+v, want %q", st, want)
+	}
+}
+
 // What a restore is to put the data of back waits from the moment the
 // restore is asked for until it is over, however it ends, also when it never
 // ran. A restore of paths has nothing wait before it stops it.
