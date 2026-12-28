@@ -1,6 +1,8 @@
 package backups
 
 import (
+	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -139,6 +141,96 @@ func TestRestoreWhoseJobEndedFails(t *testing.T) {
 	}
 	if n := len(te.restoreJobs(t, id)); n != 1 {
 		t.Errorf("the failed restore was given %d jobs", n)
+	}
+}
+
+// lateQueue is a job queue in which something happens right before a job of a
+// restore is queued, or one is looked up.
+type lateQueue struct {
+	jobs.Queue
+	mu            sync.Mutex
+	queued, asked func()
+}
+
+func (q *lateQueue) first(fn *func()) {
+	q.mu.Lock()
+	do := *fn
+	*fn = nil
+	q.mu.Unlock()
+	if do != nil {
+		do()
+	}
+}
+
+func (q *lateQueue) Enqueue(ctx context.Context, typ string, args any, opts jobs.Options) (*jobs.Job, error) {
+	if typ == jobRestore {
+		q.first(&q.queued)
+	}
+	return q.Queue.Enqueue(ctx, typ, args, opts)
+}
+
+func (q *lateQueue) Get(ctx context.Context, id store.ID) (*jobs.Job, error) {
+	q.first(&q.asked)
+	return q.Queue.Get(ctx, id)
+}
+
+// A restore can be tried again while the job that tried it last still ends.
+// What is heard of that end afterwards isn't about the new try: neither from
+// the job, nor by a reconcile that had seen the restore run.
+func TestARestoreTriedAgainGoesByItsNewJob(t *testing.T) {
+	te := newEnv(t)
+	te.key(t)
+	dest := te.destination(t, "offsite")
+	te.write(t, media, map[string]string{"film.mkv": "a film"})
+	te.run(t, te.policy(t, PolicySpec{Name: "media", Target: Target{Paths: []string{media}}, Frequency: FrequencyDaily, Destinations: []store.ID{dest.ID}}))
+	mended := te.spoil(t, "offsite", "a film")
+	r := te.restore(t, store.ServerScope(), RestoreSpec{Point: te.points(t, PointFilter{Source: SourceBackup})[0].ID, Paths: []string{media}, Replace: true}, nil)
+	last, err := te.Queue.Get(ctx, r.Status.Job)
+	if err != nil || r.Status.State != StateFailed {
+		t.Fatalf("the restore = %+v, %v", r.Status, err)
+	}
+	te.m.mu.Lock()
+	svc := *te.m.svc
+	q := &lateQueue{Queue: svc.Jobs, queued: func() { te.m.restoreEnded(ctx, last) }}
+	svc.Jobs, te.m.svc = q, &svc
+	te.m.mu.Unlock()
+	facts := func() restoreFacts { return factsOr(ctx, te.m.records(), r.ID, restoreFacts{}) }
+
+	if st := te.retried(t, r.ID); st.State != StateFailed || facts().Tries != 2 {
+		t.Errorf("tried again as its last job ended, the restore = %+v after %d tries", st, facts().Tries)
+	}
+
+	mended()
+	te.Settle(t)
+	held, err := te.m.hold(ctx, nil, alone("restore", r.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := func(state string) {
+		if err := updateFacts(ctx, te.m.records(), r.ID, func(f *restoreFacts) { f.State = state }); err != nil {
+			t.Error(err)
+		}
+	}
+	state(StateRunning)
+	var job *jobs.Job
+	q.mu.Lock()
+	q.asked = func() {
+		state(StateFailed)
+		if job, err = te.m.restoreAgain(ctx, &svc, r); err != nil {
+			t.Error(err)
+		}
+	}
+	q.mu.Unlock()
+	if err := te.Runner.Reconcile(ctx, r.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if f := facts(); f.State != StatePending || job == nil || f.Job != job.ID {
+		t.Errorf("to a reconcile that saw its last try, the restore = %+v", f)
+	}
+	held()
+	st := statusOf(t, te, Restore, r.ID, "the restore's end", func(st RestoreStatus) bool { return st.State == StateDone })
+	if st.Error != "" || facts().Tries != 3 || te.read(t, media+"/film.mkv") != "a film" {
+		t.Errorf("the restore = %+v after %d tries", st, facts().Tries)
 	}
 }
 

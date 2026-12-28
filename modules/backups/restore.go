@@ -175,8 +175,10 @@ func (r *restoreReconciler) Apply(ctx context.Context, obj *store.Object[Restore
 			if err == nil && j.Error != nil {
 				msg = j.Error.Message
 			}
+			job := f.Job
 			if err := updateFacts(ctx, rec, obj.ID, func(f *restoreFacts) {
-				if !ended(f.State) {
+				// It may have been tried again since.
+				if !ended(f.State) && f.Job == job {
 					f.State, f.Error, f.Finished = StateFailed, msg, r.m.clock()
 				}
 			}); err != nil {
@@ -255,7 +257,7 @@ func (m *Module) restoreAgain(ctx context.Context, svc *modules.Services, obj *s
 	if err := updateFacts(ctx, m.records(), obj.ID, func(f *restoreFacts) {
 		if failed = f.State == StateFailed; failed {
 			// What it stopped the last time was started again.
-			f.State, f.Job, f.Error, f.Finished, f.Stopped = StatePending, "", "", time.Time{}, nil
+			f.State, f.Job, f.LastJob, f.Error, f.Finished, f.Stopped = StatePending, "", f.Job, "", time.Time{}, nil
 		}
 	}); err != nil {
 		return nil, err
@@ -451,7 +453,7 @@ func (m *Module) restoreEnded(ctx context.Context, job *jobs.Job) {
 	}
 	begun := false
 	found(ctx, m, args.Restore, func(f *restoreFacts) {
-		if f.State == StateDone || f.State == StateFailed || f.Job != "" && f.Job != job.ID {
+		if f.State == StateDone || f.State == StateFailed || f.Job != "" && f.Job != job.ID || f.LastJob == job.ID {
 			return
 		}
 		begun = f.State == StateRunning

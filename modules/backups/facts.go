@@ -133,10 +133,12 @@ func (f replicationFacts) apply(st *ReplicationStatus) {
 }
 
 // restoreFacts are where a restore is. Job is the one job that restores,
-// which claims the restore when it starts, so it never runs twice.
+// which claims the restore when it starts, so it never runs twice. LastJob is
+// the one that tried it before, whose end says nothing about this try.
 type restoreFacts struct {
 	State    string    `json:"state,omitempty"`
 	Job      store.ID  `json:"job,omitempty"`
+	LastJob  store.ID  `json:"lastJob,omitempty"`
 	Started  time.Time `json:"started,omitzero"`
 	Finished time.Time `json:"finished,omitzero"`
 	Files    int64     `json:"files,omitempty"`
