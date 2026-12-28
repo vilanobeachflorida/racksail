@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -278,6 +279,21 @@ func (m *Module) others(u use) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.inUse.uses[u.thing] > 1
+}
+
+// jobOver is a job once it is over and what it was for was told how it ended,
+// which the queue does right after it recorded the end. It is nil while the
+// job goes on, and when the queue doesn't know it any more, as gone says.
+func jobOver(ctx context.Context, q jobs.Queue, id store.ID) (job *jobs.Job, gone bool, err error) {
+	job, err = q.Get(ctx, id)
+	switch {
+	case i18n.ErrNotFound.Is(err):
+		return nil, true, nil
+	case err != nil || !job.State.Done():
+		return nil, false, err
+	}
+	job, err = q.Wait(ctx, id)
+	return job, false, err
 }
 
 // running reports whether a job of a type works on a resource now, or

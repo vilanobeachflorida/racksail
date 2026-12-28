@@ -545,14 +545,22 @@ func (r *archiveReconciler) Apply(ctx context.Context, obj *store.Object[Archive
 		}); err != nil {
 			return st, err
 		}
-	case f.State == "" || f.State == StatePending:
-		if j, err := svc.Jobs.Get(ctx, f.Job); err != nil || j.State.Done() {
+	case !ended(f.State):
+		over, gone, err := jobOver(ctx, svc.Jobs, f.Job)
+		if err != nil {
+			return st, err
+		}
+		if over != nil {
+			// The panel may have stopped before the queue could say it.
+			r.m.archiveEnded(ctx, over)
+		}
+		if over != nil || gone {
 			msg := "The archive's job ended before it started making it."
-			if err == nil && j.Error != nil {
-				msg = j.Error.Message
+			if f.State == StateRunning {
+				msg = "The archive's job ended without saying how it went."
 			}
 			if err := updateFacts(ctx, rec, obj.ID, func(f *archiveFacts) {
-				if f.State == "" || f.State == StatePending {
+				if !ended(f.State) {
 					f.State, f.Error = StateFailed, msg
 				}
 			}); err != nil {

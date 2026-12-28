@@ -167,17 +167,22 @@ func (r *restoreReconciler) Apply(ctx context.Context, obj *store.Object[Restore
 			return st, err
 		}
 	case !ended(f.State):
-		if j, err := svc.Jobs.Get(ctx, f.Job); err != nil || j.State.Done() {
+		over, gone, err := jobOver(ctx, svc.Jobs, f.Job)
+		if err != nil {
+			return st, err
+		}
+		if over != nil {
+			// The panel may have stopped before the queue could say it.
+			r.m.restoreEnded(ctx, over)
+		}
+		if over != nil || gone {
 			msg := "The restore's job ended before it started the restore."
 			if f.State == StateRunning {
 				msg = "The restore's job ended without saying how the restore went."
 			}
-			if err == nil && j.Error != nil {
-				msg = j.Error.Message
-			}
 			job := f.Job
 			if err := updateFacts(ctx, rec, obj.ID, func(f *restoreFacts) {
-				// It may have been tried again since.
+				// It may be over, or have been tried again since.
 				if !ended(f.State) && f.Job == job {
 					f.State, f.Error, f.Finished = StateFailed, msg, r.m.clock()
 				}
@@ -435,6 +440,9 @@ func (m *Module) runRestore(ctx context.Context, job *jobs.Job, raw json.RawMess
 // the restore went: one that never ran, that failed before it started the
 // restore, or that didn't get to go on after the panel stopped under it. What a
 // job that ran the restore recorded stays.
+//
+// What it had brought back goes before that: a restore that failed can be tried
+// again, which brings its data back to the same place.
 func (m *Module) restoreEnded(ctx context.Context, job *jobs.Job) {
 	if job.State == jobs.StateSucceeded {
 		return
@@ -451,18 +459,18 @@ func (m *Module) restoreEnded(ctx context.Context, job *jobs.Job) {
 	if job.Error != nil {
 		msg = job.Error.Message
 	}
-	begun := false
-	found(ctx, m, args.Restore, func(f *restoreFacts) {
-		if f.State == StateDone || f.State == StateFailed || f.Job != "" && f.Job != job.ID || f.LastJob == job.ID {
-			return
-		}
-		begun = f.State == StateRunning
-		f.State, f.Job, f.Error, f.Finished = StateFailed, job.ID, msg, m.clock()
-	})
-	if begun && svc.Agent != nil {
+	its := func(f restoreFacts) bool {
+		return !ended(f.State) && (f.Job == "" || f.Job == job.ID) && f.LastJob != job.ID
+	}
+	if f := factsOr(ctx, m.records(), args.Restore, restoreFacts{}); its(f) && f.State == StateRunning && svc.Agent != nil {
 		// On the cluster's other servers it goes with what else is left behind.
 		forgetBrought(ctx, svc.Agent, restoreStaging(args.Restore))
 	}
+	found(ctx, m, args.Restore, func(f *restoreFacts) {
+		if its(*f) {
+			f.State, f.Job, f.Error, f.Finished = StateFailed, job.ID, msg, m.clock()
+		}
+	})
 	m.letGo(ctx, args.Restore)
 }
 

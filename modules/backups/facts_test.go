@@ -9,6 +9,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -145,11 +146,22 @@ func TestRestoreWhoseJobEndedFails(t *testing.T) {
 }
 
 // lateQueue is a job queue in which something happens right before a job of a
-// restore is queued, or one is looked up.
+// restore is queued, or one is looked up or waited for. One job is over, which
+// the queue itself doesn't know.
 type lateQueue struct {
 	jobs.Queue
-	mu            sync.Mutex
-	queued, asked func()
+	mu                    sync.Mutex
+	queued, asked, waited func()
+	over                  *jobs.Job
+}
+
+// goBy has the module go by a queue in place of its own, which that asks.
+func (te *testEnv) goBy(q *lateQueue) *modules.Services {
+	te.m.mu.Lock()
+	defer te.m.mu.Unlock()
+	svc := *te.m.svc
+	q.Queue, svc.Jobs, te.m.svc = svc.Jobs, q, &svc
+	return &svc
 }
 
 func (q *lateQueue) first(fn *func()) {
@@ -171,7 +183,18 @@ func (q *lateQueue) Enqueue(ctx context.Context, typ string, args any, opts jobs
 
 func (q *lateQueue) Get(ctx context.Context, id store.ID) (*jobs.Job, error) {
 	q.first(&q.asked)
+	if q.over != nil && q.over.ID == id {
+		return q.over, nil
+	}
 	return q.Queue.Get(ctx, id)
+}
+
+func (q *lateQueue) Wait(ctx context.Context, id store.ID) (*jobs.Job, error) {
+	q.first(&q.waited)
+	if q.over != nil && q.over.ID == id {
+		return q.over, nil
+	}
+	return q.Queue.Wait(ctx, id)
 }
 
 // A restore can be tried again while the job that tried it last still ends.
@@ -189,11 +212,8 @@ func TestARestoreTriedAgainGoesByItsNewJob(t *testing.T) {
 	if err != nil || r.Status.State != StateFailed {
 		t.Fatalf("the restore = %+v, %v", r.Status, err)
 	}
-	te.m.mu.Lock()
-	svc := *te.m.svc
-	q := &lateQueue{Queue: svc.Jobs, queued: func() { te.m.restoreEnded(ctx, last) }}
-	svc.Jobs, te.m.svc = q, &svc
-	te.m.mu.Unlock()
+	q := &lateQueue{queued: func() { te.m.restoreEnded(ctx, last) }}
+	svc := te.goBy(q)
 	facts := func() restoreFacts { return factsOr(ctx, te.m.records(), r.ID, restoreFacts{}) }
 
 	if st := te.retried(t, r.ID); st.State != StateFailed || facts().Tries != 2 {
@@ -216,7 +236,7 @@ func TestARestoreTriedAgainGoesByItsNewJob(t *testing.T) {
 	q.mu.Lock()
 	q.asked = func() {
 		state(StateFailed)
-		if job, err = te.m.restoreAgain(ctx, &svc, r); err != nil {
+		if job, err = te.m.restoreAgain(ctx, svc, r); err != nil {
 			t.Error(err)
 		}
 	}
@@ -231,6 +251,85 @@ func TestARestoreTriedAgainGoesByItsNewJob(t *testing.T) {
 	st := statusOf(t, te, Restore, r.ID, "the restore's end", func(st RestoreStatus) bool { return st.State == StateDone })
 	if st.Error != "" || facts().Tries != 3 || te.read(t, media+"/film.mkv") != "a film" {
 		t.Errorf("the restore = %+v after %d tries", st, facts().Tries)
+	}
+}
+
+// A reconcile can find that a job is over before the queue has said how it
+// ended, or after the panel stopped before that. Either way what the job was
+// for fails for the reason the job ended, and nothing is left of its work.
+func TestWhatAJobLeavesGoesWithIt(t *testing.T) {
+	for name, says := range map[string]bool{"before the queue says it": true, "when the queue never did": false} {
+		canceled := func(t *testing.T, te *testEnv, id store.ID, ended func(context.Context, *jobs.Job)) *jobs.Job {
+			t.Helper()
+			job, err := te.Queue.Get(ctx, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			now := te.clock()
+			job.State, job.FinishedAt = jobs.StateCanceled, &now
+			q := &lateQueue{over: job}
+			if says {
+				q.waited = func() { ended(ctx, job) }
+			}
+			te.goBy(q)
+			return job
+		}
+		t.Run("a restore "+name, func(t *testing.T) {
+			te := newEnv(t)
+			obj, held := te.waitingRestore(t)
+			// It had begun before the panel started again, and doesn't go on.
+			if err := updateFacts(ctx, te.m.records(), obj.ID, func(f *restoreFacts) { f.State = StateRunning }); err != nil {
+				t.Fatal(err)
+			}
+			te.write(t, restoreStaging(obj.ID), map[string]string{"index.html": "v1"})
+			job := canceled(t, te, obj.Status.Job, te.m.restoreEnded)
+			if err := te.Runner.Reconcile(ctx, obj.ID, nil); err != nil {
+				t.Fatal(err)
+			}
+			if r, err := Restore.Get(ctx, te.Store, obj.ID); err != nil || r.Status.State != StateFailed || r.Status.Error != "The restore was canceled." {
+				t.Errorf("the restore = %+v, %v", r.Status, err)
+			}
+			te.leftNothing(t, "/srv/racksail")
+			if _, err := te.Queue.Cancel(ctx, job.ID); err != nil {
+				t.Fatal(err)
+			}
+			te.wait(t, job.ID)
+			held()
+		})
+		t.Run("an archive "+name, func(t *testing.T) {
+			te := newEnv(t)
+			scope, _ := te.account(t)
+			id := store.NewID(Archive.Info().Prefix)
+			held, err := te.m.hold(ctx, nil, alone("archive", id))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := te.Submit(t, changeset.Request{Title: "Archive acme", Changes: []changeset.Change{{
+				Op: changeset.OpCreate, Kind: Archive.Name(), ID: id, Scope: scope, Spec: modulestest.JSON(t, ArchiveSpec{Secrets: SecretsOmit}),
+			}}}); err != nil {
+				t.Fatal(err)
+			}
+			var its store.ID
+			if err := updateFacts(ctx, te.m.records(), id, func(f *archiveFacts) { f.State, its = StateRunning, f.Job }); err != nil {
+				t.Fatal(err)
+			}
+			te.write(t, archiveDir(id)+"/data", map[string]string{"index.html": "v1"})
+			job := canceled(t, te, its, te.m.archiveEnded)
+			if err := te.Runner.Reconcile(ctx, id, nil); err != nil {
+				t.Fatal(err)
+			}
+			if a, err := Archive.Get(ctx, te.Store, id); err != nil || a.Status.State != StateFailed || a.Status.Error != "Making the archive was canceled." {
+				t.Errorf("the archive = %+v, %v", a.Status, err)
+			}
+			if said := te.told(t, EventArchiveFailed); len(said) != 1 || te.exists(archiveDir(id)) {
+				t.Errorf("of its end it was said %q, and what it had made is there: %v", said, te.exists(archiveDir(id)))
+			}
+			if _, err := te.Queue.Cancel(ctx, job.ID); err != nil {
+				t.Fatal(err)
+			}
+			te.wait(t, job.ID)
+			held()
+		})
 	}
 }
 
