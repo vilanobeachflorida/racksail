@@ -192,12 +192,12 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	if m.lastScan.IsZero() {
 		m.lastScan = m.now()
 	}
-	// New files are followed before Start returns: once the module is on,
-	// none goes by unseen.
-	feed := followFiles(ctx, svc)
+	// New files and plans that failed are followed before Start returns:
+	// once the module is on, none goes by unseen.
+	feed, failed := followFiles(ctx, svc), svc.Follow(64, failedEvents...)
 	go func(done chan struct{}) {
 		defer close(done)
-		m.schedule(loop, feed)
+		m.schedule(loop, feed, failed)
 	}(m.done)
 	return nil
 }

@@ -30,10 +30,7 @@ import (
 // subscribeAddresses starts following the network's assignments, and the
 // zones created, before the module's start returns, so none is missed.
 func subscribeAddresses(svc *modules.Services) *events.Subscription {
-	if svc == nil || svc.Events == nil {
-		return nil
-	}
-	return svc.Events.Subscribe(events.Filter{Types: []string{capabilities.AddressAssigned, capabilities.DNSZoneCreated}}, 64)
+	return svc.Follow(64, capabilities.AddressAssigned, capabilities.DNSZoneCreated)
 }
 
 // followAddresses follows the network's assignments of addresses, and the

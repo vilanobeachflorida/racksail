@@ -101,6 +101,17 @@ func (s *Services) IsSetUp() bool {
 	}
 }
 
+// Follow subscribes to the events of the given types, keeping up to buffer
+// of them until they are read. Modules follow events before their Start
+// returns, so that nothing published once they are on goes by unseen. It
+// returns nil when there is no event bus.
+func (s *Services) Follow(buffer int, types ...string) *events.Subscription {
+	if s == nil || s.Events == nil {
+		return nil
+	}
+	return s.Events.Subscribe(events.Filter{Types: types}, buffer)
+}
+
 // Publishing is the panel's side of publishing through the edge, which
 // internal/edge/publishing implements: the edge's capabilities, and the
 // API's route where the browser comes to sign in to a web interface

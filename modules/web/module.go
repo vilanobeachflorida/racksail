@@ -249,7 +249,7 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	m.removed = edge.DefaultAnswers.ApproveNames(m.approveName)
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	m.stop, m.done = cancel, make(chan struct{})
-	go m.housekeeping(runCtx)
+	go m.housekeeping(runCtx, subscribeAddresses(svc))
 	return nil
 }
 
@@ -276,10 +276,10 @@ const housekeepingEvery = time.Hour
 // housekeeping removes previews nobody pushed to for a while, and keeps
 // sites following the addresses they are reached at and the times their
 // uploaded certificates start and stop being valid.
-func (m *Module) housekeeping(ctx context.Context) {
+func (m *Module) housekeeping(ctx context.Context, assigned *events.Subscription) {
 	defer close(m.done)
 	var followers sync.WaitGroup
-	followers.Go(func() { m.followAddresses(ctx) })
+	followers.Go(func() { m.followAddresses(ctx, assigned) })
 	followers.Go(func() {
 		m.followCertificates(ctx, func(id store.ID, reason string) {
 			if svc := m.svc(); svc != nil && svc.Modules != nil {

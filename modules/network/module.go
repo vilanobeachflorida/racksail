@@ -150,9 +150,11 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	// runs takes m.done away.
 	done := make(chan struct{})
 	m.stop, m.done = cancel, done
+	ended := svc.Follow(16, "core.network.confirmed", "core.network.rolled_back")
+	moved := svc.Follow(64, clusterMoved)
 	go func() {
 		defer close(done)
-		m.run(bg, svc)
+		m.run(bg, svc, ended, moved)
 	}()
 	return nil
 }
@@ -175,8 +177,9 @@ func (m *Module) Stop(ctx context.Context) error {
 	}
 }
 
-// run is the module's background work while it runs.
-func (m *Module) run(ctx context.Context, svc *modules.Services) {
+// run is the module's background work while it runs. It goes by how changes
+// of the network ended, and by what moved between the cluster's servers.
+func (m *Module) run(ctx context.Context, svc *modules.Services, ended, moved *events.Subscription) {
 	var wg sync.WaitGroup
 	start := func(fn func(context.Context)) {
 		wg.Add(1)
@@ -188,8 +191,8 @@ func (m *Module) run(ctx context.Context, svc *modules.Services) {
 	start(func(ctx context.Context) { m.setUp(ctx, svc) })
 	start(m.watchStore)
 	start(m.watchStatus)
-	start(m.followNetworkChanges)
-	start(m.followMoves)
+	start(func(ctx context.Context) { m.followNetworkChanges(ctx, ended) })
+	start(func(ctx context.Context) { m.followMoves(ctx, svc, moved) })
 	start(m.bans.run)
 	start(m.daily)
 	start(m.releaseGone)

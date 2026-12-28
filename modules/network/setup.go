@@ -328,12 +328,10 @@ type changeEndData struct {
 // ended, as the agent reports it: the configuration someone kept is put
 // back without asking again, and one that was rolled back isn't tried
 // again until it changes.
-func (m *Module) followNetworkChanges(ctx context.Context) {
-	svc := m.services()
-	if svc == nil || svc.Events == nil {
+func (m *Module) followNetworkChanges(ctx context.Context, sub *events.Subscription) {
+	if sub == nil {
 		return
 	}
-	sub := svc.Events.Subscribe(events.Filter{Types: []string{"core.network.confirmed", "core.network.rolled_back"}}, 16)
 	defer sub.Close()
 	for {
 		select {
@@ -367,13 +365,14 @@ const clusterMoved = "cluster.resource.moved"
 // reconciled again at once, so this server's firewall opens and routes for
 // it only while it runs here, and the opening says when it routes for
 // what runs elsewhere.
-func (m *Module) followMoves(ctx context.Context) {
-	svc := m.services()
-	if svc == nil || svc.Events == nil || svc.Modules == nil {
+func (m *Module) followMoves(ctx context.Context, svc *modules.Services, sub *events.Subscription) {
+	if sub == nil {
 		return
 	}
-	sub := svc.Events.Subscribe(events.Filter{Types: []string{clusterMoved}}, 64)
 	defer sub.Close()
+	if svc.Modules == nil {
+		return
+	}
 	for {
 		select {
 		case <-ctx.Done():

@@ -136,12 +136,10 @@ func (m *Module) recheckSignIns(ctx context.Context, plan reconcile.Plan) {
 
 // followSuspensions reconciles an account's shares and share users when
 // the hosting module holds the account back or lets it go, until ctx ends.
-func (m *Module) followSuspensions(ctx context.Context) {
-	svc := m.services()
-	if svc == nil || svc.Events == nil {
+func (m *Module) followSuspensions(ctx context.Context, svc *modules.Services, sub *events.Subscription) {
+	if sub == nil {
 		return
 	}
-	sub := svc.Events.Subscribe(events.Filter{Types: suspensionEvents}, 64)
 	defer sub.Close()
 	for {
 		select {

@@ -153,17 +153,16 @@ var failedEvents = []string{"*.*.failed"}
 // quarantined files and stops an idle scanner, and in between it scans
 // files as they are uploaded, notes the releases sites make live and takes
 // what a release check refused once its plan fails.
-func (m *Module) schedule(ctx context.Context, feed *fileFeed) {
+func (m *Module) schedule(ctx context.Context, feed *fileFeed, failed *events.Subscription) {
 	var placed <-chan events.Event
 	if feed != nil {
 		defer feed.sub.Close()
 		placed = feed.sub.C
 	}
 	var failures <-chan events.Event
-	if svc := m.services(); svc != nil && svc.Events != nil {
-		sub := svc.Events.Subscribe(events.Filter{Types: failedEvents}, 64)
-		defer sub.Close()
-		failures = sub.C
+	if failed != nil {
+		defer failed.Close()
+		failures = failed.C
 	}
 	var written <-chan store.Notice
 	sites := m.watchSites(ctx)

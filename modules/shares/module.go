@@ -115,10 +115,12 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	}
 	work, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	m.stop, m.done = cancel, make(chan struct{})
+	suspended := svc.Follow(64, suspensionEvents...)
+	follow := func(ctx context.Context) { m.followSuspensions(ctx, svc, suspended) }
 	go func(done chan struct{}) {
 		defer close(done)
 		var wg sync.WaitGroup
-		for _, run := range []func(context.Context){m.housekeep, m.signIns.run, m.followSuspensions} {
+		for _, run := range []func(context.Context){m.housekeep, m.signIns.run, follow} {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()

@@ -634,7 +634,7 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	if m.watch == nil {
 		watchCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		m.watch, m.done = cancel, make(chan struct{})
-		go m.refresh(watchCtx, m.done)
+		go m.refresh(watchCtx, m.done, svc.Follow(64, portEvents...))
 	}
 	return nil
 }
@@ -644,15 +644,14 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 // them, which say where the next account goes. Between those readings, it
 // opens the ports database servers take other servers' connections on as
 // soon as what they serve changes.
-func (m *Module) refresh(ctx context.Context, done chan struct{}) {
+func (m *Module) refresh(ctx context.Context, done chan struct{}, ports *events.Subscription) {
 	defer close(done)
 	t := time.NewTicker(refreshEvery)
 	defer t.Stop()
 	var changed <-chan events.Event
-	if svc := m.services(); svc != nil && svc.Events != nil {
-		sub := svc.Events.Subscribe(events.Filter{Types: portEvents}, 64)
-		defer sub.Close()
-		changed = sub.C
+	if ports != nil {
+		defer ports.Close()
+		changed = ports.C
 	}
 	for {
 		select {

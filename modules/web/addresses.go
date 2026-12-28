@@ -11,6 +11,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -51,14 +52,17 @@ func (m *Module) reachedAt(ctx context.Context, rd store.Reader, owner capabilit
 	return out, nil
 }
 
-// followAddresses follows the network's assignments of addresses, and the
-// zones created after the sites they serve, while the module runs.
-func (m *Module) followAddresses(ctx context.Context) {
-	svc := m.svc()
-	if svc == nil || svc.Events == nil {
+// subscribeAddresses starts following the network's assignments of
+// addresses, and the zones created after the sites they serve.
+func subscribeAddresses(svc *modules.Services) *events.Subscription {
+	return svc.Follow(64, capabilities.AddressAssigned, capabilities.DNSZoneCreated)
+}
+
+// followAddresses goes by what subscribeAddresses follows until ctx ends.
+func (m *Module) followAddresses(ctx context.Context, sub *events.Subscription) {
+	if sub == nil {
 		return
 	}
-	sub := svc.Events.Subscribe(events.Filter{Types: []string{capabilities.AddressAssigned, capabilities.DNSZoneCreated}}, 64)
 	defer sub.Close()
 	for {
 		select {
