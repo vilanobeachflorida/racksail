@@ -3,7 +3,7 @@ title: "The edge"
 description: "The web server in front of every site and app: routing, certificates and sleeping sites."
 ---
 
-The edge answers every request to the server's sites and apps. It is Caddy, embedded in the Racksail binary with Racksail's own modules, running as the unprivileged `racksail-edge` user with the right to listen on ports 80 and 443 and nothing more.
+The edge answers every request to the server's sites and apps. It is Caddy, embedded in the Racksail binary with Racksail's own modules, running as the unprivileged `racksail-edge` user, whose one privilege is to listen on ports below 1024, for 80 and 443.
 
 ## Routes
 
@@ -14,11 +14,15 @@ The panel keeps a routing table and sends it to the edge. A route matches some h
 - run PHP through FastCGI, with a front controller for paths that aren't files, and other front controllers for those below given paths, such as Magento's `get.php` below `/media/`;
 - redirect, or answer with a fixed response.
 
-Routing a site never reloads the edge: each route is set up on its own while everything else keeps serving, and removing a site drops its route the same way. The one time the edge reloads for a site is to drop from its cache a certificate it no longer needs: when an automatic certificate's name stops being served — the site removed, its host names changed, or its TLS mode moved off automatic — the edge reloads a couple of minutes later, gathering a few such changes first. Responses are compressed with zstd or gzip, and HTTP/1.1, HTTP/2 and HTTP/3 are served.
+A route can have a port of the server in place of names, for what is published [without a host name](../../modules/containers/#without-a-host-name) while the panel has no full one. It answers whatever reaches that port, by any name or address, and is served nowhere else. The edge opens the port itself, for HTTPS with the certificate the panel's own port has, and closes it with the route. When something else on the server already listens there, that route alone waits for it to stop. Browsers share cookies among all the ports of an address, so the edge takes the panel's own and those of its sign-in at the other ports out of what it passes on.
+
+Routing a site never reloads the edge: each route is set up on its own while everything else keeps serving, and removing a site drops its route the same way. The one time the edge reloads for a site is to drop from its cache a certificate it no longer needs: when an automatic certificate's name stops being served — the site removed, its host names changed, or its TLS mode moved off automatic — the edge reloads a couple of minutes later, gathering a few such changes first. It also reloads when the first name comes to an edge that only served ports, and when the last one goes while ports stay, to open and close 80 and 443. Requests under way are answered all the same. Responses are compressed with zstd or gzip, and HTTP/1.1, HTTP/2 and HTTP/3 are served.
 
 What a route carries from the panel, such as custom headers or an application's environment, reaches the edge as plain text: nothing in it can read files or the environment through Caddy's placeholders. No route can serve the edge's own files, its state or the certificates it reads, even when a site's directory is made a link to them.
 
-The edge doesn't even run until a module routes something through it: systemd holds its socket, and the panel only reaches it once there is a route to serve. From then on the edge starts at boot too, so sites come back after a restart without waiting for the panel. When the last route goes, the edge stops listening, no longer starts at boot and exits after a few idle minutes. The panel keeps its own port; while the edge serves sites, the panel is also reachable on 443 under its hostname and at the server's shared addresses, and its own port serves the certificates the edge keeps for them.
+The edge doesn't even run until a module routes something through it: systemd holds its socket, and the panel only reaches it once there is a route to serve. From then on the edge starts at boot too, so sites come back after a restart without waiting for the panel. When the last route goes, the edge stops listening, no longer starts at boot and exits after a few idle minutes.
+
+The edge listens on 80 and 443 only while it serves something at a name, since the firewall opens them for nothing else. So with nothing but apps at ports of their own, another program on the server may have the two, such as a proxy in a container. Something published at a name then waits until they're free, and what has a port goes on being served. The panel keeps its own port; while the edge serves something at a name, the panel is also reachable on 443 under its hostname and at the server's shared addresses, and its own port serves the certificates the edge keeps for them.
 
 ## Certificates
 
@@ -41,4 +45,4 @@ A site can sleep when nobody uses it. systemd holds its socket, so the first req
 
 ## State
 
-The edge keeps its certificates, ACME accounts, settings and the last routing table in `/var/lib/racksail-edge`. A restarted edge serves its sites again before the panel gets in touch.
+The edge keeps its certificates, ACME accounts, settings, the last routing table and the panel's certificate, for what has a port, in `/var/lib/racksail-edge`. A restarted edge serves its sites again before the panel gets in touch.

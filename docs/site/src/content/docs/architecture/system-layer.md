@@ -31,7 +31,7 @@ Racksail runs as three services in `racksail.slice`, with every account's worklo
 
 - the agent, as root, the only process that changes the machine;
 - the panel, as `racksail`, with a read-only view of the system and no capabilities;
-- the edge, as `racksail-edge`, allowed to listen on ports 80 and 443 and nothing more.
+- the edge, as `racksail-edge`, whose one privilege is to listen on ports below 1024, for 80 and 443.
 
 Sockets systemd holds connect them: `racksail-edge.socket`, the edge's admin socket, which starts the edge when the panel first sends it routes, and `racksail-panel.socket`, through which the edge reaches the panel and which starts the panel when a request arrives. Add-ons call the panel through a third, `racksail-addons.socket`, which starts it the same way. The agent renders all of these itself, and only the installer and the self-update code, running in the agent's own process, can have it write them; a panel can't rewrite them, adjust their limits or keep the agent from starting at boot.
 

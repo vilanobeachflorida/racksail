@@ -103,11 +103,22 @@ An app with an address of its own on the LAN, on a macvlan or ipvlan network, is
 
 ## Web interfaces
 
-A published web interface is served by the server's edge with HTTPS and a certificate of its own, at the host name you give, such as `media.example.com`, or at a temporary name under the server's while you have none. **Who can reach it** chooses between everyone, for interfaces with a sign-in of their own, and only people signed in to the panel who may use the app: the edge asks the panel about every request that comes through it first, and passes on who the person is. The edge reaches the interface on a port of the server's loopback address, from 56000 to 56999, so the app's own port needn't be published at all, and other machines can't reach that port, since the firewall drops what they send to the loopback address. Programs running on the server itself can reach that port without going through the edge, and one an account runs can listen on it while it is free, such as while the app is stopped or being updated, and so take the requests the edge sends there: on a server shared with other accounts, keep the interface's own sign-in on as well.
+A published web interface is served by the server's edge with HTTPS and a certificate of its own, at the host name you give, such as `media.example.com`. While you have none, it gets a temporary name under the server's or, when there is nothing to put one under, [a port of the server](#without-a-host-name). **Who can reach it** chooses between everyone, for interfaces with a sign-in of their own, and only people signed in to the panel who may use the app: the edge asks the panel about every request that comes through it first, and passes on who the person is. The edge reaches the interface on a port of the server's loopback address, from 56000 to 56999, so the app's own port needn't be published at all, and other machines can't reach that port, since the firewall drops what they send to the loopback address. Programs running on the server itself can reach that port without going through the edge, and one an account runs can listen on it while it is free, such as while the app is stopped or being updated, and so take the requests the edge sends there: on a server shared with other accounts, keep the interface's own sign-in on as well.
 
 The edge is the panel's own, so web interfaces are published whichever modules are on. Should an interface the app asks to publish not be served, as after the panel's state was restored from a backup, which keeps no publications, the app's screen says so and Racksail publishes it again within a few minutes.
 
 Apps with an address of their own on the LAN are reached at that address, and their interfaces aren't published through the edge.
+
+### Without a host name
+
+A temporary name goes under the panel's own, the [`hostname`](../../install/settings/#panel) in `racksail.toml`, such as `web-4k2m9x7q.panel.example.com`. At home the panel often has none, or one like `nas`, which no other name goes under. What you publish there without a host name gets a port of the server instead, one from 62000 to 62999 that nothing else uses:
+
+- It opens at whatever name or address you reach the server by, such as `https://nas:62000` or `https://192.168.1.10:62000`. The app's page links to it at the one you opened the panel with.
+- It keeps that port until you give it a host name or remove the app, even if the panel gets a full host name in the meantime. The firewall opens the port along with it, and closes it when it goes.
+- It has the certificate the panel's own port has. If your browser had to be told to accept that one, it may ask again at the app's port.
+- The panel's sign-in works there as it does at a host name. Signing in to one app doesn't open another, though whoever is signed in to the panel gets through to each app they may use without typing anything.
+
+Browsers share cookies among all the ports of an address, so apps at the server's ports can read and set each other's. The edge keeps the panel's cookies from them. Among your own apps at home that does no harm, but give an app a host name of its own when it belongs to someone else, such as a customer.
 
 ## Updates
 
@@ -181,6 +192,8 @@ resources:
 ```
 
 A password input anywhere else, such as in `env`, is refused, since it would be kept in plain text.
+
+An app that works at whatever address it's opened at can leave `required` out of its domain. Installed without one, its web interface gets a temporary name or [a port of the server](#without-a-host-name), and the install form says when it's a port. An app that has to be told its own address, as Vaultwarden is here, needs the domain.
 
 `secretEnv` is read as an env file is, a variable to a line: the spaces a line ends with go, a value in double quotes loses them, and a line break starts another variable. Give each input written into it a `pattern` that refuses those, so a value is refused rather than reach the app changed: `[!#-~]([ -~]{0,254}[!-~])?` takes letters, digits, spaces and symbols, with no space at either end and no double quote first.
 

@@ -69,6 +69,8 @@ The page also lists the files installing it downloads, each with its size and wh
 3. For an add-on, its **permissions**, to approve. See [Add-ons](#add-ons).
 4. For software that isn't open source, its **license**, to accept.
 
+Many apps let you leave their **Domain** empty. Such an app gets a temporary name under the server's or, while the panel has no full host name, as on most servers at home, a port of its own. It then opens at the address you open the panel with, at that port, such as `https://nas:62000`, and its page has the link. [Web interfaces](../containers/#without-a-host-name) has the details.
+
 **Preview the change** shows everything installing it does: the installation that records where the item came from, every resource it creates, what it downloads, installs, starts and opens, and the health checks it ends with. Applying it does all of it, or none, and a health check that doesn't pass fails it, so you can undo it. [How recipes work](../../recipes/overview/) has the details.
 
 ## Add-ons

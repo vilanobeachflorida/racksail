@@ -45,7 +45,8 @@ Racksail's firewall denies everything by default and opens a port only while som
 |---|---|---|
 | 22/tcp | SSH and SFTP | Always, on the port sshd listens on, so you can always reach the server |
 | 8443/tcp | The panel, on the port [`panel.listen`](../settings/#panel) names | Always |
-| 80/tcp, 443/tcp, 443/udp | Sites and whatever else the edge publishes, such as an app or webmail, and meanwhile the panel under its hostname and at the server's addresses | Web hosting is active, or the edge publishes anything, whichever modules are on |
+| 80/tcp, 443/tcp, 443/udp | Sites and whatever else the edge publishes at a name, such as an app or webmail, and meanwhile the panel under its hostname and at the server's addresses | Web hosting is active, or the edge publishes anything at a name, whichever modules are on |
+| 62000 to 62999/tcp | Apps published [without a host name](../../modules/containers/#without-a-host-name) while the panel has no full one, each at a port of its own | Such an app is published, and then its port alone |
 | 80/tcp, 443/tcp | Certificate authorities checking the names of a certificate a service uses, such as mail's | A service has such a certificate |
 | 25, 465, 587/tcp | Mail from other servers, and mail clients sending | Mail is active |
 | 143, 993, 4190/tcp | Mail clients reading over IMAP, and their filters over ManageSieve | Mail is active |
@@ -61,6 +62,6 @@ If your provider has a firewall of its own, open 8443 there for the panel, and t
 
 ## A domain
 
-You can start without one: the panel works on the server's address, and every site gets a temporary address. To use your own domains, point them at the server, or let Racksail host their DNS.
+You can start without one: the panel works on the server's address, every site gets a temporary address, and an app opens at a port of the server. To use your own domains, point them at the server, or let Racksail host their DNS.
 
 Sending mail needs a hostname whose reverse DNS matches the server's address, and a provider that allows outgoing connections to port 25. The setup wizard checks both.

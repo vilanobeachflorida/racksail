@@ -34,7 +34,7 @@ The share's page shows how to reach it, each address ready to copy:
 - **Windows**: `\\nas\Media`, typed into File Explorer's address bar or used to map a network drive.
 - **Mac and Linux**: `smb://nas/Media`, in Finder's **Go → Connect to Server**, or a Linux file manager.
 - **NFS**: the `mount -t nfs4` command for the share's path.
-- **WebDAV**: the share's `https://` address on the WebDAV host name.
+- **WebDAV**: the share's `https://` address, on the WebDAV host name or, without one, at a port of the server.
 
 `nas` stands for the server's host name.
 
@@ -113,7 +113,7 @@ The server speaks NFS version 4 only, on port 2049. Only the server's own shares
 
 ## WebDAV
 
-WebDAV shares are served through the edge with HTTPS, at the WebDAV host name, and people sign in with their share user. WebDAV works from file managers on every system and from phone apps, and from anywhere the edge is reached. The WebDAV server sleeps until a client connects. A share user who tries what the share doesn't allow them, such as changing files in a share they may only read, is told they aren't allowed rather than asked for their password again.
+WebDAV shares are served through the edge with HTTPS, at the WebDAV host name, and people sign in with their share user. Without a host name in the module's settings, they get a name under the server's own or, while the panel has no full host name, [a port of the server](../containers/#without-a-host-name). The panel's certificate is the one served at that port, so a WebDAV app that won't accept a certificate your devices don't trust needs a host name there. WebDAV works from file managers on every system and from phone apps, and from anywhere the edge is reached. The WebDAV server sleeps until a client connects. A share user who tries what the share doesn't allow them, such as changing files in a share they may only read, is told they aren't allowed rather than asked for their password again.
 
 ## The firewall
 
@@ -126,7 +126,7 @@ The firewall lets in what shares need while a share uses it, only from the netwo
 | 5353/udp | Bonjour, while a share is reached over SMB and the server is announced to Macs |
 | 3702/udp and 5357/tcp | WS-Discovery, while a share is reached over SMB and the server is announced to Windows |
 
-The change that first needs a port says so in its preview. WebDAV comes through the edge, on its HTTPS port. None of these is opened to everyone, which is why turning the module on names no ports of its own.
+The change that first needs a port says so in its preview. WebDAV comes through the edge, on its HTTPS port or at the port it has in place of a host name. None of these is opened to everyone, which is why turning the module on names no ports of its own.
 
 ## Quotas and space
 
@@ -149,7 +149,7 @@ Under **Settings → Shares**:
 | Workgroup | The workgroup Windows computers see the server in, `WORKGROUP` unless changed |
 | Server description | How computers on the network describe the server, `Racksail` unless changed |
 | Networks that may reach SMB and NFS | The addresses and networks the firewall lets reach SMB and NFS shares; the private and link-local networks when left empty |
-| WebDAV host name | The host name WebDAV shares are served at; a name under the server's own when left empty |
+| WebDAV host name | The host name WebDAV shares are served at; when left empty, a name under the server's own, or a port of the server while the panel has no full host name |
 | Announce to Macs | Whether Avahi announces the server and its Time Machine shares over Bonjour; on unless turned off |
 | Announce to Windows | Whether wsdd announces the server with WS-Discovery; on unless turned off |
 | Wrong passwords before a lockout | How many wrong passwords a share user may give within the lockout's minutes before they are locked out of SMB and WebDAV, from 3 to 100; 10 unless changed |

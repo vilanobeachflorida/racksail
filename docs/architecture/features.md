@@ -68,7 +68,8 @@ The complete feature list for Racksail 1.0. Everything here ships in 1.0; there 
 - Page cache with purge API
 - Structured access logs feeding analytics and bandwidth accounting
 - Temporary URLs and the migration preview proxy (host rewrite plus URL rewriting in responses)
-- The panel on 443 under its hostname and at the server's shared addresses when the edge is on, with the edge's certificates on the panel's own port too
+- Apps without a host name at ports of the server's own address while the panel has no full host name, with the panel's certificate and its sign-in
+- The panel on 443 under its hostname and at the server's shared addresses while the edge serves something at a name, with the edge's certificates on the panel's own port too
 
 ## 6. UI shell and design system
 
