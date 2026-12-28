@@ -217,8 +217,9 @@ func tryBackups(a *appServer, folder string) *backupTrial {
 // first admin, whose password goes in passwordFile, within timeout. On Btrfs
 // it also has a restore replace what is there, puts that back from the
 // snapshot the restore took of it, does all of that with the site of an
-// account that has a quota, too, and checks that nothing is left of the
-// backups' own snapshots and that the agent knows every subvolume.
+// account that has a quota, too, takes another of its sites back to the
+// release that was live, and checks that nothing is left of the backups' own
+// snapshots and that the agent knows every subvolume.
 func checkBackups(ctx context.Context, s SSH, panel, passwordFile string, timeout, every time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

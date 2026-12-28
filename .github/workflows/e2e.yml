@@ -95,8 +95,9 @@ jobs:
             image: racksail-0.0.0-dev-amd64.iso
             flags: -firmware secureboot
           # restic, the real one, backs up a folder with Btrfs subvolumes in
-          # it and the site of an account with a quota, and every restore
-          # brings back what was there.
+          # it and the sites of an account with a quota, and every restore
+          # brings back what was there. The site that was deployed again
+          # since runs its earlier release then.
           - name: amd64, BIOS, and backups that are restored
             arch: amd64
             runner: ubuntu-24.04

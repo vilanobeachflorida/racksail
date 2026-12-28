@@ -47,7 +47,7 @@ rm -f much
 // account opens an account on a plan with little disk space, which its files
 // must not go over, and has the plan give it more once it has files. Then it
 // backs up all the account has, loses its site and restores that, replaces it
-// and puts it back.
+// and puts it back, and takes its other one back to what was live by then.
 func (b *backupTrial) account(ctx context.Context) error {
 	if err := b.turnOnAll(ctx, []string{"web", "hosting"}, b.every); err != nil {
 		return err
@@ -95,6 +95,10 @@ func (b *backupTrial) account(ctx context.Context) error {
 	if err := b.fits(ctx, folder, wideSpace, true); err != nil {
 		return err
 	}
+	shop, err := b.openShop(ctx, scope)
+	if err != nil {
+		return fmt.Errorf("the site that is deployed: %w", err)
+	}
 
 	policy, err := b.create(ctx, "/backups/policies", map[string]any{"scope": b.scope, "spec": map[string]any{
 		"name": trialAccount, "target": map[string]any{"accounts": []string{id}}, "frequency": "weekly", "paused": true, "destinations": []string{b.destination},
@@ -123,7 +127,13 @@ func (b *backupTrial) account(ctx context.Context) error {
 	if _, err := b.script(ctx, pageScript, trialAccount, folder, "Bis bald"); err != nil {
 		return fmt.Errorf("changing its site: %w", err)
 	}
-	return b.replace(ctx, point, folder, held)
+	if err := b.replace(ctx, point, folder, held); err != nil {
+		return err
+	}
+	if err := b.goBack(ctx, shop, point); err != nil {
+		return fmt.Errorf("the site that is deployed: %w", err)
+	}
+	return nil
 }
 
 // fits checks whether 48 MB fit in the files of an account with so much disk

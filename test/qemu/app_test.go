@@ -284,7 +284,11 @@ func (p *appPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer p.mu.Unlock()
 	var body map[string]any
 	if r.Method == http.MethodPost || r.Method == http.MethodPut {
-		json.NewDecoder(r.Body).Decode(&body)
+		if data, _ := io.ReadAll(r.Body); r.Header.Get("Content-Type") == "application/zip" {
+			body = map[string]any{"zip": data}
+		} else {
+			json.Unmarshal(data, &body)
+		}
 	}
 	text := func(v any) string {
 		data, _ := json.Marshal(v)

@@ -20,7 +20,8 @@
 // directory's logs, whatever happens, the panel never answering included.
 //
 // With -backups it backs a folder up after the suites, and restores it as it
-// was, and the site of an account with a quota too.
+// was, and the sites of an account with a quota too. One of them runs PHP and
+// was deployed again since, and goes back to the release that was live.
 //
 // With -lose-server it instead gives the server a pool with a share, an app, a
 // site and a database, and has it back itself up to the machine the harness
@@ -265,7 +266,7 @@ func parseFlags(args []string) (Config, error) {
 	flags.StringVar(&c.PoolType, "pool-type", "btrfs", "the type of the pool -pool makes: btrfs, or zfs, which the storage module installs first")
 	flags.BoolVar(&c.Parity, "parity", false, "after the suites, make a parity pool of the machine's last three disks, which the system must leave empty, check that its page says how far a sync is, damage a file on a data disk, and check that SnapRAID finds it and the pool's repair gives it back, also with parity built from scratch after SnapRAID's list of the files was damaged on every disk, that the pool goes on with one of its disks full, and that a folder of it comes back from a backup")
 	flags.BoolVar(&c.SiteMail, "site-mail", false, "after the suites, turn mail and web hosting on and check that a PHP site sends mail from inside its sandbox, and that other machines send the server mail and read it there")
-	flags.BoolVar(&c.Backups, "backups", false, "after the suites, back a folder up, lose it and restore it, and on Btrfs put back what a restore replaced: names, dates, owners and permissions, and what is in a subvolume, have to come back as they were; there an account with a quota is also held to it, and its site backed up and restored")
+	flags.BoolVar(&c.Backups, "backups", false, "after the suites, back a folder up, lose it and restore it, and on Btrfs put back what a restore replaced: names, dates, owners and permissions, and what is in a subvolume, have to come back as they were; there an account with a quota is also held to it, and its sites backed up and restored")
 	flags.BoolVar(&c.LoseServer, "lose-server", false, "instead of running the suites, have the server back itself up to this machine, with a pool, a share, an app, a site and a database, lose the disk its system is on, and restore it whole on a new machine that gets the pool's disk; needs -cloud-image and -binary, and OpenSSH's server here")
 	flags.BoolVar(&c.KernelErrors, "kernel-errors", false, "after the suites, have the kernel log an error that can mean failing hardware, and check that the panel warns of it until the warning is dismissed")
 	flags.StringVar(&c.App, "app", "", "folder of a catalog item to try instead of running the suites, such as catalog/apps/jellyfin; the machine gets the memory and the disks it needs")

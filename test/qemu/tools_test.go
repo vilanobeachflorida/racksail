@@ -1,18 +1,23 @@
 package main
 
 import (
+	"archive/zip"
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -108,6 +113,10 @@ type toolServer struct {
 	// that the account's plan gives it.
 	site  string
 	space float64
+	// shop is the release of the account's other site that visitors get, live
+	// the one the panel has live, and pages what each of them shows.
+	shop, liveShop string
+	pages          []string
 
 	// devices are the mesh network's.
 	devices []string
@@ -122,6 +131,23 @@ type toolServer struct {
 	steps string
 	// talk is a conversation with the assistant, as the panel has it.
 	talk string
+}
+
+// uploaded is what the page of an uploaded site says.
+func uploaded(archive []byte) (string, error) {
+	r, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
+	if err != nil {
+		return "", err
+	}
+	data, err := fs.ReadFile(r, "index.php")
+	if err != nil {
+		return "", err
+	}
+	m := regexp.MustCompile(`^<\?php echo strtoupper\('(\w+)'\);\n$`).FindSubmatch(data)
+	if m == nil {
+		return "", fmt.Errorf("the page is %q", data)
+	}
+	return string(m[1]), nil
 }
 
 // title is what a script does, which its first line says.
@@ -175,6 +201,12 @@ func (p *appPanel) script(port, what string, args []string) (string, error) {
 		return p.disk, nil
 	case title(pageScript):
 		p.site = args[2]
+	case title(visitScript):
+		if args[0] != "shop.example.test" {
+			return "", fmt.Errorf("there is no site %s", args[0])
+		}
+		n, _ := strconv.Atoi(strings.TrimPrefix(p.shop, "r"))
+		return "200 " + strings.ToUpper(p.pages[n-1]), fails("visit")
 	case title(muchScript):
 		return cmp.Or(p.broken["fit "+release], map[bool]string{true: "fits", false: "doesn't fit"}[p.space > 48<<20]), nil
 	case title(emptyScript):
@@ -277,6 +309,9 @@ func (p *appPanel) useTool(w http.ResponseWriter, what string, body map[string]a
 		p.did = append(p.did, strings.TrimPrefix(what, "POST ")+" "+string(said))
 		id := map[string]string{"POST /backups/destinations": "bkdest_1", "POST /backups/policies": "bkpol_1", "POST /hosting/plans": "plan_1", "POST /hosting/customers": "cust_1", "POST /web/sites": "site_1"}[what]
 		spec := body["spec"].(map[string]any)
+		if spec["source"] != nil {
+			id = "site_2"
+		}
 		if limits, ok := spec["limits"].(map[string]any); ok {
 			p.space = limits["hosting.disk"].(float64)
 		}
@@ -291,6 +326,21 @@ func (p *appPanel) useTool(w http.ResponseWriter, what string, body map[string]a
 		p.settle(w, "", `"changes":[]`)
 	case "GET /web/sites/site_1":
 		fmt.Fprintf(w, `{"id":"site_1","status":{"dir":%q}}`, cmp.Or(p.broken["site "+release], "/srv/racksail/accounts/acme/sites/welcome"))
+	case "GET /web/sites/site_2":
+		fmt.Fprintf(w, `{"id":"site_2","spec":{"release":%q},"status":{"url":"https://shop.example.test"}}`, p.liveShop)
+	case "POST /web/sites/site_2/uploads":
+		page, err := uploaded(body["zip"].([]byte))
+		if err != nil {
+			p.problem(w, http.StatusBadRequest, err.Error())
+			return true
+		}
+		fmt.Fprintf(w, `{"upload":%q,"size":1}`, page+".zip")
+	case "POST /web/sites/site_2/actions/deploy":
+		page := strings.TrimSuffix(body["upload"].(string), ".zip")
+		p.pages = append(p.pages, page)
+		p.shop = "r" + strconv.Itoa(len(p.pages))
+		p.liveShop = p.shop
+		act("deploy "+page, `{"release":"`+p.shop+`"}`)
 	case "GET /backups/destinations":
 		fmt.Fprintf(w, `{"items":[{"id":"bkdest_1","status":{"restic":%q}}]}`, release)
 	case "GET /backups/policies":
@@ -316,7 +366,7 @@ func (p *appPanel) useTool(w http.ResponseWriter, what string, body map[string]a
 			if p.holds == nil {
 				p.holds = map[string]string{}
 			}
-			p.holds[id] = holds
+			p.holds[id], p.holds[id+" shop"] = holds, p.shop
 		}
 	case "POST /backups/destinations/bkdest_1/actions/prune":
 		start("prune")
@@ -325,6 +375,17 @@ func (p *appPanel) useTool(w http.ResponseWriter, what string, body map[string]a
 	case "POST /backups/restores":
 		spec := body["spec"].(map[string]any)
 		point, path := spec["point"].(string), trialFolder
+		if of, ok := spec["resources"].([]any); ok && of[0].(map[string]any)["id"] == "site_2" {
+			doing := "take the shop back to " + point
+			if spec["replace"] != true || spec["noSnapshot"] == true {
+				doing += ", without its place or a snapshot"
+			}
+			p.did, p.busy, p.why = append(p.did, doing), 2, ""
+			p.shop = cmp.Or(p.broken["visit another "+release], p.holds[point+" shop"])
+			p.liveShop = cmp.Or(p.broken["have another live "+release], p.holds[point+" shop"])
+			p.settle(w, "", `"changes":[{"op":"create","kind":"backups.restore","id":"bkres_1"}]`)
+			break
+		}
 		if paths, ok := spec["paths"].([]any); ok {
 			path = paths[0].(string)
 		}
@@ -677,7 +738,7 @@ func TestWhatProgramsFailAt(t *testing.T) {
 // What a trial runs on its servers is at least something that their shell and
 // Python can read.
 func TestTheScriptsOfTrials(t *testing.T) {
-	scripts := []string{updateScript, clusterScript, replicaScript, serviceScript, discoveryScript, fillScript, holdsScript, ownScript, ownerScript, emptyScript, loseScript, changeScript, leftScript, subvolumesScript, filmsScript, poolHoldsScript, loseFilmsScript, leftOnPoolScript, tailscaleScript, leaveScript, joinScript, talkScript,
+	scripts := []string{updateScript, clusterScript, replicaScript, serviceScript, discoveryScript, fillScript, holdsScript, visitScript, ownScript, ownerScript, emptyScript, loseScript, changeScript, leftScript, subvolumesScript, filmsScript, poolHoldsScript, loseFilmsScript, leftOnPoolScript, tailscaleScript, leaveScript, joinScript, talkScript,
 		theirDisksScript, theirsScript, fmt.Sprintf(trustScript, "a certificate\n"), fmt.Sprintf(execScript, `"ls"`)}
 	titles := map[string]bool{}
 	python := 0
@@ -706,7 +767,7 @@ func TestTheScriptsOfTrials(t *testing.T) {
 			t.Errorf("%s: %v: %s", what, err, out)
 		}
 	}
-	if python != 4 {
+	if python != 5 {
 		t.Errorf("%d scripts have Python in them", python)
 	}
 }

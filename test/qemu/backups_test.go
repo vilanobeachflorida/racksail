@@ -54,8 +54,10 @@ func TestCheckBackups(t *testing.T) {
 			`/hosting/customers {"scope":{"id":"acct_acme","level":"account"},"spec":{"plan":"plan_1"}}`,
 			`/web/sites {"scope":{"id":"acct_acme","level":"account"},"spec":{"name":"welcome","stack":"static"}}`,
 			`change the plan {"spec":{"code":"trial","limits":{"hosting.disk":1073741824},"name":"Trial"}}`,
+			`/web/sites {"scope":{"id":"acct_acme","level":"account"},"spec":{"name":"shop","source":{"type":"upload"},"stack":"php"}}`, "deploy Eins",
 			`/backups/policies {"scope":{"level":"server"},"spec":{"destinations":["bkdest_1"],"frequency":"weekly","name":"acme","paused":true,"target":{"accounts":["acct_acme"]}}}`,
 			"back up Willkommen", "restore site_1 from point5", "restore the site from point5 over what is there", "restore the site from request:point5 over what is there",
+			"deploy Zwei", "take the shop back to point5",
 		},
 	} {
 		p := &appPanel{toolServer: toolServer{disk: disk}}
@@ -94,6 +96,8 @@ func TestCheckPoolBackups(t *testing.T) {
 }
 
 func TestBackupsThatComeBackWrong(t *testing.T) {
+	defer func(wait time.Duration) { shopWait = wait }(shopWait)
+	shopWait = 3 * time.Second
 	for name, tc := range map[string]struct{ broken, why, want string }{
 		"a backup that fails":                      {"back up file 1", "no route to the repository", "backing up: its job failed: no route to the repository"},
 		"a restore that replaces too little":       {"replace with point", "something else", "replacing what is there with the backup point4: it holds something else than what was backed up: -file 4 / +something else"},
@@ -104,6 +108,8 @@ func TestBackupsThatComeBackWrong(t *testing.T) {
 		"a site elsewhere":                         {"site", "/srv/www/welcome", `with an account's site: the panel says that its site is in "/srv/www/welcome"`},
 		"a site read as it is":                     {"read", "x", "with an account's site: backing it up: it read the files as they are, not from snapshots"},
 		"a site that comes back otherwise":         {"come back as a site", "Hallo", "with an account's site: restoring its site: it holds something else than what was backed up: -Willkommen / +Hallo"},
+		"a restored site that goes on as it was":   {"visit another", "r2", `with an account's site: the site that is deployed: once it is restored: visitors get "200 ZWEI", not "200 EINS"`},
+		"a restored site the panel has wrong":      {"have another live", "r2", "with an account's site: the site that is deployed: once it is restored, the panel has the release r2 live, not r1"},
 		"snapshots that stay":                      {"leave", "/.snapshots/racksail/bkrun_1a2b_server", "backups and restores left behind: /.snapshots/racksail/bkrun_1a2b_server"},
 		"subvolumes that aren't as the agent says": {"list subvolumes", "/srv/racksail: btrfs has 258 as the Subvolume ID, and the agent 259", "the agent lists other subvolumes than there are: /srv/racksail: btrfs has 258 "},
 		"an agent that doesn't answer":             {"ask for subvolumes", "exit status 7", "asking the agent which subvolumes there are: exit status 22: exit status 7"},
