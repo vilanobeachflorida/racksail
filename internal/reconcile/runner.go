@@ -242,6 +242,7 @@ func (r *Runner) reconcile(ctx context.Context, id store.ID, progress Progress, 
 		return stopped(ctx)
 	}
 	defer unlock()
+	quiet := r.queue.hushes()
 	res, err := r.Store.Get(ctx, id)
 	if err != nil {
 		if store.ErrNotFound.Is(err) {
@@ -271,7 +272,7 @@ func (r *Runner) reconcile(ctx context.Context, id store.ID, progress Progress, 
 				wait = nil
 			}
 		}
-		r.settle(ctx, res, wait, background)
+		r.settle(ctx, res, wait, background, quiet)
 		return wait
 	}
 	release, err := r.limits.acquire(ctx, res.Kind, r.workers(), r.perKind(rec))
@@ -297,7 +298,7 @@ func (r *Runner) reconcile(ctx context.Context, id store.ID, progress Progress, 
 	if err != nil {
 		r.stats.failures.Add(1)
 	}
-	r.settle(ctx, res, err, background)
+	r.settle(ctx, res, err, background, quiet)
 	return err
 }
 

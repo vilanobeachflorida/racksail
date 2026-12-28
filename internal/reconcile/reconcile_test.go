@@ -1138,6 +1138,60 @@ func TestSetUpBeforeWhatItNeeds(t *testing.T) {
 	}
 }
 
+// lateReconciler has a note fail twice. The second time it only does once the
+// server was set up, which another note keeps from ending before.
+type lateReconciler struct {
+	noteReconciler
+	tries       *atomic.Int32
+	again, over chan struct{}
+}
+
+func (r lateReconciler) Apply(ctx context.Context, obj *store.Object[noteSpec, noteStatus], plan Plan, ex Executor) (noteStatus, error) {
+	if obj.Spec.Text == "last" {
+		<-r.again
+		return r.noteReconciler.Apply(ctx, obj, plan, ex)
+	}
+	n := r.tries.Add(1)
+	if n == 2 {
+		close(r.again)
+		<-r.over
+	}
+	if n <= 2 {
+		st, err := obj.Status, i18n.ErrUnavailable.New("what", obj.Spec.Text)
+		st.Phase, st.Message = store.PhaseFailed, err.Message
+		return st, err
+	}
+	return r.noteReconciler.Apply(ctx, obj, plan, ex)
+}
+
+// A try that began while the server was set up can fail when that is over.
+// It isn't reported either: what follows tries it once more.
+func TestATryOutlastsTheSetUp(t *testing.T) {
+	ctx := context.Background()
+	r, _, s := setup(t)
+	late := createNote(t, s, "late")
+	createNote(t, s, "last")
+	over := make(chan struct{})
+	recs := NewRegistry()
+	if err := recs.Register(Typed(noteKind, lateReconciler{tries: new(atomic.Int32), again: make(chan struct{}), over: over})); err != nil {
+		t.Fatal(err)
+	}
+	bus := events.NewMemory(100)
+	published := bus.Subscribe(events.Filter{Types: []string{"test.note.*"}}, 20)
+	defer published.Close()
+	r.Registry, r.Events, r.Backoff, r.Rebuilt = recs, bus, time.Millisecond, func() { close(over) }
+	run(t, r, time.Hour)
+	waitFor(t, "ready", func() bool {
+		o, err := noteKind.Get(ctx, s, late)
+		return err == nil && o.Status.Phase == store.PhaseReady && r.Failures(late) == 0
+	})
+	select {
+	case e := <-published.C:
+		t.Errorf("published %s of %s: %s", e.Type, e.Subject, e.Message)
+	default:
+	}
+}
+
 // A server whose settings are back while nothing has a place yet gets its
 // pools, and what someone changes by hand.
 func TestOnlyPools(t *testing.T) {

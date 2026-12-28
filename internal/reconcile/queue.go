@@ -232,7 +232,10 @@ func (r *Runner) ReportDrift(ctx context.Context, report DriftReport) error {
 // failure in a row is published, since no change set reports it. A change
 // set's job reports its own failures, and what it didn't carry out, as when
 // it was canceled, waits for the next change, drift report or resync.
-func (r *Runner) settle(ctx context.Context, res *store.Resource, err error, background bool) {
+//
+// quiet says that it began while failures weren't published. It may have
+// failed for want of something that is there by now.
+func (r *Runner) settle(ctx context.Context, res *store.Resource, err error, background, quiet bool) {
 	if err == nil {
 		r.queue.succeeded(res.ID)
 		return
@@ -247,7 +250,7 @@ func (r *Runner) settle(ctx context.Context, res *store.Resource, err error, bac
 		r.log().Warn("a resource keeps failing; it is tried again at the next change, drift report or resync",
 			"resource", res.ID, "kind", res.Kind, "failures", failures)
 	}
-	if r.queue.tell(res.ID) {
+	if !quiet && r.queue.tell(res.ID) {
 		r.publish(ctx, res, events.Event{Type: res.Kind + ".failed", Severity: events.SeverityError, Message: i18n.From(err).Message}, nil)
 	}
 }
@@ -446,6 +449,13 @@ func (q *workQueue) hush(on bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.hushed = on
+}
+
+// hushes reports whether failures aren't published now.
+func (q *workQueue) hushes() bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.hushed
 }
 
 // tell reports whether to publish a resource's failure, as the first in a
