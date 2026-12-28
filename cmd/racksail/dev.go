@@ -137,6 +137,8 @@ type devMachine struct {
 	fresh bool
 	// stick has a newly installed one run from a USB stick.
 	stick bool
+	// ext4 has the system of a newly installed one on ext4.
+	ext4 bool
 }
 
 // devSpareStick is plugged in beside the stick a simulated server runs from.
@@ -169,7 +171,7 @@ func newDevServerOn(ctx context.Context, cfg config.Config, dataDir string, on d
 			return nil, err
 		}
 	}
-	machine, err := sim.Open(machineDir, sim.Options{Hostname: "racksail-dev", Realistic: true, Stick: on.stick})
+	machine, err := sim.Open(machineDir, sim.Options{Hostname: "racksail-dev", Realistic: true, Stick: on.stick, Ext4: on.ext4})
 	if err != nil {
 		return nil, err
 	}

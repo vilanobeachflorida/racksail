@@ -12,6 +12,7 @@ import (
 // The simulated server has a program once one of them is installed, and
 // packaging/debcheck holds each module to installing one.
 var Programs = map[string][]string{
+	"/usr/bin/btrfs":              {"btrfs-progs"},
 	"/usr/bin/clamdscan":          {"clamdscan"},
 	"/usr/bin/clamscan":           {"clamav"},
 	"/usr/bin/curl":               {"curl"},
@@ -66,6 +67,7 @@ var Programs = map[string][]string{
 	"/usr/sbin/knotc":             {"knot"},
 	"/usr/sbin/mariadbd":          {"mariadb-server"},
 	"/usr/sbin/mdadm":             {"mdadm"},
+	"/usr/sbin/mkfs.btrfs":        {"btrfs-progs"},
 	"/usr/sbin/mkfs.xfs":          {"xfsprogs"},
 	"/usr/sbin/postcat":           {"postfix"},
 	"/usr/sbin/postqueue":         {"postfix"},

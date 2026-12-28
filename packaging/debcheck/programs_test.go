@@ -24,7 +24,6 @@ import (
 var everywhere = map[string][]string{
 	"apt":             {"/usr/bin/apt-cache", "/usr/bin/apt-get", "/usr/bin/apt-mark"},
 	"bash":            {"/bin/bash", "/usr/bin/bash"},
-	"btrfs-progs":     {"/usr/bin/btrfs", "/usr/sbin/mkfs.btrfs"},
 	"console-setup":   {"/usr/bin/ckbcomp"},
 	"dash":            {"/bin/sh"},
 	"dosfstools":      {"/usr/sbin/mkfs.vfat"},

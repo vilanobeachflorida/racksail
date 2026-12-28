@@ -1516,9 +1516,10 @@ var EnsurePoolMount = Register(Def[PoolMountInput, Result]{
 	Summary: "Mount a pool at every boot",
 	Description: "Writes a mount unit for a filesystem on a data disk, partition or software RAID array, by its link under /dev/disk, at /mnt/racksail/<name>, " +
 		"enables it and mounts it, with nosuid and nodev. Read-only, when asked, means that nothing is written to the disk, its journal and superblock " +
-		"included, once the changes left in the journal of a disk that wasn't unmounted cleanly are made. A Btrfs pool that lost one of its disks mounts degraded, with a udev rule " +
+		"included, once the changes left in the journal of a disk that wasn't unmounted cleanly are made. A Btrfs pool gets its tools installed when the server lacks them, " +
+		"as after its disks moved there, and one that lost one of its disks mounts degraded, with a udev rule " +
 		"that marks its other disks ready for systemd, until the disk is replaced. The system disk, a disk with something else built on it and a filesystem " +
-		"mounted elsewhere are refused, as EnsureMounted refuses them.",
+		"that is mounted somewhere else and not there are refused, as EnsureMounted refuses them.",
 	Effects: func(in PoolMountInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectStorage, Action: "mount", Target: system.DataDisksDir + "/" + in.Name, Detail: in.Source}}
 	},
@@ -1530,15 +1531,21 @@ var EnsurePoolMount = Register(Def[PoolMountInput, Result]{
 		if look.data != nil {
 			return showDataPool(ctx, env, *look.data, in)
 		}
-		// The rule comes first, so the devices are ready when the mount
-		// starts.
-		var rule []system.Effect
+		var before []system.Effect
 		if in.FSType == "btrfs" {
-			if rule, err = ensureDegradedRule(ctx, env, in); err != nil {
+			// A pool that comes from another server, or that a server set up
+			// anew finds, doesn't bring along the tools that manage it.
+			if before, err = ensurePackage(ctx, env, "btrfs-progs"); err != nil {
 				return Result{}, err
 			}
+			// The rule comes before the mount, so the devices are ready when
+			// it starts.
+			rule, err := ensureDegradedRule(ctx, env, in)
+			if err != nil {
+				return Result{}, err
+			}
+			before = append(before, rule...)
 		}
-		before := rule
 		// One that is mounted is unmounted cleanly before it is mounted
 		// again, and one an earlier step makes has nothing in its journal.
 		if in.ReadOnly && look.current == nil && len(look.devices) > 0 {

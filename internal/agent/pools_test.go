@@ -1225,6 +1225,34 @@ func TestMountedElsewhere(t *testing.T) {
 	}
 }
 
+// A server that was set up anew finds its Btrfs pool on the disks it was
+// given, but not the tools for it, which came with whoever formatted them.
+func TestABtrfsPoolBringsItsTools(t *testing.T) {
+	ctx := t.Context()
+	m := sim.New(sim.Options{Hostname: "agent-test", Ext4: true})
+	b := m.Backend()
+	c := NewLocal(b, nil)
+	must(t, EnsureFilesystem, c, FilesystemInput{Devices: []string{diskA}, Type: "btrfs", Label: "rstank"})
+	if err := b.Packages.Remove(ctx, false, "btrfs-progs"); err != nil {
+		t.Fatal(err)
+	}
+	mount := PoolMountInput{Name: "tank", Description: "Racksail pool tank", Source: diskA, FSType: "btrfs"}
+	preview, err := EnsurePoolMount.Call(ctx, c, mount, CallOptions{Check: true})
+	if err != nil || !slices.ContainsFunc(preview.Effects, func(e system.Effect) bool { return e.Type == system.EffectPackage && e.Target == "btrfs-progs" }) {
+		t.Errorf("the preview = %+v, %v", preview, err)
+	}
+	if _, err := b.Btrfs.Usage(ctx, "/"); err == nil {
+		t.Error("the preview installed the tools")
+	}
+	must(t, EnsurePoolMount, c, mount)
+	if _, err := b.Btrfs.Usage(ctx, system.DataDisksDir+"/tank"); err != nil {
+		t.Errorf("the pool can't be looked at: %v", err)
+	}
+	if res, err := EnsurePoolMount.Call(ctx, c, mount, CallOptions{}); err != nil || res.Changed {
+		t.Errorf("mounting it again = %+v, %v", res, err)
+	}
+}
+
 // ReadPool says which of the directories caches a parity pool no longer
 // uses kept its files in still hold any: a file or a link anywhere below
 // counts, the directories the mover leaves don't, and one that isn't there

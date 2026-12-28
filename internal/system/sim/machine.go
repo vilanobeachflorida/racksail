@@ -44,6 +44,10 @@ type Options struct {
 	// Stick simulates a server that runs from a USB stick and is new, so
 	// its data has no place yet.
 	Stick bool
+	// Ext4 simulates a server whose system is on ext4, as in Debian's cloud
+	// images: it has no subvolumes, nor the tools for Btrfs until something
+	// installs them.
+	Ext4 bool
 	// Packages are installed already, besides those every server has.
 	Packages []string
 }
@@ -441,11 +445,17 @@ func (m *Machine) seed(opts Options) {
 	m.files["/usr/bin/racksail"] = &node{mode: 0o755, modTime: now, data: []byte("simulated racksail executable\n")}
 
 	m.seedStorage(now)
-	if opts.Stick {
+	switch {
+	case opts.Stick:
 		m.seedStick(now)
+	case opts.Ext4:
+		m.seedExt4()
 	}
 	m.seedNetwork()
 	m.seedUnitsAndPackages(now)
+	if opts.Ext4 {
+		delete(m.packages, "btrfs-progs")
+	}
 
 	m.sysctl = map[string]string{
 		"kernel.hostname":                 opts.Hostname,

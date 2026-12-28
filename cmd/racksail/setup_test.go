@@ -322,7 +322,9 @@ func TestAServerComesBackFromItsBackup(t *testing.T) {
 	}
 	old.workedOut(old.backUp())
 
-	s := newServerOn(t, devMachine{})
+	// The new one's system is on another filesystem, without the old one's
+	// tools for its disks.
+	s := newServerOn(t, devMachine{ext4: true})
 	copyFiles(t, old.machine, s.machine, "/srv/racksail/backups/offsite")
 	old.close(ctx)
 	s.turnOn("backups")
@@ -355,7 +357,9 @@ func TestAServerComesBackFromItsBackup(t *testing.T) {
 		return err == nil && o.Status.Phase == store.PhaseReady
 	})
 	calls := s.machine.Calls()
-	put := slices.IndexFunc(calls, func(c sim.Call) bool { return c.Area == "files" && c.Op == "write" && c.Target == notes })
+	put := slices.IndexFunc(calls, func(c sim.Call) bool {
+		return c.Area == "files" && c.Op == "rename" && strings.HasSuffix(c.Target, " "+notes)
+	})
 	if started := slices.IndexFunc(calls, func(c sim.Call) bool { return c.Area == "containers" && c.Op == "start" && c.Target == "notes" }); put < 0 || started < put {
 		t.Errorf("the app started as %d, and its data was put back as %d", started, put)
 	}

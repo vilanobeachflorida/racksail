@@ -197,6 +197,18 @@ func (m *Machine) seedStorage(now time.Time) {
 	m.files["/var/lib/racksail-db"].noCOW = true
 }
 
+// seedExt4 has the system on ext4 instead.
+func (m *Machine) seedExt4() {
+	root := &m.disks[0].Partitions[1]
+	root.FSType, root.Label, root.MountPoints = "ext4", "", []string{"/"}
+	m.btrfsFS, m.subvols = map[string]*btrfsFS{}, map[string]*system.Subvolume{}
+	m.mounts = []system.Mount{
+		{Source: root.Path, Target: "/", FSType: "ext4", Options: []string{"rw", "relatime", "discard", "errors=remount-ro"}},
+		{Source: "/dev/nvme0n1p1", Target: "/boot/efi", FSType: "vfat", Options: []string{"rw", "umask=0077"}},
+	}
+	m.files["/var/lib/racksail-db"].noCOW = false
+}
+
 // mountOf returns the mount that holds p. The caller holds m.mu.
 func (m *Machine) mountOf(p string) (system.Mount, bool) {
 	best, found := system.Mount{}, false
@@ -296,6 +308,20 @@ func (m *Machine) inNestedSubvolume(fp, root string) bool {
 
 type simBtrfs struct{ m *Machine }
 
+// lock locks the machine for something Btrfs' own program does, which a
+// server whose system isn't on Btrfs may not have.
+func (b simBtrfs) lock(ctx context.Context) error {
+	const program = "/usr/bin/btrfs"
+	if err := b.m.lock(ctx); err != nil {
+		return err
+	}
+	if !b.m.hasProgram(program) {
+		b.m.mu.Unlock()
+		return fmt.Errorf("%s: %w", program, system.ErrNotInstalled)
+	}
+	return nil
+}
+
 func (b simBtrfs) Subvolumes(ctx context.Context, mount string) ([]system.Subvolume, error) {
 	m := b.m
 	if err := m.lock(ctx); err != nil {
@@ -339,7 +365,7 @@ func (b simBtrfs) CreateSubvolume(ctx context.Context, p string) error {
 		return err
 	}
 	m := b.m
-	if err := m.lock(ctx); err != nil {
+	if err := b.lock(ctx); err != nil {
 		return err
 	}
 	defer m.mu.Unlock()
@@ -372,7 +398,7 @@ func (b simBtrfs) DeleteSubvolume(ctx context.Context, p string) error {
 		return err
 	}
 	m := b.m
-	if err := m.lock(ctx); err != nil {
+	if err := b.lock(ctx); err != nil {
 		return err
 	}
 	defer m.mu.Unlock()
@@ -408,7 +434,7 @@ func (b simBtrfs) Snapshot(ctx context.Context, source, dest string, readOnly bo
 		return err
 	}
 	m := b.m
-	if err := m.lock(ctx); err != nil {
+	if err := b.lock(ctx); err != nil {
 		return err
 	}
 	defer m.mu.Unlock()
@@ -476,7 +502,7 @@ func (b simBtrfs) SetQuota(ctx context.Context, p string, limit int64) error {
 		return invalid("quota limit %d", limit)
 	}
 	m := b.m
-	if err := m.lock(ctx); err != nil {
+	if err := b.lock(ctx); err != nil {
 		return err
 	}
 	defer m.mu.Unlock()
@@ -505,7 +531,7 @@ func (b simBtrfs) Quota(ctx context.Context, p string) (system.QuotaUsage, error
 		return system.QuotaUsage{}, err
 	}
 	m := b.m
-	if err := m.lock(ctx); err != nil {
+	if err := b.lock(ctx); err != nil {
 		return system.QuotaUsage{}, err
 	}
 	defer m.mu.Unlock()
@@ -518,7 +544,7 @@ func (b simBtrfs) Quota(ctx context.Context, p string) (system.QuotaUsage, error
 
 func (b simBtrfs) Usage(ctx context.Context, mount string) (system.FilesystemUsage, error) {
 	m := b.m
-	if err := m.lock(ctx); err != nil {
+	if err := b.lock(ctx); err != nil {
 		return system.FilesystemUsage{}, err
 	}
 	defer m.mu.Unlock()
@@ -565,7 +591,7 @@ func (b simBtrfs) Send(ctx context.Context, snapshot, parent string, w io.Writer
 		return err
 	}
 	m := b.m
-	if err := m.lock(ctx); err != nil {
+	if err := b.lock(ctx); err != nil {
 		return err
 	}
 	sv, ok := m.subvols[snapshot]
@@ -656,7 +682,7 @@ func (b simBtrfs) Receive(ctx context.Context, dir string, r io.Reader, allow fu
 			return fmt.Errorf("send stream: the parent is subvolume %s: %w", parent, err)
 		}
 	}
-	if err := m.lock(ctx); err != nil {
+	if err := b.lock(ctx); err != nil {
 		return err
 	}
 	defer m.mu.Unlock()
@@ -731,7 +757,7 @@ func (m *Machine) hasParent(fsDev, uuid string) bool {
 
 func (b simBtrfs) AddDevice(ctx context.Context, mount, device string) error {
 	m := b.m
-	if err := m.lock(ctx); err != nil {
+	if err := b.lock(ctx); err != nil {
 		return err
 	}
 	defer m.mu.Unlock()
@@ -765,7 +791,7 @@ func (b simBtrfs) AddDevice(ctx context.Context, mount, device string) error {
 
 func (b simBtrfs) RemoveDevice(ctx context.Context, mount, device string) error {
 	m := b.m
-	if err := m.lock(ctx); err != nil {
+	if err := b.lock(ctx); err != nil {
 		return err
 	}
 	defer m.mu.Unlock()
@@ -826,7 +852,7 @@ func validProfile(p string) bool {
 
 func (b simBtrfs) Balance(ctx context.Context, mount string, profiles system.BtrfsProfiles) error {
 	m := b.m
-	if err := m.lock(ctx); err != nil {
+	if err := b.lock(ctx); err != nil {
 		return err
 	}
 	defer m.mu.Unlock()
@@ -864,7 +890,7 @@ func (b simBtrfs) Balance(ctx context.Context, mount string, profiles system.Btr
 
 func (b simBtrfs) ScrubStart(ctx context.Context, mount string) error {
 	m := b.m
-	if err := m.lock(ctx); err != nil {
+	if err := b.lock(ctx); err != nil {
 		return err
 	}
 	defer m.mu.Unlock()
@@ -887,7 +913,7 @@ func (b simBtrfs) ScrubStart(ctx context.Context, mount string) error {
 
 func (b simBtrfs) ScrubStatus(ctx context.Context, mount string) (system.ScrubStatus, error) {
 	m := b.m
-	if err := m.lock(ctx); err != nil {
+	if err := b.lock(ctx); err != nil {
 		return system.ScrubStatus{}, err
 	}
 	defer m.mu.Unlock()
@@ -1659,6 +1685,9 @@ func (s simDisks) Format(ctx context.Context, spec system.FormatSpec) error {
 		}
 	}
 	if spec.Type == "btrfs" {
+		if program := "/usr/sbin/mkfs.btrfs"; !m.hasProgram(program) {
+			return fmt.Errorf("%s: %w", program, system.ErrNotInstalled)
+		}
 		profiles := spec.Profiles
 		if profiles.Data == "" {
 			profiles.Data = "single"
