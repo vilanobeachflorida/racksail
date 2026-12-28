@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
@@ -327,5 +328,58 @@ func TestAFailedSyncIsKnownAfterARestart(t *testing.T) {
 	}
 	if r := status(); r.Sync != "idle" || r.Full {
 		t.Errorf("once the parity was given up: %+v", r)
+	}
+}
+
+// While one of a pool's runs goes on, what it noted of how far it is goes
+// along: not what one that was killed left, nor what is no progress.
+func TestParityStatusProgress(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC()
+	m := sim.New(sim.Options{Hostname: "agent-test", Clock: func() time.Time { return now }})
+	c := NewLocalRuntime(NewRuntime(m.Backend(), RuntimeOptions{Clock: func() time.Time { return now }}))
+	files := m.Backend().Files
+	if err := makeParityNotes(ctx, &Env{System: m.Backend()}, "media"); err != nil {
+		t.Fatal(err)
+	}
+	note := func(says string) {
+		t.Helper()
+		if err := files.WriteFile(ctx, system.SnapraidNotesDir("media")+"/"+system.SnapraidProgressNote, []byte(says), 0o600, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	status := func() *system.SnapraidProgress {
+		t.Helper()
+		r, err := ParityStatus.Call(ctx, c, PoolNameInput{Pool: "media"}, CallOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.Progress
+	}
+	note(`{"run":"sync","percent":12,"minutesLeft":1471}`)
+	if p := status(); p != nil {
+		t.Errorf("with no run going on: %+v", p)
+	}
+	unit := system.SnapraidUnitName("media", "sync", "service")
+	units := m.Backend().Units
+	if err := errors.Join(units.WriteUnit(ctx, unit, []byte("[Service]\nExecStart=/usr/bin/sleep 9\n")), units.DaemonReload(ctx), units.Start(ctx, unit)); err != nil {
+		t.Fatal(err)
+	}
+	if p := status(); p == nil || *p != (system.SnapraidProgress{Run: "sync", Percent: 12, MinutesLeft: 1471}) {
+		t.Errorf("while the sync runs: %+v", p)
+	}
+	for _, says := range []string{"", "{}", `{"run":"sync","percent":101}`, `{"run":"sync","percent":-1}`, `{"run":"sync","percent":3,"minutesLeft":-2}`, `{"run":"status","percent":3}`, `[12]`} {
+		note(says)
+		if p := status(); p != nil {
+			t.Errorf("%q taken for progress: %+v", says, p)
+		}
+	}
+	note(`{"run":"check","percent":100}`)
+	if p := status(); p == nil || p.Run != "check" || p.Percent != 100 || p.MinutesLeft != 0 {
+		t.Errorf("while the damaged blocks are checked: %+v", p)
+	}
+	now = now.Add(progressCounts + time.Second)
+	if p := status(); p != nil {
+		t.Errorf("long after the run said anything: %+v", p)
 	}
 }

@@ -54155,6 +54155,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "progress": {
+            "$ref": "#/components/schemas/SnapraidProgress",
+            "description": "How far the run that goes on is, once it says so"
+          },
           "rebuilding": {
             "description": "The disks being rebuilt from parity, by their SnapRAID names, until whose rebuild has ended the pool's syncs and scrubs don't run",
             "items": {
@@ -65021,6 +65025,38 @@
         },
         "required": [
           "count"
+        ],
+        "type": "object"
+      },
+      "SnapraidProgress": {
+        "additionalProperties": false,
+        "properties": {
+          "minutesLeft": {
+            "description": "How many minutes the rest takes at the pace it has now, once that is known",
+            "format": "int64",
+            "type": "integer"
+          },
+          "percent": {
+            "description": "How much of it is done, in percent",
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "run": {
+            "description": "What runs: a sync, a scrub, a fix from parity, or the check of damaged blocks",
+            "enum": [
+              "sync",
+              "scrub",
+              "fix",
+              "check"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "run",
+          "percent"
         ],
         "type": "object"
       },

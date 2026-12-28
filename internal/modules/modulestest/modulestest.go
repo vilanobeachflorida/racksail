@@ -178,7 +178,7 @@ func New(t testing.TB, opts Options, mods ...modules.Module) *Env {
 		Store: st, Agent: client, Registry: reconcile.NewRegistry(), Secrets: vault, Events: bus, Log: log,
 		Facts: func(ctx context.Context, server store.ID) (system.MachineFacts, error) { return facts(ctx) },
 	}
-	manager := modules.NewManager(reg, modules.ManagerOptions{Facts: facts, Services: svc, Enqueue: runner.Enqueue, Idle: runner.Idle, Unplace: runner.Unplace, Log: log})
+	manager := modules.NewManager(reg, modules.ManagerOptions{Facts: facts, Services: svc, Enqueue: runner.Enqueue, LookAgain: runner.LookAgain, Idle: runner.Idle, Unplace: runner.Unplace, Log: log})
 	svc.Modules = manager
 	e := &Env{off: map[string]bool{}, logs: logs}
 	// A module of the test provides while the manager has it on, and a

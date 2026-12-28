@@ -105,6 +105,10 @@ type ManagerOptions struct {
 	// queue's Enqueue does; a module turned on again has what it kept while
 	// it was off put back. Nil skips it.
 	Enqueue func(id store.ID, reason string)
+	// LookAgain asks for a resource to be looked at sooner than the resync
+	// does, as the reconcile queue's LookAgain does. Nil leaves it to the
+	// resync.
+	LookAgain func(id store.ID, after time.Duration)
 	// Idle waits until no reconcile of a resource runs, as the reconcile
 	// runner's Idle does. Nil doesn't wait.
 	Idle func(ctx context.Context, id store.ID) error
@@ -233,6 +237,16 @@ func (m *Manager) Failed() map[string]error {
 func (m *Manager) Enqueue(id store.ID, reason string) {
 	if m != nil && m.opts.Enqueue != nil {
 		m.opts.Enqueue(id, reason)
+	}
+}
+
+// LookAgain asks for a resource to be looked at again once after has
+// passed, rather than when the resync next comes round to it: while
+// something runs that takes a while, such as a disk's rebuild, its status
+// then says how far that is, and soon that it ended.
+func (m *Manager) LookAgain(id store.ID, after time.Duration) {
+	if m != nil && m.opts.LookAgain != nil {
+		m.opts.LookAgain(id, after)
 	}
 }
 

@@ -1143,6 +1143,88 @@ describe("the storage screens", () => {
     expect(sent).toHaveLength(1);
   });
 
+  it("show how far what runs on a pool is, and how long it still takes", async () => {
+    const show = (parity: Record<string, unknown>, status: Record<string, unknown> = {}) => {
+      const pool = parityPool(parity);
+      pool.status = { ...(pool.status as Record<string, unknown>), ...status };
+      return renderShell({
+        modules: [storage],
+        messages,
+        path: "/storage/pools/pool_3",
+        api: api({
+          "GET /api/v1/storage/pools": () => json({ items: [pool] }),
+          "GET /api/v1/storage/pools/pool_3": () => json(pool),
+        }),
+      });
+    };
+    const usable = "The pool stays usable meanwhile.";
+    for (const [parity, status, bar, value, says] of [
+      [
+        {
+          sync: "running",
+          building: true,
+          built: false,
+          synced: false,
+          progress: { run: "sync", percent: 12, minutesLeft: 1471 },
+        },
+        { parityBuilt: false },
+        "Building the parity",
+        "12",
+        `12% done, about 25 hours left. ${usable}`,
+      ],
+      [
+        { sync: "running", progress: { run: "sync", percent: 40, minutesLeft: 45 } },
+        {},
+        "Bringing the parity up to date",
+        "40",
+        `40% done, about 45 minutes left. ${usable}`,
+      ],
+      // SnapRAID hasn't said how far it is, or checks what the sync found.
+      [{ sync: "running" }, {}, "Bringing the parity up to date", null, usable],
+      [
+        { sync: "running", progress: { run: "check", percent: 5 } },
+        {},
+        "Bringing the parity up to date",
+        null,
+        usable,
+      ],
+      [
+        { scrub: "running", progress: { run: "scrub", percent: 7, minutesLeft: 119 } },
+        { scrub: { running: true, percent: 7 } },
+        "Scrub",
+        "7",
+        "7% done, about 119 minutes left.",
+      ],
+      [
+        { repair: "running", errors: 3, progress: { run: "check", percent: 80 } },
+        {},
+        "Damaged files",
+        "80",
+        "80% done. It's checking the blocks again now.",
+      ],
+      [
+        { rebuilding: ["disk1"], progress: { run: "fix", percent: 63, minutesLeft: 300 } },
+        { rebuild: { action: "fix", percent: 63 } },
+        "Rebuilding a disk's files from parity",
+        "63",
+        `63% done, about 5 hours left. ${usable}`,
+      ],
+      [
+        {},
+        { rebuild: { action: "balance" } },
+        "Rewriting the pool in its new layout",
+        null,
+        usable,
+      ],
+    ] as const) {
+      const page = show(parity, status);
+      const progress = await screen.findByRole("progressbar", { name: bar });
+      expect(progress.getAttribute("aria-valuenow")).toBe(value);
+      expect(screen.getByText(says)).toBeInTheDocument();
+      page.unmount();
+    }
+  });
+
   it("say how a parity pool's last repair went, and offer no repair while one runs or before a sync", async () => {
     const renamed = {
       count: 1,

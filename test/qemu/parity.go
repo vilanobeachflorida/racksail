@@ -30,11 +30,12 @@ const (
 
 // checkParity makes a parity pool of two data disks and a parity disk the
 // way a person does, and has SnapRAID, the real one, take back a file whose
-// data went bad on its disk. The pool's sync service syncs the file, then a
-// few of its bytes are changed on the data disk, its size and times kept,
-// as a disk that rots does, and a scrub of the blocks no scrub has checked
-// yet marks them damaged. The pool's page must then list the file, and
-// Repair damaged files must give it back whole and leave nothing damaged.
+// data went bad on its disk. First a sync is stopped on its way, for the
+// pool's page to say how far it is. Then the pool's sync service syncs the
+// file, a few of its bytes are changed on the data disk, its size and times
+// kept, as a disk that rots does, and a scrub of the blocks no scrub has
+// checked yet marks them damaged. The pool's page must then list the file,
+// and Repair damaged files must give it back whole and leave nothing damaged.
 // The pool's own scrubs check only blocks a day old or more, so that scrub
 // is the parity-run the pool's services run, over SSH. Then SnapRAID's list
 // of the pool's files is damaged, on one disk and on all of them, and the
@@ -66,9 +67,12 @@ func checkParity(ctx context.Context, s SSH, panel string, serials [3]string, pa
 	})
 }
 
-// useParity has the pool's parity give a file back, before and after it is
-// built from scratch.
+// useParity has the pool's page say how far a sync is, and the pool's
+// parity give a file back, before and after it is built from scratch.
 func useParity(ctx context.Context, s SSH, p *session, id string, every time.Duration) error {
+	if err := showProgress(ctx, s, p, id, every); err != nil {
+		return err
+	}
 	f, err := syncFile(ctx, s)
 	if err != nil {
 		return err
@@ -231,6 +235,30 @@ type syncedFile struct {
 	path, disk string
 	// whole is the SHA-256 of what was written to it.
 	whole string
+}
+
+// showProgress stops a sync of the pool on its way, and has the pool's page
+// say how far it is. Once the sync has gone on to its end the page must take
+// that back by itself, long before the panel's regular look at everything.
+func showProgress(ctx context.Context, s SSH, p *session, id string, every time.Duration) error {
+	out, err := s.Script(ctx, stopSyncScript)
+	if err != nil {
+		return fmt.Errorf("stopping a sync of the pool on its way: %w: %s", err, bytes.TrimSpace(out))
+	}
+	if err := p.lookAgain(ctx, id, every); err != nil {
+		return fmt.Errorf("having the panel look at the pool while a sync runs: %w", err)
+	}
+	if err := p.waitParity(ctx, id, every, func(st parityState) (string, error) { return progressShown(st), nil }); err != nil {
+		return fmt.Errorf("the pool's page doesn't say how far the sync is, which said %s: %w", bytes.TrimSpace(out), err)
+	}
+	if out, err := s.Script(ctx, goOnScript); err != nil {
+		return fmt.Errorf("having the sync go on: %w: %s", err, bytes.TrimSpace(out))
+	}
+	if err := p.waitParity(ctx, id, every, func(st parityState) (string, error) { return progressOver(st), nil }); err != nil {
+		return fmt.Errorf("the pool's page doesn't say that the sync came to its end: %w", err)
+	}
+	log.Print("the pool's page said how far the sync was while it ran, and that it came to its end")
+	return nil
 }
 
 // syncFile writes the file and has the pool's sync service sync it.
@@ -421,6 +449,53 @@ sudo -n mkdir -p /mnt/racksail/` + parityPool + `/e2e
 sudo -n dd if=/dev/urandom of=/mnt/racksail/` + parityPool + `/` + damagedFile + ` bs=256K count=8 status=none
 sync
 sudo -n sha256sum /mnt/racksail/` + parityPool + `/` + damagedFile
+
+// stopSyncScript writes a file that takes SnapRAID a moment to read, and
+// freezes the sync that takes it up once that has noted how far it is, which
+// it prints. systemd freezes no service that is still starting, as one of a
+// single run is until its end, so the script asks the kernel itself.
+// goOnScript lets the sync go on, and looks for what it left: its log must
+// say that it was done, and not each second how far it was.
+const (
+	syncNote       = "/var/lib/racksail-agent/parity/" + parityPool + "/progress.json"
+	stopSyncScript = `# Stops the pool's sync on its way.
+set -e
+# The pool's first parity build, of no files, may still run.
+systemctl start ` + syncUnit + ` || true
+mkdir -p /mnt/racksail/` + parityPool + `/long
+head -c 1G /dev/urandom >/mnt/racksail/` + parityPool + `/long/film.mkv
+sync
+systemctl start --no-block ` + syncUnit + `
+for i in $(seq 1200); do
+	if [ -s ` + syncNote + ` ]; then
+		echo 1 >"/sys/fs/cgroup$(systemctl show --property=ControlGroup --value ` + syncUnit + `)/cgroup.freeze"
+		cat ` + syncNote + `
+		exit
+	fi
+	sleep 0.1
+done
+echo "the sync never said how far it is"
+exit 1
+`
+	goOnScript = `# Has the stopped sync go on.
+set -e
+echo 0 >"/sys/fs/cgroup$(systemctl show --property=ControlGroup --value ` + syncUnit + `)/cgroup.freeze"
+systemctl start ` + syncUnit + `
+if [ -e ` + syncNote + ` ]; then
+	echo "it came to its end, and still says how far it is"
+	exit 1
+fi
+said=$(mktemp)
+journalctl --sync
+journalctl --unit=` + syncUnit + ` --output=cat --all >"$said"
+if ! grep -q '^100% completed, ' "$said" || grep '^ *[0-9]*%, [0-9]* MB' "$said"; then
+	echo "its log doesn't say that it was done, or says each second how far it was:"
+	tail -n 40 "$said"
+	exit 1
+fi
+rm "$said"
+`
+)
 
 // oneDiskScript has the pool's mergerfs keep a folder on the disk it was
 // made on, as earlier versions of Racksail mounted it, and prints the ID of
@@ -646,12 +721,17 @@ type parityState struct {
 		Problems    []string `json:"problems"`
 		ParityBuilt bool     `json:"parityBuilt"`
 		Parity      *struct {
+			Sync       string `json:"sync"`
 			Synced     bool   `json:"synced"`
 			Unreadable bool   `json:"unreadable"`
 			Building   bool   `json:"building"`
 			Errors     int    `json:"errors"`
 			Repair     string `json:"repair"`
-			Damaged    *struct {
+			Progress   *struct {
+				Run     string `json:"run"`
+				Percent int    `json:"percent"`
+			} `json:"progress"`
+			Damaged *struct {
 				Files snapraidFiles `json:"files"`
 			} `json:"damaged"`
 			Repaired *struct {
@@ -683,6 +763,34 @@ func (f snapraidFiles) has(disk, path string) bool {
 	}) bool {
 		return file.Disk == disk && file.Path == path
 	})
+}
+
+// progressShown says what keeps the pool's page from showing how far the
+// sync is, or nothing once it does.
+func progressShown(st parityState) string {
+	switch p := st.Status.Parity; {
+	case p == nil:
+		return "the pool shows no parity"
+	case p.Sync != "running":
+		return fmt.Sprintf("the pool's sync is %s", p.Sync)
+	case p.Progress == nil || p.Progress.Run != "sync":
+		return fmt.Sprintf("the pool's sync runs, and is this far: %+v", p.Progress)
+	}
+	return ""
+}
+
+// progressOver says what keeps the pool's page from showing that the sync
+// came to its end, or nothing once it does.
+func progressOver(st parityState) string {
+	switch p := st.Status.Parity; {
+	case p == nil:
+		return "the pool shows no parity"
+	case p.Sync == "running" || p.Progress != nil:
+		return fmt.Sprintf("the pool's sync is %s, and this far: %+v", p.Sync, p.Progress)
+	case !p.Synced:
+		return "the pool's parity isn't up to date"
+	}
+	return ""
 }
 
 // damageListed says what keeps the pool's page from listing the damaged

@@ -340,9 +340,57 @@ function BalanceForm({
   );
 }
 
+/**
+ * How far along something that runs on the pool is: a bar, and in words, with
+ * how long the rest takes once that is known.
+ */
+function RunProgress({
+  label,
+  percent,
+  minutesLeft = 0,
+  after,
+}: {
+  /** What runs, for whoever can't see the bar. */
+  label: string;
+  /** Undefined while nothing says how far it is. */
+  percent: number | undefined;
+  minutesLeft?: number | undefined;
+  /** What to say after that. */
+  after?: string | undefined;
+}) {
+  const intl = useIntl();
+  const f = useFormat();
+  let words: string | undefined;
+  if (percent !== undefined) {
+    const done = f.percent(percent / 100, 0);
+    if (minutesLeft >= 120) {
+      const count = Math.round(minutesLeft / 60);
+      words = intl.formatMessage(m("storage.pool.progressHours"), { percent: done, count });
+    } else if (minutesLeft > 0) {
+      const count = minutesLeft;
+      words = intl.formatMessage(m("storage.pool.progressMinutes"), { percent: done, count });
+    } else {
+      words = intl.formatMessage(m("storage.pool.progress"), { percent: done });
+    }
+  }
+  const says = [words, after].filter(Boolean).join(" ");
+  return (
+    <div className="flex flex-col gap-1.5 pt-1">
+      <Progress value={percent} aria-label={label} />
+      {says ? <p className="text-sm">{says}</p> : null}
+    </div>
+  );
+}
+
 type Parity = NonNullable<PoolStatus["parity"]>;
+type ParityRun = NonNullable<Parity["progress"]>;
 type Repaired = NonNullable<Parity["repaired"]>;
 type SnapraidFiles = Repaired["unrecoverable"];
+
+/** How far a run of a parity pool's is, by what SnapRAID does in it. */
+function runOf(parity: Parity | undefined, run: ParityRun["run"]): ParityRun | undefined {
+  return parity?.progress?.run === run ? parity.progress : undefined;
+}
 
 /** Files SnapRAID named, each with the disk it is on, and how many more there are. */
 function SnapraidFileList({ files, suffix = "" }: { files: SnapraidFiles; suffix?: string }) {
@@ -416,7 +464,21 @@ function ParityDamage({ parity, onRepair }: { parity: Parity; onRepair?: () => v
         <section className="flex flex-col gap-2 border-border border-t pt-3">
           <h3 className="font-medium text-sm">{intl.formatMessage(m("storage.pool.damaged"))}</h3>
           {running ? (
-            <p className="text-sm">{intl.formatMessage(m("storage.pool.repairRunning"))}</p>
+            <>
+              <p className="text-sm">{intl.formatMessage(m("storage.pool.repairRunning"))}</p>
+              {parity.progress ? (
+                <RunProgress
+                  label={intl.formatMessage(m("storage.pool.damaged"))}
+                  percent={parity.progress.percent}
+                  minutesLeft={parity.progress.minutesLeft}
+                  after={
+                    runOf(parity, "check")
+                      ? intl.formatMessage(m("storage.pool.repairChecking"))
+                      : undefined
+                  }
+                />
+              ) : null}
+            </>
           ) : (
             <>
               <p className="text-sm">{found}</p>
@@ -508,14 +570,11 @@ function ScrubCard({
       <CardContent className="flex flex-col gap-3">
         {scrub?.running ? (
           <div className="flex flex-col gap-1">
-            <p className="text-sm">
-              {intl.formatMessage(m("storage.pool.scrubRunning"), {
-                percent: f.percent((scrub.percent ?? 0) / 100, 0),
-              })}
-            </p>
-            <Progress
-              value={scrub.percent ?? 0}
-              aria-label={intl.formatMessage(m("storage.pool.scrub"))}
+            <p className="text-sm">{intl.formatMessage(m("storage.pool.scrubRunning"))}</p>
+            <RunProgress
+              label={intl.formatMessage(m("storage.pool.scrub"))}
+              percent={runOf(parity, "scrub")?.percent ?? scrub.percent}
+              minutesLeft={runOf(parity, "scrub")?.minutesLeft}
             />
           </div>
         ) : (
@@ -636,6 +695,9 @@ function PoolDetail() {
   const onPool = volumes.items.filter((v) => v.spec.pool === pool.id);
   const cache = spec.cache ? pools.items.find((p) => p.id === spec.cache?.pool) : undefined;
   const hasParity = (spec.disks ?? []).some((d) => d.role === "parity");
+  const syncing = intl.formatMessage(
+    s?.parityBuilt ? m("storage.pool.paritySyncing") : m("storage.pool.parityBuilding"),
+  );
   const act =
     (action: string, input?: unknown): Sender =>
     (options) =>
@@ -940,17 +1002,22 @@ function PoolDetail() {
           tone="info"
           title={intl.formatMessage(m("storage.pool.rebuilding"), { action: s.rebuild.action })}
         >
-          <Progress
-            value={s.rebuild.percent}
-            aria-label={intl.formatMessage(m("storage.pool.rebuilding"), {
-              action: s.rebuild.action,
-            })}
+          <RunProgress
+            label={intl.formatMessage(m("storage.pool.rebuilding"), { action: s.rebuild.action })}
+            percent={runOf(s.parity, "fix")?.percent ?? s.rebuild.percent}
+            minutesLeft={runOf(s.parity, "fix")?.minutesLeft}
+            after={intl.formatMessage(m("storage.pool.rebuildingHelp"))}
           />
-          <p className="mt-1 text-sm">
-            {intl.formatMessage(m("storage.pool.rebuildingHelp"), {
-              percent: f.percent((s.rebuild.percent ?? 0) / 100, 0),
-            })}
-          </p>
+        </Alert>
+      ) : null}
+      {s?.parity?.sync === "running" ? (
+        <Alert tone="info" title={syncing}>
+          <RunProgress
+            label={syncing}
+            percent={runOf(s.parity, "sync")?.percent}
+            minutesLeft={runOf(s.parity, "sync")?.minutesLeft}
+            after={intl.formatMessage(m("storage.pool.rebuildingHelp"))}
+          />
         </Alert>
       ) : null}
       <div className="grid gap-4 lg:grid-cols-2">

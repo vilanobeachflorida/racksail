@@ -788,17 +788,17 @@ func (m *Module) rebuildStep(ctx context.Context, svc *modules.Services, obj *st
 	if state.Parity == nil {
 		return false, 5, "Waiting for the pool's parity", nil
 	}
-	fixUnit, _ := unit(system.PoolTaskUnit(s.Name, "fix", name))
+	rebuild, _ := unit(system.PoolTaskUnit(s.Name, "fix", name))
 	what := "Rebuilding the disk's files from parity"
 	if disk.Role == RoleParity {
 		what = "Building the parity on the new disk"
 	}
 	if slices.Contains(state.Parity.Rebuilding, name) {
-		u := fixUnit
+		u := rebuild
 		running, ended, start, failed := run.fix.follow(u)
 		switch {
 		case running:
-			return false, 40, what, nil
+			return false, runPercent(state.Parity, "fix", 10, 70), what + runLeft(state.Parity, "fix"), nil
 		case failed && state.Parity.Unreadable:
 			return false, 0, "", ErrUnreadable.New("pool", s.Name)
 		case failed:
@@ -832,7 +832,7 @@ func (m *Module) rebuildStep(ctx context.Context, svc *modules.Services, obj *st
 			}
 			return false, 10, what, nil
 		case run.fix.stopped:
-			return false, 30, what + ": it was stopped, and goes on in a minute", nil
+			return false, 10, what + ": it was stopped, and goes on in a minute", nil
 		}
 		return false, 10, what, nil
 	}
@@ -840,15 +840,15 @@ func (m *Module) rebuildStep(ctx context.Context, svc *modules.Services, obj *st
 	// now began after that, and one that ended well brought the parity up
 	// to date but for files that changed while it ran, which on a pool in
 	// use is any night's business.
-	if fixUnit.Active() || fixUnit.ActiveState == "activating" {
+	if rebuild.Active() || rebuild.ActiveState == "activating" {
 		// A rebuild started before rebuilds held the pool's syncs.
-		return false, 40, what, nil
+		return false, runPercent(state.Parity, "fix", 10, 70), what + runLeft(state.Parity, "fix"), nil
 	}
 	u, _ := unit(system.SnapraidUnitName(s.Name, "sync", "service"))
 	running, ended, start, failed := run.sync.follow(u)
 	switch {
 	case running:
-		return false, 80, "Bringing the parity up to date", nil
+		return false, runPercent(state.Parity, "sync", 70, 100), "Bringing the parity up to date" + runLeft(state.Parity, "sync"), nil
 	case failed:
 		return false, 0, "", ErrRunFailed.New("run", "The parity sync")
 	case ended && run.fix.partial:
@@ -862,9 +862,25 @@ func (m *Module) rebuildStep(ctx context.Context, svc *modules.Services, obj *st
 		}
 		return false, 70, "Bringing the parity up to date", nil
 	case run.sync.stopped:
-		return false, 75, "Bringing the parity up to date: the sync was stopped, and goes on in a minute", nil
+		return false, 70, "Bringing the parity up to date: the sync was stopped, and goes on in a minute", nil
 	}
 	return false, 70, "Bringing the parity up to date", nil
+}
+
+// runPercent is how far a job is while one of a parity pool's runs takes it
+// from one percentage to another: at the first of them while the run
+// doesn't say how far it is.
+func runPercent(p *agent.ParityReport, run string, from, to float64) float64 {
+	return from + (to-from)*parityPercent(p, run)/100
+}
+
+// runLeft says how long a parity pool's run still takes, to go on a job's
+// message: nothing while it doesn't say.
+func runLeft(p *agent.ParityReport, run string) string {
+	if p == nil || p.Progress == nil || p.Progress.Run != run || p.Progress.MinutesLeft == 0 {
+		return ""
+	}
+	return ": " + p.Progress.Left()
 }
 
 func (m *Module) publishRebuild(ctx context.Context, args replaceArgs, job store.ID, unrecovered bool, failure error) {
@@ -992,12 +1008,15 @@ func (m *Module) repairStep(ctx context.Context, svc *modules.Services, obj *sto
 	switch {
 	case unit.Active() || unit.ActiveState == "activating":
 		look.waited, look.failed = 0, 0
-		return nil, 50, repairing, nil
+		if p.Progress != nil && p.Progress.Run == "check" {
+			return nil, runPercent(p, "check", 70, 100), repairing + runLeft(p, "check"), nil
+		}
+		return nil, runPercent(p, "fix", 10, 70), repairing + runLeft(p, "fix"), nil
 	case rep != nil && rep.Stopped:
 		// As when the server shuts down: it goes on a minute later, from
 		// the next boot if it was that.
 		if look.waited++; look.waited < stoppedLooks {
-			return nil, 50, "The repair was stopped, and goes on in a minute", nil
+			return nil, 10, "The repair was stopped, and goes on in a minute", nil
 		}
 		return start(repairing)
 	case rep != nil && rep.Failed != "":

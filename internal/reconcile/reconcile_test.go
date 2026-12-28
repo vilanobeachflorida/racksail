@@ -436,6 +436,39 @@ func TestResyncPutsBackWhatDrifted(t *testing.T) {
 	waitFor(t, "counted the passes", func() bool { return r.Stats().Resyncs >= 2 })
 }
 
+// A look asked for comes when it is due, and does what the resync does: what
+// it puts back had drifted.
+func TestLookAgain(t *testing.T) {
+	r, m, s := setup(t)
+	ctx := context.Background()
+	id := createNote(t, s, "original")
+	if err := r.Reconcile(ctx, id, nil); err != nil {
+		t.Fatal(err)
+	}
+	run(t, r, time.Hour)
+	waitFor(t, "finished the first pass", func() bool { st := r.Stats(); return st.Resyncs == 1 && st.Queued == 0 && st.Running == 0 })
+	if err := m.Backend().Files.WriteFile(ctx, notePath(id), []byte("edited"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	r.LookAgain(id, time.Hour)
+	if st := r.Stats(); st.Queued != 1 || st.Waiting != 1 {
+		t.Errorf("an hour before the look, the queue shows %+v", st)
+	}
+	r.LookAgain(id, 10*time.Millisecond)
+	waitFor(t, "put the file back", func() bool {
+		data, _ := m.Backend().Files.ReadFile(ctx, notePath(id), 0)
+		return string(data) == "original"
+	})
+	waitFor(t, "took it for drift", func() bool {
+		got, _ := noteKind.Get(ctx, s, id)
+		c, ok := got.Status.Condition(ConditionDrifted)
+		return ok && c.Reason == "Corrected"
+	})
+	if st := r.Stats(); st.Queued != 0 {
+		t.Errorf("after the look, the queue shows %+v", st)
+	}
+}
+
 func TestReportedDrift(t *testing.T) {
 	r, m, s := setup(t)
 	bus := events.NewMemory(100)

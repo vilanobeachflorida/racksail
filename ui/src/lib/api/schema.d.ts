@@ -44926,6 +44926,8 @@ export interface components {
              * @description How many days ago the least recently checked block was checked
              */
             oldestScrubDays: number;
+            /** @description How far the run that goes on is, once it says so */
+            progress?: components["schemas"]["SnapraidProgress"];
             /** @description The disks being rebuilt from parity, by their SnapRAID names, until whose rebuild has ended the pool's syncs and scrubs don't run */
             rebuilding?: string[] | null;
             /**
@@ -50052,6 +50054,23 @@ export interface components {
             count: number;
             /** @description The files, the first 100 of them */
             files?: components["schemas"]["SnapraidFile"][] | null;
+        };
+        SnapraidProgress: {
+            /**
+             * Format: int64
+             * @description How many minutes the rest takes at the pace it has now, once that is known
+             */
+            minutesLeft?: number;
+            /**
+             * Format: int64
+             * @description How much of it is done, in percent
+             */
+            percent: number;
+            /**
+             * @description What runs: a sync, a scrub, a fix from parity, or the check of damaged blocks
+             * @enum {string}
+             */
+            run: "sync" | "scrub" | "fix" | "check";
         };
         SnapraidRepair: {
             /** @description What went wrong, when it couldn't come to its end */

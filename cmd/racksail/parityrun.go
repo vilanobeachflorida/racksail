@@ -28,6 +28,7 @@ func newParityRunCommand() *cobra.Command {
 		Long: "Runs SnapRAID for the services that bring a parity pool's parity up to date, check its data against it, rebuild its disks and repair what was found damaged. " +
 			"SnapRAID ends with an error when a file changed or went while it ran, such as one that was being downloaded. This command " +
 			"names such files and ends well: the next sync brings their parity up to date. Whatever else goes wrong is an error. " +
+			"While SnapRAID goes through the pool's data, this command notes for the agent how far it is and how long the rest takes, and says so every five percent. " +
 			"A sync or a scrub that marks blocks bad, as damaged, goes on to check which files hold them, which it notes for the agent. " +
 			"A repair rewrites the blocks marked bad from parity, in the files that didn't change since the last sync, renaming those the parity can't give back " +
 			"with .unrecoverable added to their names, checks those blocks again, and notes what it repaired, what it couldn't and which files are still damaged. " +
@@ -211,11 +212,13 @@ const unreadableList = "SnapRAID can't read its list of the pool's files on any 
 
 // execSnapraid runs SnapRAID to its end, passing on its output and what is
 // worth keeping of its log, and tells what the log said and the exit
-// status, -1 when a signal ended it. It fails only when SnapRAID couldn't
-// be run, or its log read when it ended well.
-func execSnapraid(c system.Command, stdout, stderr io.Writer) (system.SnapraidLog, int, error) {
+// status, -1 when a signal ended it. How far it is goes to progress in
+// place of its output. It fails only when SnapRAID couldn't be run, or its
+// log read when it ended well.
+func execSnapraid(c system.Command, progress func(system.SnapraidProgress), stdout, stderr io.Writer) (system.SnapraidLog, int, error) {
 	run := exec.Command(c.Path, c.Args...)
-	run.Stdout = stdout
+	output := &system.SnapraidOutput{To: stdout, Progress: progress}
+	run.Stdout = output
 	log, err := run.StderrPipe()
 	if err != nil {
 		return system.SnapraidLog{}, 0, err
@@ -225,6 +228,7 @@ func execSnapraid(c system.Command, stdout, stderr io.Writer) (system.SnapraidLo
 	}
 	said, readErr := system.ReadSnapraidLog(log, stderr)
 	err = run.Wait()
+	output.Flush()
 	var exit *exec.ExitError
 	switch {
 	case err != nil && !errors.As(err, &exit):
@@ -246,7 +250,10 @@ func snapraidRunner(pool string, at parityPlaces, notes notesDir, stdout, stderr
 			return system.SnapraidLog{}, 0, err
 		}
 		c.Path = at.snapraid
-		return execSnapraid(c, stdout, stderr)
+		far := &progressTeller{notes: notes, run: args[0], stdout: stdout, now: time.Now}
+		far.done()
+		defer far.done()
+		return execSnapraid(c, far.tell, stdout, stderr)
 	}, func() (int, bool, error) {
 		data, err := os.ReadFile(at.config)
 		if err != nil {
@@ -343,26 +350,80 @@ func repairPool(run system.SnapraidRunner, notes notesDir, stderr io.Writer, now
 	return nil
 }
 
+const (
+	// noteProgressEvery is how often a run notes how far it is, and
+	// sayProgressEvery how often it says so at most, when it got
+	// sayProgressPercent further.
+	noteProgressEvery  = 20 * time.Second
+	sayProgressEvery   = time.Minute
+	sayProgressPercent = 5
+)
+
+// progressTeller tells how far a run is: the agent, with a note, and
+// whoever reads the journal, with a line now and then.
+type progressTeller struct {
+	notes  notesDir
+	run    string
+	stdout io.Writer
+	now    func() time.Time
+
+	began, noted, said time.Time
+	percent            int
+}
+
+// tell takes what SnapRAID says each second. A note that can't be written,
+// as in a service an earlier release wrote, is only missed on the pool's
+// page, so nothing is said of it.
+func (t *progressTeller) tell(p system.SnapraidProgress) {
+	now := t.now()
+	if t.began.IsZero() {
+		t.began = now
+	}
+	p.Run = t.run
+	if t.noted.IsZero() || now.Sub(t.noted) >= noteProgressEvery {
+		t.noted = now
+		_ = t.notes.put(system.SnapraidProgressNote, p)
+	}
+	switch {
+	case p.MinutesLeft == 0 || now.Sub(t.began) < sayProgressEvery:
+		// A run that ends soon says enough when it does.
+	case t.said.IsZero() || p.Percent >= t.percent+sayProgressPercent && now.Sub(t.said) >= sayProgressEvery:
+		t.said, t.percent = now, p.Percent
+		fmt.Fprintf(t.stdout, "%d%% done, %s.\n", p.Percent, p.Left())
+	}
+}
+
+// done takes the note away, as what it says is over.
+func (t *progressTeller) done() {
+	_ = os.Remove(filepath.Join(t.notes.dir, system.SnapraidProgressNote))
+}
+
 // notesDir is where a run notes what it found, for the agent.
 type notesDir struct {
 	dir string
 	log io.Writer
 }
 
-// write replaces a note through a file beside it, so the agent never reads
-// half of one. A run whose service doesn't let it write there, as one an
-// earlier release wrote, goes on without the note.
-func (n notesDir) write(name string, note any) {
+// write replaces a note. A run whose service doesn't let it write there, as
+// one an earlier release wrote, goes on without the note.
+func (n notesDir) write(name string, note any) { n.failed(n.put(name, note)) }
+
+// put replaces a note through a file beside it, so the agent never reads
+// half of one.
+func (n notesDir) put(name string, note any) error {
 	data, err := system.FormatSnapraidNote(note)
-	if err == nil {
-		tmp := filepath.Join(n.dir, "."+name+".tmp")
-		if err = os.WriteFile(tmp, data, 0o600); err == nil {
-			if err = os.Rename(tmp, filepath.Join(n.dir, name)); err != nil {
-				_ = os.Remove(tmp)
-			}
-		}
+	if err != nil {
+		return err
 	}
-	n.failed(err)
+	tmp := filepath.Join(n.dir, "."+name+".tmp")
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, filepath.Join(n.dir, name)); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 // mark leaves a note that says something by being there.

@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -2175,7 +2176,7 @@ var ResetParity = Register(Def[PoolNameInput, Result]{
 				return Result{}, err
 			}
 		}
-		for _, note := range []string{system.SnapraidUnreadableNote, system.SnapraidDamageNote, system.SnapraidRepairNote, system.SnapraidFailedNote} {
+		for _, note := range []string{system.SnapraidUnreadableNote, system.SnapraidDamageNote, system.SnapraidRepairNote, system.SnapraidFailedNote, system.SnapraidProgressNote} {
 			if err := notes.Remove(ctx, dir+note); err != nil && !errors.Is(err, system.ErrNotFound) {
 				return Result{}, err
 			}
@@ -2517,6 +2518,30 @@ func syncFailure(ctx context.Context, env *Env, pool string) *system.SnapraidFai
 	return &f
 }
 
+// progressCounts is how long a run's note of how far it is counts. A run
+// writes it anew several times a minute, so an older one is of a run that
+// was killed, or says nothing any more, as one whose disk doesn't answer.
+const progressCounts = 5 * time.Minute
+
+// runProgress reads how far a pool's run is, as the run noted it: nil when
+// it didn't.
+func runProgress(ctx context.Context, env *Env, pool string) *system.SnapraidProgress {
+	files, note := env.System.Files.Beneath(system.ParityStateDir), system.SnapraidNotesDir(pool)+"/"+system.SnapraidProgressNote
+	now := time.Now()
+	if env.Runtime != nil {
+		now = env.Runtime.now()
+	}
+	if fi, err := files.Stat(ctx, note); err != nil || now.Sub(fi.ModTime) > progressCounts {
+		return nil
+	}
+	data, err := files.ReadFile(ctx, note, 1<<10)
+	var p system.SnapraidProgress
+	if err != nil || json.Unmarshal(data, &p) != nil || !slices.Contains([]string{"sync", "scrub", "fix", "check"}, p.Run) || p.Percent < 0 || p.Percent > 100 || p.MinutesLeft < 0 {
+		return nil
+	}
+	return &p
+}
+
 // forgetParityNotes takes away what a pool's runs noted.
 func forgetParityNotes(ctx context.Context, env *Env, pool string) ([]system.Effect, error) {
 	files := env.System.Files.Beneath(system.ParityStateDir)
@@ -2611,6 +2636,9 @@ type ParityReport struct {
 	// Building says the parity was given up to be built from scratch, and
 	// no sync has come to its end since.
 	Building bool `json:"building,omitempty" doc:"Whether the parity is being built from scratch, so it gives nothing back until a sync has come to its end"`
+	// Progress is how far the pool's sync, scrub, repair or rebuild is
+	// while it goes through the data.
+	Progress *system.SnapraidProgress `json:"progress,omitempty" doc:"How far the run that goes on is, once it says so"`
 	// Rebuilding are the disks held for a rebuild from parity, by their
 	// SnapRAID names: until the sync after it, the pool's syncs and scrubs
 	// don't run.
@@ -2679,7 +2707,7 @@ var ParityStatus = Register(Def[PoolNameInput, ParityReport]{
 	Summary: "Report a parity pool's parity",
 	Description: "Says whether a parity pool's sync, scrub or repair runs or last failed, whether its parity covers every file, how much of it was checked and when, " +
 		"which of its disks are held for a rebuild from parity, which files hold the blocks a sync or a scrub found damaged, and how the last repair of those went, " +
-		"whether SnapRAID can't read its list of the pool's files on any disk, and whether the parity is being built from scratch.",
+		"whether SnapRAID can't read its list of the pool's files on any disk, whether the parity is being built from scratch, and how far the run that goes on is.",
 	ReadOnly: true,
 	Run: func(ctx context.Context, env *Env, in PoolNameInput) (ParityReport, error) {
 		r, err := parityStatus(ctx, env, in)
@@ -2694,13 +2722,16 @@ var ParityStatus = Register(Def[PoolNameInput, ParityReport]{
 		}
 		holds, err := readRebuild(ctx, env, in.Pool)
 		r.Rebuilding = system.SnapraidHeld(holds)
+		if r.Sync == "running" || r.Scrub == "running" || r.Repair == "running" || len(r.Rebuilding) > 0 {
+			r.Progress = runProgress(ctx, env, in.Pool)
+		}
 		return r, err
 	},
 })
 
 // parityStatus is what ParityStatus reports but for the disks held for a
-// rebuild, what the last runs found damaged and repaired, and whether the
-// parity is being built from scratch.
+// rebuild, what the last runs found damaged and repaired, whether the
+// parity is being built from scratch, and how far a run is.
 func parityStatus(ctx context.Context, env *Env, in PoolNameInput) (ParityReport, error) {
 	var r ParityReport
 	units := env.System.Units

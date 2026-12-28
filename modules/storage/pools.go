@@ -699,6 +699,9 @@ func (r *poolReconciler) Apply(ctx context.Context, obj *store.Object[PoolSpec, 
 	}
 	if read {
 		observePool(&st, obj.Spec, state, disks.Disks, now, r.thresholds(ctx))
+		if wait := lookAgain(st, parityRunning(obj.Spec.Name, state)); wait > 0 {
+			r.m.lookAgain(obj.ID, wait)
+		}
 		if p := state.Parity; p != nil && len(p.Rebuilding) > 0 && obj.Spec.Type == TypeParity {
 			r.m.followRebuilds(ctx, obj, p.Rebuilding)
 		}
@@ -718,6 +721,48 @@ func (r *poolReconciler) Apply(ctx context.Context, obj *store.Object[PoolSpec, 
 		r.m.poolHealthChanged(ctx, obj, before, st)
 	}
 	return st, runErr
+}
+
+// lookAgain is how soon to look at a pool again while something runs on it,
+// parity saying that one of a parity pool's runs does: 0 when nothing does,
+// or nothing that says how far it is. The pool's page then keeps up with
+// how far that is, and soon tells that it ended, so the less it still takes
+// the sooner the next look comes.
+func lookAgain(st PoolStatus, parity bool) time.Duration {
+	switch {
+	case parity:
+		var left time.Duration
+		if p := st.Parity; p != nil && p.Progress != nil {
+			left = time.Duration(p.Progress.MinutesLeft) * time.Minute
+		}
+		return min(max(left/50, time.Minute), 10*time.Minute)
+	case st.Parity == nil && (st.Rebuild != nil || st.Scrub.Running):
+		return 5 * time.Minute
+	}
+	return 0
+}
+
+// parityRunning reports whether a sync, scrub, repair or rebuild of a parity
+// pool goes on.
+func parityRunning(name string, state agent.PoolState) bool {
+	p := state.Parity
+	return p != nil && (p.Sync == "running" || p.Scrub == "running" || p.Repair == "running" ||
+		slices.ContainsFunc(state.Units, func(u system.UnitState) bool { return fixUnit(name, u.Name) && unitRun(u) == "running" }))
+}
+
+// fixUnit reports whether a unit is one that rebuilds a disk of a parity
+// pool.
+func fixUnit(pool, unit string) bool {
+	return strings.HasPrefix(unit, "racksail-snapraid-"+pool+"-fix-")
+}
+
+// parityPercent is how far a run of a parity pool's is, by what SnapRAID
+// does in it: 0 while it doesn't say.
+func parityPercent(p *agent.ParityReport, run string) float64 {
+	if p == nil || p.Progress == nil || p.Progress.Run != run {
+		return 0
+	}
+	return float64(p.Progress.Percent)
 }
 
 // observeCaches records where a parity pool's cache keeps its files, the
@@ -953,6 +998,10 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 			// until the run ends.
 			r.Errors = prev.Errors
 		}
+		if !parityRunning(s.Name, state) {
+			// What a run that was killed noted of how far it was.
+			r.Progress = nil
+		}
 		st.Parity = &r
 		switch {
 		case r.Building:
@@ -972,7 +1021,13 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 		if r.Errors > 0 {
 			problems = append(problems, "parity_errors")
 		}
-		st.Scrub = ScrubState{Running: r.Scrub == "running", Errors: r.Errors}
+		st.Scrub = ScrubState{Running: r.Scrub == "running", Percent: parityPercent(&r, "scrub"), Errors: r.Errors, Finished: st.Scrub.Finished}
+		for _, u := range state.Units {
+			// One that found damaged blocks came to its end too.
+			if u.Name == system.SnapraidUnitName(s.Name, "scrub", "service") && r.Scrub != "running" && !u.FinishedAt.IsZero() && (u.ExitStatus == 0 || u.ExitStatus == 1 && r.Errors > 0) {
+				st.Scrub.Finished = u.FinishedAt
+			}
+		}
 	}
 	st.Mover = ""
 	for _, u := range state.Units {
@@ -983,9 +1038,9 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 			st.Rebuild = &RebuildState{Action: "balance"}
 		case u.Name == system.PoolTaskUnit(s.Name, "remove", "") && unitRun(u) == "running":
 			st.Rebuild = &RebuildState{Action: "remove"}
-		case strings.HasPrefix(u.Name, "racksail-snapraid-"+s.Name+"-fix-") && unitRun(u) == "running":
+		case fixUnit(s.Name, u.Name) && unitRun(u) == "running":
 			// A oneshot service is activating, not active, while it runs.
-			st.Rebuild = &RebuildState{Action: "fix"}
+			st.Rebuild = &RebuildState{Action: "fix", Percent: parityPercent(st.Parity, "fix")}
 		case u.Name == system.PoolTaskUnit(s.Name, "scrub", "") && u.Failed():
 			problems = append(problems, "scrub_failed")
 		case u.Name == system.PoolTaskUnit(s.Name, "balance", "") && u.Failed():

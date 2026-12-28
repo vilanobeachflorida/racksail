@@ -598,3 +598,95 @@ func TestNotesDir(t *testing.T) {
 		t.Errorf("said %q", said.String())
 	}
 }
+
+// While SnapRAID goes through the data, the agent finds how far it is in a
+// note, which goes with the run, and none that a run that was killed left is
+// taken for it. The journal gets what else SnapRAID says.
+func TestRunParityNotesProgress(t *testing.T) {
+	dir, notes := t.TempDir(), t.TempDir()
+	note, seen := filepath.Join(notes, system.SnapraidProgressNote), filepath.Join(dir, "seen")
+	if err := os.WriteFile(note, []byte(`{"run":"scrub","percent":77}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	program := filepath.Join(dir, "snapraid")
+	script := fmt.Sprintf(`#!/bin/sh
+echo 'Syncing...'
+[ -e '%[1]s' ] && echo 'a note was there'
+printf '12%%%%, 2520000 MB, 280 MB/s, 1100 stripe/s, CPU 3%%%%, 24:31 ETA\r'
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+	[ -e '%[1]s' ] && break
+	sleep 0.2
+done
+cp '%[1]s' '%[2]s'
+echo '100%% completed, 2521000 MB accessed in 25:01'
+printf 'summary:error_file:0\nsummary:error_io:0\nsummary:error_data:0\nsummary:exit:ok\n' >&2
+`, note, seen)
+	if err := os.WriteFile(program, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var said bytes.Buffer
+	if err := runParity("media", []string{"sync"}, parityPlaces{snapraid: program, rebuild: filepath.Join(notes, "none"), notes: notes}, &said, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if want := "Syncing...\n100% completed, 2521000 MB accessed in 25:01\n"; said.String() != want {
+		t.Errorf("said %q, want %q", said.String(), want)
+	}
+	var far system.SnapraidProgress
+	data, err := os.ReadFile(seen)
+	if err != nil || json.Unmarshal(data, &far) != nil || far != (system.SnapraidProgress{Run: "sync", Percent: 12, MinutesLeft: 24*60 + 31}) {
+		t.Errorf("noted %q, %v", data, err)
+	}
+	if left := readNote(t, notes, system.SnapraidProgressNote); left != nil {
+		t.Errorf("the note outlived the run: %s", left)
+	}
+}
+
+// Of what SnapRAID says each second, the agent gets a note now and then, and
+// the journal a line when a long run got some way further.
+func TestProgressTeller(t *testing.T) {
+	notes := t.TempDir()
+	at := time.Date(2026, 12, 28, 1, 0, 0, 0, time.UTC)
+	var said strings.Builder
+	far := &progressTeller{notes: notesDir{dir: notes, log: io.Discard}, run: "sync", stdout: &said, now: func() time.Time { return at }}
+	noted := 0
+	var last string
+	const minutes = 200
+	for second := range minutes * 60 {
+		done := second * 100 / (minutes * 60)
+		left := minutes - second/60
+		if second < 5 {
+			left = 0
+		}
+		far.tell(system.SnapraidProgress{Percent: done, MinutesLeft: left})
+		if note := string(readNote(t, notes, system.SnapraidProgressNote)); note != last {
+			noted, last = noted+1, note
+		}
+		at = at.Add(time.Second)
+	}
+	lines := strings.Split(strings.TrimSpace(said.String()), "\n")
+	if len(lines) != 20 || lines[0] != "0% done, about 3 hours left." || lines[1] != "5% done, about 3 hours left." || lines[10] != "50% done, about 100 minutes left." {
+		t.Errorf("said %d lines: %q", len(lines), lines)
+	}
+	if noted < minutes || noted > minutes*3+1 {
+		t.Errorf("noted %d times in %d minutes", noted, minutes)
+	}
+	far.done()
+	if left := readNote(t, notes, system.SnapraidProgressNote); left != nil {
+		t.Errorf("the note stayed: %s", left)
+	}
+}
+
+// A sync that is soon through says nothing of its progress.
+func TestProgressTellerShortRun(t *testing.T) {
+	at := time.Date(2026, 12, 28, 1, 0, 0, 0, time.UTC)
+	var said strings.Builder
+	far := &progressTeller{notes: notesDir{dir: filepath.Join(t.TempDir(), "gone"), log: &said}, run: "sync", stdout: &said, now: func() time.Time { return at }}
+	for second := range 50 {
+		far.tell(system.SnapraidProgress{Percent: second * 2, MinutesLeft: 1})
+		at = at.Add(time.Second)
+	}
+	far.done()
+	if said.Len() > 0 {
+		t.Errorf("said %q", said.String())
+	}
+}

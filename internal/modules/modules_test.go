@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
@@ -365,6 +366,18 @@ func TestManagerEnqueuesReconciles(t *testing.T) {
 	m.Enqueue(id, "its target has other addresses")
 	if len(got) != 1 || got[0] != string(id)+": its target has other addresses" {
 		t.Errorf("enqueued %v", got)
+	}
+}
+
+// And for an earlier look at what they still see at work.
+func TestManagerLooksAgain(t *testing.T) {
+	id := store.NewID("rec")
+	NewManager(newRegistry(t), ManagerOptions{}).LookAgain(id, time.Minute)
+	var got []time.Duration
+	m := NewManager(newRegistry(t), ManagerOptions{LookAgain: func(_ store.ID, after time.Duration) { got = append(got, after) }})
+	m.LookAgain(id, 10*time.Minute)
+	if len(got) != 1 || got[0] != 10*time.Minute {
+		t.Errorf("looks asked for after %v", got)
 	}
 }
 

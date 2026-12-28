@@ -29,9 +29,10 @@ type parityPanel struct {
 	// panel leaves the pool's folders on one disk each, and again that it
 	// mounts the pool again. brings is what a restore brings back, when that
 	// isn't what was backed up, leaves what it leaves behind, and fails why
-	// it fails.
+	// it fails. mute says that the page doesn't say how far a sync is.
 	disk                        string
 	lost, quiet, oneDisk, again bool
+	mute                        bool
 	brings, leaves, fails       string
 
 	made      []string
@@ -145,7 +146,8 @@ func (p *parityPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if len(p.shares) > 0 {
 			share = p.shares[len(p.shares)-1]
 		}
-		if p.page == "" {
+		if p.page == "" || strings.Contains(p.page, `"running"`) {
+			// The panel looks at a pool again by itself while a run goes on.
 			p.page = p.look()
 		}
 		fmt.Fprintf(w, `{"id":"pool_1","spec":{"name":"array","type":"parity","scrubPercent":%v},"status":%s}`, share, p.page)
@@ -205,6 +207,10 @@ func (p *parityPanel) look() string {
 	}
 	file := fmt.Sprintf(`{"count":1,"files":[{"disk":%q,"path":"e2e/damaged.bin"}]}`, p.disk)
 	switch {
+	case is("syncing") && p.mute:
+		return `{"health":"healthy","parityBuilt":true,"parity":{"sync":"running","synced":false,"errors":0,"repair":"missing"}}`
+	case is("syncing"):
+		return `{"health":"healthy","parityBuilt":true,"parity":{"sync":"running","synced":false,"errors":0,"repair":"missing","progress":{"run":"sync","percent":3}}}`
 	case is("building"):
 		return `{"health":"healthy","parityBuilt":false,"parity":{"building":true,"errors":0,"repair":"missing"}}`
 	case is("unreadable") && !p.quiet:
@@ -260,6 +266,8 @@ sync() {
 case "$*" in
 "sh -s --")
 	case "$(cat)" in
+	"# Stops the pool's sync on its way."*) touch "$STATE/syncing"; echo '{"run":"sync","percent":3}' ;;
+	"# Has the stopped sync go on."*) rm "$STATE/syncing" ;;
 	"# Keeps the pool's folders on one disk."*) touch "$STATE/one-disk"; echo 4242 >"$STATE/mergerfs"; cat "$STATE/mergerfs" ;;
 	"# Tells the pool's mergerfs from another."*) cat "$STATE/mergerfs" ;;
 	"# Fills one of the pool's disks."*) if [ -e "$STATE/one-disk" ]; then echo "a folder whose disk is full takes no files:"; exit 1; fi ;;
@@ -334,8 +342,8 @@ func TestCheckParity(t *testing.T) {
 	if !slices.Equal(p.made, want) {
 		t.Errorf("asked the panel for\n%s\nwant\n%s", strings.Join(p.made, "\n"), strings.Join(want, "\n"))
 	}
-	if !slices.Equal(p.shares, []any{float64(9), float64(10), float64(9), float64(10), float64(9)}) || p.repairs != 2 || p.builds != 1 {
-		t.Errorf("changed the scrub share to %v, repaired %d times and built parity %d times; want 9, 10, 9, 10 and 9, twice and once", p.shares, p.repairs, p.builds)
+	if !slices.Equal(p.shares, []any{float64(9), float64(10), float64(9), float64(10), float64(9), float64(10)}) || p.repairs != 2 || p.builds != 1 {
+		t.Errorf("changed the scrub share to %v, repaired %d times and built parity %d times; want 9 and 10 in turn, six in all, twice and once", p.shares, p.repairs, p.builds)
 	}
 	// Twice for the file, then with one list damaged, with all of them, and
 	// to wait for the build.
@@ -358,6 +366,7 @@ func TestCheckParity(t *testing.T) {
 		timeout time.Duration
 		want    string
 	}{
+		{"a page that doesn't say how far a sync is", &parityPanel{mute: true}, "", 5 * time.Second, `the pool's page doesn't say how far the sync is, which said {"run":"sync","percent":3}: the pool's sync runs, and is this far: <nil>: context deadline exceeded`},
 		{"folders that stay on one disk", &parityPanel{oneDisk: true}, "", time.Minute, "with one of the pool's disks full: exit status 1: a folder whose disk is full takes no files:"},
 		{"a pool that is mounted again", &parityPanel{again: true}, "", time.Minute, "mergerfs runs as 4343, not as 4242 any more, so the pool was mounted again"},
 		{"a repair that can't give the file back", &parityPanel{lost: true}, "", time.Minute, `the repair couldn't give back {Count:1 Files:[{Disk:disk2 Path:e2e/damaged.bin}]}`},

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"slices"
 	"sync/atomic"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
@@ -81,6 +82,14 @@ func (m *Module) install(ctx context.Context, rd store.Reader, upstream string) 
 func (m *Module) enqueue(id store.ID, reason string) {
 	if svc := m.services(); svc != nil && svc.Modules != nil {
 		svc.Modules.Enqueue(id, reason)
+	}
+}
+
+// lookAgain asks for a resource to be looked at once wait has passed, rather
+// than when the resync comes round to it.
+func (m *Module) lookAgain(id store.ID, wait time.Duration) {
+	if svc := m.services(); svc != nil && svc.Modules != nil {
+		svc.Modules.LookAgain(id, wait)
 	}
 }
 

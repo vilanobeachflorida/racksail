@@ -154,6 +154,14 @@ func (r *Runner) Enqueue(id store.ID, reason string) {
 	r.queue.push(id, r.now(), reason)
 }
 
+// LookAgain has a resource looked at as the resync does, but sooner than
+// that comes round: once after has passed, as while something runs on the
+// machine and the resource's status shows how far it is. It does nothing
+// until Run is going.
+func (r *Runner) LookAgain(id store.ID, after time.Duration) {
+	r.queue.push(id, r.now().Add(after), reasonResync)
+}
+
 // The reasons a reconcile looks for drift for: the periodic resync and a
 // report that the machine changed. A resource that was ready should then
 // need nothing, so whatever its plan changes had drifted. Any other reason,
