@@ -393,17 +393,32 @@ func diskConfinement(mounts, hidden, read []string) []string {
 		"ProtectKernelTunables=yes", "ProtectKernelModules=yes", "ProtectKernelLogs=yes", "ProtectControlGroups=yes", "NoNewPrivileges=yes")
 }
 
+// diskShare is how a run on a pool's disks shares them with whatever else
+// uses them.
+type diskShare string
+
+const (
+	// besideOthers gives a run its part of the disks' time. It is for what
+	// files' safety waits for, or someone who asked for it.
+	besideOthers diskShare = "Nice=19\nIOSchedulingClass=best-effort\nIOSchedulingPriority=7\n"
+	// behindOthers leaves the disks to everything else. While a program
+	// reads for hours, as a media server that looks through its films does,
+	// the kernel lets such a run read about once in ten seconds, so it
+	// stands still. That is fine for a scrub, which can wait.
+	behindOthers diskShare = "Nice=19\nIOSchedulingClass=idle\n"
+)
+
 // confinedService renders a oneshot service that runs commands as root on
 // a pool's disks, bound to their mounts and confined to them, with the
 // directory of the pool's lock and what read names.
-func confinedService(title string, mounts, hidden, read []string, exec ...string) []byte {
+func confinedService(title string, share diskShare, mounts, hidden, read []string, exec ...string) []byte {
 	var b bytes.Buffer
 	units := mountUnits(mounts)
 	fmt.Fprintf(&b, "[Unit]\nDescription=%s\nBindsTo=%s\nAfter=%s\n\n[Service]\nType=oneshot\n", title, units, units)
 	for _, e := range exec {
 		fmt.Fprintf(&b, "ExecStart=%s\n", e)
 	}
-	b.WriteString("Nice=19\nIOSchedulingClass=idle\n")
+	b.WriteString(string(share))
 	for _, s := range diskConfinement(mounts, hidden, read) {
 		b.WriteString(s + "\n")
 	}
@@ -752,11 +767,12 @@ func (s ParitySchedule) Units() (map[string][]byte, error) {
 	out := map[string][]byte{}
 	runs := []struct {
 		run, title string
+		share      diskShare
 		args       []string
 		sch        Schedule
 	}{
-		{"sync", "Update the parity of the pool " + s.Pool, []string{"sync"}, s.Sync},
-		{"scrub", "Check the data of the pool " + s.Pool + " against its parity", []string{"scrub", "--plan", strconv.Itoa(s.ScrubPercent), "--older-than", strconv.Itoa(s.ScrubOlderThanDays)}, s.Scrub},
+		{"sync", "Update the parity of the pool " + s.Pool, besideOthers, []string{"sync"}, s.Sync},
+		{"scrub", "Check the data of the pool " + s.Pool + " against its parity", behindOthers, []string{"scrub", "--plan", strconv.Itoa(s.ScrubPercent), "--older-than", strconv.Itoa(s.ScrubOlderThanDays)}, s.Scrub},
 	}
 	for _, r := range runs {
 		// A sync and a scrub of one pool never run at once: one that starts
@@ -769,7 +785,7 @@ func (s ParitySchedule) Units() (map[string][]byte, error) {
 			command = strings.Join(append([]string{s.Program, "parity-run", "--lock", s.Pool, "--"}, r.args...), " ")
 			env, read = parityRunEnv, append(read, ParityStateDir)
 		}
-		service := append(confinedService(r.title, s.Mounts, nil, read, command), env...)
+		service := append(confinedService(r.title, r.share, s.Mounts, nil, read, command), env...)
 		if s.Program != "" {
 			// What a run marks bad, parity-run checks for the files
 			// that hold it, and notes them for the agent.
@@ -922,7 +938,7 @@ func (m Mover) Units() (map[string][]byte, error) {
 	if len(sources) > 1 {
 		title = "Move the files of the pool " + m.Pool + " from its caches to its disks"
 	}
-	svc := confinedService(title, slices.Sorted(slices.Values(mounts)), nil, nil, exec...)
+	svc := confinedService(title, behindOthers, slices.Sorted(slices.Values(mounts)), nil, nil, exec...)
 	var timer bytes.Buffer
 	fmt.Fprintf(&timer, "[Unit]\nDescription=Move the files of the pool %s from its cache on schedule\n\n[Timer]\nOnCalendar=%s\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n",
 		m.Pool, m.Schedule.OnCalendar())
@@ -1192,7 +1208,7 @@ func (t PoolTask) Unit() (string, []byte, error) {
 			// rebuilt, as ParityStateDir notes.
 			read = append(read, ParityStateDir)
 		}
-		unit := confinedService(cmd.title, t.Mounts, t.Missing, read, exec...)
+		unit := confinedService(cmd.title, besideOthers, t.Mounts, t.Missing, read, exec...)
 		if t.Program != "" {
 			unit = append(append(unit, parityRunEnv...), snapraidNotesBinding(t.Pool)...)
 		}
@@ -1213,7 +1229,11 @@ func (t PoolTask) Unit() (string, []byte, error) {
 	if len(cmd.post) > 0 {
 		fmt.Fprintf(&b, "ExecStartPost=%s\n", strings.Join(cmd.post, " "))
 	}
-	b.WriteString("Nice=19\nIOSchedulingClass=idle\n")
+	share := besideOthers
+	if t.Kind == "scrub" {
+		share = behindOthers
+	}
+	b.WriteString(string(share))
 	return name, b.Bytes(), nil
 }
 

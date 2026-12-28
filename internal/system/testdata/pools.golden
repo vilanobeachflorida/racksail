@@ -126,7 +126,8 @@ After=mnt-racksail-tank.mount
 Type=oneshot
 ExecStart=/usr/bin/btrfs balance start -dconvert=raid10,soft -mconvert=raid1,soft -- /mnt/racksail/tank
 Nice=19
-IOSchedulingClass=idle
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
 
 ### racksail-hd-idle.service
 [Unit]
@@ -255,7 +256,8 @@ Type=oneshot
 ExecStart=/usr/bin/btrfs device remove -- missing /mnt/racksail/mirror
 ExecStartPost=/usr/bin/btrfs balance start -dconvert=raid1,soft -mconvert=raid1,soft -- /mnt/racksail/mirror
 Nice=19
-IOSchedulingClass=idle
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
 
 ### racksail-remove-solo.service
 [Unit]
@@ -270,7 +272,8 @@ ExecStartPre=/usr/bin/btrfs balance start -mconvert=dup,soft -- /mnt/racksail/so
 ExecStart=/usr/bin/btrfs device remove -- /dev/disk/by-id/ata-WDC_WD80_A2 /mnt/racksail/solo
 ExecStartPost=/usr/bin/btrfs balance start -dconvert=single,soft -mconvert=dup,soft -- /mnt/racksail/solo
 Nice=19
-IOSchedulingClass=idle
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
 
 ### racksail-remove-tank.service
 [Unit]
@@ -283,7 +286,8 @@ After=mnt-racksail-tank.mount
 Type=oneshot
 ExecStart=/usr/bin/btrfs device remove -- /dev/disk/by-id/ata-WDC_WD80_A1 /mnt/racksail/tank
 Nice=19
-IOSchedulingClass=idle
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
 
 ### racksail-scrub-deep.service
 [Unit]
@@ -341,7 +345,8 @@ Type=oneshot
 ExecStart=/usr/bin/flock /run/racksail-snapraid/books.lock /usr/bin/snapraid --conf /etc/snapraid/racksail-books.conf fix -e
 ExecStart=/usr/bin/flock /run/racksail-snapraid/books.lock /usr/bin/snapraid --conf /etc/snapraid/racksail-books.conf scrub -p bad
 Nice=19
-IOSchedulingClass=idle
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
 RuntimeDirectory=racksail-snapraid racksail-snapraid/root
 RuntimeDirectoryPreserve=yes
 RootDirectory=/run/racksail-snapraid/root
@@ -379,7 +384,8 @@ After=mnt-racksail-media.disk2.mount mnt-racksail-media.parity1.mount mnt-racksa
 Type=oneshot
 ExecStart=/usr/bin/flock /run/racksail-snapraid/media.lock /usr/bin/snapraid --conf /etc/snapraid/racksail-media.conf fix -d disk2
 Nice=19
-IOSchedulingClass=idle
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
 RuntimeDirectory=racksail-snapraid racksail-snapraid/root
 RuntimeDirectoryPreserve=yes
 RootDirectory=/run/racksail-snapraid/root
@@ -418,7 +424,8 @@ After=mnt-racksail-media.disk1.mount mnt-racksail-media.disk2.mount mnt-racksail
 Type=oneshot
 ExecStart=/usr/local/bin/racksail parity-run --lock media -- repair
 Nice=19
-IOSchedulingClass=idle
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
 RuntimeDirectory=racksail-snapraid racksail-snapraid/root
 RuntimeDirectoryPreserve=yes
 RootDirectory=/run/racksail-snapraid/root
@@ -514,7 +521,8 @@ After=mnt-racksail-media.disk1.mount mnt-racksail-media.disk2.mount mnt-racksail
 Type=oneshot
 ExecStart=/usr/local/bin/racksail parity-run --lock media -- sync
 Nice=19
-IOSchedulingClass=idle
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
 RuntimeDirectory=racksail-snapraid racksail-snapraid/root
 RuntimeDirectoryPreserve=yes
 RootDirectory=/run/racksail-snapraid/root

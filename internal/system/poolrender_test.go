@@ -530,6 +530,46 @@ func TestRootsDiskRunsAreKeptToThePoolsDisks(t *testing.T) {
 	}
 }
 
+// Behind a program that reads a pool's disks for hours, a run of the idle
+// class stands still. Only what can wait is one: a scrub, and the mover.
+func TestWhatProtectsFilesGetsAShareOfTheDisks(t *testing.T) {
+	mounts := []string{"/mnt/racksail/media.disk1", "/mnt/racksail/media.disk2", "/mnt/racksail/media.parity1"}
+	units, err := ParitySchedule{Pool: "media", Mounts: mounts, Program: InstalledRacksail, Sync: Schedule{Every: "daily"}, Scrub: Schedule{Every: "weekly"}, ScrubPercent: 8}.Units()
+	if err != nil {
+		t.Fatal(err)
+	}
+	movers, err := Mover{Pool: "media", From: "/mnt/racksail/fast/.cache/media", To: "/mnt/racksail/media.array", Schedule: Schedule{Every: "daily"}}.Units()
+	if err != nil {
+		t.Fatal(err)
+	}
+	class := func(name string, unit []byte, want ...string) {
+		t.Helper()
+		if got := append(unitValues(t, unit, "Service", "IOSchedulingClass"), unitValues(t, unit, "Service", "IOSchedulingPriority")...); !slices.Equal(got, want) {
+			t.Errorf("%s runs with the disk priority %q, want %q", name, got, want)
+		}
+	}
+	class("a sync", units[SnapraidUnitName("media", "sync", "service")], "best-effort", "7")
+	class("a parity scrub", units[SnapraidUnitName("media", "scrub", "service")], "idle")
+	class("the mover", movers[MoverUnitName("media", "service")], "idle")
+	for _, task := range []PoolTask{
+		{Pool: "media", Kind: "fix", Type: PoolParity, Disk: "disk2", Mounts: mounts},
+		{Pool: "media", Kind: "repair", Type: PoolParity, Program: InstalledRacksail, Mounts: mounts},
+		{Pool: "tank", Kind: "remove", Type: PoolBtrfs, Device: "missing"},
+		{Pool: "tank", Kind: "balance", Type: PoolBtrfs, Profiles: BtrfsProfiles{Data: "raid1", Metadata: "raid1"}},
+	} {
+		name, unit, err := task.Unit()
+		if err != nil {
+			t.Fatal(err)
+		}
+		class(name, unit, "best-effort", "7")
+	}
+	_, scrub, err := PoolTask{Pool: "tank", Kind: "scrub", Type: PoolBtrfs}.Unit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	class("a Btrfs scrub", scrub, "idle")
+}
+
 func TestParseSnapraidConfig(t *testing.T) {
 	conf := SnapraidConfig{
 		Pool:    "media",
