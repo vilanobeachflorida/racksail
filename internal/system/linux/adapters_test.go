@@ -244,6 +244,26 @@ func TestJournalAdapter(t *testing.T) {
 	}
 }
 
+// What an app has of a pool, a login of an account and Incus of its storage is
+// on the disks there are, not on more of them.
+func TestFilesystemsWhoseRoomCounts(t *testing.T) {
+	var got []string
+	for _, mt := range filesystems(parseMountinfo([]byte(`22 1 0:21 /@ / rw,noatime shared:1 - btrfs /dev/vda3 rw,subvolid=256,subvol=/@
+23 22 0:21 /@srv /srv/racksail rw,noatime shared:2 - btrfs /dev/vda3 rw,subvolid=258,subvol=/@srv
+24 22 0:24 / /run rw,nosuid,nodev shared:3 - tmpfs tmpfs rw,size=800000k
+25 22 8:0 / /mnt/racksail/tank rw,noatime shared:4 - xfs /dev/sda rw
+26 22 8:16 / /mnt/racksail/tank rw,noatime shared:5 - xfs /dev/sdb rw
+40 24 0:21 /@srv/accounts/blog /run/racksail-sftp/blog-anna/files rw,nosuid,nodev,noexec shared:2 - btrfs /dev/vda3 rw,subvolid=258,subvol=/@srv
+41 24 8:16 /films /run/racksail-pins/docker/plex/1 ro,nosuid,nodev shared:5 - xfs /dev/sdb rw
+42 22 0:21 /@srv/vms/pool /var/lib/incus/storage-pools/racksail rw,noatime shared:2 - btrfs /dev/vda3 rw,subvolid=262,subvol=/@srv/vms/pool
+`))) {
+		got = append(got, mt.Target)
+	}
+	if want := []string{"/", "/srv/racksail", "/mnt/racksail/tank"}; !slices.Equal(got, want) {
+		t.Errorf("the filesystems are %q, not %q", got, want)
+	}
+}
+
 func TestMetricsAdapter(t *testing.T) {
 	ctx := context.Background()
 	b, _, sd, root := newTestBackend(t, nil)

@@ -50,12 +50,7 @@ func (m *metrics) System(ctx context.Context) (system.SystemMetrics, error) {
 	s.Disks = parseDiskstats(m.read("/proc/diskstats"), disks)
 	s.Networks = parseNetDev(m.read("/proc/net/dev"))
 	if data, err := os.ReadFile(m.h.path("/proc/self/mountinfo")); err == nil {
-		seen := map[string]bool{}
-		for _, mt := range parseMountinfo(data) {
-			if !system.RealFilesystem(mt.FSType) || seen[mt.Target] {
-				continue
-			}
-			seen[mt.Target] = true
+		for _, mt := range filesystems(parseMountinfo(data)) {
 			usage, err := statfs(m.h.path(mt.Target))
 			if err != nil {
 				continue
@@ -65,6 +60,21 @@ func (m *metrics) System(ctx context.Context) (system.SystemMetrics, error) {
 		}
 	}
 	return s, nil
+}
+
+// filesystems are the mounts whose room counts, one for each place. A folder
+// that an app or a login has mounted as well takes its room from the one it is
+// on.
+func filesystems(mounts []mountEntry) []mountEntry {
+	var out []mountEntry
+	seen := map[string]bool{}
+	for _, mt := range mounts {
+		if system.RealFilesystem(mt.FSType) && !seen[mt.Target] && !system.IsSecondMountPoint(mt.Target) {
+			seen[mt.Target] = true
+			out = append(out, mt)
+		}
+	}
+	return out
 }
 
 // availableBlocks are the blocks a filesystem has left for files. mergerfs
