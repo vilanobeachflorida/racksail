@@ -53,7 +53,7 @@ func TestPickedPortsTakenMeanwhileArePickedAgain(t *testing.T) {
 	// Ports set in the options are never traded for others.
 	te.stop()
 	fixed := startEdge(t, Options{Dev: true, HTTP: free, HTTPS: taken})
-	if err := fixed.startCaddy(); err == nil {
+	if err := fixed.startCaddy(true); err == nil {
 		fixed.stopCaddy()
 		t.Fatal("the edge started on a port whose UDP is taken")
 	}

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -137,7 +138,8 @@ type Options struct {
 
 // Edge serves the routing table with an embedded Caddy. Caddy starts with
 // the first route that isn't passive and stops when the last one goes;
-// routes change without reloading it.
+// routes change without reloading it, but for the first with hosts beside
+// others at ports of their own, which has it listen on the edge's own ports.
 type Edge struct {
 	opts      Options
 	table     *Table
@@ -150,26 +152,35 @@ type Edge struct {
 	keeper    *certKeeper
 	access    *accessLog
 	pages     *pageCache
+	ports     *ownPorts
 
 	mu        sync.Mutex
 	settings  Settings
 	settingsC chan struct{}
 	running   bool
+	// names says that Caddy listens on the edge's own ports, for the routes
+	// with hosts.
+	names     bool
 	httpAddr  string
 	httpsAddr string
 	loads     int
 	lastErr   error
 	tlsApp    *caddytls.TLS
 	magic     *certmagic.Config
+	// panel is how the panel serves itself, once it said so, for the
+	// routes at ports of their own.
+	panel *panelTLS
 
 	// public decides which subjects public CAs certify; certmagic's rules
 	// when nil. Tests treat loopback addresses as public.
 	public func(string) bool
 
 	// purgeDelay is how long the edge waits, gathering changes, before it
-	// reloads to drop the certificates of names no longer served. Tests
-	// shorten it.
+	// reloads to drop the certificates of names no longer served, and
+	// startRetry how long before it tries again to start, or to listen on
+	// its own ports. Tests shorten them.
 	purgeDelay time.Duration
+	startRetry time.Duration
 
 	// adminBusy counts admin requests in progress and lastUse is when the
 	// edge last served or was asked something, in Unix nanoseconds, for
@@ -224,7 +235,8 @@ func New(opts Options) (*Edge, error) {
 		pages:  newPageCache(opts.CacheBytes),
 	}
 	e.keeper = newKeeper(e)
-	e.purgeDelay = 2 * time.Minute
+	e.ports = newOwnPorts(e)
+	e.purgeDelay, e.startRetry = 2*time.Minute, 10*time.Second
 	e.traffic = newTraffic(time.Now())
 	e.used()
 	opts.Table.checkWith(e.checkRoute)
@@ -300,6 +312,14 @@ func (e *Edge) Running() bool {
 	return e.running
 }
 
+// servesNames reports whether the edge listens on its own ports, 80 and 443
+// on a server, which it does only while routes have hosts.
+func (e *Edge) servesNames() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.names
+}
+
 // Settings returns the edge's settings.
 func (e *Edge) Settings() Settings {
 	e.mu.Lock()
@@ -357,7 +377,9 @@ const (
 	settingsFile = "settings.json"
 	routesFile   = "routes.json"
 	// lookFile holds the table's look, kept with the routes.
-	lookFile  = "look.json"
+	lookFile = "look.json"
+	// panelFile holds how the panel serves itself, its key among it.
+	panelFile = "panel.json"
 	caddyDir  = "caddy"
 	accessDir = "access"
 )
@@ -367,15 +389,19 @@ func (e *Edge) saveJSON(name string, v any) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(filepath.Join(e.opts.StateDir, name), data)
+	return writeFileAtomic(filepath.Join(e.opts.StateDir, name), data, 0o640)
 }
 
-func writeFileAtomic(p string, data []byte) error {
+func writeFileAtomic(p string, data []byte, mode fs.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
 		return err
 	}
 	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o640); err != nil {
+	// One left from a write that never finished may be open to more.
+	if err := os.Remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if err := os.WriteFile(tmp, data, mode); err != nil {
 		return err
 	}
 	return os.Rename(tmp, p)
@@ -405,6 +431,11 @@ func (e *Edge) restore() (uint64, error) {
 	if err := e.restoreLook(); err != nil {
 		e.log.Warn("restoring the look of the edge's pages", "error", err)
 	}
+	// Without the panel's certificate only the routes at ports of their own
+	// wait for the panel.
+	if err := e.restorePanelTLS(); err != nil {
+		e.log.Warn("restoring the panel's certificate", "error", err)
+	}
 	f, err := os.Open(filepath.Join(e.opts.StateDir, routesFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return 0, nil
@@ -432,7 +463,7 @@ func (e *Edge) saveRoutes() error {
 	if err := e.table.save(&b); err != nil {
 		return err
 	}
-	if err := writeFileAtomic(filepath.Join(e.opts.StateDir, routesFile), b.Bytes()); err != nil {
+	if err := writeFileAtomic(filepath.Join(e.opts.StateDir, routesFile), b.Bytes(), 0o640); err != nil {
 		return err
 	}
 	return e.saveLook()
@@ -535,6 +566,7 @@ func (e *Edge) Run(ctx context.Context, admin net.Listener) error {
 		// Caddy waits for the requests it is answering, which can take longer
 		// than whoever stops the edge gives it.
 		save()
+		e.ports.close()
 		e.stopCaddy()
 		if adminSrv != nil {
 			shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -557,7 +589,10 @@ func (e *Edge) Run(ctx context.Context, admin net.Listener) error {
 	}()
 
 	var retry, purge *time.Timer
-	var retryC, persistC, purgeC, idleC <-chan time.Time
+	var retryC, persistC, purgeC, idleC, portsC <-chan time.Time
+	// failure is why the edge couldn't start last time, which is logged
+	// once however often it tries again.
+	var failure string
 	if e.opts.IdleExit > 0 {
 		idle := time.NewTicker(min(e.opts.IdleExit/4, 30*time.Second))
 		defer idle.Stop()
@@ -569,23 +604,37 @@ func (e *Edge) Run(ctx context.Context, admin net.Listener) error {
 			// Changes come in groups, so they are saved together.
 			persistC = time.After(time.Second)
 		}
-		active := e.table.Active() > 0
-		switch {
-		case active && !e.Running():
-			if err := e.startCaddy(); err != nil {
-				e.log.Error("starting the edge", "error", err)
-				if retry == nil {
-					retry = time.NewTimer(10 * time.Second)
-				} else {
-					retry.Reset(10 * time.Second)
-				}
-				retryC = retry.C
-			} else {
-				retryC = nil
+		var err error
+		switch names := e.table.Named() > 0; {
+		case e.table.Active() == 0:
+			if e.Running() {
+				e.log.Info("the edge stops: no routes are left")
+				e.stopCaddy()
 			}
-		case !active && e.Running():
-			e.log.Info("the edge stops: no routes are left")
-			e.stopCaddy()
+		case !e.Running() || names != e.servesNames():
+			err = e.serve(names)
+		}
+		switch {
+		case err != nil:
+			if s := err.Error(); s != failure {
+				e.log.Error("starting the edge", "error", err)
+				failure = s
+			}
+			if retry == nil {
+				retry = time.NewTimer(e.startRetry)
+			} else {
+				retry.Reset(e.startRetry)
+			}
+			retryC = retry.C
+		case failure != "":
+			// It serves all there is to serve again, if only because what
+			// it couldn't serve is gone.
+			e.settled(failure)
+			retryC, failure = nil, ""
+		}
+		if failed := e.ports.sync(); failed && portsC == nil {
+			// Something else on the server listens there, for now.
+			portsC = time.After(e.ports.retry)
 		}
 		// The keeper also stops working on certificates while the edge
 		// doesn't serve.
@@ -619,6 +668,8 @@ func (e *Edge) Run(ctx context.Context, admin net.Listener) error {
 			}
 		case <-retryC:
 			retryC = nil
+		case <-portsC:
+			portsC = nil
 		case <-idleC:
 			if idle := e.idleFor(); idle >= e.opts.IdleExit {
 				e.log.Info("the edge stops: nothing has needed it for a while", "idle", idle.Round(time.Second))
@@ -688,11 +739,71 @@ func portOf(addr string) int {
 	return n
 }
 
+// addrsFree returns why the edge can't listen on its own ports now, as when
+// something else on the server does. Caddy would find out by itself, but
+// what it had started by then would go on running. It listens the way Caddy
+// does, which can share a port with a configuration that has ended but
+// still answers the last requests there.
+func (e *Edge) addrsFree() error {
+	httpAddr, httpsAddr := e.Addrs()
+	addrs := []string{"tcp/" + httpAddr, "tcp/" + httpsAddr}
+	if !e.Settings().DisableHTTP3 {
+		addrs = append(addrs, "udp/"+httpsAddr)
+	}
+	for _, addr := range addrs {
+		na, err := caddy.ParseNetworkAddress(addr)
+		if err != nil {
+			return err
+		}
+		ln, err := na.Listen(context.Background(), 0, net.ListenConfig{})
+		if err != nil {
+			return err
+		}
+		if c, ok := ln.(io.Closer); ok {
+			c.Close()
+		}
+	}
+	return nil
+}
+
+// serve has the edge serve its table: the routes with hosts, when names
+// says there are any, on its own ports, and the others at theirs. While
+// something else on the server listens on the edge's ports, only the
+// routes with hosts wait for it.
+func (e *Edge) serve(names bool) error {
+	err := e.startCaddy(names)
+	if err == nil || !names || e.Running() || len(e.table.ports()) == 0 {
+		return err
+	}
+	if e.startCaddy(false) == nil {
+		e.failed(err)
+	}
+	return err
+}
+
+// failed notes why the edge doesn't serve all it should.
+func (e *Edge) failed(err error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.lastErr = err
+}
+
+// settled takes back a failure to start that nothing waits on any more.
+func (e *Edge) settled(failure string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.lastErr != nil && e.lastErr.Error() == failure {
+		e.lastErr = nil
+	}
+}
+
 // pickTries is how many times the edge picks free ports before it gives
 // up on a start, should someone take them before Caddy binds them.
 const pickTries = 3
 
-func (e *Edge) startCaddy() error {
+// startCaddy starts Caddy, which listens on the edge's own ports only when
+// names says so, or reloads it when that changes.
+func (e *Edge) startCaddy(names bool) error {
 	caddyOwner.Lock()
 	defer caddyOwner.Unlock()
 	if caddyOwner.id != "" && caddyOwner.id != e.id {
@@ -709,7 +820,15 @@ func (e *Edge) startCaddy() error {
 		if err := e.resolveAddrs(); err != nil {
 			return err
 		}
-		err := e.loadCaddy()
+		var err error
+		if names && !e.servesNames() {
+			if err = e.addrsFree(); err != nil {
+				e.failed(err)
+			}
+		}
+		if err == nil {
+			err = e.loadCaddy(names)
+		}
 		if err == nil {
 			break
 		}
@@ -723,8 +842,12 @@ func (e *Edge) startCaddy() error {
 	}
 	caddyOwner.id = e.id
 	e.mu.Lock()
-	e.running = true
+	e.running, e.names = true, names
 	e.mu.Unlock()
+	if !names {
+		e.log.Info("edge serving at ports of their own alone", "routes", e.table.Len())
+		return nil
+	}
 	httpAddr, httpsAddr := e.Addrs()
 	e.log.Info("edge serving", "http", httpAddr, "https", httpsAddr, "routes", e.table.Len())
 	return nil
@@ -733,12 +856,12 @@ func (e *Edge) startCaddy() error {
 func (e *Edge) reloadCaddy() error {
 	caddyOwner.Lock()
 	defer caddyOwner.Unlock()
-	return e.loadCaddy()
+	return e.loadCaddy(e.servesNames())
 }
 
 // loadCaddy (re)loads Caddy's configuration. The caller holds caddyOwner.
-func (e *Edge) loadCaddy() error {
-	cfg, err := e.caddyConfig()
+func (e *Edge) loadCaddy(names bool) error {
+	cfg, err := e.caddyConfig(names)
 	if err != nil {
 		return err
 	}
@@ -766,7 +889,7 @@ func (e *Edge) stopCaddy() {
 	}
 	caddyOwner.id = ""
 	e.mu.Lock()
-	e.running, e.tlsApp, e.magic = false, nil, nil
+	e.running, e.names, e.tlsApp, e.magic = false, false, nil, nil
 	e.mu.Unlock()
 }
 
@@ -805,18 +928,27 @@ type Health struct {
 	Version  uint64 `json:"version" doc:"Changes with every change to the routing table"`
 	HTTP     string `json:"http,omitempty" doc:"Address HTTP is served on"`
 	HTTPS    string `json:"https,omitempty" doc:"Address HTTPS is served on"`
-	Error    string `json:"error,omitempty" doc:"Why the edge couldn't start or reload"`
+	Ports    []int  `json:"ports,omitempty" doc:"Ports routes have of their own that the edge listens on"`
+	Error    string `json:"error,omitempty" doc:"Why the edge couldn't start or reload, or listen on a route's port"`
 	Answered bool   `json:"answered" doc:"Whether the panel answers the edge's questions"`
 }
 
 // Health reports the edge's state.
 func (e *Edge) Health() Health {
 	e.mu.Lock()
-	h := Health{Status: "ok", Running: e.running, HTTP: e.httpAddr, HTTPS: e.httpsAddr}
+	h := Health{Status: "ok", Running: e.running}
+	if e.names {
+		h.HTTP, h.HTTPS = e.httpAddr, e.httpsAddr
+	}
 	if e.lastErr != nil {
 		h.Status, h.Error = "degraded", e.lastErr.Error()
 	}
 	e.mu.Unlock()
+	open, failed := e.ports.state()
+	h.Ports = open
+	if failed != nil && h.Error == "" {
+		h.Status, h.Error = "degraded", failed.Error()
+	}
 	h.Routes, h.Version = e.table.Len(), e.table.Version()
 	if e.opts.Responder != nil {
 		h.Answered = true

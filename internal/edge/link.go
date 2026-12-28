@@ -20,9 +20,10 @@ import (
 // questions and the edge stays stopped.
 //
 // With the first route that isn't passive, the link sends what waited,
-// the look of the edge's pages among it, the route and the panel's own
-// route, starts answering the edge's questions and has the edge start at
-// boot, so sites come back after a reboot even when the panel doesn't.
+// the look of the edge's pages and how the panel serves itself among it,
+// the route and the panel's own route, starts answering the edge's
+// questions and has the edge start at boot, so sites come back after a
+// reboot even when the panel doesn't.
 // When the last such route goes, it takes the panel's route away, stops
 // answering and the edge no longer starts at boot.
 type Link struct {
@@ -37,8 +38,12 @@ type Link struct {
 	look     string
 	lookSet  bool
 	lookSent bool
-	stop     context.CancelFunc
-	done     chan struct{}
+	// tls is how the panel serves itself, once it said so, and tlsSent
+	// says that the edge knows.
+	tls     *PanelTLS
+	tlsSent bool
+	stop    context.CancelFunc
+	done    chan struct{}
 }
 
 // LinkOptions configure a Link.
@@ -127,7 +132,7 @@ func (l *Link) SetRoutes(ctx context.Context, owner store.ID, routes []Route) er
 		l.active[owner] = true
 		l.activate(ctx)
 	case wasActive:
-		l.catchUpLook(ctx)
+		l.catchUp(ctx)
 		if err := l.opts.Client.SetRoutes(ctx, owner, routes); err != nil {
 			return err
 		}
@@ -224,13 +229,49 @@ func (l *Link) sendLook(ctx context.Context) error {
 	return nil
 }
 
-// catchUpLook sends a look the edge didn't take before, such as through
-// a server's agent that doesn't pass it on yet. Sites matter more than the
-// look of the edge's own pages, so what goes along goes either way, and
-// the look is tried again with the next change. The caller holds l.mu.
-func (l *Link) catchUpLook(ctx context.Context) {
+// SetPanelTLS says how the panel serves itself, for the routes at ports of
+// their own. Like the look of the edge's pages, it waits for the first
+// route the edge serves while the edge is stopped.
+func (l *Link) SetPanelTLS(ctx context.Context, t PanelTLS) error {
+	if _, err := readPanelTLS(t); err != nil {
+		return err
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.tls != nil && l.tlsSent && l.tls.equal(t) {
+		return nil
+	}
+	l.tls, l.tlsSent = &t, false
+	if len(l.active) == 0 && !l.running(ctx) {
+		return nil
+	}
+	return l.sendTLS(ctx)
+}
+
+// sendTLS sends how the panel serves itself when the edge doesn't know
+// yet. The caller holds l.mu.
+func (l *Link) sendTLS(ctx context.Context) error {
+	if l.tls == nil || l.tlsSent {
+		return nil
+	}
+	if err := l.opts.Client.SetPanelTLS(ctx, *l.tls); err != nil {
+		return err
+	}
+	l.tlsSent = true
+	return nil
+}
+
+// catchUp sends what the edge didn't take before, such as through a
+// server's agent that doesn't pass it on yet. Sites matter more than the
+// look of the edge's own pages, or than what is at a port of its own, so
+// what goes along goes either way, and this is tried again with the next
+// change. The caller holds l.mu.
+func (l *Link) catchUp(ctx context.Context) {
 	if err := l.sendLook(ctx); err != nil {
 		l.opts.Log.Warn("the edge's pages keep the look they have", "error", err)
+	}
+	if err := l.sendTLS(ctx); err != nil {
+		l.opts.Log.Warn("the edge serves ports of their own with the certificate it has", "error", err)
 	}
 }
 
@@ -325,11 +366,11 @@ func (l *Link) RouteCertificate(ctx context.Context, owner store.ID, route strin
 	return l.opts.Client.RouteCertificate(ctx, owner, route)
 }
 
-// flush sends the changes that waited, the look of the edge's pages
-// first, so the routes are served in it from the start. The caller holds
-// l.mu.
+// flush sends the changes that waited, the look of the edge's pages and
+// how the panel serves itself first, so the routes are served with them
+// from the start. The caller holds l.mu.
 func (l *Link) flush(ctx context.Context) error {
-	l.catchUpLook(ctx)
+	l.catchUp(ctx)
 	for _, owner := range slices.Sorted(maps.Keys(l.pending)) {
 		if err := l.opts.Client.SetRoutes(ctx, owner, l.pending[owner]); err != nil {
 			return err

@@ -47,8 +47,8 @@ func (e *Edge) Visit(_ context.Context, host string) (Visit, error) {
 // VisitAny is how to visit the edge for any name, whether or not a route is
 // for it.
 func (e *Edge) VisitAny() (Visit, error) {
-	if !e.Running() {
-		return Visit{}, errors.New("the edge isn't serving")
+	if !e.servesNames() {
+		return Visit{}, errors.New("the edge isn't serving names")
 	}
 	var v Visit
 	v.HTTP, v.HTTPS = e.Addrs()

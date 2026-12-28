@@ -218,14 +218,20 @@ func (a *Auth) validate(route string) error {
 	return nil
 }
 
-// Route sends requests for some hosts and a path prefix to a handler.
+// Route sends requests for some hosts, or at a port of its own, and a path
+// prefix to a handler.
 type Route struct {
 	// ID names the route within its owner, such as "main" or "webmail".
 	ID    string   `json:"id"`
 	Owner store.ID `json:"owner"`
 	// Hosts are names, wildcards such as *.example.com, IP addresses, or
 	// "*" for any name no other route has.
-	Hosts    []string `json:"hosts"`
+	Hosts []string `json:"hosts"`
+	// Port, in place of hosts, has the edge listen on a port for the route,
+	// over HTTPS with the panel's certificate (PanelTLS), and answer there
+	// whatever name or address of the server people use. Nothing else is
+	// served on that port, and the route on no other.
+	Port     int      `json:"port,omitempty" minimum:"1024" maximum:"65535" doc:"A port of the server the edge serves the route at in place of hosts, whatever name or address it is reached by"`
 	Path     string   `json:"path,omitempty"`
 	Priority int      `json:"priority,omitempty"`
 	Handler  Handler  `json:"handler"`
@@ -234,10 +240,10 @@ type Route struct {
 	// Auth has the panel decide on every request first, before the
 	// route's rules.
 	Auth *Auth `json:"auth,omitempty" doc:"Ask the panel about every request first"`
-	// Passive routes are served only while the table has other routes, so
-	// they never start the edge on their own. The panel's own hostname is
-	// one.
-	Passive bool `json:"passive,omitempty" doc:"Serve only while other routes exist"`
+	// Passive routes are served only while the table has other routes with
+	// hosts, so they never start the edge on their own, nor have it listen
+	// on its own ports. The panel's own hostname is one.
+	Passive bool `json:"passive,omitempty" doc:"Serve only while other routes with hosts exist"`
 	// Rules adjust how the route answers before its handler does, such as
 	// a site's redirects, protected paths and page cache.
 	Rules *Rules `json:"rules,omitempty" doc:"What the edge does before the handler answers"`
@@ -312,7 +318,12 @@ func (r Route) Validate() error {
 	if !r.Owner.Valid() {
 		return fmt.Errorf("route %s: owner %q isn't an id", r.ID, r.Owner)
 	}
-	if len(r.Hosts) == 0 || len(r.Hosts) > maxHosts {
+	switch {
+	case r.Port != 0:
+		if err := r.validatePort(); err != nil {
+			return err
+		}
+	case len(r.Hosts) == 0 || len(r.Hosts) > maxHosts:
 		return fmt.Errorf("route %s needs between 1 and %d hosts", r.ID, maxHosts)
 	}
 	for _, h := range r.Hosts {
@@ -478,6 +489,23 @@ func (r Route) Validate() error {
 	return nil
 }
 
+// validatePort checks a route at a port of its own: one the edge may
+// listen on, without hosts, since it answers whatever name or address
+// people use, and with the panel's certificate rather than one of its own.
+func (r Route) validatePort() error {
+	switch {
+	case r.Port < 1024 || r.Port > 65535:
+		return fmt.Errorf("route %s: port %d must be from 1024 to 65535", r.ID, r.Port)
+	case len(r.Hosts) > 0:
+		return fmt.Errorf("route %s: a route at a port of its own has no hosts", r.ID)
+	case r.tlsMode() != TLSAuto || r.TLS.Ask:
+		return fmt.Errorf("route %s: a route at a port of its own has the panel's certificate", r.ID)
+	case r.Passive:
+		return fmt.Errorf("route %s: a route at a port of its own isn't passive", r.ID)
+	}
+	return nil
+}
+
 // tlsMode is the route's TLS mode with the default filled in.
 func (r Route) tlsMode() TLSMode {
 	if r.TLS.Mode == "" {
@@ -528,6 +556,7 @@ type Table struct {
 	byOwner map[store.ID][]Route
 	sorted  []Route
 	active  int
+	named   int
 	version uint64
 	watch   []chan struct{}
 	// look is the error template of the routes without one of their own
@@ -744,6 +773,15 @@ func (t *Table) Active() int {
 	return t.active
 }
 
+// Named returns how many of the routes that aren't passive have hosts, not
+// a port of their own. The edge listens on its own ports, 80 and 443 on a
+// server, and serves the passive ones there, only while there is one.
+func (t *Table) Named() int {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	return t.named
+}
+
 // Version increases with every change.
 func (t *Table) Version() uint64 {
 	t.mu.RLock()
@@ -764,12 +802,15 @@ func (t *Table) Changed() <-chan struct{} {
 // then exact hosts before wildcards. The caller holds t.mu.
 func (t *Table) rebuild() {
 	var all []Route
-	active := 0
+	active, named := 0, 0
 	for _, rs := range t.byOwner {
 		for _, r := range rs {
 			all = append(all, r)
 			if !r.Passive {
 				active++
+				if r.Port == 0 {
+					named++
+				}
 			}
 		}
 	}
@@ -786,7 +827,7 @@ func (t *Table) rebuild() {
 		}
 		return a.ID < b.ID
 	})
-	t.sorted, t.active = all, active
+	t.sorted, t.active, t.named = all, active, named
 	t.version++
 	for _, ch := range t.watch {
 		close(ch)
@@ -830,6 +871,31 @@ func (t *Table) Match(host, reqPath string) (Route, bool) {
 	return Route{}, false
 }
 
+// MatchPort finds the route for a path at a port routes have of their own.
+func (t *Table) MatchPort(port int, reqPath string) (Route, bool) {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	for _, r := range t.sorted {
+		if r.Port != 0 && r.Port == port && pathMatches(r.Path, reqPath) {
+			return r, true
+		}
+	}
+	return Route{}, false
+}
+
+// ports are the ports routes have of their own.
+func (t *Table) ports() map[int]bool {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	out := map[int]bool{}
+	for _, r := range t.sorted {
+		if r.Port != 0 {
+			out[r.Port] = true
+		}
+	}
+	return out
+}
+
 // MatchHost finds the route that decides a host's certificate. TLS is
 // chosen per name, before any path is known, so every route of the host
 // counts: exact names win over wildcards and wildcards over a catch-all
@@ -861,11 +927,15 @@ func (t *Table) MatchHost(host string) (Route, bool) {
 }
 
 // names reports whether a route is for host, by name or by a wildcard,
-// rather than only answering for it as for any name no other route has.
+// rather than only answering for it as for any name no other route has. A
+// passive one is for none while nothing else is served under a name.
 func (t *Table) names(host string) bool {
 	host = NormalizeHost(host)
 	r, ok := t.MatchHost(host)
-	return ok && slices.ContainsFunc(r.Hosts, func(h string) bool { return h == host || wildcardMatches(h, host) })
+	if !ok || r.Passive && t.Named() == 0 {
+		return false
+	}
+	return slices.ContainsFunc(r.Hosts, func(h string) bool { return h == host || wildcardMatches(h, host) })
 }
 
 // wildcardMatches reports whether a pattern such as *.example.com covers

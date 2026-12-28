@@ -119,7 +119,7 @@ func (e *Edge) allowCertificate(ctx context.Context, name string) error {
 	if !ok {
 		return fmt.Errorf("%w: no route serves %s", caddytls.ErrPermissionDenied, name)
 	}
-	if route.Passive && e.table.Active() == 0 {
+	if route.Passive && e.table.Named() == 0 {
 		return fmt.Errorf("%w: %s isn't served now", caddytls.ErrPermissionDenied, name)
 	}
 	switch route.tlsMode() {
@@ -517,6 +517,11 @@ func (k *certKeeper) sync() (stale bool) {
 	routes, _ := k.e.table.Routes(context.Background())
 	want := keptSubjects(routes)
 	tlsApp, magic := k.e.tls()
+	if !k.e.servesNames() {
+		// CAs check names and addresses on the edge's own ports, so they
+		// wait until it listens there.
+		tlsApp, magic = nil, nil
+	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	fresh := magic != k.magic
@@ -537,7 +542,8 @@ func (k *certKeeper) sync() (stale bool) {
 		}
 	}
 	if magic == nil {
-		// Caddy isn't running; subjects are picked up when it is.
+		// Caddy isn't running, or serves no names; subjects are picked up
+		// when it does.
 		return stale
 	}
 	names := map[string]struct{}{}
@@ -734,9 +740,13 @@ func leafOf(certPEM []byte) (*x509.Certificate, error) {
 func (e *Edge) Certificates(ctx context.Context) []Certificate {
 	routes, _ := e.table.Routes(ctx)
 	_, magic := e.tls()
+	named := e.table.Named() > 0
 	owners := map[string][]store.ID{}
 	uploaded := map[string][]store.ID{}
 	for _, r := range routes {
+		if r.Passive && !named {
+			continue
+		}
 		for _, h := range r.Hosts {
 			switch r.tlsMode() {
 			case TLSAuto:
@@ -758,7 +768,7 @@ func (e *Edge) Certificates(ctx context.Context) []Certificate {
 		states[s] = st
 		if _, ok := owners[s]; !ok {
 			// Obtained on demand.
-			if r, ok := e.table.MatchHost(s); ok {
+			if r, ok := e.table.MatchHost(s); ok && (named || !r.Passive) {
 				owners[s] = appendOwner(owners[s], r.Owner)
 			}
 		}

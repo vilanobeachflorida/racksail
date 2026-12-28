@@ -27,6 +27,7 @@ import (
 //	GET    /routes/{owner}/{route}/certificate  a bundle route's certificate and key
 //	GET    /settings, PUT /settings        ACME and protocol settings
 //	PUT    /look                           the look of pages for routes without one
+//	PUT    /panel-tls                      how the panel serves itself, for routes at ports
 //	GET    /certificates                   certificates and their expiry
 //	GET    /certificates/{subject}/export  an issued certificate and key
 //	POST   /certificates/{subject}/renew   renew a certificate now
@@ -118,6 +119,17 @@ func (e *Edge) adminMux() *http.ServeMux {
 			return
 		}
 		if err := e.table.SetLook(r.Context(), l.ErrorTemplate); err != nil {
+			writeError(w, http.StatusUnprocessableEntity, err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("PUT /panel-tls", func(w http.ResponseWriter, r *http.Request) {
+		var t PanelTLS
+		if !decodeJSON(w, r, &t) {
+			return
+		}
+		if err := e.SetPanelTLS(r.Context(), t); err != nil {
 			writeError(w, http.StatusUnprocessableEntity, err)
 			return
 		}
@@ -378,6 +390,12 @@ type Look struct {
 // SetLook implements LookSetter.
 func (c *AdminClient) SetLook(ctx context.Context, look string) error {
 	return c.do(ctx, http.MethodPut, "/look", Look{ErrorTemplate: look}, nil)
+}
+
+// SetPanelTLS says how the panel serves itself, for the routes at ports of
+// their own.
+func (c *AdminClient) SetPanelTLS(ctx context.Context, t PanelTLS) error {
+	return c.do(ctx, http.MethodPut, "/panel-tls", t, nil)
 }
 
 // Certificates lists the certificates the edge serves.

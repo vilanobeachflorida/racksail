@@ -30,8 +30,20 @@
 // comes back from signing in to the panel below the route's own path, which
 // the edge passes to the panel without asking.
 //
+// A route can have a port of the server in place of hosts, where there is
+// no name to serve an app under, as on a server at home. The edge listens
+// on those ports itself, with the certificate the panel serves itself with,
+// and hands their connections to Caddy, so they open and close with their
+// routes and never reload it either. Browsers share cookies among all the
+// ports of a host, so what is behind such a port never gets the panel's
+// cookies and sets none by their names.
+//
 // The edge only serves once the table holds a route that isn't passive,
-// and stops when the last one goes. It keeps its settings, certificates and
+// and stops when the last one goes. It listens on its own ports, 80 and 443
+// on a server, only while one of them has hosts: Caddy reloads for the first
+// such route beside those at ports, and when the last one goes. Something
+// else on the server that listens there holds up the routes with hosts
+// alone. It keeps its settings, certificates, the panel's certificate and
 // the last routing table in its state directory, so a restarted edge serves
 // its sites before the panel gets in touch.
 package edge

@@ -200,8 +200,9 @@ func upstreamDial(u Upstream) string {
 const askedHost = "{http.request.hostport}"
 
 // proxyHandler builds a reverse proxy over the route's upstreams with the
-// given transport.
-func proxyHandler(h Handler, transport obj) json.RawMessage {
+// given transport. keepHost tells them the host a request came for whatever
+// they speak.
+func proxyHandler(h Handler, transport obj, keepHost bool) json.RawMessage {
 	var upstreams []obj
 	var weights []int
 	weighted := false
@@ -227,6 +228,10 @@ func proxyHandler(h Handler, transport obj) json.RawMessage {
 	} else if len(upstreams) > 1 {
 		lb["try_duration"] = "5s"
 	}
+	set := http.Header{"X-Real-Ip": {"{http.vars.client_ip}"}}
+	if keepHost {
+		set.Set("Host", askedHost)
+	}
 	fields := obj{
 		"upstreams":      upstreams,
 		"load_balancing": lb,
@@ -237,7 +242,7 @@ func proxyHandler(h Handler, transport obj) json.RawMessage {
 		// which apps such as those built on chi's RealIP believe first, is
 		// never the client's to send.
 		"headers": obj{"request": obj{
-			"set":    http.Header{"X-Real-Ip": {"{http.vars.client_ip}"}},
+			"set":    set,
 			"delete": []string{"True-Client-Ip"},
 		}},
 	}
@@ -317,7 +322,7 @@ func (e *Edge) compile(r Route, fsName string) (caddyhttp.RouteList, error) {
 		if h.WakeTimeout > 0 {
 			transport["response_header_timeout"] = seconds(h.WakeTimeout + 30*time.Second)
 		}
-		handlers = append(handlers, proxyHandler(h, transport))
+		handlers = append(handlers, proxyHandler(h, transport, r.Port != 0))
 	case HandleFastCGI:
 		handlers = append(handlers, e.fastCGI(h, fsName)...)
 	case HandleRedirect:
@@ -343,6 +348,9 @@ func (e *Edge) compile(r Route, fsName string) (caddyhttp.RouteList, error) {
 		return nil, errors.New("a preview is served by the route of the site it shows")
 	default:
 		return nil, errors.New("unknown handler type " + string(h.Type))
+	}
+	if r.Port != 0 {
+		handlers = append([]json.RawMessage{module("racksail_port", nil)}, handlers...)
 	}
 	if r.Owner == PanelOwner {
 		// Caddy matches paths without regard to case, after decoding them
@@ -562,7 +570,7 @@ func (e *Edge) fastCGI(h Handler, fsName string) []json.RawMessage {
 		},
 		caddyhttp.Route{
 			MatcherSetsRaw: matchers(obj{"path": scripts}),
-			HandlersRaw:    []json.RawMessage{proxyHandler(h, transport)},
+			HandlersRaw:    []json.RawMessage{proxyHandler(h, transport, false)},
 		},
 	)
 	return []json.RawMessage{

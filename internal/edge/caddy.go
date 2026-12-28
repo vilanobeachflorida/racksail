@@ -42,6 +42,8 @@ func init() {
 	caddy.RegisterModule(new(cacheHandler))
 	caddy.RegisterModule(new(wafHandler))
 	caddy.RegisterModule(new(pageHandler))
+	caddy.RegisterModule(portHandler{})
+	caddy.RegisterNetwork(portsNetwork, listenAtPorts)
 }
 
 // obj is a JSON object of Caddy's configuration.
@@ -63,8 +65,9 @@ const (
 
 // caddyConfig is the configuration the edge runs Caddy with. Routes
 // aren't in it: Racksail's router module serves them from the table, so
-// changing a route never reloads Caddy.
-func (e *Edge) caddyConfig() ([]byte, error) {
+// changing a route never reloads Caddy. Only when names says so does Caddy
+// listen on the edge's own ports, for the routes with hosts.
+func (e *Edge) caddyConfig(names bool) ([]byte, error) {
 	s := e.Settings()
 	httpAddr, httpsAddr := e.Addrs()
 	httpPort, httpsPort := portOf(httpAddr), portOf(httpsAddr)
@@ -77,10 +80,35 @@ func (e *Edge) caddyConfig() ([]byte, error) {
 	if s.DisableHTTP3 {
 		protocols = protocols[:2]
 	}
-	routes, _ := e.table.Routes(context.Background())
-	automate := keptSubjects(routes)
-	if automate == nil {
-		automate = []string{}
+	automate := []string{}
+	if names {
+		routes, _ := e.table.Routes(context.Background())
+		automate = append(automate, keptSubjects(routes)...)
+	}
+	servers := obj{
+		// What reaches it has TLS already, which the edge speaks at those
+		// ports itself; h2c is what has Caddy serve HTTP/2 there too.
+		"racksail_ports": obj{
+			"listen":          []string{portsNetwork + "/" + e.id + ":1"},
+			"routes":          []obj{{"handle": []obj{{"handler": "racksail", "instance": e.id, "ports": true}}}},
+			"automatic_https": obj{"disable": true},
+			"protocols":       []string{"h1", "h2c"},
+		},
+	}
+	if names {
+		servers["racksail_https"] = obj{
+			"listen":                  []string{httpsAddr},
+			"routes":                  []obj{{"handle": []obj{{"handler": "racksail", "instance": e.id}}}},
+			"tls_connection_policies": []obj{{}},
+			"automatic_https":         obj{"disable": true},
+			"protocols":               protocols,
+		}
+		servers["racksail_http"] = obj{
+			"listen":          []string{httpAddr},
+			"routes":          []obj{{"handle": []obj{{"handler": "racksail", "instance": e.id, "plain": true}}}},
+			"automatic_https": obj{"disable": true},
+			"protocols":       []string{"h1", "h2c"},
+		}
 	}
 	level := "INFO"
 	if e.log.Enabled(context.Background(), slog.LevelDebug) {
@@ -118,21 +146,7 @@ func (e *Edge) caddyConfig() ([]byte, error) {
 				"http_port":    httpPort,
 				"https_port":   httpsPort,
 				"grace_period": "15s",
-				"servers": obj{
-					"racksail_https": obj{
-						"listen":                  []string{httpsAddr},
-						"routes":                  []obj{{"handle": []obj{{"handler": "racksail", "instance": e.id}}}},
-						"tls_connection_policies": []obj{{}},
-						"automatic_https":         obj{"disable": true},
-						"protocols":               protocols,
-					},
-					"racksail_http": obj{
-						"listen":          []string{httpAddr},
-						"routes":          []obj{{"handle": []obj{{"handler": "racksail", "instance": e.id, "plain": true}}}},
-						"automatic_https": obj{"disable": true},
-						"protocols":       []string{"h1", "h2c"},
-					},
-				},
+				"servers":      servers,
 			},
 		},
 	}

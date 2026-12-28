@@ -23,11 +23,15 @@ import (
 
 // caddyRouter serves the routing table. The HTTPS server's router serves
 // routes with TLS and the HTTP server's serves those without, redirecting
-// the others to HTTPS. Each compiles its routes as the table changes.
+// the others to HTTPS. The routes at ports of their own have a third
+// server, whose router tells them apart by the port alone. Each compiles
+// its routes as the table changes.
 type caddyRouter struct {
 	Instance string `json:"instance"`
 	// Plain marks the router of the HTTP server.
 	Plain bool `json:"plain,omitempty"`
+	// Ports marks the router of the server for ports of their own.
+	Ports bool `json:"ports,omitempty"`
 
 	edge   *Edge
 	ctx    caddy.Context
@@ -110,7 +114,20 @@ func (h *caddyRouter) watch(changed <-chan struct{}) {
 }
 
 // serves reports whether this router serves a route.
-func (h *caddyRouter) serves(r Route) bool { return (r.tlsMode() == TLSOff) == h.Plain }
+func (h *caddyRouter) serves(r Route) bool {
+	if r.Port != 0 || h.Ports {
+		return r.Port != 0 && h.Ports
+	}
+	return (r.tlsMode() == TLSOff) == h.Plain
+}
+
+// match finds the route a request is for.
+func (h *caddyRouter) match(r *http.Request) (Route, bool) {
+	if h.Ports {
+		return h.edge.table.MatchPort(arrivedAt(r), r.URL.Path)
+	}
+	return h.edge.table.Match(r.Host, r.URL.Path)
+}
 
 // sync compiles the routes this router serves that are new or changed
 // and retires the others.
@@ -222,8 +239,8 @@ func (h *caddyRouter) compiled(r Route) (*compiledRoute, error) {
 // ServeHTTP implements caddyhttp.MiddlewareHandler.
 func (h *caddyRouter) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyhttp.Handler) error {
 	e := h.edge
-	route, ok := e.table.Match(r.Host, r.URL.Path)
-	if !ok || (route.Passive && e.table.Active() == 0) {
+	route, ok := h.match(r)
+	if !ok || (route.Passive && e.table.Named() == 0) {
 		writePage(w, r, e.table.Look(), http.StatusNotFound, PageNoSite)
 		return nil
 	}
