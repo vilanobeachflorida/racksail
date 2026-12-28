@@ -25,8 +25,8 @@ REPOSITORY=vilanobeachflorida/racksail
 # checked against these checksums before it runs.
 # renovate: datasource=github-releases depName=sigstore/cosign
 COSIGN_VERSION=v3.1.7
-COSIGN_SHA256_AMD64=318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
-COSIGN_SHA256_ARM64=bbb2ebc765f483cf9fac42da8763dddc2b55b350ee12ea0c44a520a6d6d52334
+COSIGN_SHA256_AMD64=51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe
+COSIGN_SHA256_ARM64=c84ae4e7cf6e53144927a255cc74f160d737d916332d2e78eec681ec33b90977
 
 # Sigstore's trusted root holds the keys the signatures are checked against.
 # cosign fetches the current one from Sigstore; through a mirror, the script
