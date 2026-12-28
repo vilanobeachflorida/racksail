@@ -329,15 +329,26 @@ var ApplyKernelDefaults = Register(Def[KernelDefaultsInput, Result]{
 		}
 		if zramChanged && !env.Check {
 			units := env.System.Units
+			st, err := units.Status(ctx, zramUnit)
+			on := err == nil && st.Active()
 			if err := units.DaemonReload(ctx); err != nil {
 				return Result{}, err
 			}
 			if in.Zram {
-				if err := units.Restart(ctx, zramUnit); err != nil {
+				// Once systemd knows of the swap, any service it starts brings
+				// the swap up too. A restart in the middle of that would kill
+				// the setup and leave the device half made, which no later try
+				// gets past. A start waits for one that is under way, so only
+				// swap that was on before is restarted, to take its new size.
+				set := units.Start
+				if on {
+					set = units.Restart
+				}
+				if err := set(ctx, zramUnit); err != nil {
 					return Result{}, err
 				}
 				effects = append(effects, system.Effect{Type: system.EffectService, Action: "start", Target: zramUnit})
-			} else if st, err := units.Status(ctx, zramUnit); err == nil && st.Active() {
+			} else if on {
 				if err := units.Stop(ctx, zramUnit); err != nil {
 					return Result{}, err
 				}

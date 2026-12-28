@@ -128,10 +128,24 @@ func TestKernelDefaults(t *testing.T) {
 	ctx := context.Background()
 	m, c := newLocal(t)
 	b := m.Backend()
+	// did says how the swap was turned on since the last time.
+	did := func() (ops []string) {
+		for _, call := range m.Calls() {
+			if call.Area == "units" && call.Target == zramUnit && call.Op != "status" {
+				ops = append(ops, call.Op)
+			}
+		}
+		m.ResetCalls()
+		return ops
+	}
 	in := KernelDefaultsInput{Zram: true, Overrides: map[string]string{"net.core.somaxconn": "8192"}}
 	res, err := ApplyKernelDefaults.Call(ctx, c, in, CallOptions{})
 	if err != nil || !res.Changed {
 		t.Fatalf("apply = %+v, %v", res, err)
+	}
+	// systemd may be at it already, which a restart would break off.
+	if ops := did(); !slices.Equal(ops, []string{"start"}) {
+		t.Errorf("the swap was turned on with %q", ops)
 	}
 	for k, want := range map[string]string{
 		"net.ipv4.tcp_congestion_control": "bbr",
@@ -155,6 +169,18 @@ func TestKernelDefaults(t *testing.T) {
 	}
 	if res, err := ApplyKernelDefaults.Call(ctx, c, in, CallOptions{}); err != nil || res.Changed {
 		t.Errorf("applying again = %+v, %v", res, err)
+	}
+	if ops := did(); len(ops) > 0 {
+		t.Errorf("applying again did %q to the swap", ops)
+	}
+
+	// Swap that is on takes a new size when it is set up again.
+	in.ZramConfig.SizePercent = 25
+	if res, err := ApplyKernelDefaults.Call(ctx, c, in, CallOptions{}); err != nil || !res.Changed {
+		t.Errorf("with another size = %+v, %v", res, err)
+	}
+	if ops := did(); !slices.Equal(ops, []string{"restart"}) {
+		t.Errorf("the swap took its new size with %q", ops)
 	}
 
 	// Turning zram off removes its configuration and stops it.

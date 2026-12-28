@@ -39,13 +39,22 @@ func (m *Machine) unitFile(name string) ([]byte, bool) {
 	if n, ok := m.files[unitPath(name)]; ok && !n.mode.IsDir() {
 		return n.data, true
 	}
-	if at := strings.IndexByte(name, '@'); at > 0 {
-		dot := strings.LastIndexByte(name, '.')
-		if n, ok := m.files[unitPath(name[:at+1]+name[dot:])]; ok {
+	if t := templateOf(name); t != "" {
+		if n, ok := m.files[unitPath(t)]; ok {
 			return n.data, true
 		}
 	}
 	return nil, false
+}
+
+// templateOf names the template an instance such as site@blog.service is
+// made from, or is empty for any other unit.
+func templateOf(name string) string {
+	at, dot := strings.IndexByte(name, '@'), strings.LastIndexByte(name, '.')
+	if at <= 0 || dot < at {
+		return ""
+	}
+	return name[:at+1] + name[dot:]
 }
 
 // unitExists reports whether systemd would find the unit. The caller holds
@@ -54,9 +63,10 @@ func (m *Machine) unitExists(name string) bool {
 	if _, ok := m.unitFile(name); ok || m.builtin[name] {
 		return true
 	}
+	template := templateOf(name)
 	for pkg := range m.packages {
 		for _, u := range catalogEntry(pkg).units {
-			if u == name {
+			if u == name || u == template {
 				return true
 			}
 		}
