@@ -1051,6 +1051,83 @@ func TestSetUpInTurns(t *testing.T) {
 	}
 }
 
+// needyReconciler has a note that needs a server fail until that was carried
+// out, which takes until the note was tried, and one without a chance always
+// fail.
+type needyReconciler struct {
+	noteReconciler
+	tried, up chan struct{}
+	once      *sync.Once
+}
+
+func (r needyReconciler) Apply(ctx context.Context, obj *store.Object[noteSpec, noteStatus], plan Plan, ex Executor) (noteStatus, error) {
+	st, err := obj.Status, i18n.ErrUnavailable.New("what", obj.Spec.Text)
+	switch obj.Spec.Text {
+	case "server":
+		<-r.tried
+		defer r.once.Do(func() { close(r.up) })
+	case "database":
+		select {
+		case <-r.up:
+		default:
+			close(r.tried)
+			st.Phase, st.Message = store.PhaseFailed, err.Message
+			return st, err
+		}
+	case "hopeless":
+		st.Phase, st.Message = store.PhaseFailed, err.Message
+		return st, err
+	}
+	return r.noteReconciler.Apply(ctx, obj, plan, ex)
+}
+
+// On a server that starts without anything, what comes before something it
+// needs fails until that is there. Only what fails after everything had its
+// turn is reported.
+func TestSetUpBeforeWhatItNeeds(t *testing.T) {
+	ctx := context.Background()
+	r, _, s := setup(t)
+	database, server, hopeless := createNote(t, s, "database"), createNote(t, s, "server"), createNote(t, s, "hopeless")
+	recs := NewRegistry()
+	if err := recs.Register(Typed(noteKind, needyReconciler{tried: make(chan struct{}), up: make(chan struct{}), once: new(sync.Once)})); err != nil {
+		t.Fatal(err)
+	}
+	bus := events.NewMemory(100)
+	published := bus.Subscribe(events.Filter{Types: []string{"test.note.*"}}, 20)
+	defer published.Close()
+	r.Registry, r.Events, r.Backoff = recs, bus, time.Millisecond
+	r.Rebuilt = func() {
+		if r.Failures(hopeless) == 0 {
+			t.Error("not everything was tried")
+		}
+		select {
+		case e := <-published.C:
+			t.Errorf("while everything was set up came %s of %s: %s", e.Type, e.Subject, e.Message)
+		default:
+		}
+	}
+	run(t, r, time.Hour)
+	waitFor(t, "the database", func() bool {
+		o, err := noteKind.Get(ctx, s, database)
+		return err == nil && o.Status.Phase == store.PhaseReady
+	})
+	waitFor(t, "the first resync", func() bool {
+		st := r.Stats()
+		return st.Resyncs == 1 && st.Queued+st.Running == 0
+	})
+	if n := r.Failures(database) + r.Failures(server); n != 0 {
+		t.Errorf("%d failures of what is there now", n)
+	}
+	if e := <-published.C; e.Type != "test.note.failed" || e.Subject != hopeless {
+		t.Errorf("published %s of %s: %s", e.Type, e.Subject, e.Message)
+	}
+	select {
+	case e := <-published.C:
+		t.Errorf("published %s of %s too: %s", e.Type, e.Subject, e.Message)
+	default:
+	}
+}
+
 // A server whose settings are back while nothing has a place yet gets its
 // pools, and what someone changes by hand.
 func TestOnlyPools(t *testing.T) {

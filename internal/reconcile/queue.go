@@ -41,7 +41,13 @@ func (r *Runner) Run(ctx context.Context, interval time.Duration) {
 	}
 	if r.Rebuilt != nil {
 		r.SetUp(ctx, TurnModules)
+		// The rest comes in no order, so some of it fails until what it
+		// needs is there, as a database does until its server runs. The
+		// queue tries that again, and it is news only if it still fails
+		// once everything had its turn, at the resync that follows.
+		r.queue.hush(true)
 		r.SetUp(ctx, TurnRest)
+		r.queue.hush(false)
 		if ctx.Err() == nil {
 			r.Rebuilt()
 		}
@@ -241,7 +247,7 @@ func (r *Runner) settle(ctx context.Context, res *store.Resource, err error, bac
 		r.log().Warn("a resource keeps failing; it is tried again at the next change, drift report or resync",
 			"resource", res.ID, "kind", res.Kind, "failures", failures)
 	}
-	if background && failures == 1 {
+	if r.queue.tell(res.ID) {
 		r.publish(ctx, res, events.Event{Type: res.Kind + ".failed", Severity: events.SeverityError, Message: i18n.From(err).Message}, nil)
 	}
 }
@@ -286,8 +292,12 @@ type workQueue struct {
 	items    map[store.ID]*queued
 	order    queuedHeap
 	failures map[store.ID]int
-	seq      int64
-	running  bool
+	// told holds those whose failure was published, and while hushed none
+	// is.
+	told    map[store.ID]bool
+	hushed  bool
+	seq     int64
+	running bool
 	// taken counts the resources workers took off the queue and aren't
 	// done with: waiting their turn, being reconciled or having a retry
 	// queued.
@@ -311,6 +321,7 @@ func (q *workQueue) init() {
 	if q.items == nil {
 		q.items = map[store.ID]*queued{}
 		q.failures = map[store.ID]int{}
+		q.told = map[store.ID]bool{}
 		q.wake = make(chan struct{}, 1)
 	}
 }
@@ -430,10 +441,31 @@ func (q *workQueue) failed(id store.ID) int {
 	return q.failures[id]
 }
 
+// hush keeps failures from being published, or no longer does.
+func (q *workQueue) hush(on bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.hushed = on
+}
+
+// tell reports whether to publish a resource's failure, as the first in a
+// row is, and notes that it was.
+func (q *workQueue) tell(id store.ID) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.init()
+	if q.hushed || q.told[id] {
+		return false
+	}
+	q.told[id] = true
+	return true
+}
+
 func (q *workQueue) succeeded(id store.ID) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	delete(q.failures, id)
+	delete(q.told, id)
 }
 
 // forget drops a resource that no longer exists.
@@ -441,6 +473,7 @@ func (q *workQueue) forget(id store.ID) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	delete(q.failures, id)
+	delete(q.told, id)
 	if it, ok := q.items[id]; ok {
 		heap.Remove(&q.order, it.index)
 		delete(q.items, id)
