@@ -180,6 +180,16 @@ func TestFactsKnowDisksByTheInventorysSerials(t *testing.T) {
 	}
 }
 
+// journalctl leaves out what is over 4,096 bytes, which isn't the same as a
+// message that says nothing.
+func TestJournalMessage(t *testing.T) {
+	for raw, want := range map[string]string{`"hi"`: "hi", `""`: "", `[104,105,255]`: "hi\ufffd", "null": longMessage, `{"a":1}`: "", "": ""} {
+		if got := journalMessage([]byte(raw)); got != want {
+			t.Errorf("%q: %q, want %q", raw, got, want)
+		}
+	}
+}
+
 func TestJournalAdapter(t *testing.T) {
 	ctx := context.Background()
 	out := `{"__REALTIME_TIMESTAMP":"1760000000000000","__CURSOR":"s=a;i=1","_SYSTEMD_UNIT":"init.scope","UNIT":"knot.service","SYSLOG_IDENTIFIER":"systemd","_PID":"1","PRIORITY":"6","MESSAGE":"Started knot.service."}

@@ -126,9 +126,15 @@ func parseJournal(out []byte, limit int) system.JournalPage {
 	return page
 }
 
+// longMessage stands for a message journalctl leaves out of its JSON.
+const longMessage = "[A message of more than 4,096 bytes, too long to show here]"
+
 // journalMessage decodes MESSAGE, which journalctl writes as an array of
-// bytes when it isn't valid text.
+// bytes when it isn't valid text, and as null when it is over 4,096 bytes.
 func journalMessage(raw json.RawMessage) string {
+	if string(raw) == "null" {
+		return longMessage
+	}
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
 		return s
