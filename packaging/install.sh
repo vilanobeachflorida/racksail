@@ -24,7 +24,7 @@ REPOSITORY=vilanobeachflorida/racksail
 # is; otherwise this release is downloaded, from GitHub or the mirror, and
 # checked against these checksums before it runs.
 # renovate: datasource=github-releases depName=sigstore/cosign
-COSIGN_VERSION=v3.1.6
+COSIGN_VERSION=v3.1.7
 COSIGN_SHA256_AMD64=318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
 COSIGN_SHA256_ARM64=bbb2ebc765f483cf9fac42da8763dddc2b55b350ee12ea0c44a520a6d6d52334
 
