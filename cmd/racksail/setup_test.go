@@ -143,9 +143,13 @@ func copyFiles(t *testing.T, from, to *sim.Machine, dir string) {
 func (s *stickServer) takeState() {
 	s.t.Helper()
 	files := s.machine.Backend().Files
+	// The agent starts the panel once all of it is there.
 	s.wait("the restored panel's state", func() bool {
-		_, err := files.Stat(s.t.Context(), system.RestoredStateFile)
-		return err == nil
+		if _, err := files.Stat(s.t.Context(), system.RestoredStateFile); err != nil {
+			return false
+		}
+		st, err := s.machine.Backend().Units.Status(s.t.Context(), system.PanelUnit)
+		return err == nil && st.Active()
 	})
 	s.close(s.t.Context())
 	for _, name := range []string{"state.db", "state.db-wal", "state.db-shm", "secrets"} {
@@ -377,9 +381,11 @@ func TestAServerComesBackFromItsBackup(t *testing.T) {
 		st := s.core.runner.Stats()
 		return st.Resyncs > 0 && st.Queued == 0 && st.Running == 0
 	})
-	for _, e := range timeline(events.Query{}) {
-		if strings.HasSuffix(e.Type, ".drifted") {
-			t.Errorf("what was set up counts as changed by hand: %s", e.Message)
+	// Nothing went wrong on the way, and nothing that was set up counts as
+	// changed by hand.
+	for _, e := range timeline(events.Query{MinSeverity: events.SeverityWarning}) {
+		if e.Type != backups.EventServerRestored {
+			t.Errorf("the panel warned of %s: %s", e.Type, e.Message)
 		}
 	}
 	// The backup it came from had worked, which its panel couldn't know yet.
