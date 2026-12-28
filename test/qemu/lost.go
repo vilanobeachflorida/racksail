@@ -588,7 +588,8 @@ func (a *appServer) events(ctx context.Context, query url.Values) ([]event, erro
 
 // cameBack checks that the server is what it was: everything it had is there
 // and ready, with the data of the backup, and on the pool with what was
-// written there after it.
+// written there after it. It says all that isn't as it was, not only the first
+// of it, since another try takes a while.
 func (l *lostServer) cameBack(ctx context.Context, h *host) error {
 	ctx, cancel := context.WithTimeout(ctx, l.c.BootTimeout)
 	defer cancel()
@@ -599,44 +600,41 @@ func (l *lostServer) cameBack(ctx context.Context, h *host) error {
 	}); err != nil {
 		return err
 	}
+	var wrong []error
 	out, err := h.ssh.Run(ctx, poolScript)
 	if got := strings.Join(strings.Fields(string(out)), " "); err != nil || got != DiskSerial(len(l.m.Disks)-1)+" btrfs" {
-		return errors.Join(err, fmt.Errorf("the pool is mounted from %q", got))
+		wrong = append(wrong, err, fmt.Errorf("the pool is mounted from %q", got))
 	}
 	for _, f := range []struct{ what, folder, held string }{
 		{"the share, which was on the pool all along", l.share, l.pool}, {"the app's data", lostFolder, l.data}, {"the site", l.site, l.pages},
 	} {
-		holds, err := a.script(ctx, holdsScript, f.folder)
-		if err != nil {
-			return fmt.Errorf("listing %s: %w", f.what, err)
-		}
-		if holds != f.held {
-			return fmt.Errorf("%s: it holds something else than before: %s", f.what, differ(f.held, holds))
+		if holds, err := a.script(ctx, holdsScript, f.folder); err != nil {
+			wrong = append(wrong, fmt.Errorf("listing %s: %w", f.what, err))
+		} else if holds != f.held {
+			wrong = append(wrong, fmt.Errorf("%s: it holds something else than before: %s", f.what, differ(f.held, holds)))
 		}
 	}
 	if owner, err := a.script(ctx, ownerScript, l.share, sharer); err != nil || strings.TrimSpace(owner) != "racksail-share-"+sharer+":racksail-shares" {
-		return errors.Join(err, fmt.Errorf("%s's file on the share is %q's now", sharer, strings.TrimSpace(owner)))
+		wrong = append(wrong, err, fmt.Errorf("%s's file on the share is %q's now", sharer, strings.TrimSpace(owner)))
 	}
-	if err := l.answers(ctx, a); err != nil {
-		return err
-	}
+	wrong = append(wrong, l.answers(ctx, a))
 	want := fmt.Sprintf("found its data and %d films", l.films)
 	if said, err := l.appSays(ctx, a); err != nil || slices.ContainsFunc(said, func(s string) bool { return s != want }) {
-		return errors.Join(err, fmt.Errorf("the app has to find its data each time it starts, and says %q", said))
+		wrong = append(wrong, err, fmt.Errorf("the app has to find its data each time it starts, and says %q", said))
 	}
 	if left, err := a.script(ctx, leftScript); err != nil || left != "" {
-		return errors.Join(err, fmt.Errorf("the restores left behind%s", quote(strings.Split(left, "\n"))))
+		wrong = append(wrong, err, fmt.Errorf("the restores left behind%s", quote(strings.Split(left, "\n"))))
 	}
 	if err := l.runPolicy(ctx, a); err != nil {
-		return fmt.Errorf("backing it up again: %w", err)
+		wrong = append(wrong, fmt.Errorf("backing it up again: %w", err))
 	}
 	// Nothing went wrong on the way, and nothing that was set up again counts
 	// as changed by hand.
 	said, err := a.events(ctx, url.Values{"minSeverity": {"warning"}, "since": {l.since.Format(time.RFC3339)}, "limit": {"100"}})
 	if said = slices.DeleteFunc(said, func(e event) bool { return e.Type == "backups.server.restored" }); err != nil || len(said) > 0 {
-		return errors.Join(err, fmt.Errorf("the panel warned of %+v", said))
+		wrong = append(wrong, err, fmt.Errorf("the panel warned of %+v", said))
 	}
-	return nil
+	return errors.Join(wrong...)
 }
 
 // ready waits until the panel lists so many of each at the paths, all of them
