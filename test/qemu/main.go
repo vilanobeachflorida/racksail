@@ -22,6 +22,12 @@
 // With -backups it backs a folder up after the suites, and restores it as it
 // was, and the site of an account with a quota too.
 //
+// With -lose-server it instead gives the server a pool with a share, an app, a
+// site and a database, and has it back itself up to the machine the harness
+// runs on. Then the server loses the disk its system is on, and a new one that
+// gets the pool's disk is made the old one again from that backup: with the
+// data as it was backed up, and on the pool with what was written there since.
+//
 // With -kernel-errors it has the kernel log an error that can mean failing
 // hardware, made up for the run, after the suites, and checks that the panel
 // warns of it, in its inbox too, until the warning is dismissed.
@@ -61,6 +67,7 @@
 //	go run ./test/qemu -iso dist/racksail-1.2.3-amd64.iso -firmware secureboot
 //	go run ./test/qemu -iso dist/racksail-1.2.3-amd64.iso -disks 2 -answers test/fixtures/answers/install-mirror.yaml
 //	go run ./test/qemu -cloud-image debian-13-genericcloud-amd64.qcow2 -binary bin/racksail-linux-amd64
+//	go run ./test/qemu -cloud-image debian-13-genericcloud-amd64.qcow2 -binary bin/racksail-linux-amd64 -lose-server
 //	go run ./test/qemu -cloud-image debian-13-genericcloud-amd64.qcow2 -deb dist/racksail_1.3.0_amd64.deb \
 //		-upgrade-from racksail_1.2.4_amd64.deb -version 1.3.0
 //	go run ./test/qemu -usb-image dist/racksail-1.2.3-amd64-usb.img.xz -usb-update dist/racksail-1.3.0-amd64-usb
@@ -74,8 +81,8 @@
 //		-app build/updates/new/runtimes/restic-trial -app-from build/updates/old/runtimes/restic-trial
 //
 // It needs QEMU, qemu-img, the UEFI firmware (ovmf, qemu-efi-aarch64),
-// dosfstools, mtools and OpenSSH, for -usb-media smbclient too, and runs
-// fastest on Linux with KVM.
+// dosfstools, mtools and OpenSSH, for -usb-media smbclient and for
+// -lose-server OpenSSH's server too, and runs fastest on Linux with KVM.
 package main
 
 import (
@@ -143,6 +150,11 @@ type Config struct {
 	// a restore replaced, and does the same with the site of an account that
 	// has a quota.
 	Backups bool
+
+	// LoseServer has the server back itself up to another machine, lose the
+	// disk its system is on, and be restored whole on a new machine that gets
+	// the disk of its pool.
+	LoseServer bool
 
 	// Parity makes a parity pool through the panel of the machine's last
 	// three disks, which the system must leave empty, stops a sync on its
@@ -254,6 +266,7 @@ func parseFlags(args []string) (Config, error) {
 	flags.BoolVar(&c.Parity, "parity", false, "after the suites, make a parity pool of the machine's last three disks, which the system must leave empty, check that its page says how far a sync is, damage a file on a data disk, and check that SnapRAID finds it and the pool's repair gives it back, also with parity built from scratch after SnapRAID's list of the files was damaged on every disk, that the pool goes on with one of its disks full, and that a folder of it comes back from a backup")
 	flags.BoolVar(&c.SiteMail, "site-mail", false, "after the suites, turn mail and web hosting on and check that a PHP site sends mail from inside its sandbox, and that other machines send the server mail and read it there")
 	flags.BoolVar(&c.Backups, "backups", false, "after the suites, back a folder up, lose it and restore it, and on Btrfs put back what a restore replaced: names, dates, owners and permissions, and what is in a subvolume, have to come back as they were; there an account with a quota is also held to it, and its site backed up and restored")
+	flags.BoolVar(&c.LoseServer, "lose-server", false, "instead of running the suites, have the server back itself up to this machine, with a pool, a share, an app, a site and a database, lose the disk its system is on, and restore it whole on a new machine that gets the pool's disk; needs -cloud-image and -binary, and OpenSSH's server here")
 	flags.BoolVar(&c.KernelErrors, "kernel-errors", false, "after the suites, have the kernel log an error that can mean failing hardware, and check that the panel warns of it until the warning is dismissed")
 	flags.StringVar(&c.App, "app", "", "folder of a catalog item to try instead of running the suites, such as catalog/apps/jellyfin; the machine gets the memory and the disks it needs")
 	flags.StringVar(&c.AppFrom, "app-from", "", "folder of the same item as people have it now, to upgrade to -app")
@@ -321,6 +334,13 @@ func parseFlags(args []string) (Config, error) {
 		return c, errors.New("-app makes the pool an item needs itself; it doesn't go with -pool or -parity")
 	case c.App != "" && (c.SiteMail || c.Backups):
 		return c, errors.New("-app tries an item on a server of its own; it doesn't go with -site-mail or -backups")
+	case c.LoseServer && c.Binary == "":
+		return c, errors.New("-lose-server needs -cloud-image and -binary, which both of its servers are set up with")
+	case c.LoseServer && (c.Pool || c.Parity || c.SiteMail || c.Backups || c.KernelErrors || c.App != ""):
+		return c, errors.New("-lose-server sets its servers up itself; it goes with none of -pool, -parity, -site-mail, -backups, -kernel-errors and -app")
+	case c.LoseServer:
+		// One with the system, which is lost, and one with a pool.
+		c.Disks = max(c.Disks, 2)
 	}
 	if c.App != "" {
 		// A trial is all such a run does, unless it is asked for more.
@@ -442,6 +462,9 @@ func run(ctx context.Context, c Config) error {
 	if c.USBImage != "" {
 		return runUSB(ctx, c, m, key, pub)
 	}
+	if c.LoseServer {
+		return runLost(ctx, c, m, key, pub)
+	}
 
 	var media Media
 	var files string
@@ -482,7 +505,7 @@ func run(ctx context.Context, c Config) error {
 	defer vm.stop()
 	ctx, over := vm.while(ctx)
 	defer over()
-	var second *secondServer
+	var second *cloudServer
 	if c.Second {
 		if second, err = bootSecond(ctx, c, files, key, pub); err != nil {
 			return err

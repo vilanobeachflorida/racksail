@@ -8,13 +8,15 @@ name: End to end
 # cloud image on both architectures, installing the Debian package on one,
 # and ZFS on an installed server. The amd64 server converted from the cloud
 # image also turns mail and web hosting on, and sends mail from a PHP site
-# and from its account's shell. On one installed server the kernel logs an
-# error that can mean failing hardware, and the panel has to warn of it
-# until the warning is dismissed. It also runs servers from a USB stick,
-# with each kind of pool for their data, and updates them to another image
-# and back; one of them starts from the newest release's image, with disks
-# that another system left. Upgrades from the previous release are tested
-# before every release, in the release workflow.
+# and from its account's shell. Another one loses the disk its system is on,
+# and is restored whole on a new machine from the backup it made of itself.
+# On one installed server the kernel logs an error that can mean failing
+# hardware, and the panel has to warn of it until the warning is dismissed.
+# It also runs servers from a USB stick, with each kind of pool for their
+# data, and updates them to another image and back; one of them starts from
+# the newest release's image, with disks that another system left. Upgrades
+# from the previous release are tested before every release, in the release
+# workflow.
 #
 # New versions of the Go modules Racksail is built from are merged without
 # anyone looking at them (.github/renovate.json), so a pull request that
@@ -291,7 +293,7 @@ jobs:
           retention-days: 14
 
   cloud:
-    name: Debian cloud image, converted, ${{ matrix.arch }}
+    name: Debian cloud image, ${{ matrix.does || 'converted' }}, ${{ matrix.arch }}
     needs: binaries
     if: github.event_name != 'pull_request'
     strategy:
@@ -305,6 +307,11 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
             flags: -boot-timeout 1h
+          - arch: amd64
+            runner: ubuntu-24.04
+            does: lost and restored
+            logs: lost
+            flags: -lose-server
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 180
     steps:
@@ -325,7 +332,7 @@ jobs:
           # which has answered 403 and failed the update.
           grep -rlZ packages.microsoft.com /etc/apt/sources.list.d | sudo xargs -0r rm -f || true
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends qemu-utils qemu-system-x86 qemu-system-arm ovmf qemu-efi-aarch64 dosfstools mtools
+          sudo apt-get install -y -qq --no-install-recommends qemu-utils qemu-system-x86 qemu-system-arm ovmf qemu-efi-aarch64 dosfstools mtools openssh-server
       - name: Let the runner use KVM
         run: |
           if [ -e /dev/kvm ]; then
@@ -357,7 +364,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: e2e-logs-cloud-${{ matrix.arch }}
+          name: e2e-logs-${{ matrix.logs || 'cloud' }}-${{ matrix.arch }}
           path: build/e2e/logs
           retention-days: 14
 

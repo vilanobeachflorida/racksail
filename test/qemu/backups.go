@@ -305,7 +305,7 @@ func startBackups(ctx context.Context, s SSH, panel, passwordFile, folder string
 		return nil, err
 	}
 	a := &appServer{session: p, trialServers: trialServers{host: &host{ssh: s, url: panel}}, scope: map[string]string{"level": "server"}, trialTimes: trialTimes{every: every}}
-	if err := a.makeBackupKey(ctx); err != nil {
+	if _, err := a.makeBackupKey(ctx); err != nil {
 		return nil, fmt.Errorf("making the key backups are encrypted with: %w", err)
 	}
 	destination, err := a.create(ctx, "/backups/destinations", map[string]any{"scope": a.scope, "spec": place})

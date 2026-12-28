@@ -177,6 +177,13 @@ make cross cloud-image CLOUD_ARCH=arm64
 go run ./test/qemu -cloud-image build/cloud/debian-13-genericcloud-arm64.qcow2 -binary bin/racksail-linux-arm64
 ```
 
+With `-binary`, `-lose-server` tries the worst that can happen to a server instead of running the suites. The server gets a pool on a disk of its own and a share on that, an app that reads the share and keeps something of its own, and an account with a site and a database. It backs all of it up over SFTP to the machine the harness runs on, where an SSH server of the run's own takes its files. More is written everywhere, and then the power goes, and with it the disk the system is on. A new server with another name gets the pool's disk and is restored the way someone does it who kept the key: the panel lists the backups there and restores the newest, and becomes the old server's, whose admin is signed in still. Everything the old server had must come back by itself and be ready, the data as it was backed up, and what is on the pool as it was last written. The app may never have started without its data, no warning may have come up on the way, such as that something was changed by hand or that a database failed because its server wasn't installed yet, and the next backup has to work. The simulated server can't stand in for this, since a new system first needs the old one's packages, users, file systems and services, each in its time, before its data fits in. It needs OpenSSH's server beside the rest, and CI does it every night:
+
+```sh
+make cross cloud-image
+go run ./test/qemu -cloud-image build/cloud/debian-13-genericcloud-amd64.qcow2 -binary bin/racksail-linux-amd64 -lose-server
+```
+
 ## Upgrades
 
 `-upgrade-from` names an earlier release's package. The harness installs it first and checks it: the panel must report a version older than `-version`, and the agent, the panel and the edge's socket must be enabled and running. Then it installs `-deb` over it with apt, as an upgrade, and checks that

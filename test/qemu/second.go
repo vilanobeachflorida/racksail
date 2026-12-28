@@ -61,21 +61,23 @@ func (h *host) update(ctx context.Context, patience time.Duration) error {
 	return nil
 }
 
-// secondServer is the other server of a trial: a machine like the first,
-// which is set up the same way.
-type secondServer struct {
+// cloudServer is a server that starts from a cloud image and sets itself up,
+// called what in errors.
+type cloudServer struct {
 	host
+	what         string
 	vm           *vm
 	serial, logs string
 	// up is set once it lets the harness in.
 	up bool
 }
 
-// bootSecond makes the other server of a run and boots it. What it sets
-// itself up with is served at files.
-func bootSecond(ctx context.Context, c Config, files, key, sshKey string) (*secondServer, error) {
-	p := place{name: "racksail-second", work: filepath.Join(c.Work, "second"), logs: filepath.Join(c.Work, "logs", "second")}
-	if err := errors.Join(os.MkdirAll(p.work, 0o755), os.MkdirAll(p.logs, 0o755)); err != nil {
+// bootSecond makes the other server of a trial, a machine like the first which
+// is set up the same way, and boots it. What it sets itself up with is served
+// at files.
+func bootSecond(ctx context.Context, c Config, files, key, sshKey string) (*cloudServer, error) {
+	p, err := newPlace(c, "second")
+	if err != nil {
 		return nil, err
 	}
 	m, err := newMachine(c, p.work)
@@ -85,39 +87,52 @@ func bootSecond(ctx context.Context, c Config, files, key, sshKey string) (*seco
 	if err := cloudDisks(ctx, c, m); err != nil {
 		return nil, err
 	}
+	return p.boot(ctx, c, m, "the second server", files, key, sshKey)
+}
+
+// newPlace is the place of a server beside a run's own, with directories of
+// its own for its files and logs.
+func newPlace(c Config, name string) (place, error) {
+	p := place{name: "racksail-" + name, work: filepath.Join(c.Work, name), logs: filepath.Join(c.Work, "logs", name)}
+	return p, errors.Join(os.MkdirAll(p.work, 0o755), os.MkdirAll(p.logs, 0o755))
+}
+
+// boot boots a machine whose first disk is a cloud image nothing has started
+// from yet.
+func (p place) boot(ctx context.Context, c Config, m Machine, what, files, key, sshKey string) (*cloudServer, error) {
 	seed, err := cloudSeed(ctx, c, p, files, sshKey)
 	if err != nil {
 		return nil, err
 	}
 	m.SerialLog = filepath.Join(p.logs, "boot-serial.log")
-	log.Print("booting a second server")
+	log.Printf("booting %s", what)
 	vm, err := start(ctx, &m, Media{Seed: seed}, filepath.Join(p.logs, "qemu-boot.txt"))
 	if err != nil {
 		return nil, err
 	}
 	h := host{ssh: SSH{Key: key, Port: m.SSHPort, User: cloudUser}, url: m.panel()}
-	return &secondServer{host: h, vm: vm, serial: m.SerialLog, logs: p.logs}, nil
+	return &cloudServer{host: h, what: what, vm: vm, serial: m.SerialLog, logs: p.logs}, nil
 }
 
 // ready waits until the server has set itself up.
-func (s *secondServer) ready(ctx context.Context) error {
+func (s *cloudServer) ready(ctx context.Context) error {
 	err := s.ssh.Wait(ctx, 5*time.Second)
 	if err == nil {
 		s.up = true
 		err = WaitForSetUp(ctx, s.url, 5*time.Second)
 	}
 	if err != nil {
-		return fmt.Errorf("the second server: %w\nlast console lines:\n%s", err, tail(s.serial, 30))
+		return fmt.Errorf("%s: %w\nlast console lines:\n%s", s.what, err, tail(s.serial, 30))
 	}
-	log.Print("the second server has set itself up")
+	log.Printf("%s has set itself up", s.what)
 	return nil
 }
 
 // stop saves the server's logs and turns it off.
-func (s *secondServer) stop(ctx context.Context) {
+func (s *cloudServer) stop(ctx context.Context) {
 	if s.up {
 		if err := s.ssh.CollectLogs(context.WithoutCancel(ctx), s.logs); err != nil {
-			log.Printf("collecting the second server's logs: %v", err)
+			log.Printf("collecting the logs of %s: %v", s.what, err)
 		}
 	}
 	s.vm.stop()

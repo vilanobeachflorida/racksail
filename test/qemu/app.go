@@ -300,7 +300,7 @@ func prepareApp(ctx context.Context, p *session, on trialServers, catalog *trial
 		}
 	}
 	if it.has("backups.destination") {
-		if err := a.makeBackupKey(ctx); err != nil {
+		if _, err := a.makeBackupKey(ctx); err != nil {
 			return nil, fmt.Errorf("making the key for backups: %w", err)
 		}
 	}
@@ -363,14 +363,14 @@ func (a *appServer) provide(ctx context.Context, kind, id, name string) error {
 	return a.change(ctx, path, in, a.every)
 }
 
-// makeBackupKey makes the key backups are encrypted with. The panel shows it
-// once, and keeps it when it is typed back.
-func (a *appServer) makeBackupKey(ctx context.Context) error {
+// makeBackupKey makes the key backups are encrypted with, and returns it. The
+// panel shows it once, and keeps it when it is typed back.
+func (a *appServer) makeBackupKey(ctx context.Context) (string, error) {
 	var shown struct{ Ceremony, Key string }
 	if err := a.call(ctx, http.MethodPost, "/backups/key/ceremony", nil, &shown); err != nil {
-		return err
+		return "", err
 	}
-	return a.change(ctx, "/backups/key/ceremony/"+shown.Ceremony+"/confirm", map[string]string{"key": shown.Key}, a.every)
+	return shown.Key, a.change(ctx, "/backups/key/ceremony/"+shown.Ceremony+"/confirm", map[string]string{"key": shown.Key}, a.every)
 }
 
 // offer publishes an item and has the panel fetch the catalog again.

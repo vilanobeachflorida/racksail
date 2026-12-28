@@ -126,7 +126,7 @@ func restoreToPool(ctx context.Context, a *appServer) error {
 	if err := a.turnOn(ctx, "backups", a.every); err != nil {
 		return err
 	}
-	if err := a.makeBackupKey(ctx); err != nil {
+	if _, err := a.makeBackupKey(ctx); err != nil {
 		return fmt.Errorf("making the key backups are encrypted with: %w", err)
 	}
 	b := tryBackups(a, poolFolder)
