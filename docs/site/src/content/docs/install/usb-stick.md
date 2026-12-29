@@ -109,7 +109,7 @@ The new stick needs the server's version of Racksail or a newer one. If the serv
 
 ### The pool with the data isn't there
 
-The server starts without it and waits. The panel's address then shows a page that says which disks are missing, and so does the server's screen. Nothing new is set up in the pool's place, and the administrator's login for SSH still works. Connect the disks, and the server restarts by itself. A pool that keeps everything on more than one disk starts without one of them.
+The server starts without it and waits. The panel's address then shows a page that says which disks are missing, and so does the server's screen. Nothing new is set up in the pool's place, and the administrator's login for SSH still works. Connect the disks, and the server restarts by itself. It needs its stick for that, and the page says so while the stick isn't plugged in. A pool that keeps everything on more than one disk starts without one of them.
 
 If the pool isn't coming back, **Start without this pool** on that page makes the server a new one that keeps its name, network and login. It asks for the code on the server's screen.
 

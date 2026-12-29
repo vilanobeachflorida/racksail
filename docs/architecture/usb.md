@@ -99,7 +99,7 @@ The first start of a new stick has no settings. It takes an address by DHCP and 
 
 | When | Then |
 |---|---|
-| The data pool isn't there | After a while the server starts without it and waits. A page at the panel's address, SSH and the screen say which disks are missing. Once they are back, the server restarts by itself. With the code on the screen it can also start over without the pool, as a new server that keeps its name, network and login. It never comes up as a new server by itself |
+| The data pool isn't there | After a while the server starts without it and waits. A page at the panel's address, SSH and the screen say which disks are missing. Once they are back, the server restarts by itself, or as soon as its stick is plugged in, which it couldn't start without. With the code on the screen it can also start over without the pool, as a new server that keeps its name, network and login. It never comes up as a new server by itself |
 | The stick is pulled out later | Everything goes on. Changes to the stick's settings and updates wait until it's back, and the panel says so |
 | The stick breaks | A spare one starts the server as it was. A new one takes the data pool in, which has a copy of the settings, and brings the server back. That needs no password of the old server: whoever can do it has its disks already |
 | The data pool is lost | A new stick, or the old one, brings the panel's settings back from a copy with the backup key. All but the pools waits until one of them is chosen for the data, since apps and their data would fill the memory |

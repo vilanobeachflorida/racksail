@@ -91,19 +91,24 @@ func New(o Options) (*Page, error) {
 }
 
 // Watch looks at the pool's disks until ctx is done, and has the server
-// restart once every one that was missing is back. One whose disks were all
-// there from the start waits for a person, or it would restart forever.
+// restart once every one that was missing is back, and its stick is plugged
+// in. One whose disks were all there from the start waits for a person, or
+// it would restart forever.
 func (p *Page) Watch(ctx context.Context) {
 	lacked, back := false, time.Time{}
+	// What keeps going wrong is logged once.
 	said := ""
+	warn := func(doing string, err error) {
+		if said != err.Error() && ctx.Err() == nil {
+			p.o.Log.Warn(doing, "error", err)
+			said = err.Error()
+		}
+	}
 	for {
 		st, err := agent.StickStatus.Call(ctx, p.o.Client, agent.Empty{}, agent.CallOptions{})
 		switch {
 		case err != nil:
-			if said != err.Error() && ctx.Err() == nil {
-				p.o.Log.Warn("looking for the disks of the server's data pool", "error", err)
-				said = err.Error()
-			}
+			warn("looking for the disks of the server's data pool", err)
 		case len(st.Missing) > 0:
 			lacked, back = true, time.Time{}
 		case lacked && back.IsZero():
@@ -111,7 +116,7 @@ func (p *Page) Watch(ctx context.Context) {
 			p.o.Log.Info("the disks of the server's data pool are back; the server restarts")
 		case lacked && time.Since(back) >= p.o.Settle:
 			if err := p.restart(ctx, false); err != nil {
-				p.o.Log.Error("restarting the server", "error", err)
+				warn("restarting the server", err)
 			}
 		}
 		p.mu.Lock()
@@ -132,7 +137,8 @@ func (p *Page) Watch(ctx context.Context) {
 }
 
 // restart has the server restart in a moment, so that whoever asked still
-// gets an answer.
+// gets an answer. One that can't now, as without its stick, forgets nothing
+// before.
 func (p *Page) restart(ctx context.Context, over bool) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -140,12 +146,15 @@ func (p *Page) restart(ctx context.Context, over bool) error {
 		return nil
 	}
 	if over {
+		if _, err := agent.RestartServer.Call(ctx, p.o.Client, agent.Empty{}, agent.CallOptions{Check: true}); err != nil {
+			return err
+		}
 		if _, err := agent.StartOver.Call(ctx, p.o.Client, agent.Empty{}, agent.CallOptions{}); err != nil {
 			return err
 		}
 		p.o.Log.Warn("the server forgets the pool with its data and starts as a new one")
 	}
-	if _, err := agent.ScheduleReboot.Call(ctx, p.o.Client, agent.ScheduleRebootInput{At: time.Now().Add(3 * time.Second)}, agent.CallOptions{}); err != nil {
+	if _, err := agent.RestartServer.Call(ctx, p.o.Client, agent.Empty{}, agent.CallOptions{}); err != nil {
 		return err
 	}
 	p.restarts, p.over = true, over
@@ -264,7 +273,10 @@ type view struct {
 	Disks []disk
 	// Missing says a disk isn't there, and Back that each of them is again.
 	Missing, Back bool
-	Problem       string
+	// StickOut says the stick was pulled out, without which the server can't
+	// start again.
+	StickOut bool
+	Problem  string
 }
 
 func (p *Page) render(w http.ResponseWriter, r *http.Request, what string, status int, problem string) {
@@ -290,6 +302,7 @@ func (p *Page) render(w http.ResponseWriter, r *http.Request, what string, statu
 		}
 		v.Back = seen != nil && !v.Missing
 	}
+	v.StickOut = seen != nil && !seen.Present
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+v.Nonce+"'; script-src 'nonce-"+v.Nonce+"'; connect-src 'self'; "+

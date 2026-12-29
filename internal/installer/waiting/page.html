@@ -72,9 +72,10 @@
   {{if .Missing}}
   <p>{{.W.T "installer.waiting.connect"}}</p>
   <p>{{.W.T "installer.waiting.broken"}}</p>
-  {{else if .Back}}
+  {{else if and .Back (not .StickOut)}}
   <p>{{.W.T "installer.waiting.back"}}</p>
   {{end}}
+  {{if .StickOut}}<p>{{.W.T "installer.waiting.stick_out"}}</p>{{end}}
   <p class="actions"><a class="button" href="/restart">{{.W.T "installer.waiting.restart"}}</a> <a class="button" href="/start-over">{{.W.T "installer.waiting.start_over"}}</a></p>
   <p class="muted">{{.W.T "installer.waiting.ssh"}}</p>
 {{else}}

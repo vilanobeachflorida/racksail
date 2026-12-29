@@ -1,6 +1,7 @@
 package waiting
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -28,10 +29,12 @@ const (
 )
 
 // waitingServer is a server that started without the two disks of the pool
-// with its data, which it returns.
+// with its data, which it returns. No time passes there, so one that is told
+// to restart is still about to when the test looks.
 func waitingServer(t *testing.T) (*sim.Machine, *agent.Local, []system.Disk) {
 	t.Helper()
-	m := sim.New(sim.Options{Hostname: "nas", Stick: true})
+	now := time.Now()
+	m := sim.New(sim.Options{Hostname: "nas", Stick: true, Clock: func() time.Time { return now }})
 	c := agent.NewLocal(m.Backend(), slog.New(slog.DiscardHandler))
 	call(t, agent.EnsureFilesystem, c, agent.FilesystemInput{Devices: []string{diskA, diskB}, Type: "btrfs", Label: "rs0123456789",
 		Profiles: system.BtrfsProfiles{Data: "raid1", Metadata: "raid1"}})
@@ -134,9 +137,10 @@ func until(t *testing.T, what string, so func() bool) {
 	}
 }
 
-func rebootAt(t *testing.T, c agent.Client) *time.Time {
+// restarts reports whether the server is about to.
+func restarts(t *testing.T, m *sim.Machine) bool {
 	t.Helper()
-	return call(t, agent.RebootStatus, c, agent.Empty{}).Scheduled
+	return agent.UnderWay(t.Context(), m.Backend(), "racksail-stop.timer")
 }
 
 // The page says which disks are missing and, once all of them are back, has
@@ -171,8 +175,8 @@ func TestDisksComeBack(t *testing.T) {
 	}
 	until(t, "one disk coming back", shows("there", 1))
 	time.Sleep(50 * time.Millisecond)
-	if at := rebootAt(t, c); at != nil {
-		t.Fatalf("the server restarts at %v without its second disk", at)
+	if restarts(t, m) {
+		t.Fatal("the server restarts without its second disk")
 	}
 	if err := m.AddDisk(pulled[1]); err != nil {
 		t.Fatal(err)
@@ -182,8 +186,8 @@ func TestDisksComeBack(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the server doesn't restart")
 	}
-	if at := rebootAt(t, c); at == nil {
-		t.Error("no restart is scheduled")
+	if !restarts(t, m) {
+		t.Error("the server stays on")
 	}
 	if _, body := p.ask("/", nil); !strings.Contains(body, "The server restarts") {
 		t.Errorf("the page says:\n%s", body)
@@ -191,6 +195,73 @@ func TestDisksComeBack(t *testing.T) {
 	m.Reboot()
 	if st := state(t, m); st.Phase != usb.PhaseReady {
 		t.Errorf("with its disks back the server is %+v", st)
+	}
+}
+
+// Without its stick the server couldn't start again. It stays on until that
+// is back, however it is asked to restart, and the page says why.
+func TestStickPulledOut(t *testing.T) {
+	m, c, pulled := waitingServer(t)
+	var log bytes.Buffer
+	p := newPage(t, m, c, func(o *Options) { o.Log = slog.New(slog.NewTextHandler(&log, nil)) })
+	m.PullStick(true)
+	right := url.Values{"code": {p.screen(t)}}
+	for _, what := range []string{"/restart", "/start-over"} {
+		if res, body := p.ask(what, right); res.StatusCode != http.StatusConflict || !strings.Contains(body, "Plug the server&#39;s USB stick in first") {
+			t.Errorf("%s answers %d:\n%s", what, res.StatusCode, body)
+		}
+	}
+	log.Reset()
+
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { p.Watch(ctx); close(done) }()
+	t.Cleanup(func() { stop(); <-done })
+	shows := func(words string, n int) func() bool {
+		return func() bool { _, body := p.ask("/", nil); return strings.Count(body, words) == n }
+	}
+	until(t, "both disks missing", shows(`<span class="gone">`, 2))
+	for _, d := range pulled {
+		if err := m.AddDisk(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	until(t, "both disks coming back", shows(`<span class="there">`, 2))
+	time.Sleep(100 * time.Millisecond)
+	if _, body := p.ask("/", nil); restarts(t, m) || !strings.Contains(body, "USB stick isn&#39;t plugged in") || strings.Contains(body, "restart by itself") {
+		t.Errorf("about to restart: %v, and the page says:\n%s", restarts(t, m), body)
+	}
+
+	m.PullStick(false)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the server doesn't restart with its stick back")
+	}
+	if !restarts(t, m) {
+		t.Error("the server stays on")
+	}
+	if n := strings.Count(log.String(), "plugged in"); n != 1 {
+		t.Errorf("the log says %d times why the server stayed on:\n%s", n, log.String())
+	}
+	m.Reboot()
+	if st := state(t, m); st.Phase != usb.PhaseReady {
+		t.Errorf("with its disks and its stick back the server is %+v", st)
+	}
+}
+
+// What can't restart now forgets nothing either.
+func TestStartOverWhilePackagesChange(t *testing.T) {
+	m, c, _ := waitingServer(t)
+	p := newPage(t, m, c, nil)
+	m.SetPackagesChanging(true)
+	if res, body := p.ask("/start-over", url.Values{"code": {p.screen(t)}}); res.StatusCode != http.StatusConflict || !strings.Contains(body, "Try again in a few minutes") {
+		t.Errorf("starting over answers %d:\n%s", res.StatusCode, body)
+	}
+	m.SetPackagesChanging(false)
+	m.Reboot()
+	if st := state(t, m); st.Phase != usb.PhaseWaiting || st.Pool == nil {
+		t.Errorf("the server is %+v", st)
 	}
 }
 
@@ -207,8 +278,8 @@ func TestDisksThereAllAlong(t *testing.T) {
 	ctx, stop := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer stop()
 	p.Watch(ctx)
-	if at := rebootAt(t, c); at != nil {
-		t.Errorf("the server restarts at %v", at)
+	if restarts(t, m) {
+		t.Error("the server restarts")
 	}
 	_, body := p.ask("/", nil)
 	for _, want := range []string{"which can&#39;t be used", "bad superblock", "All of these disks are connected"} {
@@ -232,24 +303,19 @@ func TestActions(t *testing.T) {
 			}
 		}
 	}
-	if at := rebootAt(t, c); at != nil {
+	if restarts(t, m) {
 		t.Fatal("a wrong code restarts the server")
 	}
 
 	right := url.Values{"code": {" " + strings.ToLower(strings.ReplaceAll(p.screen(t), "-", "")) + " "}}
-	m.PullStick(true)
-	if res, body := p.ask("/start-over", right); res.StatusCode != http.StatusConflict || !strings.Contains(body, "Plug the server&#39;s USB stick in first") {
-		t.Errorf("without the stick, starting over answers %d:\n%s", res.StatusCode, body)
-	}
-	m.PullStick(false)
 	if res, _ := p.ask("/start-over", right); res.StatusCode != http.StatusSeeOther {
 		t.Errorf("starting over answers %d", res.StatusCode)
 	}
 	if _, body := p.ask("/", nil); !strings.Contains(body, "It starts as a new one") {
 		t.Errorf("the page says:\n%s", body)
 	}
-	if at := rebootAt(t, c); at == nil {
-		t.Error("no restart is scheduled")
+	if !restarts(t, m) {
+		t.Error("the server stays on")
 	}
 	m.Reboot()
 	if st := state(t, m); st.Phase != usb.PhaseNew {
