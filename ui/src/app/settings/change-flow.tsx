@@ -11,13 +11,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/design/components/ui/dialog";
+import { Alert } from "@/design/components/ui/display";
 import { ErrorState } from "@/design/components/ui/states";
 import { toast } from "@/design/components/ui/toaster";
 import { designMessages } from "@/design/messages";
+import { ApiError } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
 import { needsStepUp, useStepUp } from "../identity/step-up";
-import { applyPreview } from "../screens/changes/api";
+import { applyPreview, getChangeSet } from "../screens/changes/api";
 import { changeMessages, settingsChangeMessages as m } from "../screens/messages";
 import { useKindLabels } from "../screens/resources/labels";
 
@@ -33,6 +35,8 @@ interface Pending {
   /** Applying sends the request again rather than the preview's ID. */
   resend: boolean;
   confirmText?: string;
+  /** Whether it took the place of a preview that went out of date before it was applied. */
+  stale?: boolean;
 }
 
 /** What kept a change from being previewed or applied. */
@@ -72,7 +76,8 @@ export type PreviewOutcome = "shown" | "unchanged" | "failed";
 /**
  * Runs a change the way every change runs: a preview first, applied only
  * when the person agrees. A preview is applied as it was shown, or sent
- * again when the request asks for that. onApplied gets the change set the
+ * again when the request asks for that; when the change would do something
+ * else by then, its new preview takes the place of the old one. onApplied gets the change set the
  * panel took, whose job may still be running, or undefined for a request
  * sent again, whose answer is the request's own. What goes wrong stays in
  * the flow's dialog until the person closes it, rather than in a toast
@@ -131,6 +136,16 @@ export function useChangeFlow({
     }
   };
 
+  /** The preview the panel made anew, for a change that would do something else by now. */
+  const renewed = async (error: unknown): Promise<ChangeSet | null> => {
+    const fresh =
+      error instanceof ApiError && error.code === "changeset.preview_stale"
+        ? error.problem.params?.preview
+        : undefined;
+    // Without it, the refusal itself says what happened.
+    return typeof fresh === "string" ? getChangeSet(api, fresh).catch(() => null) : null;
+  };
+
   const apply = async () => {
     if (!pending) {
       return;
@@ -152,7 +167,12 @@ export function useChangeFlow({
     } catch (error) {
       // Who chose not to confirm it's them still has the preview.
       if (!needsStepUp(error)) {
-        setFailure({ error, applying: true });
+        const preview = await renewed(error);
+        if (preview) {
+          setPending({ ...pending, preview, stale: true });
+        } else {
+          setFailure({ error, applying: true });
+        }
       }
     } finally {
       setBusy(false);
@@ -234,6 +254,9 @@ export function ChangeDialog({ flow }: { flow: ChangeFlow }) {
             <DialogDescription className="sr-only">
               {intl.formatMessage(m.changePreviewDescription)}
             </DialogDescription>
+            {flow.pending?.stale ? (
+              <Alert tone="warning">{intl.formatMessage(changeMessages.stale)}</Alert>
+            ) : null}
             {cs ? (
               <ChangePreview
                 changeSet={cs}

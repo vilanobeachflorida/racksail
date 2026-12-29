@@ -6,7 +6,7 @@ import screenMessages from "@/app/screens/messages/en.json";
 import { toast } from "@/design/components/ui/toaster";
 import { ApiError } from "@/lib/api/client";
 import { shellMessages } from "@/lib/i18n";
-import { renderWithProviders } from "@/test/render";
+import { fakeApi, json, renderWithProviders } from "@/test/render";
 import { changeSet } from "@/test/resources";
 import {
   ChangeDialog,
@@ -88,6 +88,45 @@ describe("a settings change", () => {
     );
     expect(sent).toBe(1);
     expect(toasted).not.toHaveBeenCalled();
+  });
+
+  it("shows what the change would do by now, when that isn't what its preview said", async () => {
+    const user = userEvent.setup();
+    const applied: string[] = [];
+    renderWithProviders(
+      <Page request={async () => changeSet({ id: "cs_old", title: "Restart the server" })} />,
+      {
+        messages,
+        api: fakeApi({
+          "POST /api/v1/changesets/cs_old/apply": () =>
+            new Response(
+              JSON.stringify({
+                type: "about:blank",
+                status: 409,
+                code: "changeset.preview_stale",
+                params: { preview: "cs_new" },
+              }),
+              { status: 409, headers: { "Content-Type": "application/problem+json" } },
+            ),
+          "GET /api/v1/changesets/cs_new": () =>
+            json(changeSet({ id: "cs_new", title: "Restart the server now" })),
+          "POST /api/v1/changesets/cs_new/apply": () => {
+            applied.push("cs_new");
+            return json(changeSet({ id: "cs_new", title: "Restart the server now" }));
+          },
+        }),
+      },
+    );
+    await user.click(screen.getByRole("button", { name: "Save the setting" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByText(/Something changed since/)).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "Apply" }));
+    expect(await within(dialog).findByText(/Something changed since/)).toBeInTheDocument();
+    expect(within(dialog).getByText("Restart the server now")).toBeInTheDocument();
+    expect(applied).toEqual([]);
+    await user.click(within(dialog).getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(applied).toEqual(["cs_new"]);
   });
 
   it("leaves what the page shows under its fields to the page, and the rest to its dialog", async () => {
