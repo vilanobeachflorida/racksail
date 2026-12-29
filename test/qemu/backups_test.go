@@ -406,7 +406,7 @@ func TestBackupsFlag(t *testing.T) {
 	}
 	for args, want := range map[string]string{
 		"-usb-image racksail-1.2.3-amd64-usb.img.xz -backups":            "-site-mail, -backups, -kernel-errors",
-		"-iso racksail-1.2.3-amd64.iso -backups -app catalog/apps/notes": "it doesn't go with -site-mail, -backups or -power",
+		"-iso racksail-1.2.3-amd64.iso -backups -app catalog/apps/notes": "it doesn't go with -site-mail, -backups, -assistant-terminal or -power",
 	} {
 		if _, err := parseFlags(strings.Fields(args)); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q must fail with %q: %v", args, want, err)

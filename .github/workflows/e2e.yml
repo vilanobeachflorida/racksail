@@ -24,10 +24,19 @@ name: End to end
 # anyone looking at them (.github/renovate.json), so a pull request that
 # changes those has to work on a server first: it runs the quickest of these
 # installations, the Debian package's.
+#
+# An assistant terminal runs a program that its vendor publishes, under the
+# vendor's terms. Whoever starts this by hand can have it tried as well, and
+# accepts those terms that way, so nothing does it by itself.
 on:
   schedule:
     - cron: "10 3 * * *"
   workflow_dispatch:
+    inputs:
+      assistant_terminal:
+        description: Also install Claude Code on a server and open it, which accepts Anthropic's terms for it
+        type: boolean
+        default: false
   pull_request:
     paths:
       - go.mod
@@ -413,5 +422,46 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-logs-package
+          path: build/e2e/logs
+          retention-days: 14
+
+  assistant-terminal:
+    name: Assistant terminal with Claude Code
+    needs: binaries
+    if: inputs.assistant_terminal
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install QEMU and the firmware
+        run: |
+          # Nothing here needs the runner's packages.microsoft.com source,
+          # which has answered 403 and failed the update.
+          grep -rlZ packages.microsoft.com /etc/apt/sources.list.d | sudo xargs -0r rm -f || true
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-utils qemu-system-x86 ovmf dosfstools mtools
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: e2e-packages
+          path: dist
+      - name: Download Debian's cloud image
+        run: make cloud-image
+      - name: Install and test
+        run: |
+          go run ./test/qemu -cloud-image build/cloud/debian-13-genericcloud-amd64.qcow2 \
+            -deb dist/racksail_0.0.0-dev_amd64.deb -version 0.0.0-dev -work build/e2e \
+            -suites none -memory-budget 0 -assistant-terminal
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-logs-assistant-terminal
           path: build/e2e/logs
           retention-days: 14

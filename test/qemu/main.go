@@ -170,6 +170,11 @@ type Config struct {
 	// dismissed.
 	KernelErrors bool
 
+	// AssistantTerminal has the panel install the program assistant
+	// terminals run from its vendor, whose terms that accepts, open it, and
+	// remove it again.
+	AssistantTerminal bool
+
 	// Power opens the panel as a device does that trusts the server's own
 	// certificate authority, restarts the server from the panel, and turns
 	// it off there once everything else is done.
@@ -274,6 +279,7 @@ func parseFlags(args []string) (Config, error) {
 	flags.BoolVar(&c.Backups, "backups", false, "after the suites, back a folder up, lose it and restore it, and on Btrfs put back what a restore replaced: names, dates, owners and permissions, and what is in a subvolume, have to come back as they were; there an account with a quota is also held to it, and its sites backed up and restored")
 	flags.BoolVar(&c.LoseServer, "lose-server", false, "instead of running the suites, have the server back itself up to this machine, with a pool, a share, an app, a site and a database, lose the disk its system is on, and restore it whole on a new machine that gets the pool's disk; needs -cloud-image and -binary, and OpenSSH's server here")
 	flags.BoolVar(&c.KernelErrors, "kernel-errors", false, "after the suites, have the kernel log an error that can mean failing hardware, and check that the panel warns of it until the warning is dismissed")
+	flags.BoolVar(&c.AssistantTerminal, "assistant-terminal", false, "after the suites, set up an assistant terminal, whose program its vendor publishes and whose terms that accepts, wait until the program offers to sign in, and remove the terminal")
 	flags.BoolVar(&c.Power, "power", false, "after everything else, open the panel from a device that trusts the server's own certificate authority, restart the server from the panel, and turn it off there")
 	flags.StringVar(&c.App, "app", "", "folder of a catalog item to try instead of running the suites, such as catalog/apps/jellyfin; the machine gets the memory and the disks it needs")
 	flags.StringVar(&c.AppFrom, "app-from", "", "folder of the same item as people have it now, to upgrade to -app")
@@ -287,8 +293,8 @@ func parseFlags(args []string) (Config, error) {
 	switch {
 	case c.BinaryFrom != "" && (c.Binary == "" || c.AppFrom == ""):
 		return c, errors.New("-binary-from needs -binary, the racksail to update to, and -app-from, the item to use before that")
-	case c.USBImage != "" && (c.ISO != "" || c.CloudImage != "" || c.Binary != "" || c.Deb != "" || c.UpgradeFrom != "" || c.Pool || c.Parity || c.SiteMail || c.Backups || c.KernelErrors || c.Power || c.App != ""):
-		return c, errors.New("-usb-image brings the whole server and makes a pool of its own; it goes with none of -iso, -cloud-image, -binary, -deb, -upgrade-from, -pool, -parity, -site-mail, -backups, -kernel-errors, -power and -app")
+	case c.USBImage != "" && (c.ISO != "" || c.CloudImage != "" || c.Binary != "" || c.Deb != "" || c.UpgradeFrom != "" || c.Pool || c.Parity || c.SiteMail || c.Backups || c.KernelErrors || c.AssistantTerminal || c.Power || c.App != ""):
+		return c, errors.New("-usb-image brings the whole server and makes a pool of its own; it goes with none of -iso, -cloud-image, -binary, -deb, -upgrade-from, -pool, -parity, -site-mail, -backups, -kernel-errors, -assistant-terminal, -power and -app")
 	case c.USBImage != "" && !slices.Contains([]string{"btrfs", "mdadm", "zfs"}, c.USBPool):
 		return c, fmt.Errorf("-usb-pool is btrfs, mdadm or zfs, not %q", c.USBPool)
 	case c.USBImage == "" && (c.USBUpdate != "" || c.USBRelease != "" || c.USBOlder || c.USBMedia):
@@ -339,14 +345,14 @@ func parseFlags(args []string) (Config, error) {
 		return c, errors.New("-app-from needs -app, the item to upgrade to")
 	case c.App != "" && (c.Pool || c.Parity):
 		return c, errors.New("-app makes the pool an item needs itself; it doesn't go with -pool or -parity")
-	case c.App != "" && (c.SiteMail || c.Backups || c.Power):
-		return c, errors.New("-app tries an item on a server of its own; it doesn't go with -site-mail, -backups or -power")
+	case c.App != "" && (c.SiteMail || c.Backups || c.AssistantTerminal || c.Power):
+		return c, errors.New("-app tries an item on a server of its own; it doesn't go with -site-mail, -backups, -assistant-terminal or -power")
 	case c.Keep && c.Power:
 		return c, errors.New("-power turns the server off, so there is nothing for -keep to keep running")
 	case c.LoseServer && c.Binary == "":
 		return c, errors.New("-lose-server needs -cloud-image and -binary, which both of its servers are set up with")
-	case c.LoseServer && (c.Pool || c.Parity || c.SiteMail || c.Backups || c.KernelErrors || c.Power || c.App != ""):
-		return c, errors.New("-lose-server sets its servers up itself; it goes with none of -pool, -parity, -site-mail, -backups, -kernel-errors, -power and -app")
+	case c.LoseServer && (c.Pool || c.Parity || c.SiteMail || c.Backups || c.KernelErrors || c.AssistantTerminal || c.Power || c.App != ""):
+		return c, errors.New("-lose-server sets its servers up itself; it goes with none of -pool, -parity, -site-mail, -backups, -kernel-errors, -assistant-terminal, -power and -app")
 	case c.LoseServer:
 		// One with the system, which is lost, and one with a pool.
 		c.Disks = max(c.Disks, 2)
@@ -616,7 +622,7 @@ func run(ctx context.Context, c Config) error {
 	// The panel answers before a new server has set itself up, which an
 	// idle server and the suites need done.
 	setUp := true
-	if c.MemoryBudget > 0 || len(c.Suites) > 0 || c.Pool || c.Parity || c.SiteMail || c.Backups || c.KernelErrors || c.Power || c.App != "" {
+	if c.MemoryBudget > 0 || len(c.Suites) > 0 || c.Pool || c.Parity || c.SiteMail || c.Backups || c.KernelErrors || c.AssistantTerminal || c.Power || c.App != "" {
 		wait, cancel := context.WithTimeout(ctx, c.BootTimeout)
 		err := WaitForSetUp(wait, panel, 5*time.Second)
 		cancel()
@@ -701,6 +707,11 @@ func run(ctx context.Context, c Config) error {
 		}
 		times := trialTimes{settle: time.Minute, every: 2 * time.Second, patience: 5 * time.Minute, engine: "/run/docker.sock"}
 		if err := tryApp(ctx, c, on, DiskSerial(len(m.Disks)-1), password, logs, times); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if c.AssistantTerminal && sshReady && setUp {
+		if err := checkAssistantTerminal(ctx, ssh, panel, password, logs, c.BootTimeout, 2*time.Second, 5*time.Second); err != nil {
 			errs = append(errs, err)
 		}
 	}
