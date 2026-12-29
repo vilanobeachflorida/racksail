@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -311,6 +313,41 @@ func (p *packages) Held(ctx context.Context) ([]string, error) {
 	})
 	sort.Strings(names)
 	return names, nil
+}
+
+// packageLocks are the files apt and dpkg lock while they change packages:
+// apt and the like the first for all they do, dpkg the second for its own
+// part.
+var packageLocks = []string{"/var/lib/dpkg/lock-frontend", "/var/lib/dpkg/lock"}
+
+// Changing implements system.PackageWatcher. It asks whether the locks could
+// be had without taking them, so it is never in another's way.
+func (p *packages) Changing(context.Context) (bool, error) {
+	for _, name := range packageLocks {
+		held, err := lockHeld(p.h.path(name))
+		if err != nil || held {
+			return held, err
+		}
+	}
+	return false, nil
+}
+
+// lockHeld reports whether another process, or a program this one runs, has
+// a lock on a file. Nobody has one on a file that isn't there.
+func lockHeld(name string) (bool, error) {
+	f, err := os.Open(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	lock := unix.Flock_t{Type: unix.F_WRLCK}
+	if err := unix.FcntlFlock(f.Fd(), unix.F_GETLK, &lock); err != nil {
+		return false, &os.PathError{Op: "lock", Path: name, Err: err}
+	}
+	return lock.Type != unix.F_UNLCK, nil
 }
 
 func (p *packages) AddSource(ctx context.Context, src system.AptSource) error {

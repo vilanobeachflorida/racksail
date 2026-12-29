@@ -63,6 +63,16 @@ type FetchSizer interface {
 	FetchSize(ctx context.Context, url string) (int64, error)
 }
 
+// PackageWatcher is implemented by package adapters that can say whether
+// packages are being changed now, by whoever does it: Racksail, Debian's own
+// unattended upgrades or someone in a terminal. What would end that halfway,
+// such as a restart of the server, asks first.
+type PackageWatcher interface {
+	// Changing reports whether apt or dpkg holds the lock it takes to
+	// install, upgrade or remove packages.
+	Changing(ctx context.Context) (bool, error)
+}
+
 // PublicFetcher is implemented by package adapters that can download from
 // addresses anyone on the internet reaches and from nowhere else, for URLs
 // that aren't the server's admins' own, such as an ISO image an account

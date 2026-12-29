@@ -8,7 +8,6 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/usb"
@@ -20,8 +19,6 @@ import (
 // apart: they show it where the storage module has its pools, and never let
 // go of it. On a server that was installed to a disk none of this does
 // anything.
-
-const progSystemdRun = "/usr/bin/systemd-run"
 
 // adminGroups are the groups of whoever administers the server.
 const adminGroups = "sudo,adm,systemd-journal"
@@ -388,19 +385,6 @@ func (in ServerDataInput) Validate() error {
 	return nil
 }
 
-// moveDelay is how long after it was asked for the move starts, so the
-// panel can say that it does.
-const moveDelay = 3 * time.Second
-
-// soon has systemctl do something in moveDelay. It runs as a unit of its
-// own, since the agent may be among what that stops.
-func soon(ctx context.Context, sys *system.Backend, unit string, args ...string) error {
-	_, err := sys.Exec.Run(ctx, system.Command{Path: progSystemdRun, Args: append([]string{
-		"--unit=" + unit, "--collect", "--quiet", fmt.Sprintf("--on-active=%ds", int(moveDelay.Seconds())), "--timer-property=AccuracySec=1s", progSystemctl,
-	}, args...), Timeout: time.Minute})
-	return err
-}
-
 // MoveServerDataInput says where the data goes, and what becomes of data
 // that is there already.
 type MoveServerDataInput struct {
@@ -700,40 +684,6 @@ var GoBackToImage = Register(Def[Empty, Result]{
 			return Result{}, err
 		}
 		return Changed(effect), soon(ctx, env.System, "racksail-usb-go-back", "reboot")
-	},
-})
-
-// RestartServer restarts a server that runs from a stick, which is how it
-// takes a new image.
-var RestartServer = Register(Def[Empty, Result]{
-	Name:    "RestartServer",
-	Summary: "Restart a server that runs from a USB stick",
-	Description: "On a server that runs from a USB stick, restarts it a few seconds later. It tries the new image on the stick then, if there is one. " +
-		"The stick must be plugged in, since the server can't start without it.",
-	Effects: func(Empty) []system.Effect {
-		return []system.Effect{{Type: system.EffectService, Action: "reboot", Target: "machine"}}
-	},
-	Run: func(ctx context.Context, env *Env, _ Empty) (Result, error) {
-		refuse := func(reason string) (Result, error) {
-			return Result{}, ErrConflict.New("op", "RestartServer", "reason", reason)
-		}
-		st, ok, err := usb.ReadState(ctx, env.System.Files)
-		if err != nil {
-			return Result{}, err
-		}
-		if !ok {
-			return refuse("this server runs from a disk")
-		}
-		if stick, err := usb.Open(env.System, st.Stick); err != nil {
-			return Result{}, err
-		} else if !stick.Present(ctx) {
-			return refuse("the USB stick isn't plugged in")
-		}
-		effect := system.Effect{Type: system.EffectService, Action: "reboot", Target: "machine"}
-		if env.Check {
-			return Changed(effect), nil
-		}
-		return Changed(effect), soon(ctx, env.System, "racksail-usb-restart", "reboot")
 	},
 })
 

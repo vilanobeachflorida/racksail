@@ -359,7 +359,7 @@ var PowerMachine = Register(Def[PowerInput, Result]{
 	Name:    "PowerMachine",
 	Summary: "Restart or shut down the machine now",
 	Description: "Asks systemd to restart or shut down the machine at once, as the console menu's Reboot and Shut down do and the " +
-		"installer does once it has finished. The panel schedules reboots with ScheduleReboot instead.",
+		"installer does once it has finished. The panel uses RestartServer, ShutDownServer and ScheduleReboot instead.",
 	Local: true,
 	Effects: func(in PowerInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectService, Action: in.Action, Target: "machine"}}

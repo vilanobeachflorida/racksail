@@ -40,6 +40,7 @@
   "error.agent.not_allowed": "The {op} operation isn't allowed to touch {target}.",
   "error.agent.not_found": "The {op} operation couldn't find what it needs: {reason}.",
   "error.agent.operation_failed": "The {op} operation failed: {reason}.",
+  "error.agent.packages_changing": "Packages are being installed, updated or removed on the server right now, and stopping it would leave them half done. Try again in a few minutes.",
   "error.agent.resolver_fixed": "Port 53 can't be taken on every address of this server: its {file} was written by hand and has it ask {address}, which systemd-resolved answers there. Give the service one of the server's addresses instead, or have that file name another DNS server.",
   "error.agent.takes_server": "{name} gets {what}, with which it could take the server over, and root on the server hasn't allowed that. Root allows it by making {marker}.",
   "error.agent.unclean_disk": "{disk} wasn't unmounted cleanly, as after a power cut, and the changes left in its journal can't be made now: {reason}. Start the server it comes from once more, shut it down properly and try again.",

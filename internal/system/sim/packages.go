@@ -714,6 +714,24 @@ func (p simPackages) Held(ctx context.Context) ([]string, error) {
 	return out, nil
 }
 
+// Changing implements system.PackageWatcher.
+func (p simPackages) Changing(ctx context.Context) (bool, error) {
+	m := p.m
+	if err := m.lock(ctx); err != nil {
+		return false, err
+	}
+	defer m.mu.Unlock()
+	return m.changing, nil
+}
+
+// SetPackagesChanging has something change packages, as an upgrade someone
+// started in a terminal does, until it is set back.
+func (m *Machine) SetPackagesChanging(changing bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.changing = changing
+}
+
 // Reboot restarts the simulated server: the newest installed kernel runs,
 // processes are gone, and units enabled at boot start again.
 func (m *Machine) Reboot() {

@@ -69,6 +69,7 @@ type Machine struct {
 	reloads   int
 	packages  map[string]system.Package
 	noLists   bool // set while the package lists were never downloaded
+	changing  bool // while something holds the lock packages are changed with
 	offers    map[string]string
 	sources   map[string]system.AptSource
 	archives  map[string]system.Archive
