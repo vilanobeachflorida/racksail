@@ -617,8 +617,8 @@ func (e *Edge) Run(ctx context.Context, admin net.Listener) error {
 			persistC = time.After(time.Second)
 		}
 		var err error
-		switch names := e.table.Named() > 0; {
-		case e.table.Active() == 0:
+		switch active, names := e.table.serving(); {
+		case !active:
 			if e.Running() {
 				e.log.Info("the edge stops: no routes are left")
 				e.stopCaddy()

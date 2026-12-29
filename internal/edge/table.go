@@ -782,6 +782,14 @@ func (t *Table) Named() int {
 	return t.named
 }
 
+// serving reports whether there is a route that isn't passive, and whether
+// one of those has hosts, both at the same moment.
+func (t *Table) serving() (active, named bool) {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	return t.active > 0, t.named > 0
+}
+
 // Version increases with every change.
 func (t *Table) Version() uint64 {
 	t.mu.RLock()
