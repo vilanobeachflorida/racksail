@@ -501,9 +501,23 @@ func TestARenewedVendorKeyIsFetchedAgain(t *testing.T) {
 	te.Machine.SetDownload(vendor.URL, renewed)
 	install("with the key renewed since", true)
 	install("with the renewed key kept", false)
-	if key := te.readFile(t, keyPath("mysql")); key != string(renewed) {
+	if key := te.readFile(t, keyPath("mysql")); !bytes.Equal(unarmored(t, []byte(key)), unarmored(t, renewed)) {
 		t.Errorf("the kept key isn't the renewed one:\n%s", key)
 	}
+}
+
+// unarmored is what an armored key holds.
+func unarmored(t *testing.T, key []byte) []byte {
+	t.Helper()
+	block, err := armor.Decode(bytes.NewReader(key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(block.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return body
 }
 
 // TestVendorKeysAreWrittenAsGuardedFiles has InstallVendorKey keep a key

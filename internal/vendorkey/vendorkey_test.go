@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -121,7 +124,121 @@ func TestFetchAndKept(t *testing.T) {
 		}
 	}
 	var found *UnpinnedError
-	if err := pinned.Check(env, "somewhere", other.Armored()); !errors.As(err, &found) || found.Fingerprint != other.Fingerprint() || found.From != "somewhere" {
+	if _, err := pinned.checked(env, "somewhere", other.Armored()); !errors.As(err, &found) || found.Fingerprint != other.Fingerprint() || found.From != "somewhere" {
 		t.Errorf("someone else's key: %v", err)
+	}
+}
+
+// Of a vendor's file, only the key that was checked is used: another one in
+// it is refused, even one this program can't use itself, as others may, and
+// whatever others would find outside the part this one reads is left out.
+func TestOnlyTheCheckedKey(t *testing.T) {
+	ctx := t.Context()
+	m := sim.New(sim.Options{})
+	env := &agent.Env{System: m.Backend()}
+	entity := func(name string) *openpgp.Entity {
+		t.Helper()
+		e, err := openpgp.NewEntity(name, "", "release@example.com", &packet.Config{Algorithm: packet.PubKeyAlgoEdDSA})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+	armored := func(write ...func(io.Writer) error) []byte {
+		t.Helper()
+		var b bytes.Buffer
+		w, err := armor.Encode(&b, openpgp.PublicKeyType, map[string]string{"Comment": "A vendor's"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range write {
+			if err := f(w); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return b.Bytes()
+	}
+	vendor, stranger := entity("Vendor"), entity("Stranger")
+	key := Key{Title: "Vendor", URL: "https://downloads.example.com/key.asc", Fingerprint: fingerprint(vendor.PrimaryKey)}
+	fetch := func(served []byte) ([]byte, error) {
+		m.SetDownload(key.URL, served)
+		return key.Fetch(ctx, env)
+	}
+
+	published := armored(vendor.Serialize)
+	alone, err := fetch(published)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := fetch(alone); err != nil || !bytes.Equal(again, alone) {
+		t.Errorf("the key written out again changed: %v\n%s\n%s", err, alone, again)
+	}
+	var signature bytes.Buffer
+	if err := openpgp.DetachSign(&signature, vendor, strings.NewReader("a release"), nil); err != nil {
+		t.Fatal(err)
+	}
+	ring, err := openpgp.ReadArmoredKeyRing(bytes.NewReader(alone))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := openpgp.CheckDetachedSignature(ring, strings.NewReader("a release"), &signature, nil); err != nil {
+		t.Errorf("a release the vendor signed doesn't verify with the key: %v", err)
+	}
+
+	for name, served := range map[string][]byte{
+		"another key":                             armored(vendor.Serialize, stranger.Serialize),
+		"another key before it":                   armored(stranger.Serialize, vendor.Serialize),
+		"a key without a name, which others take": armored(vendor.Serialize, stranger.PrimaryKey.Serialize),
+		"a key without a name in front of it":     armored(stranger.PrimaryKey.Serialize, vendor.Serialize),
+		"the private key":                         armored(func(w io.Writer) error { return vendor.SerializePrivateWithoutSigning(w, nil) }),
+		"something else": armored(vendor.Serialize, func(w io.Writer) error {
+			return (&packet.OpaquePacket{Tag: 11, Contents: []byte("b\x00\x00\x00\x00\x00text")}).Serialize(w)
+		}),
+	} {
+		if got, err := fetch(served); !errors.Is(err, ErrUnpinned) || got != nil {
+			t.Errorf("a file with %s: %q, %v", name, got, err)
+		}
+	}
+
+	// What comes after the key's end isn't read here, and mustn't be there
+	// for others to read either.
+	theirs := armored(stranger.Serialize)
+	for name, served := range map[string][]byte{
+		"a second block":              slices.Concat(published, []byte("\n"), theirs),
+		"more after the check digits": bytes.Replace(published, []byte("\n-----END"), slices.Concat([]byte("\n"), body(theirs), []byte("-----END")), 1),
+	} {
+		if got, err := fetch(served); err != nil || !bytes.Equal(got, alone) {
+			t.Errorf("a file with %s: %v\n%s", name, err, got)
+		}
+	}
+}
+
+// body is what an armored block has between its header and its check digits.
+func body(armored []byte) []byte {
+	_, rest, _ := bytes.Cut(armored, []byte("\n\n"))
+	at := bytes.LastIndex(rest, []byte("\n="))
+	return rest[:at+1]
+}
+
+// The files vendors really publish are read too, some with comments and
+// line lengths of their own.
+func TestPublishedKeys(t *testing.T) {
+	for _, name := range []string{"backups/keys/restic.asc", "marketplace/keys/nextcloud.asc", "web/keys/sury.asc"} {
+		raw, err := os.ReadFile("../../modules/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, alone, err := read(raw)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		again, same, err := read(alone)
+		if err != nil || !bytes.Equal(same, alone) || fingerprint(again.PrimaryKey) != fingerprint(key.PrimaryKey) || len(again.Subkeys) != len(key.Subkeys) || len(again.Identities) != len(key.Identities) {
+			t.Errorf("%s changed when it was written out by itself: %v", name, err)
+		}
 	}
 }

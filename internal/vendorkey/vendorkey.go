@@ -60,29 +60,95 @@ func (e *UnpinnedError) Error() string {
 // Unwrap implements errors.Unwrap.
 func (e *UnpinnedError) Unwrap() error { return ErrUnpinned }
 
-// read reads the one public key an armored key ring holds.
-func read(armored []byte) (*openpgp.Entity, error) {
-	ring, err := openpgp.ReadArmoredKeyRing(bytes.NewReader(armored))
+// The packets a key's file is made of, by their tags in OpenPGP.
+const (
+	tagSignature     = 2
+	tagSecretKey     = 5
+	tagPublicKey     = 6
+	tagSecretSubkey  = 7
+	tagMarker        = 10
+	tagTrust         = 12
+	tagUserID        = 13
+	tagPublicSubkey  = 14
+	tagUserAttribute = 17
+	tagPadding       = 21
+)
+
+// read reads the one public key an armored file holds, and writes the key
+// out again by itself. That copy is the one to use: apt and others read a
+// key's file in ways of their own, and what they would find in it besides
+// the key that was checked, such as after its end, they'd trust as much.
+func read(armored []byte) (key *openpgp.Entity, alone []byte, err error) {
+	block, err := armor.Decode(bytes.NewReader(armored))
 	if err != nil {
-		return nil, fmt.Errorf("reading the key: %w", err)
+		return nil, nil, fmt.Errorf("reading the key: %w", err)
+	}
+	if block.Type != openpgp.PublicKeyType {
+		return nil, nil, fmt.Errorf("the file holds a %s, not a public key", strings.ToLower(block.Type))
+	}
+	// The library passes over keys it can't use, and others may use them, so
+	// they are counted here.
+	var packets bytes.Buffer
+	keys := 0
+	for r := packet.NewOpaqueReader(block.Body); ; {
+		p, err := r.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, nil, fmt.Errorf("reading the key: %w", err)
+		}
+		switch p.Tag {
+		case tagPublicKey:
+			keys++
+		case tagSecretKey, tagSecretSubkey:
+			return nil, nil, errors.New("the file holds a private key")
+		case tagSignature, tagMarker, tagTrust, tagUserID, tagPublicSubkey, tagUserAttribute, tagPadding:
+		default:
+			return nil, nil, fmt.Errorf("the file holds something other than a key: a packet %d", p.Tag)
+		}
+		if err := p.Serialize(&packets); err != nil {
+			return nil, nil, fmt.Errorf("reading the key: %w", err)
+		}
+	}
+	if keys != 1 {
+		return nil, nil, fmt.Errorf("the file holds %d keys, not one", keys)
+	}
+	ring, err := openpgp.ReadKeyRing(bytes.NewReader(packets.Bytes()))
+	if err != nil {
+		return nil, nil, fmt.Errorf("reading the key: %w", err)
 	}
 	if len(ring) != 1 || ring[0].PrimaryKey == nil {
-		return nil, fmt.Errorf("the file holds %d keys, not one", len(ring))
+		return nil, nil, errors.New("the file holds a key that can't be used")
 	}
-	if ring[0].PrivateKey != nil {
-		return nil, errors.New("the file holds a private key")
+	var out bytes.Buffer
+	w, err := armor.Encode(&out, openpgp.PublicKeyType, nil)
+	if err != nil {
+		return nil, nil, err
 	}
-	return ring[0], nil
+	if _, err := w.Write(packets.Bytes()); err != nil {
+		return nil, nil, err
+	}
+	if err := w.Close(); err != nil {
+		return nil, nil, err
+	}
+	out.WriteByte('\n')
+	return ring[0], out.Bytes(), nil
 }
 
-// Fingerprint returns the fingerprint of the one public key an armored key
-// ring holds.
+// fingerprint is a key's fingerprint, as it is pinned.
+func fingerprint(key *packet.PublicKey) string {
+	return strings.ToUpper(hex.EncodeToString(key.Fingerprint))
+}
+
+// Fingerprint returns the fingerprint of the one public key an armored file
+// holds.
 func Fingerprint(armored []byte) (string, error) {
-	key, err := read(armored)
+	key, _, err := read(armored)
 	if err != nil {
 		return "", err
 	}
-	return strings.ToUpper(hex.EncodeToString(key.PrimaryKey.Fingerprint)), nil
+	return fingerprint(key.PrimaryKey), nil
 }
 
 // Outdated reports whether a kept copy of the key expires before the copy
@@ -91,7 +157,7 @@ func (k Key) Outdated(kept []byte) bool {
 	if k.Until.IsZero() {
 		return false
 	}
-	key, err := read(kept)
+	key, _, err := read(kept)
 	if err != nil {
 		return true
 	}
@@ -104,7 +170,7 @@ func (k Key) Outdated(kept []byte) bool {
 // a key whose vendor lets it expire does until the copy with a later date
 // is fetched.
 func (k Key) Expired(kept []byte, at time.Time) bool {
-	key, err := read(kept)
+	key, _, err := read(kept)
 	if err != nil {
 		return true
 	}
@@ -123,30 +189,32 @@ func (k Key) Trusted(env *agent.Env, fingerprint string) bool {
 	return env.System.Name == "sim" && simulated.fingerprint != "" && fingerprint == simulated.fingerprint
 }
 
-// Check checks an armored key read from somewhere against the pin.
-func (k Key) Check(env *agent.Env, from string, armored []byte) error {
-	fp, err := Fingerprint(armored)
+// checked checks an armored file read from somewhere against the pin, and
+// returns the key in it by itself.
+func (k Key) checked(env *agent.Env, from string, armored []byte) ([]byte, error) {
+	key, alone, err := read(armored)
 	if err != nil {
-		return fmt.Errorf("%s: %w: %w", from, ErrUnpinned, err)
+		return nil, fmt.Errorf("%s: %w: %w", from, ErrUnpinned, err)
 	}
-	if !k.Trusted(env, fp) {
-		return &UnpinnedError{From: from, Fingerprint: fp}
+	if fp := fingerprint(key.PrimaryKey); !k.Trusted(env, fp) {
+		return nil, &UnpinnedError{From: from, Fingerprint: fp}
 	}
-	return nil
+	return alone, nil
 }
 
 // Kept reads the copy of the key at path and checks it against the pin
-// again: only the binary says what the key must be.
+// again: only the binary says what the key must be. It returns the key by
+// itself, whatever else the file holds.
 func (k Key) Kept(ctx context.Context, env *agent.Env, path string) ([]byte, error) {
-	key, err := env.System.Files.ReadFile(ctx, path, MaxBytes)
+	data, err := env.System.Files.ReadFile(ctx, path, MaxBytes)
 	if err != nil {
 		return nil, err
 	}
-	return key, k.Check(env, path, key)
+	return k.checked(env, path, data)
 }
 
-// Fetch downloads the key from its vendor and returns it once its
-// fingerprint is the pinned one.
+// Fetch downloads the key from its vendor and returns it, by itself, once
+// its fingerprint is the pinned one.
 func (k Key) Fetch(ctx context.Context, env *agent.Env) ([]byte, error) {
 	r, err := env.System.Packages.Fetch(ctx, k.URL)
 	if err != nil {
@@ -160,7 +228,7 @@ func (k Key) Fetch(ctx context.Context, env *agent.Env) ([]byte, error) {
 	if len(data) > MaxBytes {
 		return nil, fmt.Errorf("%s is larger than a key: %w", k.URL, system.ErrTooLarge)
 	}
-	return data, k.Check(env, k.URL, data)
+	return k.checked(env, k.URL, data)
 }
 
 // simulated is the key the simulated vendors publish, made afresh for each
@@ -191,11 +259,11 @@ func NewSimulated() SimulatedKey {
 	if err := w.Close(); err != nil {
 		return SimulatedKey{}
 	}
-	fp, err := Fingerprint(b.Bytes())
+	key, alone, err := read(b.Bytes())
 	if err != nil {
 		return SimulatedKey{}
 	}
-	return SimulatedKey{armored: b.Bytes(), fingerprint: fp}
+	return SimulatedKey{armored: alone, fingerprint: fingerprint(key.PrimaryKey)}
 }
 
 // Armored is the public key, as a vendor publishes it, and Fingerprint its
