@@ -379,7 +379,7 @@ func (b *banManager) run(ctx context.Context) {
 		return
 	}
 	cursor := b.journalEnd(ctx)
-	auditSince := b.now().Add(-time.Minute)
+	auditSince := b.now().Add(-recordedWithin)
 	b.running.Store(true)
 	defer b.running.Store(false)
 	journal := time.NewTicker(b.pollEvery)
@@ -582,8 +582,13 @@ func (b *banManager) accountUser(ctx context.Context, user string) bool {
 	return err == nil && len(page) > 0
 }
 
-// readAudit counts the panel's failed and refused sign-ins recorded since
-// a moment ago, those that repeated an earlier record included.
+// recordedWithin is how long after a sign-in failed its record may be
+// written, with the time of the failure in it.
+const recordedWithin = time.Minute
+
+// readAudit counts the panel's failed and refused sign-ins since a moment
+// ago, those that repeated an earlier record included, and says from when on
+// the next look counts those it hasn't seen.
 func (b *banManager) readAudit(ctx context.Context, since time.Time) time.Time {
 	svc := b.m.services()
 	if svc.Audit == nil {
@@ -632,7 +637,7 @@ func (b *banManager) readAudit(ctx context.Context, since time.Time) time.Time {
 		delete(b.audit, id)
 	}
 	b.mu.Unlock()
-	return now
+	return now.Add(-recordedWithin)
 }
 
 // fail counts one failed sign-in and bans the address once it failed too

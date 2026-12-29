@@ -272,6 +272,29 @@ func waitForBans(t *testing.T, e *modulestest.Env, n int) {
 	})
 }
 
+// The record of a failed sign-in is written a moment after the time in it,
+// and the watcher may have looked at the others in between.
+func TestSignInsRecordedAMomentLateCount(t *testing.T) {
+	e, m := started(t, modulestest.Options{})
+	waitFor(t, "the watchers to run", func() bool { return m.bans.running.Load() })
+	failed := func(user, ip string, at time.Time) {
+		t.Helper()
+		if err := e.Events.Record(context.Background(), events.AuditRecord{Time: at, Actor: auth.Actor{Type: auth.ActorUser, Name: user, Source: auth.SourceUI, IP: ip},
+			Action: "auth.sign_in", Scope: store.ServerScope(), Outcome: events.OutcomeFailed, Reason: "wrong password", Summary: "Sign in as " + user}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := time.Now()
+	for i := range 10 {
+		failed(fmt.Sprintf("early%d", i), "203.0.113.94", at)
+	}
+	waitFor(t, "a ban, so a look later than that time", func() bool { return banned(t, e, JailPanel, "203.0.113.94") })
+	for i := range 10 {
+		failed(fmt.Sprintf("late%d", i), "203.0.113.95", at)
+	}
+	waitFor(t, "the ban for those recorded late", func() bool { return banned(t, e, JailPanel, "203.0.113.95") })
+}
+
 func TestWatchersBanAddressesThatKeepFailing(t *testing.T) {
 	e, m := started(t, modulestest.Options{})
 	ctx := context.Background()
