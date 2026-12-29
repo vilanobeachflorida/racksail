@@ -2,7 +2,6 @@ package databases
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,13 +14,10 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/ProtonMail/go-crypto/openpgp"
-	"github.com/ProtonMail/go-crypto/openpgp/armor"
-	"github.com/ProtonMail/go-crypto/openpgp/packet"
-
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
+	"github.com/vilanobeachflorida/racksail/internal/vendorkey"
 )
 
 // The simulated server runs the engines' programs as a small engine of its
@@ -60,42 +56,8 @@ func init() {
 		sim.RegisterPackage(p, sim.PackageInfo{Version: "8.4.11-1", DownloadBytes: 1 << 20, InstalledBytes: 4 << 20})
 	}
 	for _, k := range vendorKeys {
-		sim.RegisterDownload(k.URL, simVendor.armored)
+		sim.RegisterDownload(k.URL, vendorkey.Simulated().Armored())
 	}
-}
-
-// simVendor is the key the simulated vendors publish, made afresh for each
-// process, with its fingerprint: a simulated server takes this key alone
-// in place of the vendors' own, which nothing but their vendors can sign
-// with.
-var simVendor = newSimVendor()
-
-type simVendorKey struct {
-	armored     []byte
-	fingerprint string
-}
-
-func newSimVendor() simVendorKey {
-	e, err := openpgp.NewEntity("Simulated vendor", "", "vendor@racksail.com", &packet.Config{Algorithm: packet.PubKeyAlgoEdDSA})
-	if err != nil {
-		return simVendorKey{}
-	}
-	var b bytes.Buffer
-	w, err := armor.Encode(&b, openpgp.PublicKeyType, nil)
-	if err != nil {
-		return simVendorKey{}
-	}
-	if err := e.Serialize(w); err != nil {
-		return simVendorKey{}
-	}
-	if err := w.Close(); err != nil {
-		return simVendorKey{}
-	}
-	fp, err := fingerprintOf(b.Bytes())
-	if err != nil {
-		return simVendorKey{}
-	}
-	return simVendorKey{armored: b.Bytes(), fingerprint: fp}
 }
 
 // simState is a simulated server's contents.

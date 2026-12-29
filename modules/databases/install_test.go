@@ -24,6 +24,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
+	"github.com/vilanobeachflorida/racksail/internal/vendorkey"
 )
 
 // mkdirAll makes a directory and the ones above it on the simulated
@@ -378,8 +379,8 @@ func TestReleasesCheckTheVendorKeyAsTheyUseIt(t *testing.T) {
 func TestKeptVendorKeysAreCheckedAgain(t *testing.T) {
 	te := newEnv(t)
 	ctx := context.Background()
-	other := newSimVendor()
-	if other.fingerprint == "" || other.fingerprint == simVendor.fingerprint {
+	other, simVendor := vendorkey.NewSimulated(), vendorkey.Simulated()
+	if other.Fingerprint() == "" || other.Fingerprint() == simVendor.Fingerprint() {
 		t.Fatal("there's no other key to put in the vendors' place")
 	}
 	keep := func(name string) {
@@ -390,7 +391,7 @@ func TestKeptVendorKeysAreCheckedAgain(t *testing.T) {
 	}
 	replace := func(name string) {
 		t.Helper()
-		if err := te.Machine.Backend().Files.WriteFile(ctx, keyPath(name), other.armored, 0o644, system.Owner{}); err != nil {
+		if err := te.Machine.Backend().Files.WriteFile(ctx, keyPath(name), other.Armored(), 0o644, system.Owner{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -399,7 +400,7 @@ func TestKeptVendorKeysAreCheckedAgain(t *testing.T) {
 	if _, err := EnsurePostgresRepository.Call(ctx, te.Agent, RepositoryInput{}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	rendered, err := pgdgSource(simVendor.armored).Render()
+	rendered, err := pgdgSource(simVendor.Armored()).Render()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -410,11 +411,11 @@ func TestKeptVendorKeysAreCheckedAgain(t *testing.T) {
 	if _, err := EnsurePostgresRepository.Call(ctx, te.Agent, RepositoryInput{}, agent.CallOptions{}); !ErrVendorKey.Is(err) {
 		t.Errorf("the repository with another key kept: %v", err)
 	}
-	if key := te.readFile(t, rendered.KeyPath); key != string(simVendor.armored) {
+	if key := te.readFile(t, rendered.KeyPath); key != string(simVendor.Armored()) {
 		t.Errorf("apt was given another key:\n%s", key)
 	}
 	keep("pgdg")
-	if key := te.readFile(t, keyPath("pgdg")); key != string(simVendor.armored) {
+	if key := te.readFile(t, keyPath("pgdg")); key != string(simVendor.Armored()) {
 		t.Error("the vendor's key wasn't fetched again")
 	}
 	if res, err := EnsurePostgresRepository.Call(ctx, te.Agent, RepositoryInput{}, agent.CallOptions{}); err != nil || res.Changed {
@@ -478,11 +479,11 @@ func TestARenewedVendorKeyIsFetchedAgain(t *testing.T) {
 
 	pinned := vendorKeys["mysql"]
 	t.Cleanup(func() { vendorKeys["mysql"] = pinned })
-	fp, err := fingerprintOf(old)
+	fp, err := vendorkey.Fingerprint(old)
 	if err != nil {
 		t.Fatal(err)
 	}
-	vendor := vendorKey{Name: "mysql", Title: pinned.Title, URL: pinned.URL, Fingerprint: fp, Until: made.Add(year - time.Hour)}
+	vendor := vendorkey.Key{Title: pinned.Title, URL: pinned.URL, Fingerprint: fp, Until: made.Add(year - time.Hour)}
 	install := func(step string, want bool) {
 		t.Helper()
 		vendorKeys["mysql"] = vendor
@@ -527,7 +528,7 @@ func TestVendorKeysAreWrittenAsGuardedFiles(t *testing.T) {
 	if drift, err := local.Runtime().CheckDrift(ctx); err != nil || len(drift) != 0 {
 		t.Fatalf("drift right after the key was kept = %+v, %v", drift, err)
 	}
-	if err := te.Machine.Backend().Files.WriteFile(ctx, keyPath("pgdg"), newSimVendor().armored, 0o644, system.Owner{}); err != nil {
+	if err := te.Machine.Backend().Files.WriteFile(ctx, keyPath("pgdg"), vendorkey.NewSimulated().Armored(), 0o644, system.Owner{}); err != nil {
 		t.Fatal(err)
 	}
 	drift, err := local.Runtime().CheckDrift(ctx)

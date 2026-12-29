@@ -3,97 +3,39 @@ package databases
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"path"
 	"slices"
-	"strings"
-
-	"github.com/ProtonMail/go-crypto/openpgp"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/vendorkey"
 )
-
-// maxKeyBytes bounds a vendor key's download.
-const maxKeyBytes = 64 << 10
 
 // keyPath is where a vendor key is kept once it was checked.
 func keyPath(name string) string { return keyDir + "/" + name + ".asc" }
 
-// keyOf reads the one public key an armored key ring holds.
-func keyOf(armored []byte) (*openpgp.Entity, error) {
-	ring, err := openpgp.ReadArmoredKeyRing(bytes.NewReader(armored))
-	if err != nil {
-		return nil, fmt.Errorf("reading the key: %w", err)
+// vendorKeyError says a key found in place of a vendor's pinned one isn't
+// the vendor's.
+func vendorKeyError(k vendorkey.Key, err error) error {
+	var found *vendorkey.UnpinnedError
+	if errors.As(err, &found) {
+		return fmt.Errorf("%w: %w", vendorkey.ErrUnpinned, ErrVendorKey.New("key", found.From, "vendor", k.Title, "fingerprint", found.Fingerprint))
 	}
-	if len(ring) != 1 || ring[0].PrimaryKey == nil {
-		return nil, fmt.Errorf("the file holds %d keys, not one", len(ring))
-	}
-	if ring[0].PrivateKey != nil {
-		return nil, errors.New("the file holds a private key")
-	}
-	return ring[0], nil
+	return err
 }
-
-// fingerprintOf returns the fingerprint of the one public key an armored
-// key ring holds.
-func fingerprintOf(armored []byte) (string, error) {
-	key, err := keyOf(armored)
-	if err != nil {
-		return "", err
-	}
-	return strings.ToUpper(hex.EncodeToString(key.PrimaryKey.Fingerprint)), nil
-}
-
-// outdated reports whether a kept copy of a vendor's key expires before the
-// copy the vendor publishes now.
-func (k vendorKey) outdated(kept []byte) bool {
-	if k.Until.IsZero() {
-		return false
-	}
-	key, err := keyOf(kept)
-	if err != nil {
-		return true
-	}
-	self, _ := key.PrimarySelfSignature()
-	expires := self != nil && self.KeyLifetimeSecs != nil && *self.KeyLifetimeSecs != 0
-	return expires && key.PrimaryKey.KeyExpired(self, k.Until)
-}
-
-// trusted reports whether a key is the vendor's pinned one. A simulated
-// server has no network: its vendors publish the simulation's own key,
-// which a simulated server takes in their place, and no other.
-func trusted(env *agent.Env, key vendorKey, fingerprint string) bool {
-	if fingerprint == key.Fingerprint {
-		return true
-	}
-	return env.System.Name == "sim" && simVendor.fingerprint != "" && fingerprint == simVendor.fingerprint
-}
-
-// errUnpinned is a kept vendor key that isn't the pinned one, or no key
-// at all, which InstallVendorKey replaces when it runs again.
-var errUnpinned = errors.New("the kept key isn't the one Racksail pins")
 
 // pinnedKey reads a vendor key InstallVendorKey kept and checks it against
 // the pin again: the file is among the panel's settings, which the panel
 // can write, and only the binary says what the key must be.
 func pinnedKey(ctx context.Context, env *agent.Env, name string) ([]byte, error) {
 	k := vendorKeys[name]
-	key, err := env.System.Files.ReadFile(ctx, keyPath(name), maxKeyBytes)
+	key, err := k.Kept(ctx, env, keyPath(name))
 	if err != nil {
-		return nil, err
-	}
-	fp, err := fingerprintOf(key)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w: %w", keyPath(name), errUnpinned, err)
-	}
-	if !trusted(env, k, fp) {
-		return nil, fmt.Errorf("%w: %w", errUnpinned, ErrVendorKey.New("key", keyPath(name), "vendor", k.Title, "fingerprint", fp))
+		return nil, vendorKeyError(k, err)
 	}
 	return key, nil
 }
@@ -125,31 +67,16 @@ var InstallVendorKey = agent.Register(agent.Def[VendorKeyInput, agent.Result]{
 	},
 	Run: func(ctx context.Context, env *agent.Env, in VendorKeyInput) (agent.Result, error) {
 		k := vendorKeys[in.Key]
-		if kept, err := pinnedKey(ctx, env, in.Key); err == nil && !k.outdated(kept) {
+		if kept, err := pinnedKey(ctx, env, in.Key); err == nil && !k.Outdated(kept) {
 			return agent.Unchanged(), nil
 		}
 		effect := system.Effect{Type: system.EffectDownload, Action: "download", Target: k.Title + " key", Source: k.URL}
 		if env.Check {
 			return agent.Changed(effect), nil
 		}
-		r, err := env.System.Packages.Fetch(ctx, k.URL)
+		data, err := k.Fetch(ctx, env)
 		if err != nil {
-			return agent.Result{}, err
-		}
-		defer r.Close()
-		data, err := io.ReadAll(io.LimitReader(r, maxKeyBytes+1))
-		if err != nil {
-			return agent.Result{}, fmt.Errorf("downloading %s: %w", k.URL, err)
-		}
-		if len(data) > maxKeyBytes {
-			return agent.Result{}, fmt.Errorf("%s is larger than a key: %w", k.URL, system.ErrTooLarge)
-		}
-		fp, err := fingerprintOf(data)
-		if err != nil {
-			return agent.Result{}, fmt.Errorf("%s: %w", k.URL, err)
-		}
-		if !trusted(env, k, fp) {
-			return agent.Result{}, ErrVendorKey.New("key", k.URL, "vendor", k.Title, "fingerprint", fp)
+			return agent.Result{}, vendorKeyError(k, err)
 		}
 		if err := ensureDirs(ctx, env.System.Files.Beneath(system.ConfigDir), system.ConfigDir, keyDir, 0o755); err != nil {
 			return agent.Result{}, err
@@ -200,7 +127,7 @@ var EnsurePostgresRepository = agent.Register(agent.Def[RepositoryInput, agent.R
 		files := env.System.Files
 		effect := system.Effect{Type: system.EffectPackage, Action: "add-source", Target: "postgresql", Source: pgdg.URI}
 		key, err := pinnedKey(ctx, env, "pgdg")
-		if env.Check && (errors.Is(err, system.ErrNotFound) || errors.Is(err, errUnpinned)) {
+		if env.Check && (errors.Is(err, system.ErrNotFound) || errors.Is(err, vendorkey.ErrUnpinned)) {
 			// InstallVendorKey, which runs first, fetches the key.
 			return agent.Changed(effect), nil
 		}

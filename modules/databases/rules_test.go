@@ -8,10 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
-	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 func TestNames(t *testing.T) {
@@ -259,7 +257,7 @@ func TestCatalog(t *testing.T) {
 		}
 	}
 	for name, k := range vendorKeys {
-		if !fingerprintPattern.MatchString(k.Fingerprint) || !strings.HasPrefix(k.URL, "https://") || k.Name != name {
+		if !fingerprintPattern.MatchString(k.Fingerprint) || !strings.HasPrefix(k.URL, "https://") || k.Title == "" {
 			t.Errorf("the vendor key %s: %+v", name, k)
 		}
 	}
@@ -326,33 +324,6 @@ func TestManifestNamesTheSoftware(t *testing.T) {
 		if !allowed {
 			t.Errorf("%s isn't named by a pattern, so removing the module would uninstall it from under other software", p)
 		}
-	}
-}
-
-// TestVendorKeys checks that only the pinned key is trusted on a real
-// server, and on a simulated one the simulation's own key besides.
-func TestVendorKeys(t *testing.T) {
-	linux := &agent.Env{System: &system.Backend{Name: "linux"}}
-	simulated := &agent.Env{System: &system.Backend{Name: "sim"}}
-	mysql := vendorKeys["mysql"]
-	if trusted(linux, mysql, strings.Repeat("0", 40)) || trusted(linux, mysql, vendorKeys["pgdg"].Fingerprint) {
-		t.Error("another key was trusted")
-	}
-	if !trusted(linux, mysql, mysql.Fingerprint) || !trusted(simulated, mysql, mysql.Fingerprint) {
-		t.Error("the pinned key wasn't trusted")
-	}
-	fp, err := fingerprintOf(simVendor.armored)
-	if err != nil || fp != simVendor.fingerprint || !fingerprintPattern.MatchString(fp) {
-		t.Errorf("the simulation's key: %q %v", fp, err)
-	}
-	if trusted(linux, mysql, simVendor.fingerprint) || !trusted(simulated, mysql, simVendor.fingerprint) {
-		t.Error("the simulation's key is trusted where it shouldn't be, or not where it should")
-	}
-	if trusted(simulated, mysql, strings.Repeat("A", 40)) {
-		t.Error("a simulated server trusted a key that is neither the vendor's nor the simulation's")
-	}
-	if _, err := fingerprintOf([]byte("-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nnot a key\n-----END PGP PUBLIC KEY BLOCK-----\n")); err == nil {
-		t.Error("garbage read as a key")
 	}
 }
 

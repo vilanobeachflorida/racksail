@@ -7,6 +7,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/vendorkey"
 )
 
 // Vendor archives are checked before they're unpacked: MySQL's against
@@ -28,30 +29,15 @@ const (
 	verifyChecksum = "checksum"
 )
 
-// vendorKey is a vendor's OpenPGP key, pinned by its fingerprint.
-type vendorKey struct {
-	Name  string
-	Title string
-	// URL is where the vendor publishes the key, armored.
-	URL string
-	// Fingerprint is the primary key's, in hex without spaces.
-	Fingerprint string
-	// Until is a day the copy of the key at URL is still valid on, for a
-	// key its vendor lets expire: before it does, the vendor publishes a
-	// copy that is valid for longer, and signs releases that only verify
-	// with that one.
-	Until time.Time
-}
-
 // vendorKeys are the keys Racksail checks vendors' software with, by name.
-var vendorKeys = map[string]vendorKey{
+var vendorKeys = map[string]vendorkey.Key{
 	"pgdg": {
-		Name: "pgdg", Title: "PostgreSQL Debian repository",
+		Title:       "PostgreSQL Debian repository",
 		URL:         "https://www.postgresql.org/media/keys/ACCC4CF8.asc",
 		Fingerprint: "B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8",
 	},
 	"mysql": {
-		Name: "mysql", Title: "MySQL Release Engineering",
+		Title:       "MySQL Release Engineering",
 		URL:         "https://repo.mysql.com/RPM-GPG-KEY-mysql-2025",
 		Fingerprint: "BCA43417C3B485DD128EC6D4B7B3B788A8D3785C",
 		Until:       time.Date(2027, time.October, 23, 0, 0, 0, 0, time.UTC),
