@@ -91,6 +91,10 @@ type Upstream struct {
 	// runs on when empty.
 	Arch  []string `yaml:"arch,omitempty" json:"arch,omitempty" doc:"The processor architectures it is installed on; all of the module's when left out"`
 	OptIn bool     `yaml:"optIn,omitempty" json:"optIn,omitempty" doc:"Whether it is installed only when an admin asks for it"`
+	// KeepExisting is for software people install on their servers by
+	// themselves as well: its packages are removed with the module only
+	// where InstallPackages noted that it installed them.
+	KeepExisting bool `yaml:"keepExisting,omitempty" json:"keepExisting,omitempty" doc:"Whether a copy that was on the server before the module needed it stays when the module is removed"`
 	// DownloadMB and DiskMB estimate its size where the package index can't
 	// tell, as for vendor archives.
 	DownloadMB int `yaml:"downloadMB,omitempty" json:"downloadMB,omitempty" doc:"About how much is downloaded to install it, in MB, for software whose size the package index can't tell"`

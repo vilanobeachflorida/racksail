@@ -108,9 +108,12 @@ func (r *terminalReconciler) Plan(ctx context.Context, obj *store.Object[Termina
 			return reconcile.Plan{}, err
 		}
 		if last {
+			// The repository goes first, as apt does nothing at all while
+			// one keeps it from reading its sources; and people run the
+			// program on their servers by themselves too, whose own stays.
 			steps = append(steps,
-				agent.RemovePackages.Titled("Uninstall "+program.Title, agent.RemovePackagesInput{Names: []string{program.Package}, Purge: true}),
 				agent.RemoveAptSource.Titled("Remove "+program.Vendor+"'s package repository", agent.SourceInput{Name: program.Source.Name}),
+				agent.RemovePackages.Titled("Uninstall "+program.Title, agent.RemovePackagesInput{Names: []string{program.Package}, Purge: true, Noted: true}),
 			)
 		}
 		return reconcile.Plan{Steps: steps}, nil
@@ -126,7 +129,7 @@ func (r *terminalReconciler) Plan(ctx context.Context, obj *store.Object[Termina
 	return reconcile.Plan{
 		Steps: []agent.Step{
 			EnsureProgramRepository.Titled("Add "+program.Vendor+"'s package repository", ProgramInput{Program: obj.Spec.Program}),
-			agent.InstallPackages.Titled("Install "+program.Title, agent.InstallPackagesInput{Packages: []system.PackageRequest{{Name: program.Package}}}),
+			agent.InstallPackages.Titled("Install "+program.Title, agent.InstallPackagesInput{Packages: []system.PackageRequest{{Name: program.Package}}, Note: true}),
 			agent.EnsureUser.Titled("Make the terminal's user", agent.EnsureUserInput{
 				Name: user, System: true, Locked: true, Home: system.ProgramHome(user), Comment: "Racksail assistant terminal",
 			}),

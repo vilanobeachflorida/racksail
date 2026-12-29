@@ -193,9 +193,11 @@ With `localOnly` on, open terminals close and no other opens, since Claude Code'
 
 It's installed from Anthropic's signed package repository, on its stable channel, and updates with the server's other packages: when **Every other update** is on in [**Settings → Updates**](../../install/updates/#debians-updates), or when you upgrade the packages there. A server that runs from a USB stick does it in its nightly round, unless security updates are off.
 
+A server that already has Anthropic's repository or Claude Code, because someone added them by Anthropic's own instructions, keeps them as they are, and the terminal uses those.
+
 ### Removing it
 
-**Remove it**, on the page you set it up on, ends the terminal and deletes your sign-in, conversations and files on the server. The program and its repository go with the last terminal.
+**Remove it**, on the page you set it up on, ends the terminal and deletes your sign-in, conversations and files on the server. The program and its repository go with the last terminal, unless the server had them before.
 
 ### In your own shell
 

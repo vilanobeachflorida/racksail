@@ -302,11 +302,13 @@ func (r *runtimeReconciler) planRemove(ctx context.Context, obj *store.Object[Ru
 	var steps []agent.Step
 	switch info.Source {
 	case "apt":
-		if pkgs := packagesOf(spec); len(pkgs) > 0 {
-			steps = append(steps, agent.RemovePackages.Titled("Remove "+info.Title+" "+spec.Version, agent.RemovePackagesInput{Names: pkgs, Purge: true}))
-		}
+		// The repository goes first: apt does nothing at all while one that
+		// the server's own sources have too keeps it from reading them.
 		if spec.Name == RuntimePHP && !otherOf(RuntimePHP) {
 			steps = append(steps, agent.RemoveAptSource.Step(agent.SourceInput{Name: surySource().Name}))
+		}
+		if pkgs := packagesOf(spec); len(pkgs) > 0 {
+			steps = append(steps, agent.RemovePackages.Titled("Remove "+info.Title+" "+spec.Version, agent.RemovePackagesInput{Names: pkgs, Purge: true}))
 		}
 	case "archive", "file":
 		patch := obj.Status.Patch

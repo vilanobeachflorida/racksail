@@ -334,6 +334,20 @@ upstream:
 	if strings.Join(ops, ",") != "RemoveAptSource,RemovePackages,RemovePath,RemovePackages" {
 		t.Errorf("uninstall = %v", ops)
 	}
+
+	// The repository goes before its packages, and what people install by
+	// themselves as well goes only where Racksail installed it.
+	man, err = ParseManifest(manifestYAML("tools", `dependencies: {}
+upstream:
+  - {id: tool, name: Tool, license: MIT, source: {type: apt-repository, packages: [tool], repository: "https://downloads.example.com"}, install: When it is needed., keepExisting: true}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan = UninstallPlan(man, Shared{})
+	if len(plan.Steps) != 2 || plan.Steps[0].Op != "RemoveAptSource" || plan.Steps[1].Op != "RemovePackages" || !plan.Steps[1].Input.(agent.RemovePackagesInput).Noted {
+		t.Errorf("uninstall = %+v", plan.Steps)
+	}
 }
 
 func TestDeclareHookPoints(t *testing.T) {

@@ -134,39 +134,25 @@ var EnsurePostgresRepository = agent.Register(agent.Def[RepositoryInput, agent.R
 		if err != nil {
 			return agent.Result{}, fmt.Errorf("the PostgreSQL repository's key: %w", err)
 		}
-		rendered, err := pgdgSource(key).Render()
-		if err != nil {
-			return agent.Result{}, err
-		}
 		var effects []system.Effect
 		if have, err := files.ReadFile(ctx, clusterConfigPath, 1<<16); err != nil || !bytes.Equal(have, clusterConfig) {
 			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "write", Target: clusterConfigPath})
 		}
-		haveSource, err1 := files.ReadFile(ctx, rendered.SourcesPath, 1<<16)
-		haveKey, err2 := files.ReadFile(ctx, rendered.KeyPath, 1<<16)
-		source := err1 != nil || err2 != nil || !bytes.Equal(haveSource, rendered.Sources) || !bytes.Equal(haveKey, rendered.Key)
-		if source {
-			effects = append(effects, effect)
+		// Before the repository, whose packages read it.
+		if len(effects) > 0 && !env.Check {
+			if err := ensureDirs(ctx, files, "/etc", path.Dir(clusterConfigPath), 0o755); err != nil {
+				return agent.Result{}, err
+			}
+			if err := files.WriteFile(ctx, clusterConfigPath, clusterConfig, 0o644, system.Owner{}); err != nil {
+				return agent.Result{}, err
+			}
 		}
-		if len(effects) == 0 {
+		source, err := agent.AddSource(ctx, env, pgdgSource(key))
+		if err != nil {
+			return agent.Result{}, err
+		}
+		if effects = append(effects, source.Effects...); len(effects) == 0 {
 			return agent.Unchanged(), nil
-		}
-		if env.Check {
-			return agent.Changed(effects...), nil
-		}
-		if err := ensureDirs(ctx, files, "/etc", path.Dir(clusterConfigPath), 0o755); err != nil {
-			return agent.Result{}, err
-		}
-		if err := files.WriteFile(ctx, clusterConfigPath, clusterConfig, 0o644, system.Owner{}); err != nil {
-			return agent.Result{}, err
-		}
-		if source {
-			if err := env.System.Packages.AddSource(ctx, pgdgSource(key)); err != nil {
-				return agent.Result{}, err
-			}
-			if err := env.System.Packages.UpdateIndex(ctx); err != nil {
-				return agent.Result{}, err
-			}
 		}
 		return agent.Changed(effects...), nil
 	},

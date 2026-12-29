@@ -11556,6 +11556,10 @@
       "InstallPackagesInput": {
         "additionalProperties": false,
         "properties": {
+          "note": {
+            "description": "Note which of the packages weren't there before, so RemovePackages can leave the others alone",
+            "type": "boolean"
+          },
           "packages": {
             "description": "Packages, optionally at exact versions",
             "items": {
@@ -13312,6 +13316,10 @@
       "MailInstallQuietlyInput": {
         "additionalProperties": false,
         "properties": {
+          "note": {
+            "description": "Note which of the packages weren't there before, so RemovePackages can leave the others alone",
+            "type": "boolean"
+          },
           "packages": {
             "description": "Packages, optionally at exact versions",
             "items": {
@@ -18900,6 +18908,10 @@
               "array",
               "null"
             ]
+          },
+          "noted": {
+            "description": "Remove only those InstallPackages noted when it installed them, and leave alone what was on the server before",
+            "type": "boolean"
           },
           "purge": {
             "description": "Also remove configuration files",
@@ -30053,7 +30065,7 @@
     },
     "/v1/ops/EnsureAptSource": {
       "post": {
-        "description": "Enables one of the vendor repositories registered in the binary, pinned so it can only provide the packages it is meant for.",
+        "description": "Enables one of the vendor repositories registered in the binary, pinned so it can only provide the packages it is meant for. A server whose own sources have the repository already gets no second one.",
         "operationId": "EnsureAptSource",
         "parameters": [
           {
@@ -40081,6 +40093,7 @@
     },
     "/v1/ops/RemovePackages": {
       "post": {
+        "description": "Removes installed packages. Of those people also install on their servers by themselves, it is asked to remove only what InstallPackages installed.",
         "operationId": "RemovePackages",
         "parameters": [
           {
@@ -46620,7 +46633,7 @@
     },
     "/v1/ops/ai.EnsureProgramRepository": {
       "post": {
-        "description": "Adds the package repository the vendor of an assistant terminal's program publishes, pinned so it can only provide that program, and signed by the vendor's key, which is downloaded from the vendor's own site and taken only when its fingerprint is the one Racksail pins.",
+        "description": "Adds the package repository the vendor of an assistant terminal's program publishes, pinned so it can only provide that program, and signed by the vendor's key, which is downloaded from the vendor's own site and taken only when its fingerprint is the one Racksail pins. A server whose own sources have the repository already keeps that one alone.",
         "operationId": "ai.EnsureProgramRepository",
         "parameters": [
           {

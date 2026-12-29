@@ -88,7 +88,9 @@ upstream:
     install: >-
       When someone sets up an assistant terminal and accepts Anthropic's terms, as it isn't open source.
       It is Anthropic's own package, unchanged, and is upgraded with the server's packages; people sign
-      in to it with their own accounts at Anthropic.
+      in to it with their own accounts at Anthropic. A server that has the repository or the package
+      already keeps its own.
+    keepExisting: true
     downloadMB: 157
     diskMB: 306
 capabilities:

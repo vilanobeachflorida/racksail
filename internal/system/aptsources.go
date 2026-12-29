@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -45,11 +46,14 @@ type AptEntry struct {
 	URIs       []string
 	Suites     []string
 	Components []string
+	// Architectures are those the entry is for, all of the server's when
+	// there are none.
+	Architectures []string
 	// SignedBy is the keyring apt checks the source's package lists
 	// against, or the key itself; empty where apt goes by the keys it
 	// trusts for every source.
 	SignedBy string
-	// Disabled is a stanza that says Enabled: no.
+	// Disabled is a stanza that says Enabled: no, in any of apt's words.
 	Disabled bool
 }
 
@@ -81,8 +85,11 @@ func parseOneLineSources(file string, data []byte) []AptEntry {
 			for len(rest) > 0 {
 				option := rest[0]
 				rest = rest[1:]
-				if key, value, ok := strings.Cut(strings.Trim(option, "[]"), "="); ok && strings.EqualFold(key, "signed-by") {
+				switch key, value, _ := strings.Cut(strings.Trim(option, "[]"), "="); strings.ToLower(key) {
+				case "signed-by":
 					e.SignedBy = value
+				case "arch":
+					e.Architectures = strings.Split(value, ",")
 				}
 				if strings.HasSuffix(option, "]") {
 					break
@@ -103,6 +110,7 @@ func parseDeb822Sources(file string, data []byte) []AptEntry {
 	var out []AptEntry
 	var e AptEntry
 	key := ""
+	lists := map[string]*[]string{"types": &e.Types, "uris": &e.URIs, "suites": &e.Suites, "components": &e.Components, "architectures": &e.Architectures}
 	flush := func() {
 		if len(e.Types) > 0 && len(e.URIs) > 0 && len(e.Suites) > 0 {
 			out = append(out, e)
@@ -122,6 +130,8 @@ func parseDeb822Sources(file string, data []byte) []AptEntry {
 			// A field that goes on, as a key written out in Signed-By does.
 			if key == "signed-by" {
 				e.SignedBy += "\n" + strings.TrimSpace(line)
+			} else if list, ok := lists[key]; ok {
+				*list = append(*list, strings.Fields(line)...)
 			}
 			continue
 		}
@@ -131,28 +141,33 @@ func parseDeb822Sources(file string, data []byte) []AptEntry {
 		}
 		key, value = strings.ToLower(strings.TrimSpace(name)), strings.TrimSpace(value)
 		switch key {
-		case "types":
-			e.Types = strings.Fields(value)
-		case "uris":
-			e.URIs = strings.Fields(value)
-		case "suites":
-			e.Suites = strings.Fields(value)
-		case "components":
-			e.Components = strings.Fields(value)
 		case "signed-by":
 			e.SignedBy = value
 		case "enabled":
-			e.Disabled = strings.EqualFold(value, "no")
+			e.Disabled = slices.Contains(aptNo, strings.ToLower(value))
+		default:
+			if list, ok := lists[key]; ok {
+				*list = strings.Fields(value)
+			}
 		}
 	}
 	flush()
 	return out
 }
 
+// aptNo are the words with which apt takes a setting for turned off.
+var aptNo = []string{"no", "false", "without", "off", "disable", "0"}
+
+// AptFileReader is what reading apt's sources takes of a server's files.
+type AptFileReader interface {
+	ReadDir(ctx context.Context, path string) ([]FileInfo, error)
+	ReadFile(ctx context.Context, path string, limit int64) ([]byte, error)
+}
+
 // ReadAptSources reads every source apt has: those of AptSourcesList and of
 // the files in AptSourceDir, in the order apt reads them, without the files
 // a name leaves out, such as Racksail's own.
-func ReadAptSources(ctx context.Context, files Files, without ...string) ([]AptEntry, error) {
+func ReadAptSources(ctx context.Context, files AptFileReader, without ...string) ([]AptEntry, error) {
 	names := []string{AptSourcesList}
 	list, err := files.ReadDir(ctx, AptSourceDir)
 	if err != nil && !errors.Is(err, ErrNotFound) {
@@ -180,6 +195,45 @@ func ReadAptSources(ctx context.Context, files Files, without ...string) ([]AptE
 		out = append(out, ParseAptSources(name, data)...)
 	}
 	return out, nil
+}
+
+// AmongOwn finds a vendor's repository among the server's own sources, as
+// someone may have added it by the vendor's instructions for a program they
+// run themselves: an entry with one of the source's addresses and one of
+// its suites, nil when there is none. One that brings none of the source's
+// packages, as one for source code alone, counts when it names a key: apt
+// reads none of its sources at all once two of them name one repository
+// with different keys.
+func (s AptSource) AmongOwn(ctx context.Context, files AptFileReader) (*AptEntry, error) {
+	entries, err := ReadAptSources(ctx, files, s.sourcesPath())
+	if err != nil {
+		return nil, err
+	}
+	for i, e := range entries {
+		if e.Disabled || !slices.ContainsFunc(s.URIs, func(u string) bool { return SameRepository(e, u, s.Suites...) }) {
+			continue
+		}
+		if e.brings(s) || e.SignedBy != "" && e.SignedBy != s.KeyPath() {
+			return &entries[i], nil
+		}
+	}
+	return nil, nil
+}
+
+// brings reports whether an entry that has a source's repository brings its
+// packages for this server.
+func (e AptEntry) brings(s AptSource) bool {
+	return slices.Contains(e.Types, "deb") && (len(e.Architectures) == 0 || slices.Contains(e.Architectures, runtime.GOARCH)) &&
+		!slices.ContainsFunc(s.Components, func(c string) bool { return !slices.Contains(e.Components, c) })
+}
+
+// SameRepository reports whether an entry has the repository at an address
+// in one of the suites. apt takes an address with and without a slash at
+// its end for the same one.
+func SameRepository(e AptEntry, uri string, suites ...string) bool {
+	uri = strings.TrimRight(uri, "/")
+	return slices.ContainsFunc(e.URIs, func(u string) bool { return strings.EqualFold(strings.TrimRight(u, "/"), uri) }) &&
+		slices.ContainsFunc(e.Suites, func(suite string) bool { return slices.Contains(suites, suite) })
 }
 
 // releaseSuites are a Debian release's own suites: the release, its

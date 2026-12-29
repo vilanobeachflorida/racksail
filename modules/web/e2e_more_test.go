@@ -30,6 +30,35 @@ func (e *testEnv) runtimeOf(t *testing.T, name, version string) *store.Object[Ru
 	return list[0]
 }
 
+// An admin who adds PHP's repository beside Racksail's, by its own
+// instructions, keeps apt from reading its sources. The last PHP goes all
+// the same, and apt works again.
+func TestTheLastPHPGoesFromAServerWithItsRepository(t *testing.T) {
+	ctx := context.Background()
+	e := newTestEnv(t)
+	s := e.create(t, SiteSpec{Name: "wp", Domains: []SiteDomain{{Name: "wp.example.com"}}, Stack: StackPHP, Runtime: RuntimeRef{Version: "8.4"}}, nil)
+	rt := e.runtimeOf(t, RuntimePHP, "8.4")
+	b := e.Machine.Backend()
+	if err := b.Files.WriteFile(ctx, system.AptSourceDir+"/php.list",
+		[]byte("deb [signed-by=/usr/share/keyrings/deb.sury.org-php.gpg] https://packages.sury.org/php trixie main\n"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Packages.UpdateIndex(ctx); err == nil {
+		t.Fatal("apt reads two sources with different keys for one repository")
+	}
+	e.MustApply(t, changeset.Request{Title: "Delete", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Site.Name(), ID: s.ID}}})
+	e.Settle(t)
+	if r, err := e.Store.Get(ctx, rt.ID); err == nil && !r.Deleted() {
+		t.Error("PHP 8.4 is still there")
+	}
+	if installed, err := b.Packages.Installed(ctx, "php8.4-fpm", "php8.4-cli"); err != nil || len(installed) != 0 {
+		t.Errorf("its packages: %v %v", installed, err)
+	}
+	if err := b.Packages.UpdateIndex(ctx); err != nil {
+		t.Errorf("apt afterwards: %v", err)
+	}
+}
+
 // A PHP site installs its PHP version the first time it is needed, from
 // the pinned repository, and runs it as its own PHP-FPM pool.
 func TestPHPRuntimeInstalledOnFirstUse(t *testing.T) {

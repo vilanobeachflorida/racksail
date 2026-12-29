@@ -33,6 +33,9 @@ func checkPackageNames(names []string) error {
 // InstallPackagesInput lists packages to install.
 type InstallPackagesInput struct {
 	Packages []system.PackageRequest `json:"packages" doc:"Packages, optionally at exact versions"`
+	// Note is for packages people install on their servers by themselves as
+	// well.
+	Note bool `json:"note,omitempty" doc:"Note which of the packages weren't there before, so RemovePackages can leave the others alone"`
 }
 
 // Validate implements Input.
@@ -129,6 +132,18 @@ var InstallPackages = Register(Def[InstallPackagesInput, Result]{
 		if env.Check {
 			return Changed(effects...), nil
 		}
+		if in.Note {
+			// Before it is installed: one whose installation is cut short
+			// was Racksail's doing too.
+			for _, name := range missingNames {
+				if _, there := have[name]; there {
+					continue
+				}
+				if err := noteInstalled(ctx, env, name); err != nil {
+					return Result{}, err
+				}
+			}
+		}
 		err = withFreshLists(ctx, pk, &fresh, func() error { return pk.Install(ctx, missing...) })
 		if slices.Contains(missingNames, system.ZFSModulePackage) {
 			// Installing it compiles ZFS's module.
@@ -157,10 +172,19 @@ func withFreshLists(ctx context.Context, pk system.Packages, fresh *bool, fn fun
 	return fn()
 }
 
+// noteInstalled notes that Racksail installed a package.
+func noteInstalled(ctx context.Context, env *Env, name string) error {
+	if err := ensureStateDir(ctx, env); err != nil {
+		return err
+	}
+	return env.System.Files.WriteFile(ctx, system.InstalledNote(name), nil, 0o600, system.Owner{})
+}
+
 // RemovePackagesInput lists packages to remove.
 type RemovePackagesInput struct {
 	Names []string `json:"names" doc:"Package names"`
 	Purge bool     `json:"purge,omitempty" doc:"Also remove configuration files"`
+	Noted bool     `json:"noted,omitempty" doc:"Remove only those InstallPackages noted when it installed them, and leave alone what was on the server before"`
 }
 
 // Validate implements Input.
@@ -170,6 +194,8 @@ func (in RemovePackagesInput) Validate() error { return checkPackageNames(in.Nam
 var RemovePackages = Register(Def[RemovePackagesInput, Result]{
 	Name:    "RemovePackages",
 	Summary: "Remove packages",
+	Description: "Removes installed packages. Of those people also install on their servers by themselves, it is asked to remove only what " +
+		"InstallPackages installed.",
 	Effects: func(in RemovePackagesInput) []system.Effect {
 		var out []system.Effect
 		for _, n := range in.Names {
@@ -178,12 +204,35 @@ var RemovePackages = Register(Def[RemovePackagesInput, Result]{
 		return out
 	},
 	Run: func(ctx context.Context, env *Env, in RemovePackagesInput) (Result, error) {
+		files := env.System.Files
 		installed, err := env.System.Packages.Installed(ctx, in.Names...)
 		if err != nil {
 			return Result{}, err
 		}
+		if in.Noted {
+			ours := installed[:0]
+			for _, p := range installed {
+				if _, err := files.Stat(ctx, system.InstalledNote(p.Name)); err == nil {
+					ours = append(ours, p)
+				} else if !errors.Is(err, system.ErrNotFound) {
+					return Result{}, err
+				}
+			}
+			installed = ours
+		}
+		forget := func() error {
+			for _, name := range in.Names {
+				if err := files.Remove(ctx, system.InstalledNote(name)); err != nil && !errors.Is(err, system.ErrNotFound) {
+					return err
+				}
+			}
+			return nil
+		}
 		if len(installed) == 0 {
-			return Unchanged(), nil
+			if env.Check {
+				return Unchanged(), nil
+			}
+			return Unchanged(), forget()
 		}
 		var names []string
 		var effects []system.Effect
@@ -194,7 +243,10 @@ var RemovePackages = Register(Def[RemovePackagesInput, Result]{
 		if env.Check {
 			return Changed(effects...), nil
 		}
-		return Changed(effects...), env.System.Packages.Remove(ctx, in.Purge, names...)
+		if err := env.System.Packages.Remove(ctx, in.Purge, names...); err != nil {
+			return Changed(effects...), err
+		}
+		return Changed(effects...), forget()
 	},
 })
 
@@ -223,9 +275,10 @@ func registeredSource(name string) (system.AptSource, bool) {
 // EnsureAptSource enables a vendor repository the binary knows about and
 // refreshes the package index when it changed.
 var EnsureAptSource = Register(Def[SourceInput, Result]{
-	Name:        "EnsureAptSource",
-	Summary:     "Enable a vendor package repository",
-	Description: "Enables one of the vendor repositories registered in the binary, pinned so it can only provide the packages it is meant for.",
+	Name:    "EnsureAptSource",
+	Summary: "Enable a vendor package repository",
+	Description: "Enables one of the vendor repositories registered in the binary, pinned so it can only provide the packages it is meant for. " +
+		"A server whose own sources have the repository already gets no second one.",
 	Effects: func(in SourceInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectPackage, Action: "add-source", Target: in.Name}}
 	},
@@ -234,26 +287,72 @@ var EnsureAptSource = Register(Def[SourceInput, Result]{
 		if !ok {
 			return Result{}, ErrNotAllowed.New("op", "EnsureAptSource", "target", in.Name)
 		}
-		files, err := src.Render()
-		if err != nil {
-			return Result{}, err
-		}
-		current, err := env.System.Files.ReadFile(ctx, files.SourcesPath, 1<<20)
-		if err == nil && bytes.Equal(current, files.Sources) {
-			if key, err := env.System.Files.ReadFile(ctx, files.KeyPath, 1<<20); err == nil && bytes.Equal(key, files.Key) {
-				return Unchanged(), nil
-			}
-		}
-		effect := system.Effect{Type: system.EffectPackage, Action: "add-source", Target: in.Name, Source: strings.Join(src.URIs, " ")}
-		if env.Check {
-			return Changed(effect), nil
-		}
-		if err := env.System.Packages.AddSource(ctx, src); err != nil {
-			return Result{}, err
-		}
-		return Changed(effect), env.System.Packages.UpdateIndex(ctx)
+		return AddSource(ctx, env, src)
 	},
 })
+
+// AddSource adds a vendor's package repository, or changes the one that is
+// there, and downloads its package lists, for the operations that add one.
+//
+// A server whose own sources have the repository already gets no second
+// one, and loses Racksail's: apt reads none of its sources once two of them
+// name one repository with different keys, so nothing could be installed on
+// the server any more, nor any security update. For the same reason a
+// source that keeps apt from working is taken away again.
+func AddSource(ctx context.Context, env *Env, src system.AptSource) (Result, error) {
+	want, err := src.Render()
+	if err != nil {
+		return Result{}, err
+	}
+	files, packages := env.System.Files, env.System.Packages
+	own, err := src.AmongOwn(ctx, files)
+	if err != nil {
+		return Result{}, err
+	}
+	if own != nil {
+		return DropSource(ctx, env, src.Name)
+	}
+	same := true
+	for _, f := range []struct {
+		path string
+		data []byte
+	}{{want.SourcesPath, want.Sources}, {want.KeyPath, want.Key}, {want.PrefsPath, want.Prefs}} {
+		have, err := files.ReadFile(ctx, f.path, 1<<20)
+		if err != nil && !errors.Is(err, system.ErrNotFound) && !errors.Is(err, system.ErrTooLarge) {
+			return Result{}, err
+		}
+		same = same && err == nil && bytes.Equal(have, f.data)
+	}
+	if same {
+		return Unchanged(), nil
+	}
+	effect := system.Effect{Type: system.EffectPackage, Action: "add-source", Target: src.Name, Source: strings.Join(src.URIs, " ")}
+	if env.Check {
+		return Changed(effect), nil
+	}
+	if err := packages.AddSource(ctx, src); err != nil {
+		return Result{}, err
+	}
+	err = packages.UpdateIndex(ctx)
+	if err == nil || ctx.Err() != nil {
+		return Changed(effect), err
+	}
+	// Another source may be what couldn't be downloaded, which leaves this
+	// one of use.
+	var names []string
+	for _, p := range src.Packages {
+		if !strings.Contains(p, "*") {
+			names = append(names, p)
+		}
+	}
+	if _, broken := packages.Candidates(ctx, names...); broken != nil {
+		if rerr := packages.RemoveSource(ctx, src.Name); rerr != nil {
+			err = fmt.Errorf("%w; taking the source away again didn't work either: %w", err, rerr)
+		}
+		return Result{}, err
+	}
+	return Changed(effect), err
+}
 
 // RemoveAptSource disables a vendor repository.
 var RemoveAptSource = Register(Def[SourceInput, Result]{
@@ -263,24 +362,26 @@ var RemoveAptSource = Register(Def[SourceInput, Result]{
 		return []system.Effect{{Type: system.EffectPackage, Action: "remove-source", Target: in.Name}}
 	},
 	Run: func(ctx context.Context, env *Env, in SourceInput) (Result, error) {
-		names, err := env.System.Packages.Sources(ctx)
-		if err != nil {
-			return Result{}, err
-		}
-		found := false
-		for _, n := range names {
-			found = found || n == in.Name
-		}
-		if !found {
-			return Unchanged(), nil
-		}
-		effect := system.Effect{Type: system.EffectPackage, Action: "remove-source", Target: in.Name}
-		if env.Check {
-			return Changed(effect), nil
-		}
-		return Changed(effect), env.System.Packages.RemoveSource(ctx, in.Name)
+		return DropSource(ctx, env, in.Name)
 	},
 })
+
+// DropSource takes away the package repository Racksail added under a name,
+// if it did.
+func DropSource(ctx context.Context, env *Env, name string) (Result, error) {
+	names, err := env.System.Packages.Sources(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	if !slices.Contains(names, name) {
+		return Unchanged(), nil
+	}
+	effect := system.Effect{Type: system.EffectPackage, Action: "remove-source", Target: name}
+	if env.Check {
+		return Changed(effect), nil
+	}
+	return Changed(effect), env.System.Packages.RemoveSource(ctx, name)
+}
 
 // Empty is the input of operations that take none.
 type Empty struct{}

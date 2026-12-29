@@ -188,6 +188,10 @@
           "items": { "enum": ["amd64", "arm64"] }
         },
         "optIn": { "description": "Only installed when an admin asks for it.", "type": "boolean" },
+        "keepExisting": {
+          "description": "For software people install on their servers by themselves as well: a copy that was there before the module needed it stays when the module is removed.",
+          "type": "boolean"
+        },
         "downloadMB": {
           "description": "About how much is downloaded when it is installed, for software whose size the package index can't tell, such as a vendor archive.",
           "type": "integer",

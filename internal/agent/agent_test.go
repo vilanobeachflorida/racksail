@@ -538,6 +538,149 @@ func TestPackagesAndSources(t *testing.T) {
 	}
 }
 
+// apt reads none of its sources once two of them name one repository with
+// different keys, so a server whose admin added a vendor's repository keeps
+// that one alone, whichever came first, and a source that apt can't work
+// with is taken away again.
+func TestSourcesTheServerHas(t *testing.T) {
+	ctx := t.Context()
+	key := []byte("-----BEGIN PGP PUBLIC KEY BLOCK-----\nk\n-----END PGP PUBLIC KEY BLOCK-----\n")
+	RegisterAptSource(system.AptSource{
+		Name: "agent-test-own", URIs: []string{"https://packages.sury.org/php/"}, Suites: []string{"trixie"}, Components: []string{"main"},
+		Key: key, Packages: []string{"php*"},
+	})
+	in := SourceInput{Name: "agent-test-own"}
+	const list = system.AptSourceDir + "/php.list"
+	const theirs = "deb [signed-by=/usr/share/keyrings/deb.sury.org-php.gpg] https://packages.sury.org/php trixie main\n"
+	php := InstallPackagesInput{Packages: []system.PackageRequest{{Name: "php8.4-fpm"}}}
+	server := func(own bool) (*sim.Machine, *Local) {
+		t.Helper()
+		m, c := newLocal(t)
+		if own {
+			if err := m.Backend().Files.WriteFile(ctx, list, []byte(theirs), 0o644, system.Owner{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return m, c
+	}
+	sources := func(m *sim.Machine) []string {
+		t.Helper()
+		names, err := m.Backend().Packages.Sources(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return names
+	}
+
+	m, c := server(true)
+	for _, check := range []bool{true, false} {
+		if res, err := EnsureAptSource.Call(ctx, c, in, CallOptions{Check: check}); err != nil || res.Changed {
+			t.Errorf("a repository the server has, only checking %v = %+v, %v", check, res, err)
+		}
+	}
+	if _, err := InstallPackages.Call(ctx, c, php, CallOptions{}); err != nil || len(sources(m)) != 0 {
+		t.Errorf("installing from the server's own source: %v; Racksail's are %v", err, sources(m))
+	}
+
+	// The admin adds it after Racksail did, and apt stops working.
+	m, c = server(false)
+	if res, err := EnsureAptSource.Call(ctx, c, in, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("adding it = %+v, %v", res, err)
+	}
+	if err := m.Backend().Files.WriteFile(ctx, list, []byte(theirs), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InstallPackages.Call(ctx, c, php, CallOptions{}); err == nil || !strings.Contains(err.Error(), "Signed-By") {
+		t.Errorf("with two sources for one repository: %v", err)
+	}
+	if res, err := EnsureAptSource.Call(ctx, c, in, CallOptions{}); err != nil || !res.Changed || len(sources(m)) != 0 {
+		t.Errorf("Racksail's source beside the server's own = %+v, %v; it has %v", res, err, sources(m))
+	}
+	if _, err := InstallPackages.Call(ctx, c, php, CallOptions{}); err != nil {
+		t.Errorf("once Racksail's is gone: %v", err)
+	}
+
+	// The first download of the lists fails: for want of another source, or
+	// because of this one.
+	m, c = server(false)
+	m.FailNext("packages.update_index", "", errors.New("another source has no Release file"))
+	if _, err := EnsureAptSource.Call(ctx, c, in, CallOptions{}); err == nil || len(sources(m)) != 1 {
+		t.Errorf("another source's failure: %v, and Racksail's are %v", err, sources(m))
+	}
+	if res, err := EnsureAptSource.Call(ctx, c, in, CallOptions{}); err != nil || res.Changed {
+		t.Errorf("trying again = %+v, %v", res, err)
+	}
+	sim.RegisterPackage("agent-test-elsewhere", sim.PackageInfo{Version: "1-1", Origin: "elsewhere.example.com"})
+	RegisterAptSource(system.AptSource{
+		Name: "agent-test-useless", URIs: []string{"https://packages.example.com"}, Suites: []string{"stable"}, Components: []string{"main"},
+		Key: key, Packages: []string{"agent-test-elsewhere"},
+	})
+	m.FailNext("packages.update_index", "", errors.New("the source isn't signed"))
+	if _, err := EnsureAptSource.Call(ctx, c, SourceInput{Name: "agent-test-useless"}, CallOptions{}); err == nil || slices.Contains(sources(m), "agent-test-useless") {
+		t.Errorf("a source that brings nothing: %v, and Racksail's are %v", err, sources(m))
+	}
+}
+
+// Of what people install on their servers by themselves as well, only what
+// Racksail installed is removed.
+func TestRemovingOnlyWhatWasInstalled(t *testing.T) {
+	ctx := t.Context()
+	install := InstallPackagesInput{Packages: []system.PackageRequest{{Name: "nftables"}}, Note: true}
+	remove := RemovePackagesInput{Names: []string{"nftables"}, Purge: true, Noted: true}
+	there := func(m *sim.Machine) bool {
+		t.Helper()
+		got, err := m.Backend().Packages.Installed(ctx, "nftables")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(got) == 1
+	}
+	noted := func(m *sim.Machine) bool {
+		_, err := m.Backend().Files.Stat(ctx, system.InstalledNote("nftables"))
+		return err == nil
+	}
+
+	m, c := newLocal(t)
+	if err := m.Backend().Packages.Install(ctx, system.PackageRequest{Name: "nftables"}); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := InstallPackages.Call(ctx, c, install, CallOptions{}); err != nil || res.Changed || noted(m) {
+		t.Errorf("a package that was there = %+v, %v, noted %v", res, err, noted(m))
+	}
+	for _, check := range []bool{true, false} {
+		if res, err := RemovePackages.Call(ctx, c, remove, CallOptions{Check: check}); err != nil || res.Changed || !there(m) {
+			t.Errorf("removing it, only checking %v = %+v, %v, there %v", check, res, err, there(m))
+		}
+	}
+
+	m, c = newLocal(t)
+	if _, err := InstallPackages.Call(ctx, c, install, CallOptions{Check: true}); err != nil || noted(m) {
+		t.Errorf("a preview of installing it: %v, noted %v", err, noted(m))
+	}
+	for range 2 {
+		if _, err := InstallPackages.Call(ctx, c, install, CallOptions{}); err != nil || !there(m) || !noted(m) {
+			t.Errorf("installing it: %v, there %v, noted %v", err, there(m), noted(m))
+		}
+	}
+	if res, err := RemovePackages.Call(ctx, c, remove, CallOptions{Check: true}); err != nil || !res.Changed || !there(m) || !noted(m) {
+		t.Errorf("a preview of removing it = %+v, %v, there %v, noted %v", res, err, there(m), noted(m))
+	}
+	if res, err := RemovePackages.Call(ctx, c, remove, CallOptions{}); err != nil || !res.Changed || there(m) || noted(m) {
+		t.Errorf("removing it = %+v, %v, there %v, noted %v", res, err, there(m), noted(m))
+	}
+	// Someone removed it by hand meanwhile: the note goes all the same, so
+	// what they install later is theirs.
+	if _, err := InstallPackages.Call(ctx, c, install, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Backend().Packages.Remove(ctx, true, "nftables"); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := RemovePackages.Call(ctx, c, remove, CallOptions{}); err != nil || res.Changed || noted(m) {
+		t.Errorf("removing one that is gone = %+v, %v, noted %v", res, err, noted(m))
+	}
+}
+
 // madeMeanwhile has somebody else make each directory just before it is made.
 type madeMeanwhile struct {
 	system.Files

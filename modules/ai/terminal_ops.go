@@ -1,7 +1,6 @@
 package ai
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -37,37 +36,34 @@ func (in ProgramInput) Validate() error {
 // from, signed by its vendor's key, which is fetched from where the vendor
 // publishes it and taken only when its fingerprint is the one pinned in the
 // binary. A key that has expired since is fetched again, as its vendor
-// publishes it with a later date.
+// publishes it with a later date. A server whose admin added the repository
+// by the vendor's instructions keeps that one alone.
 var EnsureProgramRepository = agent.Register(agent.Def[ProgramInput, agent.Result]{
 	Name:    "ai.EnsureProgramRepository",
 	Summary: "Add a program vendor's package repository",
 	Description: "Adds the package repository the vendor of an assistant terminal's program publishes, pinned so it can only provide that program, " +
-		"and signed by the vendor's key, which is downloaded from the vendor's own site and taken only when its fingerprint is the one Racksail pins.",
+		"and signed by the vendor's key, which is downloaded from the vendor's own site and taken only when its fingerprint is the one Racksail pins. " +
+		"A server whose own sources have the repository already keeps that one alone.",
 	Effects: func(in ProgramInput) []system.Effect {
 		return []system.Effect{sourceEffect(terminalPrograms[in.Program])}
 	},
 	Run: func(ctx context.Context, env *agent.Env, in ProgramInput) (agent.Result, error) {
 		p := terminalPrograms[in.Program]
-		key, err := p.Key.Kept(ctx, env, p.Source.KeyPath())
-		switch {
-		case err == nil && !p.Key.Expired(key, time.Now()):
-			there, err := sourceThere(ctx, env.System.Files, p.signed(key))
-			if err != nil {
-				return agent.Result{}, err
-			}
-			if there {
-				return agent.Unchanged(), nil
-			}
-		case err != nil && !missing(err) && !errors.Is(err, vendorkey.ErrUnpinned):
+		// Asked before the key is fetched, which the server's own needs none
+		// of.
+		if own, err := p.Source.AmongOwn(ctx, env.System.Files); err != nil {
 			return agent.Result{}, err
-		default:
-			key = nil
+		} else if own != nil {
+			return agent.DropSource(ctx, env, p.Source.Name)
 		}
-		effect := sourceEffect(p)
-		if env.Check {
-			return agent.Changed(effect), nil
+		key, err := p.Key.Kept(ctx, env, p.Source.KeyPath())
+		if err != nil && !missing(err) && !errors.Is(err, vendorkey.ErrUnpinned) {
+			return agent.Result{}, err
 		}
-		if key == nil {
+		if err != nil || p.Key.Expired(key, time.Now()) {
+			if env.Check {
+				return agent.Changed(sourceEffect(p)), nil
+			}
 			if key, err = p.Key.Fetch(ctx, env); err != nil {
 				var found *vendorkey.UnpinnedError
 				if errors.As(err, &found) {
@@ -76,39 +72,12 @@ var EnsureProgramRepository = agent.Register(agent.Def[ProgramInput, agent.Resul
 				return agent.Result{}, err
 			}
 		}
-		if err := env.System.Packages.AddSource(ctx, p.signed(key)); err != nil {
-			return agent.Result{}, err
-		}
-		return agent.Changed(effect), env.System.Packages.UpdateIndex(ctx)
+		return agent.AddSource(ctx, env, p.signed(key))
 	},
 })
 
 func sourceEffect(p terminalProgram) system.Effect {
 	return system.Effect{Type: system.EffectPackage, Action: "add-source", Target: p.Source.Name, Source: p.Source.URIs[0]}
-}
-
-// sourceThere reports whether a source is on the server as it should be.
-func sourceThere(ctx context.Context, files system.Files, s system.AptSource) (bool, error) {
-	want, err := s.Render()
-	if err != nil {
-		return false, err
-	}
-	for _, f := range []struct {
-		path string
-		data []byte
-	}{{want.SourcesPath, want.Sources}, {want.KeyPath, want.Key}, {want.PrefsPath, want.Prefs}} {
-		have, err := files.ReadFile(ctx, f.path, 1<<20)
-		if missing(err) {
-			return false, nil
-		}
-		if err != nil {
-			return false, err
-		}
-		if !bytes.Equal(have, f.data) {
-			return false, nil
-		}
-	}
-	return true, nil
 }
 
 // TerminalHome names the directory of an assistant terminal by its system

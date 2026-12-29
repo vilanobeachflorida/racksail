@@ -169,7 +169,7 @@ POST /v1/ops/InstallImage in ?Racksail-Owner ?check arch! compileZfs downloadByt
 POST /v1/ops/InstallImage out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/InstallKernelHeaders in ?Racksail-Owner ?check
 POST /v1/ops/InstallKernelHeaders out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
-POST /v1/ops/InstallPackages in ?Racksail-Owner ?check packages! packages[].name! packages[].version
+POST /v1/ops/InstallPackages in ?Racksail-Owner ?check note packages! packages[].name! packages[].version
 POST /v1/ops/InstallPackages out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/InstallPlatformUnits in ?Racksail-Owner ?check binary!
 POST /v1/ops/InstallPlatformUnits out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
@@ -265,7 +265,7 @@ POST /v1/ops/RemoveDropIn in ?Racksail-Owner ?check content name! unit!
 POST /v1/ops/RemoveDropIn out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/RemoveMover in ?Racksail-Owner ?check pool!
 POST /v1/ops/RemoveMover out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
-POST /v1/ops/RemovePackages in ?Racksail-Owner ?check names! purge
+POST /v1/ops/RemovePackages in ?Racksail-Owner ?check names! noted purge
 POST /v1/ops/RemovePackages out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/RemoveParity in ?Racksail-Owner ?check pool!
 POST /v1/ops/RemoveParity out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
@@ -745,7 +745,7 @@ POST /v1/ops/mail.ImportMaildir in ?Racksail-Owner ?check address! folders path!
 POST /v1/ops/mail.ImportMaildir out copied! folders! folders[].copied folders[].error folders[].messages! folders[].name! folders[].skipped folders[].source skipped!
 POST /v1/ops/mail.InitWebmailDB in ?Racksail-Owner ?check
 POST /v1/ops/mail.InitWebmailDB out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
-POST /v1/ops/mail.InstallQuietly in ?Racksail-Owner ?check packages! packages[].name! packages[].version quiet
+POST /v1/ops/mail.InstallQuietly in ?Racksail-Owner ?check note packages! packages[].name! packages[].version quiet
 POST /v1/ops/mail.InstallQuietly out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/mail.Learn in ?Racksail-Owner ?check as! ids!
 POST /v1/ops/mail.Learn out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type! messages!

@@ -1,6 +1,9 @@
 package system
 
 import (
+	"context"
+	"path"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -50,6 +53,63 @@ URIs: http://incomplete.example.org/debian
 		!slices.Equal(got[0].URIs, []string{"http://deb.debian.org/debian"}) || got[1].SignedBy != "/k.gpg" {
 		t.Errorf("the one-line format: %+v", got)
 	}
+}
+
+// A vendor's repository is found among the server's own sources however its
+// admin wrote it, and Racksail's own file for it isn't one of those.
+func TestAmongOwn(t *testing.T) {
+	src := AptSource{
+		Name: "vendor", URIs: []string{"https://downloads.example.com/apt/stable"}, Suites: []string{"stable"}, Components: []string{"main"},
+		Key: []byte("-----BEGIN PGP PUBLIC KEY BLOCK-----\nx\n-----END PGP PUBLIC KEY BLOCK-----\n"), Packages: []string{"vendor"},
+	}
+	ours, err := src.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, file, text string
+		want             bool
+	}{
+		{"as the vendor says", "vendor.list", "deb [signed-by=/etc/apt/keyrings/vendor.asc] https://downloads.example.com/apt/stable stable main\n", true},
+		{"with a slash at the end", "vendor.list", "deb https://downloads.example.com/apt/stable/ stable main\n", true},
+		{"in the other format", "vendor.sources", "Types: deb\nURIs: https://downloads.example.com/apt/stable\nSuites: testing stable\nComponents: main\n", true},
+		{"with its address on a line of its own", "vendor.sources", "Types: deb\nURIs:\n https://downloads.example.com/apt/stable\nSuites: stable\nComponents: main\n", true},
+		{"for this server's architecture", "vendor.list", "deb [arch=i386," + runtime.GOARCH + " signed-by=/k.asc] https://downloads.example.com/apt/stable stable main\n", true},
+		{"turned off", "vendor.sources", "Enabled: no\nTypes: deb\nURIs: https://downloads.example.com/apt/stable\nSuites: stable\nComponents: main\n", false},
+		{"turned off in another word", "vendor.sources", "Types: deb\nURIs: https://downloads.example.com/apt/stable\nSuites: stable\nComponents: main\nEnabled: False\n", false},
+		{"for another architecture", "vendor.list", "deb [arch=i386] https://downloads.example.com/apt/stable stable main\n", false},
+		{"with other packages", "vendor.sources", "Types: deb\nURIs: https://downloads.example.com/apt/stable\nSuites: stable\nComponents: beta\n", false},
+		{"for its source code alone", "vendor.list", "deb-src https://downloads.example.com/apt/stable stable main\n", false},
+		{"for its source code, with a key of its own", "vendor.list", "deb-src [signed-by=/k.asc] https://downloads.example.com/apt/stable stable main\n", true},
+		{"another suite", "vendor.list", "deb https://downloads.example.com/apt/stable testing main\n", false},
+		{"another address", "vendor.list", "deb https://downloads.example.com/apt/latest stable main\n", false},
+		{"Racksail's own", "racksail-vendor.sources", string(ours.Sources), false},
+	} {
+		files := aptDir{AptSourceDir + "/" + tc.file: tc.text}
+		if got, err := src.AmongOwn(t.Context(), files); err != nil || (got != nil) != tc.want || got != nil && got.File != AptSourceDir+"/"+tc.file {
+			t.Errorf("%s: %+v, %v", tc.name, got, err)
+		}
+	}
+}
+
+// aptDir is a server with only the files apt reads its sources from.
+type aptDir map[string]string
+
+func (d aptDir) ReadDir(_ context.Context, dir string) ([]FileInfo, error) {
+	var out []FileInfo
+	for name := range d {
+		if path.Dir(name) == dir {
+			out = append(out, FileInfo{Path: name, Mode: 0o644})
+		}
+	}
+	return out, nil
+}
+
+func (d aptDir) ReadFile(_ context.Context, name string, _ int64) ([]byte, error) {
+	if text, ok := d[name]; ok {
+		return []byte(text), nil
+	}
+	return nil, ErrNotFound
 }
 
 // Contrib is added from Debian's mirrors alone, with the suites of the

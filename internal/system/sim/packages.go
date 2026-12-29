@@ -249,9 +249,45 @@ func catalogEntry(name string) catalogItem {
 
 type simPackages struct{ m *Machine }
 
+// ownSources are the entries of the files apt reads its sources from. The
+// caller holds m.mu.
+func (m *Machine) ownSources() []system.AptEntry {
+	var out []system.AptEntry
+	for _, f := range m.aptFiles(system.AptSourcesList, system.AptSourceDir, ".list", ".sources") {
+		for _, e := range system.ParseAptSources(f, m.files[f].data) {
+			if !e.Disabled {
+				out = append(out, e)
+			}
+		}
+	}
+	return out
+}
+
+// readable says why apt can't read its sources, as it can't once two of
+// them name one repository with different keys. One that names no key goes
+// with any other. The caller holds m.mu.
+func (m *Machine) readable() error {
+	entries := m.ownSources()
+	for i, e := range entries {
+		for _, other := range entries[i+1:] {
+			for _, u := range other.URIs {
+				if e.SignedBy != "" && other.SignedBy != "" && e.SignedBy != other.SignedBy && system.SameRepository(e, u, other.Suites...) {
+					return &system.ExitError{Program: "apt-get", ExitCode: 100, Stderr: fmt.Sprintf(
+						"E: Conflicting values set for option Signed-By regarding source %s %s: %s != %s\nE: The list of sources could not be read.",
+						u, strings.Join(other.Suites, " "), e.SignedBy, other.SignedBy)}
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // resolve expands names to the packages Install would add. The caller holds
 // m.mu.
 func (m *Machine) resolve(names []string) ([]system.Package, error) {
+	if err := m.readable(); err != nil {
+		return nil, err
+	}
 	seen := map[string]bool{}
 	var out []system.Package
 	var visit func(name string) error
@@ -323,7 +359,13 @@ func (m *Machine) hasSourceFor(origin, pkg string) bool {
 			}
 		}
 	}
-	return false
+	// One the server's admin added has whatever is there.
+	return origin != "" && slices.ContainsFunc(m.ownSources(), func(e system.AptEntry) bool {
+		return !strings.HasPrefix(path.Base(e.File), "racksail-") && slices.ContainsFunc(e.URIs, func(u string) bool {
+			parsed, err := url.Parse(u)
+			return err == nil && parsed.Hostname() == origin
+		})
+	})
 }
 
 func (p simPackages) Installed(ctx context.Context, names ...string) ([]system.Package, error) {
@@ -360,6 +402,9 @@ func (p simPackages) UpdateIndex(ctx context.Context) error {
 	}
 	defer m.mu.Unlock()
 	if err := m.record("packages", "update_index", ""); err != nil {
+		return err
+	}
+	if err := m.readable(); err != nil {
 		return err
 	}
 	m.noLists = false
@@ -439,6 +484,9 @@ func (p simPackages) Remove(ctx context.Context, purge bool, names ...string) er
 		return err
 	}
 	defer m.mu.Unlock()
+	if err := m.readable(); err != nil {
+		return err
+	}
 	for _, n := range names {
 		if err := m.record("packages", "remove", n); err != nil {
 			return err
@@ -600,6 +648,9 @@ func (p simPackages) Upgradable(ctx context.Context, full bool) ([]system.Packag
 		return nil, err
 	}
 	defer m.mu.Unlock()
+	if err := m.readable(); err != nil {
+		return nil, err
+	}
 	var out []system.Package
 	image := m.ofImage()
 	for name, pkg := range m.packages {
@@ -656,6 +707,9 @@ func (p simPackages) Upgrade(ctx context.Context, full bool) error {
 	}
 	defer m.mu.Unlock()
 	if err := m.record("packages", "upgrade", fmt.Sprint(full)); err != nil {
+		return err
+	}
+	if err := m.readable(); err != nil {
 		return err
 	}
 	image := m.ofImage()

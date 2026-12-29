@@ -65800,6 +65800,10 @@
             "description": "Whether it is installed already",
             "type": "boolean"
           },
+          "keepExisting": {
+            "description": "Whether a copy that was on the server before the module needed it stays when the module is removed",
+            "type": "boolean"
+          },
           "license": {
             "description": "The software's SPDX license expression",
             "type": "string"
@@ -70112,6 +70116,10 @@
           "install": {
             "description": "When it is installed, in plain words",
             "type": "string"
+          },
+          "keepExisting": {
+            "description": "Whether a copy that was on the server before the module needed it stays when the module is removed",
+            "type": "boolean"
           },
           "license": {
             "description": "The software's SPDX license expression",

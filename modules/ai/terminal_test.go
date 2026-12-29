@@ -249,6 +249,104 @@ func TestTheLastTerminalTakesTheProgram(t *testing.T) {
 	}
 }
 
+// A server whose admin runs the program too keeps what it had: terminals
+// use the repository that is there, as apt would read none of its sources
+// with a second one for it, and the last one takes neither that nor the
+// package along.
+func TestTerminalsLeaveTheServersOwnProgram(t *testing.T) {
+	const list = system.AptSourceDir + "/claude-code.list"
+	const theirs = "deb [signed-by=/etc/apt/keyrings/claude-code.asc] https://downloads.claude.ai/claude-code/apt/stable stable main\n"
+	for _, tc := range []struct {
+		name                string
+		repository, program bool
+	}{
+		{"its repository and the program", true, true},
+		{"its repository alone", true, false},
+		{"the program alone", false, true},
+	} {
+		te := newTerminalEnv(t)
+		b := te.e.Machine.Backend()
+		if tc.repository {
+			if err := b.Files.WriteFile(ctx, list, []byte(theirs), 0o644, system.Owner{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if tc.program {
+			src := terminalPrograms[programClaudeCode].signed(vendorkey.Simulated().Armored())
+			if !tc.repository {
+				if err := b.Packages.AddSource(ctx, src); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := b.Packages.Install(ctx, system.PackageRequest{Name: "claude-code"}); err != nil {
+				t.Fatal(err)
+			}
+			if !tc.repository {
+				if err := b.Packages.RemoveSource(ctx, src.Name); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		before := te.e.Footprint(t, "claude-code")
+		ada := te.person(t, "ada")
+		te.e.MustApply(t, setUp(t, ada, TerminalSpec{AcceptTerms: true}))
+		obj := te.terminal(t, ada.ID)
+		if obj == nil || obj.Status.Phase != store.PhaseReady || obj.Status.Version != "2.1.352-1" {
+			t.Fatalf("%s: the terminal = %+v", tc.name, obj)
+		}
+		if got, err := b.Packages.Sources(ctx); err != nil || (len(got) == 0) != tc.repository {
+			t.Errorf("%s: Racksail's sources are %v, %v", tc.name, got, err)
+		}
+		te.e.MustApply(t, changeset.Request{Title: "Remove the terminal", Actor: ada, Changes: []changeset.Change{
+			{Op: changeset.OpDelete, Kind: Terminal.Name(), ID: obj.ID, Scope: store.ServerScope()},
+		}})
+		after := te.e.Footprint(t, "claude-code")
+		if left := modulestest.Leftovers(before, after); len(left) > 0 {
+			t.Errorf("%s: the terminal left things behind: %v", tc.name, left)
+		}
+		if gone := modulestest.Leftovers(after, before); len(gone) > 0 {
+			t.Errorf("%s: the terminal took things along: %v", tc.name, gone)
+		}
+	}
+}
+
+// Nobody gets a terminal that shares its system user with another's, and
+// so its files and the sign-in in them, by choosing its ID.
+func TestTerminalsShareNoSystemUser(t *testing.T) {
+	// Two IDs whose terminals' system users have the same name.
+	const first, second = store.ID("aiterm_01kdm00000e0080035dphptd55"), store.ID("aiterm_01kdm00000e008005mgg3rdz6g")
+	if terminalUser(first) != terminalUser(second) {
+		t.Skip("these two no longer have the same system user; find others")
+	}
+	te := newTerminalEnv(t)
+	with := func(by *auth.Actor, id store.ID) changeset.Request {
+		req := setUp(t, by, TerminalSpec{AcceptTerms: true})
+		req.Changes[0].ID = id
+		return req
+	}
+	refused := func(what string, req changeset.Request) {
+		t.Helper()
+		if _, err := te.e.Submit(t, req); !i18n.ErrInvalid.Is(err) {
+			t.Errorf("%s: %v, want it refused", what, err)
+		}
+	}
+	ada, bo := te.person(t, "ada"), te.person(t, "bo")
+	te.e.MustApply(t, with(ada, first))
+	refused("a terminal with another's system user", with(bo, second))
+	if te.terminal(t, bo.ID) != nil {
+		t.Error("it was made all the same")
+	}
+	te.e.MustApply(t, setUp(t, bo, TerminalSpec{AcceptTerms: true}))
+
+	// With the first gone, its user is free again.
+	te.e.MustApply(t, changeset.Request{Title: "Remove both", Actor: ada, Changes: []changeset.Change{
+		{Op: changeset.OpDelete, Kind: Terminal.Name(), ID: first, Scope: store.ServerScope()},
+		{Op: changeset.OpDelete, Kind: Terminal.Name(), ID: te.terminal(t, bo.ID).ID, Scope: store.ServerScope()},
+	}})
+	te.e.Settle(t)
+	te.e.MustApply(t, with(bo, second))
+}
+
 // People set up a terminal for themselves alone, once, and only when they
 // accept the vendor's terms, which nobody does for them.
 func TestTerminalsBelongToTheirPeople(t *testing.T) {

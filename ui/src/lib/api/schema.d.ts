@@ -50739,6 +50739,8 @@ export interface components {
             install: string;
             /** @description Whether it is installed already */
             installed: boolean;
+            /** @description Whether a copy that was on the server before the module needed it stays when the module is removed */
+            keepExisting?: boolean;
             /** @description The software's SPDX license expression */
             license: string;
             /** @description The software's name */
@@ -52671,6 +52673,8 @@ export interface components {
             id: string;
             /** @description When it is installed, in plain words */
             install: string;
+            /** @description Whether a copy that was on the server before the module needed it stays when the module is removed */
+            keepExisting?: boolean;
             /** @description The software's SPDX license expression */
             license: string;
             /** @description The software's name */

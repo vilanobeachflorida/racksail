@@ -175,6 +175,11 @@ type PackageRequest struct {
 	Version string `json:"version,omitempty"`
 }
 
+// InstalledNote is the file that says Racksail installed a package which
+// people install on their servers by themselves as well: one without it was
+// there before, and stays when Racksail no longer needs it.
+func InstalledNote(name string) string { return AgentStateDir + "/installed-" + name }
+
 // AptSource is a vendor repository, pinned so it can only provide the
 // packages it is added for.
 type AptSource struct {
@@ -270,6 +275,11 @@ type AptFiles struct {
 // for apt to check the repository against.
 func (s AptSource) KeyPath() string { return path.Join(AptKeyDir, "racksail-"+s.Name+".asc") }
 
+// sourcesPath is the file a source of this name is in.
+func (s AptSource) sourcesPath() string {
+	return path.Join(AptSourceDir, "racksail-"+s.Name+".sources")
+}
+
 // Render returns the deb822 sources file, the keyring and the pin
 // preferences for the source.
 func (s AptSource) Render() (AptFiles, error) {
@@ -278,7 +288,7 @@ func (s AptSource) Render() (AptFiles, error) {
 	}
 	stem := "racksail-" + s.Name
 	f := AptFiles{
-		SourcesPath: path.Join(AptSourceDir, stem+".sources"),
+		SourcesPath: s.sourcesPath(),
 		KeyPath:     s.KeyPath(),
 		Key:         s.Key,
 		PrefsPath:   path.Join(AptPrefsDir, stem+".pref"),

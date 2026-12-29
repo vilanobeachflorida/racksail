@@ -1061,19 +1061,20 @@ func UninstallPlan(man *Manifest, shared Shared) reconcile.Plan {
 	for _, u := range man.Upstream {
 		switch u.Source.Type {
 		case "debian", "apt-repository":
+			// The repository goes first, as apt does nothing at all while
+			// one keeps it from reading its sources.
+			if u.Source.Type == "apt-repository" {
+				if by, ok := shared.Source(u.ID); ok {
+					plan.Effects = append(plan.Effects, kept(system.EffectPackage, "the "+u.Name+" package repository", by))
+				} else {
+					plan.Steps = append(plan.Steps, agent.RemoveAptSource.Titled("Remove the "+u.Name+" package repository", agent.SourceInput{Name: u.ID}))
+				}
+			}
 			names, keep := sharedPackages(u, shared)
 			plan.Effects = append(plan.Effects, keep...)
 			if len(names) > 0 {
-				plan.Steps = append(plan.Steps, agent.RemovePackages.Titled("Uninstall "+u.Name, agent.RemovePackagesInput{Names: names, Purge: true}))
+				plan.Steps = append(plan.Steps, agent.RemovePackages.Titled("Uninstall "+u.Name, agent.RemovePackagesInput{Names: names, Purge: true, Noted: u.KeepExisting}))
 			}
-			if u.Source.Type != "apt-repository" {
-				continue
-			}
-			if by, ok := shared.Source(u.ID); ok {
-				plan.Effects = append(plan.Effects, kept(system.EffectPackage, "the "+u.Name+" package repository", by))
-				continue
-			}
-			plan.Steps = append(plan.Steps, agent.RemoveAptSource.Titled("Remove the "+u.Name+" package repository", agent.SourceInput{Name: u.ID}))
 		case "vendor-archive", "racksail-build":
 			if by, ok := shared.Runtime(u.ID); ok {
 				plan.Effects = append(plan.Effects, kept(system.EffectFile, RuntimeDir(u.ID, ""), by))
