@@ -3,7 +3,7 @@ kind: app
 id: photoprism
 name: PhotoPrism
 # renovate: datasource=docker depName=photoprism/photoprism versioning=regex:^(?<major>\d{2})(?<minor>\d{2})(?<patch>\d{2})-ce$
-version: "261029-ce"
+version: "261223-ce"
 summary: Sorts and shows a large photo collection by what is in it, where it was taken and who is on it.
 description: >-
   PhotoPrism goes through the photos and videos on a file share, recognises what they show, whose faces are
@@ -112,8 +112,8 @@ resources:
       name: photoprism
       description: PhotoPrism photo library
       # renovate: datasource=docker depName=photoprism/photoprism versioning=regex:^(?<major>\d{2})(?<minor>\d{2})(?<patch>\d{2})-ce$
-      image: photoprism/photoprism:261029-ce
-      digest: sha256:2a0856a677dfabf67e8b78d2450549a436d08cdf970e0193cbf457b7572de89e
+      image: photoprism/photoprism:261223-ce
+      digest: sha256:2b8e355c36e0ab90c490a0a5e189ed6bd6fd4b63985fb2db0d4289756d024c49
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       # The share's files belong to the shares' group, whose number is the
