@@ -58,6 +58,9 @@ func packagesLabel(now time.Time) string {
 func (u *Updater) UpgradePackages(ctx context.Context) (PackagesStatus, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	if first := u.first.Load(); first != nil {
+		first.begun()
+	}
 	if err := u.busy(); err != nil {
 		return PackagesStatus{}, err
 	}
@@ -186,11 +189,14 @@ func (u *Updater) scheduled(ctx context.Context) {
 		return
 	}
 	u.queued = now
+	waits, begun := context.WithTimeout(context.WithoutCancel(ctx), turnGrace)
+	u.first.Store(&turn{waits, begun})
 	_, err = u.opts.Submit(ctx, changeset.Request{
 		Actor: systemActor, Title: "Upgrade the server's packages",
 		Changes: []changeset.Change{{Op: changeset.OpAction, Kind: Kind.Name(), ID: s.ID, Action: "upgrade_packages"}},
 	})
 	if err != nil {
+		begun()
 		u.opts.Logger.Warn("upgrading packages on schedule", "error", err)
 	}
 }

@@ -80,8 +80,10 @@ type Updater struct {
 	// packages the agent runs.
 	installed time.Time
 	// queued is when Run last asked for a scheduled upgrade of the
-	// packages, which may still be waiting for its turn.
+	// packages, which may still be waiting for its turn, and first is that
+	// turn, which a release lets it have.
 	queued time.Time
+	first  atomic.Pointer[turn]
 	// asked is the release Run asked for last, until Install is through
 	// with it: it waits while the packages are upgraded, which can take
 	// longer than Run takes to look again.
@@ -94,6 +96,18 @@ type askedRelease struct {
 	version string
 	at      time.Time
 }
+
+// turn is over once the upgrade of the packages it is for has begun. The
+// jobs of an upgrade and of a release asked for right after it run side by
+// side, and either may get to the updater first.
+type turn struct {
+	context.Context
+	begun context.CancelFunc
+}
+
+// turnGrace is how long a release waits for an upgrade asked for before it,
+// whose job never comes when somebody cancels it.
+const turnGrace = time.Minute
 
 // restartGrace is how long after installing a release nothing else starts.
 const restartGrace = 2 * time.Minute
@@ -353,6 +367,13 @@ type UpdateHookData struct {
 // release the last check found.
 func (u *Updater) Install(ctx context.Context, want string) (UpdateOutput, error) {
 	defer u.asked.Store(nil)
+	if first := u.first.Load(); first != nil {
+		select {
+		case <-first.Done():
+		case <-ctx.Done():
+			return UpdateOutput{}, ctx.Err()
+		}
+	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if err := u.busy(); err != nil {

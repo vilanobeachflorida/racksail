@@ -288,7 +288,8 @@ func TestRebootForSecurityUpdates(t *testing.T) {
 
 // A night with both a release and packages to install does both: the
 // packages go first, since the release restarts the panel, which turns away
-// what comes after it. They may take so long that the updater looks again
+// what comes after it, and they do so even when the release's job is the
+// first to run. They may take so long that the updater looks again
 // meanwhile, and the release is asked for once all the same.
 func TestPackagesAndAReleaseTheSameNight(t *testing.T) {
 	ctx := context.Background()
@@ -296,7 +297,30 @@ func TestPackagesAndAReleaseTheSameNight(t *testing.T) {
 	now := func() time.Time {
 		return time.Date(2026, 10, 16, 3, 10, 0, 0, time.UTC).Add(time.Duration(late.Load()))
 	}
-	s := newServer(t, newGitHub(t, release{"v1.3.0", []byte("racksail 1.3.0")}), "1.2.0", func(o *Options) { o.Now = now })
+	var s *server
+	runs := func() bool {
+		list, _, err := s.jobs.List(ctx, jobs.Filter{State: jobs.StateRunning})
+		return err == nil && slices.ContainsFunc(list, func(j *jobs.Job) bool { return j.Title == "Update Racksail to 1.3.0" })
+	}
+	s = newServer(t, newGitHub(t, release{"v1.3.0", []byte("racksail 1.3.0")}), "1.2.0", func(o *Options) {
+		o.Now = now
+		submit := o.Submit
+		var packages changeset.Request
+		o.Submit = func(ctx context.Context, req changeset.Request) (*changeset.ChangeSet, error) {
+			switch req.Changes[0].Action {
+			case "upgrade_packages":
+				packages = req
+				return nil, nil
+			case "install":
+				if _, err := submit(ctx, req); err != nil {
+					return nil, err
+				}
+				waitFor(t, "the release's job runs", runs)
+				req = packages
+			}
+			return submit(ctx, req)
+		}
+	})
 	if err := s.machine.Backend().Packages.Install(ctx, system.PackageRequest{Name: "openssh-server"}); err != nil {
 		t.Fatal(err)
 	}
