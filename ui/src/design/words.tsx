@@ -90,6 +90,7 @@ export const designWords = {
   previewFields: w("design.preview.fields"),
   previewDownload: w("design.preview.download"),
   previewDisk: w("design.preview.disk"),
+  previewDiskFreed: w("design.preview.diskFreed"),
   previewMemory: w("design.preview.memory"),
   previewEffect: w("design.preview.effect"),
   previewEffectLine: w("design.preview.effectLine"),

@@ -239,7 +239,9 @@ function EffectItem({
       ? intl.formatMessage(m.previewDownload, { size: f.bytes(effect.downloadBytes) })
       : null,
     effect.diskBytes
-      ? intl.formatMessage(m.previewDisk, { size: f.bytes(effect.diskBytes) })
+      ? intl.formatMessage(effect.diskBytes < 0 ? m.previewDiskFreed : m.previewDisk, {
+          size: f.bytes(Math.abs(effect.diskBytes)),
+        })
       : null,
     effect.memoryBytes
       ? intl.formatMessage(m.previewMemory, { size: f.bytes(effect.memoryBytes, { binary: true }) })

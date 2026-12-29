@@ -61,6 +61,23 @@ const base: ChangeSet = {
 };
 
 describe("the change preview", () => {
+  it("says what a removal frees rather than what it uses", () => {
+    renderWithProviders(
+      <ChangePreview
+        changeSet={{
+          ...base,
+          estimate: { downloadBytes: 0, diskBytes: -320_000_000, memoryBytes: 0 },
+          effects: [
+            { type: "package", action: "remove", target: "claude-code", diskBytes: -320_000_000 },
+          ],
+          contributions: [],
+        }}
+      />,
+      { messages: shellMessages },
+    );
+    expect(screen.getByText(/Frees 320 MB of disk/)).toBeInTheDocument();
+  });
+
   it("says once what several resources do alike", () => {
     const reload = { type: "service", action: "reload", target: "smbd.service" } as const;
     renderWithProviders(
