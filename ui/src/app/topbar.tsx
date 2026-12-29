@@ -33,9 +33,15 @@ import { sidebarQuery } from "./sidebar";
 /** The documentation site; the panel links to it but never loads anything from it. */
 export const docsURL = "https://vilanobeachflorida.github.io/racksail/";
 
+/** A route's address without the slash a module's first page has at its end. */
+function bare(pathname: string): string {
+  return pathname.replace(/\/$/, "");
+}
+
 /**
  * Where the page is: Home, then each route above it that names itself,
- * with a message or, for pages such as a resource's, through its screen.
+ * with a message or, for pages such as a resource's, through its screen. A
+ * module's first page often has the module's name, which is there once.
  */
 export function Breadcrumbs() {
   const intl = useIntl();
@@ -51,7 +57,14 @@ export function Breadcrumbs() {
       };
     })
     .filter(({ match, title }) => title !== "" && match.pathname !== "/")
-    .filter(({ match }, i, all) => all.findIndex((m) => m.match.pathname === match.pathname) === i);
+    .filter(
+      ({ match, title }, i, all) =>
+        all.findIndex(
+          (m) =>
+            m.match.pathname === match.pathname ||
+            (m.title === title && bare(m.match.pathname) === bare(match.pathname)),
+        ) === i,
+    );
   return (
     // Phones have no room beside the top bar's buttons, so the page's name
     // takes a row of its own under them, as wide as the bar; wider screens

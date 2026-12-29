@@ -190,6 +190,23 @@ describe("module contributions", () => {
     expect(within(trail).getByText("Sites")).toHaveAttribute("aria-current", "page");
   });
 
+  it("names a module once in the breadcrumb of its first page", async () => {
+    const first = {
+      path: "/",
+      title: { id: "web.name" },
+      screen: async () => ({ default: () => <h1>At a glance</h1> }),
+    };
+    renderShell({
+      modules: [{ ...web, routes: [first, ...(web.routes ?? [])] }],
+      messages,
+      api,
+      path: "/web",
+    });
+    expect(await screen.findByRole("heading", { name: "At a glance" })).toBeInTheDocument();
+    const trail = screen.getByRole("navigation", { name: "Where you are" });
+    expect(within(trail).getByText("Web hosting")).toHaveAttribute("aria-current", "page");
+  });
+
   it("mounts settings pages under /settings and lists them", async () => {
     const { router } = renderShell({ modules: [web], messages, path: "/settings/web/php", api });
     expect(await screen.findByRole("heading", { name: "PHP defaults" })).toBeInTheDocument();
