@@ -44,12 +44,12 @@ func checkStopped(ctx context.Context, s SSH) error {
 // reinstall removes the package and installs it again from url, as an
 // administrator might to repair a server, and checks that the server comes
 // back as it was: its services enabled and running, and the panel with its
-// state, which shows in the certificate it keeps there. All of it must
-// finish within timeout.
+// state, which shows in the certificate authority it keeps there. All of it
+// must finish within timeout.
 func reinstall(ctx context.Context, s SSH, panel, url string, timeout time.Duration, logs string) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	certificate, err := PanelFingerprint(ctx, panel)
+	trusted, _, err := PanelTrust(ctx, panel)
 	if err != nil {
 		return err
 	}
@@ -75,12 +75,12 @@ func reinstall(ctx context.Context, s SSH, panel, url string, timeout time.Durat
 	if err := checkServices(ctx, s); err != nil {
 		return fmt.Errorf("after installing the package again: %w", err)
 	}
-	now, err := PanelFingerprint(ctx, panel)
+	now, authority, err := PanelTrust(ctx, panel)
 	if err != nil {
 		return err
 	}
-	if now != certificate {
-		return errors.New("the panel serves another certificate after the package was removed and installed again, so its state didn't survive the removal")
+	if !authority || now != trusted {
+		return errors.New("the server's certificate authority isn't what it was after the package was removed and installed again, so the panel's state didn't survive the removal")
 	}
 	log.Print("the server came back after removing the package and installing it again")
 	return nil

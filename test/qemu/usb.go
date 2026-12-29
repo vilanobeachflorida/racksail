@@ -275,16 +275,22 @@ func (u *USBRun) off() {
 	}
 }
 
-// soon has the server restart or turn itself off in a moment, so that it
-// doesn't cut the connection that asks for it.
-func (u *USBRun) soon(ctx context.Context, verb string) error {
-	_, err := u.says(ctx, "sudo systemd-run --quiet --on-active=1s --timer-property=AccuracySec=100ms /usr/bin/systemctl "+verb)
+// stopServer has the server restart or turn itself off as a person does,
+// from the panel. On a release whose panel can't yet, systemctl does it in a
+// moment, so that it doesn't cut the connection that asks for it.
+func (u *USBRun) stopServer(ctx context.Context, action string) error {
+	err := u.admin.stopServer(ctx, action, time.Second)
+	if !refused(err, http.StatusNotFound) {
+		return err
+	}
+	verb := map[string]string{"restart": "reboot", "shut_down": "poweroff"}[action]
+	_, err = u.says(ctx, "sudo systemd-run --quiet --on-active=1s --timer-property=AccuracySec=100ms /usr/bin/systemctl "+verb)
 	return err
 }
 
 // shutDown turns the server off as a person does, and waits until it is.
 func (u *USBRun) shutDown(ctx context.Context) error {
-	if err := u.soon(ctx, "poweroff"); err != nil {
+	if err := u.stopServer(ctx, "shut_down"); err != nil {
 		return err
 	}
 	select {
@@ -335,19 +341,6 @@ func until(ctx context.Context, what string, so func() (bool, error)) error {
 	}
 }
 
-// bootID changes with every start of the server.
-func (u *USBRun) bootID(ctx context.Context) (string, error) {
-	return u.says(ctx, "cat /proc/sys/kernel/random/boot_id")
-}
-
-// startsAgain waits until the server has started anew.
-func (u *USBRun) startsAgain(ctx context.Context, before string) error {
-	return until(ctx, "the server doesn't restart", func() (bool, error) {
-		now, err := u.bootID(ctx)
-		return err == nil && now != "" && now != before, err
-	})
-}
-
 // restarts has the panel do something with its stick that restarts the
 // server, and waits until that has started anew.
 func (u *USBRun) restarts(ctx context.Context, action string, input any) error {
@@ -355,14 +348,14 @@ func (u *USBRun) restarts(ctx context.Context, action string, input any) error {
 	if err != nil {
 		return err
 	}
-	before, err := u.bootID(ctx)
+	before, err := u.ssh.bootID(ctx)
 	if err != nil {
 		return err
 	}
 	if err := u.admin.change(ctx, "/core/usb-stick/"+stick.ID+"/actions/"+action, input, time.Second); err != nil {
 		return err
 	}
-	return u.startsAgain(ctx, before)
+	return u.ssh.startsAgain(ctx, before)
 }
 
 // ready waits until the server has started, and checks what every start
@@ -726,14 +719,14 @@ func (u *USBRun) restart(ctx context.Context) error {
 // reboot restarts the server as a person does, and checks that it comes
 // back with its data.
 func (u *USBRun) reboot(ctx context.Context) error {
-	before, err := u.bootID(ctx)
+	before, err := u.ssh.bootID(ctx)
 	if err != nil {
 		return err
 	}
-	if err := u.soon(ctx, "reboot"); err != nil {
+	if err := u.stopServer(ctx, "restart"); err != nil {
 		return err
 	}
-	if err := u.startsAgain(ctx, before); err != nil {
+	if err := u.ssh.startsAgain(ctx, before); err != nil {
 		return err
 	}
 	return u.withData(ctx, false)
@@ -999,7 +992,7 @@ func (u *USBRun) missingPool(ctx context.Context) error {
 	if err != nil || !strings.Contains(screen, u.pool) {
 		return errors.Join(err, fmt.Errorf("the server's screen doesn't name the pool:\n%s", screen))
 	}
-	before, err := u.bootID(ctx)
+	before, err := u.ssh.bootID(ctx)
 	if err != nil {
 		return err
 	}
@@ -1008,7 +1001,7 @@ func (u *USBRun) missingPool(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := u.startsAgain(ctx, before); err != nil {
+	if err := u.ssh.startsAgain(ctx, before); err != nil {
 		return err
 	}
 	return u.withData(ctx, false)

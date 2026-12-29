@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
@@ -90,26 +91,30 @@ func PanelVersion(ctx context.Context, url string) (string, error) {
 	return info.Version, nil
 }
 
-// PanelFingerprint returns the SHA-256 fingerprint of the certificate the
-// panel serves. The panel keeps it in its state directory, so it survives
-// restarts and upgrades, and browsers that trusted it keep trusting it.
-func PanelFingerprint(ctx context.Context, url string) (string, error) {
+// PanelTrust returns the SHA-256 fingerprint of the certificate a device
+// trusts to open the panel without a warning, and whether that is the one of
+// the server's own authority. The authority stays as it is through restarts
+// and upgrades, while the panel's certificate, which it signs, follows the
+// server's names and addresses. Releases before 0.2.0-beta.5 have no
+// authority: a device can only trust the panel's certificate there.
+func PanelTrust(ctx context.Context, url string) (fingerprint string, authority bool, err error) {
 	u, err := neturl.Parse(url)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	d := tls.Dialer{Config: &tls.Config{InsecureSkipVerify: true}}
 	conn, err := d.DialContext(ctx, "tcp", u.Host)
 	if err != nil {
-		return "", fmt.Errorf("reading the panel's certificate: %w", err)
+		return "", false, fmt.Errorf("reading the panel's certificate: %w", err)
 	}
 	defer conn.Close()
 	certs := conn.(*tls.Conn).ConnectionState().PeerCertificates
 	if len(certs) == 0 {
-		return "", errors.New("the panel sent no certificate")
+		return "", false, errors.New("the panel sent no certificate")
 	}
-	sum := sha256.Sum256(certs[0].Raw)
-	return hex.EncodeToString(sum[:]), nil
+	last := certs[len(certs)-1]
+	sum := sha256.Sum256(last.Raw)
+	return hex.EncodeToString(sum[:]), len(certs) > 1 && last.IsCA, nil
 }
 
 // WaitForVersion polls the panel until it reports version, while it
@@ -170,9 +175,9 @@ func checkServices(ctx context.Context, s SSH) error {
 
 // upgrade upgrades the server from the earlier release it runs to the
 // package at url, as apt upgrades people's servers, and checks that it came
-// back on version with what it had: the panel's certificate, which lives in
-// its state directory, and its services, enabled and running. All of it
-// must finish within timeout.
+// back on version with what it had: whoever is signed in to the panel, the
+// authority that devices trust, unless the earlier release had none, and its
+// services, enabled and running. All of it must finish within timeout.
 func upgrade(ctx context.Context, s SSH, panel, url, version string, timeout time.Duration, logs string) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -183,11 +188,15 @@ func upgrade(ctx context.Context, s SSH, panel, url, version string, timeout tim
 	if err := checkOlder(before, version); err != nil {
 		return err
 	}
-	certificate, err := PanelFingerprint(ctx, panel)
+	trusted, authority, err := PanelTrust(ctx, panel)
 	if err != nil {
 		return err
 	}
 	if err := checkServices(ctx, s); err != nil {
+		return fmt.Errorf("before the upgrade: %w", err)
+	}
+	p, err := signIn(ctx, s, panel, rand.Text())
+	if err != nil {
 		return fmt.Errorf("before the upgrade: %w", err)
 	}
 	log.Printf("the panel runs %s; upgrading it to %s", before, version)
@@ -197,12 +206,17 @@ func upgrade(ctx context.Context, s SSH, panel, url, version string, timeout tim
 	if err := WaitForVersion(ctx, panel, version, 2*time.Second); err != nil {
 		return err
 	}
-	now, err := PanelFingerprint(ctx, panel)
-	if err != nil {
-		return err
+	if err := p.signedIn(ctx); err != nil {
+		return fmt.Errorf("whoever was signed in isn't any more after the upgrade, so the panel's state didn't carry over: %w", err)
 	}
-	if now != certificate {
-		return errors.New("the panel serves another certificate after the upgrade, so its state didn't carry over and browsers that trusted it warn again")
+	now, still, err := PanelTrust(ctx, panel)
+	switch {
+	case err != nil:
+		return err
+	case !still:
+		return errors.New("after the upgrade there is no authority behind the panel's certificate that devices could trust")
+	case authority && now != trusted:
+		return errors.New("the server has another certificate authority after the upgrade, so devices that trust the one before warn again")
 	}
 	if err := checkServices(ctx, s); err != nil {
 		return fmt.Errorf("after the upgrade: %w", err)

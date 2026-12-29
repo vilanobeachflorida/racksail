@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"flag"
 	"net/http"
@@ -334,8 +335,17 @@ func TestPanelChecks(t *testing.T) {
 		t.Error(err)
 	}
 	sum := sha256.Sum256(srv.Certificate().Raw)
-	if got, err := PanelFingerprint(ctx, srv.URL); err != nil || got != hex.EncodeToString(sum[:]) {
-		t.Errorf("PanelFingerprint = %s, %v", got, err)
+	if got, authority, err := PanelTrust(ctx, srv.URL); err != nil || authority || got != hex.EncodeToString(sum[:]) {
+		t.Errorf("PanelTrust = %s, %t, %v", got, authority, err)
+	}
+	ca := newTestAuthority(t)
+	signed := httptest.NewUnstartedServer(http.NotFoundHandler())
+	signed.TLS = &tls.Config{Certificates: []tls.Certificate{ca.issue(t, "127.0.0.1")}}
+	signed.StartTLS()
+	defer signed.Close()
+	sum = sha256.Sum256(ca.cert.Raw)
+	if got, authority, err := PanelTrust(ctx, signed.URL); err != nil || !authority || got != hex.EncodeToString(sum[:]) {
+		t.Errorf("PanelTrust with an authority = %s, %t, %v", got, authority, err)
 	}
 
 	// The panel answers the old version once and then not in time: the

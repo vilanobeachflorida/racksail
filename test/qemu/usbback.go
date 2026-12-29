@@ -167,14 +167,14 @@ func (u *USBRun) newStick(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	before, err := u.bootID(ctx)
+	before, err := u.ssh.bootID(ctx)
 	if err != nil {
 		return err
 	}
 	if err := admin.change(ctx, "/core/usb-stick/"+stick.ID+"/actions/bring_back", map[string]string{"pool": pools.Pools[0].ID}, time.Second); err != nil {
 		return err
 	}
-	if err := u.startsAgain(ctx, before); err != nil {
+	if err := u.ssh.startsAgain(ctx, before); err != nil {
 		return err
 	}
 	u.hostname = name

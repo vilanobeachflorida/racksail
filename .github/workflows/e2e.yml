@@ -12,6 +12,8 @@ name: End to end
 # and is restored whole on a new machine from the backup it made of itself.
 # On one installed server the kernel logs an error that can mean failing
 # hardware, and the panel has to warn of it until the warning is dismissed.
+# Another one is opened from a device that trusts the server's own
+# certificate authority, restarted from its panel, and turned off there.
 # It also runs servers from a USB stick, with each kind of pool for their
 # data, and updates them to another image and back; one of them starts from
 # the newest release's image, with disks that another system left. Upgrades
@@ -89,11 +91,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: amd64, UEFI with Secure Boot
+          - name: amd64, UEFI with Secure Boot, restarted from the panel
             arch: amd64
             runner: ubuntu-24.04
             image: racksail-0.0.0-dev-amd64.iso
-            flags: -firmware secureboot
+            flags: -firmware secureboot -power
           # restic, the real one, backs up a folder with Btrfs subvolumes in
           # it and the sites of an account with a quota, and every restore
           # brings back what was there. The site that was deployed again

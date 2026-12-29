@@ -183,7 +183,7 @@ func (u *USBRun) installsItself(ctx context.Context) error {
 	if u.older, err = PanelVersion(ctx, u.panel); err != nil {
 		return err
 	}
-	before, err := u.bootID(ctx)
+	before, err := u.ssh.bootID(ctx)
 	if err != nil {
 		return err
 	}
@@ -200,7 +200,7 @@ func (u *USBRun) installsItself(ctx context.Context) error {
 	if err := u.installed(ctx); err != nil {
 		return err
 	}
-	if after, err := u.bootID(ctx); err != nil || after != before {
+	if after, err := u.ssh.bootID(ctx); err != nil || after != before {
 		return errors.Join(err, errors.New("the server restarted for the release"))
 	}
 	if err := u.rename(ctx, "nas-updated"); err != nil {

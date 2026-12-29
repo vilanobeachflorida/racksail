@@ -60,9 +60,10 @@ exit $status
 }
 
 // reinstallRig starts a panel that doesn't answer while the package is
-// removed, with the stubs on the PATH. With "new-certificate" among the
-// markers, it serves another certificate once the package is installed
-// again.
+// removed, with the stubs on the PATH, and serves another certificate once
+// the package is installed again. That is signed by the same authority as
+// the one before, by another with "new-authority" among the markers, and by
+// nobody else with "no-authority".
 func reinstallRig(t *testing.T, markers ...string) (panel, state, logs string) {
 	state, logs = t.TempDir(), t.TempDir()
 	for _, m := range markers {
@@ -83,11 +84,18 @@ func reinstallRig(t *testing.T, markers ...string) (panel, state, logs string) {
 		}
 		fmt.Fprint(w, `{"status":"ok"}`)
 	}))
-	before, after := selfSigned(t), selfSigned(t)
+	authority := newTestAuthority(t)
+	before, after := authority.issue(t, "127.0.0.1"), authority.issue(t, "127.0.0.1")
+	if has("no-authority") {
+		after = selfSigned(t)
+	}
+	if has("new-authority") {
+		after = newTestAuthority(t).issue(t, "127.0.0.1")
+	}
 	srv.TLS = &tls.Config{
 		Certificates: []tls.Certificate{before},
 		GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
-			if has("apt.log") && !has("removed") && has("new-certificate") {
+			if has("apt.log") && !has("removed") {
 				return &tls.Config{Certificates: []tls.Certificate{after}}, nil
 			}
 			return nil, nil
@@ -128,7 +136,8 @@ func TestReinstall(t *testing.T) {
 	}{
 		{[]string{"keeps-running"}, 10 * time.Second, "racksail-agent.service, racksail-panel.service and racksail-edge.socket still run after the package was removed"},
 		{[]string{"stays-down"}, 3 * time.Second, "after installing the package again: the panel didn't become healthy"},
-		{[]string{"new-certificate"}, 10 * time.Second, "serves another certificate"},
+		{[]string{"new-authority"}, 10 * time.Second, "certificate authority isn't what it was"},
+		{[]string{"no-authority"}, 10 * time.Second, "certificate authority isn't what it was"},
 	}
 	for _, tc := range failures {
 		panel, _, logs := reinstallRig(t, tc.markers...)

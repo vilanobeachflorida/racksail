@@ -7,6 +7,8 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/json"
 	"fmt"
 	"math/big"
 	"net"
@@ -53,7 +55,11 @@ while [ $# -gt 0 ]; do
 done
 echo package >"$STATE/$(basename "$out")"
 `,
-	"sudo": "#!/bin/sh\nexec env \"$@\"\n",
+	"sudo": `#!/bin/sh
+[ "$1" = -n ] && shift
+[ "$*" = "cat /var/lib/racksail/setup-code" ] && exec echo abcd-efgh
+exec env "$@"
+`,
 	"apt-get": `#!/bin/sh
 echo "DEBIAN_FRONTEND=$DEBIAN_FRONTEND apt-get $*" >>"$STATE/apt.log"
 [ "$1" = update ] && exit 0
@@ -89,11 +95,67 @@ func selfSigned(t *testing.T) tls.Certificate {
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
 }
 
+// testAuthority stands in for a server's own certificate authority.
+type testAuthority struct {
+	cert *x509.Certificate
+	key  *ecdsa.PrivateKey
+}
+
+func newTestAuthority(t *testing.T) *testAuthority {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: "Racksail on harbour"},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &testAuthority{cert: cert, key: key}
+}
+
+// issue signs a certificate for names and addresses, which the authority's
+// own comes with.
+func (a *testAuthority) issue(t *testing.T, names ...string) tls.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(time.Now().UnixNano()), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	for _, n := range names {
+		if ip := net.ParseIP(n); ip != nil {
+			tmpl.IPAddresses = append(tmpl.IPAddresses, ip)
+		} else {
+			tmpl.DNSNames = append(tmpl.DNSNames, n)
+		}
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, a.cert, &key.PublicKey, a.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der, a.cert.Raw}, PrivateKey: key}
+}
+
 // upgradeRig starts a panel that runs 1.2.4 until apt-get has run and 1.3.0
-// after, with the stubs on the PATH. Markers in the state directory change
-// what happens: "stuck" keeps the panel on 1.2.4, "new-certificate" makes it
-// serve another certificate after the upgrade, and "broken" stops its
-// services.
+// after, with the stubs on the PATH. It serves another certificate then,
+// signed by the same authority. Markers in the state directory change what
+// happens: "stuck" keeps the panel on 1.2.4, "old" has it without an
+// authority until the upgrade, "no-authority" without one after it,
+// "new-authority" gives it another then, "signed-out" has it forget who
+// signed in before, and "broken" stops its services.
 func upgradeRig(t *testing.T, markers ...string) (panel, state, logs string) {
 	state, logs = t.TempDir(), t.TempDir()
 	for _, m := range markers {
@@ -109,17 +171,48 @@ func upgradeRig(t *testing.T, markers ...string) (panel, state, logs string) {
 	}
 
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		version := "1.2.4"
-		if has("upgraded") && !has("stuck") {
-			version = "1.3.0"
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/version":
+			version := "1.2.4"
+			if has("upgraded") && !has("stuck") {
+				version = "1.3.0"
+			}
+			fmt.Fprintf(w, `{"version":%q,"channel":"stable"}`, version)
+		case "GET /api/v1/auth/setup":
+			fmt.Fprint(w, `{"required":true}`)
+		case "POST /api/v1/auth/setup":
+			var admin map[string]string
+			if json.NewDecoder(r.Body).Decode(&admin); admin["code"] != "abcd-efgh" || admin["username"] != "admin" || has("upgraded") {
+				http.Error(w, "that isn't right", http.StatusUnauthorized)
+				return
+			}
+			http.SetCookie(w, &http.Cookie{Name: "session", Value: "first", Path: "/", Secure: true, HttpOnly: true})
+			fmt.Fprint(w, `{"signedIn":true}`)
+		case "GET /api/v1/session":
+			if c, err := r.Cookie("session"); err != nil || c.Value != "first" || has("upgraded") && has("signed-out") {
+				http.Error(w, "sign in first", http.StatusUnauthorized)
+				return
+			}
+			fmt.Fprint(w, `{"user":{"username":"admin"}}`)
+		default:
+			http.NotFound(w, r)
 		}
-		fmt.Fprintf(w, `{"version":%q,"channel":"stable"}`, version)
 	}))
-	before, after := selfSigned(t), selfSigned(t)
+	authority := newTestAuthority(t)
+	before, after := authority.issue(t, "127.0.0.1"), authority.issue(t, "127.0.0.1")
+	if has("old") {
+		before = selfSigned(t)
+	}
+	if has("no-authority") {
+		after = selfSigned(t)
+	}
+	if has("new-authority") {
+		after = newTestAuthority(t).issue(t, "127.0.0.1")
+	}
 	srv.TLS = &tls.Config{
 		Certificates: []tls.Certificate{before},
 		GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
-			if has("upgraded") && has("new-certificate") {
+			if has("upgraded") {
 				return &tls.Config{Certificates: []tls.Certificate{after}}, nil
 			}
 			return nil, nil
@@ -152,6 +245,13 @@ func TestUpgrade(t *testing.T) {
 		t.Errorf("apt's output isn't in the logs: %q", out)
 	}
 
+	// Devices could trust nothing but the panel's own certificate before
+	// servers had an authority, which this upgrade gives this one.
+	panel, _, logs = upgradeRig(t, "old")
+	if err := upgrade(context.Background(), server, panel, url, "1.3.0", 10*time.Second, logs); err != nil {
+		t.Errorf("a server without a certificate authority must get one: %v", err)
+	}
+
 	failures := []struct {
 		markers []string
 		version string
@@ -159,7 +259,9 @@ func TestUpgrade(t *testing.T) {
 		want    string
 	}{
 		{[]string{"broken"}, "1.3.0", 10 * time.Second, "after the upgrade: not all of Racksail's services are enabled and running"},
-		{[]string{"new-certificate"}, "1.3.0", 10 * time.Second, "serves another certificate"},
+		{[]string{"new-authority"}, "1.3.0", 10 * time.Second, "has another certificate authority after the upgrade"},
+		{[]string{"no-authority"}, "1.3.0", 10 * time.Second, "no authority behind the panel's certificate"},
+		{[]string{"signed-out"}, "1.3.0", 10 * time.Second, "whoever was signed in isn't any more after the upgrade"},
 		{[]string{"stuck"}, "1.3.0", 3 * time.Second, "didn't come back on 1.3.0 (last answer: version 1.2.4)"},
 		{nil, "1.2.4", 10 * time.Second, "isn't older than 1.2.4"},
 	}
