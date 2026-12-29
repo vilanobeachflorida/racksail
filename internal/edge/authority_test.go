@@ -274,6 +274,24 @@ func TestNamesSomebodyOpensFollowTheAuthority(t *testing.T) {
 	}
 	certified("notes.apps.lan")
 	names = append(names, "notes.apps.lan")
+	// One whose route goes again is still served with the wildcard's others.
+	gone := store.NewID("app")
+	if err := link.SetRoutes(ctx, gone, []Route{respond("wiki", TLS{}, "wiki.apps.lan")}); err != nil {
+		t.Fatal(err)
+	}
+	certified("wiki.apps.lan")
+	if err := link.DeleteRoutes(ctx, gone); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "wiki.apps.lan without its route", func() error {
+		te.keeper.mu.Lock()
+		defer te.keeper.mu.Unlock()
+		if te.keeper.kept["wiki.apps.lan"] != nil {
+			return errors.New("it is still kept")
+		}
+		return nil
+	})
+	names = append(names, "wiki.apps.lan")
 
 	if err := ca.Replace(ctx); err != nil {
 		t.Fatal(err)

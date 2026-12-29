@@ -516,7 +516,8 @@ type certKeeper struct {
 	superseded map[string]bool
 	purge      bool
 	// visited are the private names somebody opened that the keeper
-	// doesn't keep, and changes counts those to who certifies them.
+	// doesn't keep, or no longer does, and changes counts those to who
+	// certifies them.
 	visited map[string]visit
 	changes int
 	woken   chan struct{}
@@ -527,8 +528,9 @@ type certKeeper struct {
 	forgetting sync.Mutex
 }
 
-// visit is when somebody opened a name that had no certificate, and the
-// number of changes when the one it got was last looked at.
+// visit is when somebody opened a name that had no certificate, or it was
+// kept last, and the number of changes when the one it has was last looked
+// at.
 type visit struct {
 	at      time.Time
 	changes int
@@ -592,6 +594,11 @@ func (k *certKeeper) sync() (stale bool) {
 			ks.cancel()
 			delete(k.kept, s)
 			delete(k.states, s)
+			if k.e.takes(issuePrivate, s, k.e.Settings().CA != "") {
+				// A route for its wildcard may go on serving it, with the
+				// certificate it has.
+				k.visited[s] = visit{at: k.now(), changes: k.changes}
+			}
 			stale = true
 		}
 	}
