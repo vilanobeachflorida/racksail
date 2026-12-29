@@ -3,9 +3,10 @@
 // That is the shell, the entry chunk, everything it imports and its styles,
 // and the chunks the shell loads lazily but before it renders, such as each
 // module's entry file and the English messages, and then what the home screen
-// loads as it shows. Other screens, dialogs and languages load later and
-// don't count. Neither do fonts, which are compressed already and load as
-// text appears.
+// loads as it shows. The page that signs people in, which shows before any of
+// that, has the same budget. Other screens, dialogs and languages load later
+// and don't count. Neither do fonts, which are compressed already and load
+// as text appears.
 
 import { gzipSync } from "node:zlib";
 
@@ -78,43 +79,54 @@ export function compressedSize(source) {
 const kb = (bytes) => `${(bytes / 1000).toFixed(1)} KB`;
 
 /**
- * Fails the build when the first screen is over budget, and says what it
- * and the shell weigh.
- * @param {{ budget: number, atStart: readonly RegExp[], firstScreen?: readonly RegExp[] }} options
+ * Fails the build when the first screen or the sign-in page is over budget,
+ * and says what they and the shell weigh.
+ * @param {{ budget: number, atStart: readonly RegExp[], firstScreen?: readonly RegExp[],
+ *   signIn?: readonly RegExp[] }} options
  *   budget in bytes; atStart, the modules the shell loads lazily before it
- *   renders; firstScreen, those the home screen then loads as it shows
+ *   renders; firstScreen, those the home screen then loads as it shows;
+ *   signIn, those the sign-in page loads, instead of either
  * @returns {import("vite").Plugin}
  */
-export function bundleBudget({ budget, atStart, firstScreen = [] }) {
+export function bundleBudget({ budget, atStart, firstScreen = [], signIn = [] }) {
   return {
     name: "racksail:bundle-budget",
     apply: "build",
     /** @param {unknown} _options @param {Bundle} bundle */
     writeBundle(_options, bundle) {
-      const shell = new Set(firstLoad(bundle, atStart));
-      const sizes = firstLoad(bundle, [...atStart, ...firstScreen]).map((file) => {
-        const item = /** @type {Chunk | Asset} */ (bundle[file]);
-        return { file, size: compressedSize(item.type === "chunk" ? item.code : item.source) };
-      });
-      const total = sizes.reduce((sum, { size }) => sum + size, 0);
-      const shellTotal = sizes.reduce(
-        (sum, { file, size }) => sum + (shell.has(file) ? size : 0),
-        0,
+      /** @param {readonly RegExp[]} patterns */
+      const weigh = (patterns) =>
+        firstLoad(bundle, patterns).map((file) => {
+          const item = /** @type {Chunk | Asset} */ (bundle[file]);
+          return { file, size: compressedSize(item.type === "chunk" ? item.code : item.source) };
+        });
+      /** @param {{ size: number }[]} sizes */
+      const sum = (sizes) => sizes.reduce((total, { size }) => total + size, 0);
+      /** @param {string} what @param {{ file: string, size: number }[]} sizes @param {string} [parts] */
+      const hold = (what, sizes, parts = "") => {
+        const summary = `${what} loads ${kb(sum(sizes))} compressed, of a ${kb(budget)} budget${parts}`;
+        if (sum(sizes) > budget) {
+          const largest = sizes
+            .sort((a, b) => b.size - a.size)
+            .slice(0, 10)
+            .map(({ file, size }) => `  ${kb(size).padStart(9)}  ${file}`)
+            .join("\n");
+          this.error(
+            `${summary}. Load more of it lazily, the way screens are; the largest files:\n${largest}`,
+          );
+        }
+        console.log(`${summary}.`);
+      };
+      const first = weigh([...atStart, ...firstScreen]);
+      const shell = sum(weigh(atStart));
+      hold(
+        "the first screen",
+        first,
+        `: ${kb(shell)} for the shell and ${kb(sum(first) - shell)} for the home screen`,
       );
-      const summary =
-        `the first screen loads ${kb(total)} compressed, of a ${kb(budget)} budget: ` +
-        `${kb(shellTotal)} for the shell and ${kb(total - shellTotal)} for the home screen`;
-      if (total > budget) {
-        const largest = sizes
-          .sort((a, b) => b.size - a.size)
-          .slice(0, 10)
-          .map(({ file, size }) => `  ${kb(size).padStart(9)}  ${file}`)
-          .join("\n");
-        this.error(
-          `${summary}. Load more of it lazily, the way screens are; the largest files:\n${largest}`,
-        );
+      if (signIn.length > 0) {
+        hold("the sign-in page", weigh(signIn));
       }
-      console.log(`${summary}.`);
     },
   };
 }

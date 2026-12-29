@@ -9,14 +9,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/design/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/design/components/ui/dialog";
 import { Alert } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
 import { Input } from "@/design/components/ui/input";
@@ -26,6 +18,9 @@ import { messages as shell } from "../messages";
 import { t } from "./messages";
 import { useSession } from "./session";
 import { copyText, formatRelative, formatTime } from "./util";
+
+// The sign-in page loads this file, so what needs more than that page does,
+// such as a dialog, is in a file of its own.
 
 /** A screen's heading, what it's for, and its main actions. */
 export function PageHeader({
@@ -183,43 +178,6 @@ export function RecoveryCodes({ codes }: { codes: readonly string[] }) {
         </Button>
       </div>
     </div>
-  );
-}
-
-/**
- * Shows something the panel only shows once, such as a new API token, and
- * asks the person to keep it before closing.
- */
-export function ShownOnce({
-  open,
-  title,
-  description,
-  children,
-  onClose,
-}: {
-  open: boolean;
-  title: ReactNode;
-  description: ReactNode;
-  children: ReactNode;
-  onClose: () => void;
-}) {
-  const intl = useIntl();
-  return (
-    <Dialog open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        <div className="flex flex-col gap-4">
-          {children}
-          <Alert tone="warning">{intl.formatMessage(t.shownOnce)}</Alert>
-        </div>
-        <DialogFooter>
-          <Button onClick={onClose}>{intl.formatMessage(t.keptIt)}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }
 

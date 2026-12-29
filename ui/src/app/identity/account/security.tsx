@@ -64,7 +64,6 @@ import {
   PageHeader,
   RecoveryCodes,
   Section,
-  ShownOnce,
   TimeText,
   ViewingNote,
 } from "../components";
@@ -72,6 +71,7 @@ import { IdentityMessages } from "../i18n";
 import { t } from "../messages";
 import { page } from "../page";
 import { useSession, useViewing } from "../session";
+import { ShownOnce } from "../shown-once";
 import { useStepUp } from "../step-up";
 import { AddonSetup, AddPasskey, TotpSetup } from "../two-factor";
 import { failureMessage } from "../util";

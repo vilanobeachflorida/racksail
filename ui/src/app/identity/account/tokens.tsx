@@ -43,13 +43,13 @@ import {
   ItemList,
   ListSkeleton,
   PageHeader,
-  ShownOnce,
   TimeText,
   ViewingNote,
 } from "../components";
 import { IdentityMessages } from "../i18n";
 import { t } from "../messages";
 import { useViewing } from "../session";
+import { ShownOnce } from "../shown-once";
 import { useStepUp } from "../step-up";
 import { failureMessage } from "../util";
 

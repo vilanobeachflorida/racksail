@@ -69,6 +69,12 @@ const bundle = {
     imports: ["kinds.js"],
   }),
   "kinds.js": chunk("kinds.js"),
+  "sign-in.js": chunk("sign-in.js", {
+    isDynamicEntry: true,
+    facadeModuleId: "/ui/src/app/identity/sign-in.tsx",
+    imports: ["shared.js", "form.js"],
+  }),
+  "form.js": chunk("form.js"),
   "inter.woff2": { type: "asset", fileName: "inter.woff2", source: new Uint8Array(100) },
 };
 
@@ -77,6 +83,7 @@ const atStart = [
   /\/src\/modules\/[^/]+\/messages\/en\.json$/,
 ];
 const firstScreen = [/\/src\/app\/screens\/inbox\/card\.tsx$/];
+const signIn = [/\/src\/app\/identity\/sign-in\.tsx$/];
 
 describe("the bundle budget", () => {
   it("counts the entry, what it imports and what the shell loads before it renders", () => {
@@ -134,6 +141,35 @@ describe("the bundle budget", () => {
       ),
     );
     expect(compressedSize("a".repeat(1000))).toBeLessThan(100);
+  });
+
+  it("holds the sign-in page to it too, which loads neither the modules nor the home screen", () => {
+    const files = ["form.js", "index.css", "index.js", "shared.js", "sign-in.js"];
+    expect(firstLoad(bundle, signIn)).toEqual(files);
+    const size = files.reduce((sum, file) => {
+      const item =
+        /** @type {import("./bundle-budget.mjs").Chunk | import("./bundle-budget.mjs").Asset} */ (
+          bundle[file]
+        );
+      return sum + compressedSize(item.type === "chunk" ? item.code : item.source);
+    }, 0);
+    const context = {
+      /** @param {string} message */
+      error: (message) => {
+        throw new Error(message);
+      },
+    };
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    /** @param {number} budget */
+    const build = (budget) => {
+      const plugin = bundleBudget({ budget, atStart: [], signIn });
+      /** @type {Function} */ (plugin.writeBundle).call(context, {}, bundle);
+    };
+    build(size);
+    expect(log).toHaveBeenLastCalledWith(
+      `the sign-in page loads ${(size / 1000).toFixed(1)} KB compressed, of a ${(size / 1000).toFixed(1)} KB budget.`,
+    );
+    expect(() => build(size - 1)).toThrow(/^the sign-in page loads .*\n.*index\.js/s);
   });
 });
 

@@ -12,7 +12,7 @@ import {
 } from "react";
 import { type IntlConfig, useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
-import { Checkbox } from "@/design/components/ui/choice";
+import { Checkbox } from "@/design/components/ui/checkbox";
 import { Alert, Separator } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
 import { Form } from "@/design/components/ui/form";

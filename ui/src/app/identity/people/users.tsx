@@ -45,19 +45,13 @@ import {
   userView,
 } from "../api";
 import { useAskedToAdd } from "../asked";
-import {
-  CopyField,
-  ListSkeleton,
-  PageHeader,
-  PasswordInput,
-  ShownOnce,
-  TimeText,
-} from "../components";
+import { CopyField, ListSkeleton, PageHeader, PasswordInput, TimeText } from "../components";
 import { GrantEditor, grantText, useAccountNames } from "../grants";
 import { IdentityMessages } from "../i18n";
 import { t } from "../messages";
 import { PreviewDialog } from "../preview";
 import { useSession } from "../session";
+import { ShownOnce } from "../shown-once";
 import { useStepUp } from "../step-up";
 import { failureMessage, ownerLabel } from "../util";
 
