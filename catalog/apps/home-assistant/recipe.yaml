@@ -3,7 +3,7 @@ kind: app
 id: home-assistant
 name: Home Assistant
 # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
-version: "2026.12.3"
+version: "2026.12.4"
 summary: Home automation that runs at home, with thousands of integrations for lights, sensors and appliances.
 description: >-
   Home Assistant brings the lights, sensors, thermostats, cameras and appliances of a home together in one
@@ -51,8 +51,8 @@ resources:
       name: home-assistant
       description: Home Assistant
       # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
-      image: ghcr.io/home-assistant/home-assistant:2026.12.3
-      digest: sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae
+      image: ghcr.io/home-assistant/home-assistant:2026.12.4
+      digest: sha256:c3df3045f5b54ba0d889fe0f584284fb0c0feb249e2cfd93c1908e831d6cbfea
       updates: {policy: manual}
       env:
         TZ: "${inputs.timezone}"
