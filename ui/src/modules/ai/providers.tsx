@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
@@ -411,6 +412,16 @@ function Providers() {
             </ul>
           )}
         </Section>
+        {allowed("ai.terminal.open") ? (
+          <Section
+            title={intl.formatMessage(m("ai.providers.subscription"))}
+            description={intl.formatMessage(m("ai.providers.subscription.description"))}
+          >
+            <Button asChild variant="outline" className="self-start">
+              <Link to="/ai/terminal">{intl.formatMessage(m("ai.noModel.terminal"))}</Link>
+            </Button>
+          </Section>
+        ) : null}
         {change.dialog}
       </div>
     </Gate>

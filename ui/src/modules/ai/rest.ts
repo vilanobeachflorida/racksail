@@ -1,4 +1,4 @@
-import { Cpu, Gauge, Sparkles } from "lucide-react";
+import { Cpu, Gauge, Sparkles, SquareTerminal } from "lucide-react";
 import { messageIds } from "@/lib/messages";
 import { defineRest } from "../types";
 import { askAssistant } from "./ask";
@@ -48,6 +48,15 @@ export default defineRest({
       permission: "ai.provider.create",
       start: true,
       run: go("/ai/providers"),
+    },
+    {
+      id: "terminal",
+      label: m("ai.command.terminal"),
+      icon: SquareTerminal,
+      keywords: ["claude", "claude code", "subscription", "max", "pro", "anthropic", "terminal"],
+      permission: "ai.terminal.open",
+      start: true,
+      run: go("/ai/terminal"),
     },
     {
       id: "usage",

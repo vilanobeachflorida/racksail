@@ -46,6 +46,7 @@ export default defineModule({
     { path: "/", title: m("ai.name"), screen: screen("Overview") },
     { path: "/models", title: m("ai.nav.models"), screen: screen("Models") },
     { path: "/providers", title: m("ai.name"), screen: screen("Providers") },
+    { path: "/terminal", title: m("ai.name"), screen: screen("Terminal") },
     { path: "/access", title: m("ai.name"), screen: screen("Access") },
     { path: "/usage", title: m("ai.nav.usage"), screen: screen("Usage") },
     { path: "/diagnostics", title: m("ai.name"), screen: screen("Diagnostics") },

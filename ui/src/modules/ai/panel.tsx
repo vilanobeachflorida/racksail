@@ -7,7 +7,7 @@ import { type OnScreen, useOnScreen } from "@/app/contributions";
 import { useSession } from "@/app/identity/session";
 import { useStepUp } from "@/app/identity/step-up";
 import { formatRelative } from "@/app/identity/util";
-import { useModuleLoading } from "@/app/modules";
+import { useModuleLoading, usePermission } from "@/app/modules";
 import { kindTitle, resourceTitle, useKinds } from "@/app/screens/resources/kinds";
 import { Button } from "@/design/components/ui/button";
 import { ConfirmDialog } from "@/design/components/ui/confirm-dialog";
@@ -61,6 +61,8 @@ import { DownloadBar } from "./download";
 import { m } from "./ids";
 import { Markdown } from "./markdown";
 import { formatTokens } from "./parts";
+import { keepSide, onShowTerminal, type Side, storedSide } from "./show-terminal";
+import { TerminalView } from "./terminal-view";
 
 /**
  * The accounts of one of the people of several accounts, whose
@@ -414,6 +416,7 @@ function Panel({ question, questionId, job, excerpt, onClose, hints }: Assistant
   const { guard } = useStepUp();
   const [conversationId, setConversation] = useState<string | null>(storedConversation);
   const [view, setView] = useState<"chat" | "history">("chat");
+  const [side, setSide] = useState<Side | null>(storedSide);
   const [live, setLive] = useState<Live>(idle);
   const [failure, setFailure] = useState<unknown>(null);
   const [outgoing, setOutgoing] = useState<string | null>(null);
@@ -556,6 +559,18 @@ function Panel({ question, questionId, job, excerpt, onClose, hints }: Assistant
   const preparing = status.data?.preparing;
   const models = (status.data?.models ?? []).filter((c) => !(preparing && c.local));
   const defaultModel = models.find((c) => c.default) ?? models[0];
+  // The dock's other side is the person's assistant terminal, once they
+  // have one; it starts there while the chat has no model to answer with.
+  const own = status.data?.terminal;
+  const noModel = status.isSuccess && models.length === 0;
+  const first: Side = noModel && !preparing ? "terminal" : "chat";
+  const terminal = own !== undefined && (side ?? first) === "terminal";
+  const allowed = usePermission();
+  const show = (next: Side) => {
+    keepSide(next);
+    setSide(next);
+  };
+  useEffect(() => onShowTerminal(() => setSide("terminal")), []);
   // A conversation's last model that the person may no longer use, as when
   // their account became local-only, isn't what answers next: the default is.
   const lastModel = models.some((c) => c.ref === detail.data?.model)
@@ -718,6 +733,7 @@ function Panel({ question, questionId, job, excerpt, onClose, hints }: Assistant
     if (question && questionId !== undefined && questionId !== handledQuestion) {
       handledQuestion = questionId;
       setView("chat");
+      setSide("chat");
       latest.current(question, job ?? "command", [], excerpt);
     }
   }, [question, questionId, job, excerpt]);
@@ -785,27 +801,54 @@ function Panel({ question, questionId, job, excerpt, onClose, hints }: Assistant
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex items-center gap-1 border-border border-b px-3 py-2">
         <Sparkles className="size-4 text-primary" aria-hidden="true" />
-        <h2 className="me-auto font-semibold text-sm">{intl.formatMessage(m("ai.panel.title"))}</h2>
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          aria-label={intl.formatMessage(m("ai.new"))}
-          onClick={() => {
-            open(null);
-            setView("chat");
-          }}
-        >
-          <Plus aria-hidden="true" />
-        </Button>
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          aria-label={intl.formatMessage(m("ai.history"))}
-          aria-pressed={view === "history"}
-          onClick={() => setView(view === "history" ? "chat" : "history")}
-        >
-          <History aria-hidden="true" />
-        </Button>
+        <h2 className={own ? "sr-only" : "me-auto font-semibold text-sm"}>
+          {intl.formatMessage(m("ai.panel.title"))}
+        </h2>
+        {own ? (
+          <fieldset className="me-auto flex gap-1">
+            <legend className="sr-only">{intl.formatMessage(m("ai.side"))}</legend>
+            <Button
+              size="sm"
+              variant={terminal ? "ghost" : "secondary"}
+              aria-pressed={!terminal}
+              onClick={() => show("chat")}
+            >
+              {intl.formatMessage(m("ai.side.chat"))}
+            </Button>
+            <Button
+              size="sm"
+              variant={terminal ? "secondary" : "ghost"}
+              aria-pressed={terminal}
+              onClick={() => show("terminal")}
+            >
+              <span translate="no">{own.title}</span>
+            </Button>
+          </fieldset>
+        ) : null}
+        {terminal ? null : (
+          <>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={intl.formatMessage(m("ai.new"))}
+              onClick={() => {
+                open(null);
+                setView("chat");
+              }}
+            >
+              <Plus aria-hidden="true" />
+            </Button>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={intl.formatMessage(m("ai.history"))}
+              aria-pressed={view === "history"}
+              onClick={() => setView(view === "history" ? "chat" : "history")}
+            >
+              <History aria-hidden="true" />
+            </Button>
+          </>
+        )}
         <Button
           size="icon-sm"
           variant="ghost"
@@ -815,240 +858,256 @@ function Panel({ question, questionId, job, excerpt, onClose, hints }: Assistant
           <X aria-hidden="true" />
         </Button>
       </header>
-      <div className="flex flex-wrap items-center gap-2 border-border border-b px-3 py-1.5 text-xs">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button size="sm" variant="ghost" className="h-7 px-2">
-              <span className="sr-only">{intl.formatMessage(m("ai.model.label"))}</span>
-              <span className="max-w-56 truncate" title={modelLabel(currentModel)}>
-                {modelLabel(currentModel)}
-              </span>
-              <ChevronDown aria-hidden="true" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            <DropdownMenuLabel>{intl.formatMessage(m("ai.model.label"))}</DropdownMenuLabel>
-            <DropdownMenuRadioGroup value={currentModel ?? ""} onValueChange={(v) => setModel(v)}>
-              {models.map((c) => (
-                <DropdownMenuRadioItem key={c.ref} value={c.ref}>
-                  {modelLabel(c.ref)}
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button size="sm" variant="ghost" className="h-7 px-2">
-              <span className="sr-only">{intl.formatMessage(m("ai.mode.label"))}</span>
-              {intl.formatMessage(m("ai.mode"), { mode })}
-              <ChevronDown aria-hidden="true" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            <DropdownMenuLabel>{intl.formatMessage(m("ai.mode.label"))}</DropdownMenuLabel>
-            <DropdownMenuRadioGroup
-              value={mode}
-              onValueChange={(v) => {
-                if (isMode(v)) {
-                  void changeMode(v);
+      {terminal && own ? <TerminalView key={own.id} own={own} /> : null}
+      {/* The chat stays while the terminal shows, with what someone was writing. */}
+      <div className="flex min-h-0 flex-1 flex-col" hidden={terminal}>
+        <div className="flex flex-wrap items-center gap-2 border-border border-b px-3 py-1.5 text-xs">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button size="sm" variant="ghost" className="h-7 px-2">
+                <span className="sr-only">{intl.formatMessage(m("ai.model.label"))}</span>
+                <span className="max-w-56 truncate" title={modelLabel(currentModel)}>
+                  {modelLabel(currentModel)}
+                </span>
+                <ChevronDown aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuLabel>{intl.formatMessage(m("ai.model.label"))}</DropdownMenuLabel>
+              <DropdownMenuRadioGroup value={currentModel ?? ""} onValueChange={(v) => setModel(v)}>
+                {models.map((c) => (
+                  <DropdownMenuRadioItem key={c.ref} value={c.ref}>
+                    {modelLabel(c.ref)}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button size="sm" variant="ghost" className="h-7 px-2">
+                <span className="sr-only">{intl.formatMessage(m("ai.mode.label"))}</span>
+                {intl.formatMessage(m("ai.mode"), { mode })}
+                <ChevronDown aria-hidden="true" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuLabel>{intl.formatMessage(m("ai.mode.label"))}</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={mode}
+                onValueChange={(v) => {
+                  if (isMode(v)) {
+                    void changeMode(v);
+                  }
+                }}
+              >
+                {modes.map((value) => (
+                  <DropdownMenuRadioItem key={value} value={value}>
+                    <span className="flex flex-col">
+                      <span>{intl.formatMessage(m("ai.mode"), { mode: value })}</span>
+                      <span className="text-muted-foreground text-xs">
+                        {intl.formatMessage(m("ai.mode.description"), { mode: value })}
+                      </span>
+                    </span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {accountName ? (
+            <span className="max-w-40 truncate text-muted-foreground">
+              {intl.formatMessage(m("ai.account"), { name: accountName })}
+            </span>
+          ) : null}
+          {status.data ? (
+            <span className="ms-auto text-muted-foreground">
+              {status.data.budget !== undefined
+                ? intl.formatMessage(m("ai.usage.budget"), {
+                    used: formatTokens(intl, status.data.usedTokens),
+                    budget: formatTokens(intl, status.data.budget),
+                  })
+                : intl.formatMessage(m("ai.usage.used"), {
+                    used: formatTokens(intl, status.data.usedTokens),
+                  })}
+            </span>
+          ) : null}
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3" aria-live="polite">
+          {view === "history" ? (
+            <HistoryView
+              current={conversationId}
+              retention={status.data?.retentionDays}
+              onOpen={(id) => {
+                open(id);
+                setView("chat");
+              }}
+              onDeleted={(all, id) => {
+                if (all || id === conversationId) {
+                  open(null);
                 }
               }}
-            >
-              {modes.map((value) => (
-                <DropdownMenuRadioItem key={value} value={value}>
-                  <span className="flex flex-col">
-                    <span>{intl.formatMessage(m("ai.mode"), { mode: value })}</span>
-                    <span className="text-muted-foreground text-xs">
-                      {intl.formatMessage(m("ai.mode.description"), { mode: value })}
-                    </span>
-                  </span>
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        {accountName ? (
-          <span className="max-w-40 truncate text-muted-foreground">
-            {intl.formatMessage(m("ai.account"), { name: accountName })}
-          </span>
-        ) : null}
-        {status.data ? (
-          <span className="ms-auto text-muted-foreground">
-            {status.data.budget !== undefined
-              ? intl.formatMessage(m("ai.usage.budget"), {
-                  used: formatTokens(intl, status.data.usedTokens),
-                  budget: formatTokens(intl, status.data.budget),
-                })
-              : intl.formatMessage(m("ai.usage.used"), {
-                  used: formatTokens(intl, status.data.usedTokens),
-                })}
-          </span>
-        ) : null}
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3" aria-live="polite">
-        {view === "history" ? (
-          <HistoryView
-            current={conversationId}
-            retention={status.data?.retentionDays}
-            onOpen={(id) => {
-              open(id);
-              setView("chat");
-            }}
-            onDeleted={(all, id) => {
-              if (all || id === conversationId) {
-                open(null);
-              }
-            }}
-          />
-        ) : (
-          <div className="flex flex-col gap-4">
-            {status.isSuccess && models.length === 0 && preparing ? (
-              <Preparing id={preparing.id} title={preparing.title} failed={preparing.failed} />
-            ) : status.isSuccess && models.length === 0 ? (
-              <Alert tone="warning" title={intl.formatMessage(m("ai.noModel.title"))}>
-                {intl.formatMessage(m("ai.noModel"))}{" "}
-                <Link to="/ai/providers" className="underline">
-                  {intl.formatMessage(m("ai.noModel.providers"))}
-                </Link>{" "}
-                <Link to="/ai/models" className="underline">
-                  {intl.formatMessage(m("ai.noModel.models"))}
-                </Link>
-              </Alert>
-            ) : null}
-            {status.isError ? (
-              <Alert tone="danger">{errorMessage(intl, status.error)}</Alert>
-            ) : null}
-            {messages.length === 0 && !outgoing ? (
-              <div className="flex flex-col gap-3">
-                <p className="text-muted-foreground text-sm">{intl.formatMessage(m("ai.empty"))}</p>
-                {examples.length > 0 ? (
-                  <ul className="flex flex-col gap-1">
-                    {examples.map((example) => (
-                      <li key={example.id}>
-                        <button
-                          type="button"
-                          className="w-full rounded-md border border-border px-3 py-2 text-start text-sm hover:bg-accent focus-visible:focus-ring"
-                          onClick={() => handle(intl.formatMessage(example), "chat", [])}
-                        >
-                          {intl.formatMessage(example)}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-              </div>
-            ) : null}
-            {messages.map((msg) => (
-              <MessageView
-                key={msg.seq}
-                message={msg}
-                waiting={waiting}
-                deciding={deciding}
-                onDecide={(call, approve, shell) => void decideCall(call, approve, shell)}
-                onExplain={(line) => handle("/explain", "chat", [], line)}
-              />
-            ))}
-            {outgoing ? (
-              <div className="flex justify-end">
-                <p className="max-w-[85%] whitespace-pre-wrap rounded-lg bg-primary-subtle px-3 py-2 text-sm opacity-70">
-                  {outgoing}
-                </p>
-              </div>
-            ) : null}
-            {live.draft ? <Markdown text={live.draft} /> : null}
-            {live.running ? (
-              <p role="status" className="text-muted-foreground text-xs">
-                {live.state === "tool" && live.tool
-                  ? intl.formatMessage(m("ai.state.tool"), { tool: live.tool })
-                  : intl.formatMessage(m("ai.state.thinking"))}
-              </p>
-            ) : null}
-            {!live.running && live.state === "stopped" ? (
-              <p className="text-muted-foreground text-xs">
-                {intl.formatMessage(m("ai.state.stopped"))}
-              </p>
-            ) : null}
-            {streamError ? <Alert tone="danger">{streamError}</Alert> : null}
-            {failure ? <Alert tone="danger">{errorMessage(intl, failure)}</Alert> : null}
-            {notice ? <p className="text-muted-foreground text-sm">{notice}</p> : null}
-            {help ? (
-              <ul className="flex flex-col gap-1 text-sm">
-                {commands.map((c) => (
-                  <li key={c.name}>
-                    <span className="font-mono">/{c.name}</span>{" "}
-                    <span className="text-muted-foreground">
-                      {intl.formatMessage(c.description)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            {docs ? (
-              <section
-                className="flex flex-col gap-2"
-                aria-label={intl.formatMessage(m("ai.docs.title"))}
-              >
-                <h3 className="font-semibold text-sm">
-                  {intl.formatMessage(m("ai.docs.results"), { query: docs.query })}
-                </h3>
-                {docs.hits.length === 0 ? (
+            />
+          ) : (
+            <div className="flex flex-col gap-4">
+              {noModel && preparing ? (
+                <Preparing id={preparing.id} title={preparing.title} failed={preparing.failed} />
+              ) : noModel ? (
+                <Alert tone="warning" title={intl.formatMessage(m("ai.noModel.title"))}>
+                  {intl.formatMessage(m("ai.noModel"))}{" "}
+                  <Link to="/ai/providers" className="underline">
+                    {intl.formatMessage(m("ai.noModel.providers"))}
+                  </Link>{" "}
+                  <Link to="/ai/models" className="underline">
+                    {intl.formatMessage(m("ai.noModel.models"))}
+                  </Link>
+                  {!own && allowed("ai.terminal.open") ? (
+                    <>
+                      {" "}
+                      <Link to="/ai/terminal" className="underline">
+                        {intl.formatMessage(m("ai.noModel.terminal"))}
+                      </Link>
+                    </>
+                  ) : null}
+                </Alert>
+              ) : null}
+              {status.isError ? (
+                <Alert tone="danger">{errorMessage(intl, status.error)}</Alert>
+              ) : null}
+              {messages.length === 0 && !outgoing ? (
+                <div className="flex flex-col gap-3">
                   <p className="text-muted-foreground text-sm">
-                    {intl.formatMessage(m("ai.docs.none"))}
+                    {intl.formatMessage(m("ai.empty"))}
                   </p>
-                ) : (
-                  <ul className="flex flex-col gap-2">
-                    {docs.hits.map((hit) => (
-                      <li key={hit.link} className="flex flex-col gap-0.5 text-sm">
-                        <a
-                          href={hit.link}
-                          target="_blank"
-                          rel="noreferrer noopener"
-                          className="text-primary underline underline-offset-2"
-                        >
-                          {hit.title}
-                        </a>
-                        <span className="text-muted-foreground text-xs">{hit.snippet}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
-            ) : null}
-            <div ref={end} />
-          </div>
-        )}
-      </div>
-      <footer className="flex flex-col gap-2 border-border border-t px-3 py-2">
-        {onScreen ? (
-          <div className="flex items-center gap-1">
-            {/* The badge gives way to the button beside it, so a long name
+                  {examples.length > 0 ? (
+                    <ul className="flex flex-col gap-1">
+                      {examples.map((example) => (
+                        <li key={example.id}>
+                          <button
+                            type="button"
+                            className="w-full rounded-md border border-border px-3 py-2 text-start text-sm hover:bg-accent focus-visible:focus-ring"
+                            onClick={() => handle(intl.formatMessage(example), "chat", [])}
+                          >
+                            {intl.formatMessage(example)}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              ) : null}
+              {messages.map((msg) => (
+                <MessageView
+                  key={msg.seq}
+                  message={msg}
+                  waiting={waiting}
+                  deciding={deciding}
+                  onDecide={(call, approve, shell) => void decideCall(call, approve, shell)}
+                  onExplain={(line) => handle("/explain", "chat", [], line)}
+                />
+              ))}
+              {outgoing ? (
+                <div className="flex justify-end">
+                  <p className="max-w-[85%] whitespace-pre-wrap rounded-lg bg-primary-subtle px-3 py-2 text-sm opacity-70">
+                    {outgoing}
+                  </p>
+                </div>
+              ) : null}
+              {live.draft ? <Markdown text={live.draft} /> : null}
+              {live.running ? (
+                <p role="status" className="text-muted-foreground text-xs">
+                  {live.state === "tool" && live.tool
+                    ? intl.formatMessage(m("ai.state.tool"), { tool: live.tool })
+                    : intl.formatMessage(m("ai.state.thinking"))}
+                </p>
+              ) : null}
+              {!live.running && live.state === "stopped" ? (
+                <p className="text-muted-foreground text-xs">
+                  {intl.formatMessage(m("ai.state.stopped"))}
+                </p>
+              ) : null}
+              {streamError ? <Alert tone="danger">{streamError}</Alert> : null}
+              {failure ? <Alert tone="danger">{errorMessage(intl, failure)}</Alert> : null}
+              {notice ? <p className="text-muted-foreground text-sm">{notice}</p> : null}
+              {help ? (
+                <ul className="flex flex-col gap-1 text-sm">
+                  {commands.map((c) => (
+                    <li key={c.name}>
+                      <span className="font-mono">/{c.name}</span>{" "}
+                      <span className="text-muted-foreground">
+                        {intl.formatMessage(c.description)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {docs ? (
+                <section
+                  className="flex flex-col gap-2"
+                  aria-label={intl.formatMessage(m("ai.docs.title"))}
+                >
+                  <h3 className="font-semibold text-sm">
+                    {intl.formatMessage(m("ai.docs.results"), { query: docs.query })}
+                  </h3>
+                  {docs.hits.length === 0 ? (
+                    <p className="text-muted-foreground text-sm">
+                      {intl.formatMessage(m("ai.docs.none"))}
+                    </p>
+                  ) : (
+                    <ul className="flex flex-col gap-2">
+                      {docs.hits.map((hit) => (
+                        <li key={hit.link} className="flex flex-col gap-0.5 text-sm">
+                          <a
+                            href={hit.link}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            className="text-primary underline underline-offset-2"
+                          >
+                            {hit.title}
+                          </a>
+                          <span className="text-muted-foreground text-xs">{hit.snippet}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              ) : null}
+              <div ref={end} />
+            </div>
+          )}
+        </div>
+        <footer className="flex flex-col gap-2 border-border border-t px-3 py-2">
+          {onScreen ? (
+            <div className="flex items-center gap-1">
+              {/* The badge gives way to the button beside it, so a long name
                 is cut short rather than pushing the button out of the panel;
                 pointing at it shows the whole name. */}
-            <Badge
-              variant={withContext ? "accent" : "outline"}
-              className="min-w-0 max-w-full shrink"
-              title={about}
-            >
-              <span className="truncate">{about}</span>
-            </Badge>
-            <Button
-              size="sm"
-              variant="link"
-              className="text-xs"
-              aria-pressed={!withContext}
-              onClick={() => setWithContext(!withContext)}
-            >
-              {intl.formatMessage(withContext ? m("ai.context.leaveOut") : m("ai.context.include"))}
-            </Button>
-          </div>
-        ) : null}
-        <Composer
-          running={busy}
-          onSend={(text, mentions) => handle(text, "chat", mentions)}
-          onStop={() => void stop()}
-        />
-      </footer>
+              <Badge
+                variant={withContext ? "accent" : "outline"}
+                className="min-w-0 max-w-full shrink"
+                title={about}
+              >
+                <span className="truncate">{about}</span>
+              </Badge>
+              <Button
+                size="sm"
+                variant="link"
+                className="text-xs"
+                aria-pressed={!withContext}
+                onClick={() => setWithContext(!withContext)}
+              >
+                {intl.formatMessage(
+                  withContext ? m("ai.context.leaveOut") : m("ai.context.include"),
+                )}
+              </Button>
+            </div>
+          ) : null}
+          <Composer
+            running={busy}
+            onSend={(text, mentions) => handle(text, "chat", mentions)}
+            onStop={() => void stop()}
+          />
+        </footer>
+      </div>
     </div>
   );
 }
@@ -1076,7 +1135,6 @@ function useRestSettled(): boolean {
   return settled;
 }
 
-/** The assistant dock's panel: the conversation, its cards and what it is about. */
 /**
  * The local model the assistant waits for: its download as it goes, or,
  * when the download failed, where to see why.
@@ -1106,6 +1164,7 @@ function Preparing({ id, title, failed }: { id: string; title: string; failed?: 
   );
 }
 
+/** The assistant dock's panel: the conversation, its cards and what it is about, and the person's assistant terminal. */
 export default function AssistantPanel(props: AssistantPanelProps) {
   const settled = useRestSettled();
   return (

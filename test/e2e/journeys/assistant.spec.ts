@@ -80,3 +80,62 @@ test("proposes a change set from a scripted model, which the person applies", as
     await provider.close();
   }
 });
+
+// The assistant terminal, whose program racksail dev has a stand-in for:
+// the person sets it up and signs in to it in the dock, it works with the
+// panel's tools, and a change that needs the person's approval is only
+// previewed, whatever the program asked them.
+test("runs a person's own assistant in the dock's terminal", async ({ page }) => {
+  await turnOn(page.request, "dns", "ai");
+  const added = await page.request.post("/api/v1/dns/zones", { data: { scope: { level: "server" }, spec: { name: zone } } });
+  expect(added.status(), await added.text()).toBe(202);
+  const zoneID = ((await added.json()) as { changes: { id: string }[] }).changes[0]?.id ?? "";
+  const main = page.getByRole("main");
+  const dock = page.getByRole("complementary", { name: "Assistant" });
+  const screen = dock.locator(".xterm-rows");
+  const type = async (line: string) => {
+    await dock.locator("textarea.xterm-helper-textarea").focus();
+    await page.keyboard.type(line);
+    await page.keyboard.press("Enter");
+  };
+
+  await test.step("set up from the assistant's page", async () => {
+    await page.goto("/ai/terminal");
+    await main.getByRole("checkbox", { name: /terms/ }).check();
+    await main.getByRole("button", { name: "Set it up" }).click();
+    await applyPreview(page, "Set up Claude Code");
+    await dock.getByRole("button", { name: "Start", exact: true }).click({ timeout: 60_000 });
+    await expect(screen).toContainText("paste the code here", { timeout: 60_000 });
+  });
+
+  await test.step("signed in to in the terminal, with the panel's tools", async () => {
+    await type("a-code");
+    await expect(screen).toContainText("Signed in with your own account");
+    await type("tools");
+    await expect(screen).toContainText(/The panel offers \d+ tools/);
+  });
+
+  await test.step("a change that needs approval, only previewed", async () => {
+    const spec = { zone: zoneID, name: "shop", type: "A", value: "192.0.2.10" };
+    await type(`call createDnsRecord ${JSON.stringify({ body: { scope: { level: "server" }, spec } })}`);
+    await expect(screen).toContainText("apply its change set in the panel", { timeout: 60_000 });
+    const records = (await (await page.request.get("/api/v1/dns/records")).json()) as { items?: { spec: { name: string } }[] };
+    expect(records.items?.map((r) => r.spec.name)).toContain("www");
+    expect(records.items?.map((r) => r.spec.name)).not.toContain("shop");
+  });
+
+  await test.step("still there after the chat and another screen", async () => {
+    await dock.getByRole("button", { name: "Chat" }).click();
+    await expect(screen).toBeHidden();
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Home", exact: true }).click();
+    await dock.getByRole("button", { name: "Claude Code" }).click();
+    await expect(screen).toContainText("apply its change set in the panel");
+  });
+
+  await test.step("removed with what it kept", async () => {
+    await page.goto("/ai/terminal");
+    await main.getByRole("button", { name: "Remove it" }).click();
+    await applyPreview(page, "Remove Claude Code");
+    await expect(main.getByRole("button", { name: "Set it up" })).toBeVisible({ timeout: 60_000 });
+  });
+});

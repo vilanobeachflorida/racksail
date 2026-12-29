@@ -162,6 +162,14 @@ export function NoModel({ note }: { note?: ReactNode }) {
           </Link>
         </>
       ) : null}
+      {allowed("ai.terminal.open") ? (
+        <>
+          {" "}
+          <Link to="/ai/terminal" className="underline">
+            {intl.formatMessage(m("ai.noModel.terminal"))}
+          </Link>
+        </>
+      ) : null}
     </Alert>
   );
 }

@@ -7,4 +7,5 @@ export { default as Models } from "./models";
 export { default as Overview } from "./overview";
 export { default as Providers } from "./providers";
 export { default as Settings } from "./settings";
+export { default as Terminal } from "./terminal";
 export { default as Usage } from "./usage";

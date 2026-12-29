@@ -39,6 +39,12 @@ export type LocalSpec = Schemas["AiLocalSpec"];
 export type LocalStatus = Schemas["AiLocalStatus"];
 export type AccessSpec = Schemas["AiAccessSpec"];
 export type AccessStatus = Schemas["AiAccessStatus"];
+export type TerminalSpec = Schemas["AiTerminalSpec"];
+export type TerminalStatus = Schemas["AiTerminalStatus"];
+/** The person's assistant terminal, as the assistant's status names it. */
+export type OwnTerminal = Schemas["AiOwnTerminal"];
+/** Whether a terminal's program starts a new conversation or goes on with the last. */
+export type TerminalStart = NonNullable<Schemas["AiNewTerminalSession"]["start"]>;
 export type Mode = Conversation["mode"];
 export type Job = NonNullable<Schemas["AiNewMessage"]["job"]>;
 export type Check = Report["check"];
@@ -50,6 +56,7 @@ export const kindNames = {
   model: "ai.model",
   local: "ai.local",
   access: "ai.access",
+  terminal: "ai.terminal",
 } as const;
 
 /** Where the module's screens are. */
@@ -90,6 +97,7 @@ export type Provider = Typed<ProviderSpec, ProviderStatus>;
 export type Model = Typed<ModelSpec, ModelStatus>;
 export type Local = Typed<LocalSpec, LocalStatus>;
 export type Access = Typed<AccessSpec, AccessStatus>;
+export type AssistantTerminal = Typed<TerminalSpec, TerminalStatus>;
 
 /** One of the panel's kinds by its name, once the kinds have loaded. */
 export function useKind(name: string): {
@@ -227,6 +235,11 @@ export function stopAnswer(api: ApiClient, id: string) {
   return unwrap(
     api.POST("/api/v1/ai/conversations/{id}/stop", { params: { path: { id }, ...keyed() } }),
   );
+}
+
+/** Asks for a ticket to the person's assistant terminal; its size follows once it shows. */
+export function openTerminal(api: ApiClient, start: TerminalStart) {
+  return unwrap(api.POST("/api/v1/ai/terminal-sessions", { body: { start, cols: 80, rows: 24 } }));
 }
 
 export function searchDocs(api: ApiClient, q: string, limit = 5) {

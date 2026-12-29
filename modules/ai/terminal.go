@@ -77,6 +77,9 @@ func AptSources() []system.AptSource {
 func init() {
 	shellhost.RegisterProgram(shellhost.Program{
 		Name: programClaudeCode, Path: "claude", Dir: terminalFolder, Args: claudeArgs, Left: claudeLeft,
+		// It can't tell that the panel's terminal opens links, such as the
+		// address it signs in at, which wraps over several lines.
+		Env: []string{"FORCE_HYPERLINK=1"},
 	})
 }
 

@@ -1,6 +1,16 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Cpu, Gauge, KeyRound, Plug, Settings, Stethoscope, Trash2, Users } from "lucide-react";
+import {
+  Cpu,
+  Gauge,
+  KeyRound,
+  Plug,
+  Settings,
+  SquareTerminal,
+  Stethoscope,
+  Trash2,
+  Users,
+} from "lucide-react";
 import { useState } from "react";
 import { useIntl } from "react-intl";
 import { formatRelative } from "@/app/identity/util";
@@ -43,6 +53,13 @@ const links = [
     title: m("ai.overview.models"),
     description: m("ai.overview.models.description"),
     permission: "ai.model.read",
+  },
+  {
+    to: "/ai/terminal",
+    icon: SquareTerminal,
+    title: m("ai.overview.terminal"),
+    description: m("ai.overview.terminal.description"),
+    permission: "ai.terminal.open",
   },
   {
     to: "/ai/access",
