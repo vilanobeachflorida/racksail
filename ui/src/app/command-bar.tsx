@@ -534,7 +534,7 @@ export default function CommandBar() {
       <DialogPrimitive.Portal>
         <DialogOverlay />
         <DialogPrimitive.Content
-          className="data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed start-1/2 top-[12dvh] z-50 w-[calc(100%-2rem)] max-w-xl overflow-hidden rounded-xl border border-border bg-popover shadow-lg duration-(--rs-motion-fast) data-[state=closed]:animate-out data-[state=open]:animate-in ltr:-translate-x-1/2 rtl:translate-x-1/2"
+          className="data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed start-1/2 top-[12dvh] z-50 w-[calc(100%-2rem)] max-w-xl overflow-hidden rounded-xl border border-border bg-popover shadow-lg transition-none duration-(--rs-motion-fast) data-[state=closed]:animate-out data-[state=open]:animate-in ltr:-translate-x-1/2 rtl:translate-x-1/2"
           aria-describedby={undefined}
         >
           <DialogPrimitive.Title className="sr-only">

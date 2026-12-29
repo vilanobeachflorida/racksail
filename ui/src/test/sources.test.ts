@@ -28,6 +28,18 @@ const formsOfTheirOwn = [
   "src/design/components/schema-form.tsx",
 ];
 
+// A duration is a transition's as much as an animation's, and a transition
+// that names no property moves all of them: classes with one say what moves,
+// which is nothing for what only animates.
+const unnamedTransitions = (text: string) =>
+  (text.match(/"[^"\n]*"/g) ?? []).filter((classes) => {
+    const each = classes.slice(1, -1).split(/\s+/);
+    return (
+      each.some((name) => /^duration-/.test(name)) &&
+      !each.some((name) => /^transition(?:-|$)/.test(name))
+    );
+  });
+
 /** The UI's sources among the files its tools look at (trackedFiles). */
 function trackedSources(): string[] {
   return trackedFiles(ui).filter((file) =>
@@ -79,5 +91,19 @@ describe("the UI's sources", () => {
     expect(
       spinners.some((s) => s.test(`import { Check, LoaderCircle } from "lucide-react";`)),
     ).toBe(true);
+  });
+
+  it("say what moves wherever they set a duration", () => {
+    const code = trackedSources().filter(
+      (file) => /^src\/.*\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file),
+    );
+    expect(code).toContain("src/design/components/ui/floating.ts");
+    expect(
+      code.filter((file) => unnamedTransitions(readFileSync(join(ui, file), "utf8")).length > 0),
+    ).toEqual([]);
+    expect(unnamedTransitions(`className="fixed duration-(--rs-motion-fast) animate-in"`)).toEqual([
+      `"fixed duration-(--rs-motion-fast) animate-in"`,
+    ]);
+    expect(unnamedTransitions(`className="transition-none duration-150 animate-in"`)).toEqual([]);
   });
 });
