@@ -25,7 +25,9 @@ import (
 type Program struct {
 	// Name is what the program is called in a host's command.
 	Name string
-	// Path is its executable.
+	// Path is its executable: where it is, or the name it goes by on the
+	// path every program gets, for one whose package may put it anywhere
+	// there.
 	Path string
 	// Dir is the folder it starts in, within the person's directory.
 	Dir string
@@ -45,6 +47,23 @@ type ProgramSession struct {
 	// Tools is the command that joins the program to the panel's tools,
 	// which speaks to the program over its standard input and output.
 	Tools []string
+}
+
+// programPath are the directories programs and what they run are found in.
+var programPath = []string{"/usr/local/bin", "/usr/bin", "/bin"}
+
+// executable is where the program is on the server.
+func (p Program) executable() (string, error) {
+	if filepath.IsAbs(p.Path) {
+		return p.Path, nil
+	}
+	for _, dir := range programPath {
+		file := filepath.Join(dir, p.Path)
+		if fi, err := os.Stat(file); err == nil && fi.Mode().IsRegular() && fi.Mode()&0o111 != 0 {
+			return file, nil
+		}
+	}
+	return "", fmt.Errorf("%s isn't installed on this server: %w", p.Path, system.ErrNotFound)
 }
 
 var programs = struct {
@@ -164,6 +183,11 @@ func (h *programHost) session(ctx context.Context, conn net.Conn) {
 		refuse(fmt.Errorf("the program runs on a terminal: %w", system.ErrInvalid))
 		return
 	}
+	file, err := h.o.Program.executable()
+	if err != nil {
+		refuse(err)
+		return
+	}
 	dir := filepath.Join(h.o.Home, h.o.Program.Dir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		refuse(err)
@@ -175,7 +199,7 @@ func (h *programHost) session(ctx context.Context, conn net.Conn) {
 	}
 	h.o.Log.Info("program started", "program", h.o.Program.Name, "continue", s.Continue)
 	code := runPTY(ctx, r, out, "the program", linux.PTYCommand{
-		Path: h.o.Program.Path, Args: h.o.Program.Args(s), Env: h.environment(hello), Dir: dir, Cols: hello.Cols, Rows: hello.Rows,
+		Path: file, Args: h.o.Program.Args(s), Env: h.environment(hello), Dir: dir, Cols: hello.Cols, Rows: hello.Rows,
 	})
 	_ = out.send(system.ShellFrameExit, system.ShellExitCode(code))
 }
@@ -192,7 +216,7 @@ func (h *programHost) environment(hello system.ShellHello) []string {
 	}
 	return append([]string{
 		"HOME=" + h.o.Home, "USER=" + h.o.User, "LOGNAME=" + h.o.User, "SHELL=" + DefaultShell,
-		"PATH=/usr/local/bin:/usr/bin:/bin", "LANG=" + lang, "TERM=" + term, "COLORTERM=truecolor",
+		"PATH=" + strings.Join(programPath, ":"), "LANG=" + lang, "TERM=" + term, "COLORTERM=truecolor",
 	}, h.o.Program.Env...)
 }
 
@@ -260,7 +284,7 @@ func (t *toolHub) serve(ctx context.Context, session string, r *bufio.Reader, ou
 		if len(line) == 0 {
 			continue
 		}
-		msg, err := parseMessage(line)
+		msg, err := ParseMessage(line)
 		if err != nil {
 			t.log.Warn("an answer from the panel's tools can't be read", "error", err)
 			continue
@@ -326,7 +350,7 @@ func (t *toolHub) client(ctx context.Context, conn net.Conn) {
 		if len(line) == 0 {
 			continue
 		}
-		data, err := formatMessage(system.ProgramMessage{Client: id, Message: line})
+		data, err := FormatMessage(system.ProgramMessage{Client: id, Message: line})
 		if err != nil {
 			// What isn't JSON has no place in a message; the program's
 			// side of the protocol is broken, so it starts over.

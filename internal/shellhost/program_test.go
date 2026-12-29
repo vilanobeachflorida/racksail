@@ -5,8 +5,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -164,7 +166,7 @@ func asked(t *testing.T, r *bufio.Reader) system.ProgramMessage {
 
 func answer(t *testing.T, w io.Writer, client uint64, msg string) {
 	t.Helper()
-	data, err := formatMessage(system.ProgramMessage{Client: client, Message: json.RawMessage(msg)})
+	data, err := FormatMessage(system.ProgramMessage{Client: client, Message: json.RawMessage(msg)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -381,6 +383,45 @@ func TestProgramHostRefuses(t *testing.T) {
 		if err := joinTools(context.Background(), h.tools, bad, strings.NewReader(""), io.Discard); err == nil {
 			t.Errorf("joined the tools of %s", strconv.Quote(bad))
 		}
+	}
+}
+
+// A program named without a directory is the first one of that name that
+// can be run, wherever its package put it, and one that isn't there says so.
+func TestProgramsAreFoundByName(t *testing.T) {
+	first, second := t.TempDir(), t.TempDir()
+	defer func(dirs []string) { programPath = dirs }(programPath)
+	programPath = []string{filepath.Join(first, "missing"), first, second}
+	for file, mode := range map[string]os.FileMode{
+		filepath.Join(first, "assistant"): 0o644, filepath.Join(second, "assistant"): 0o755, filepath.Join(second, "other"): 0o644,
+	} {
+		if err := os.WriteFile(file, []byte("#!/bin/sh\n"), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(first, "other"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := (Program{Path: "assistant"}).executable(); err != nil || got != filepath.Join(second, "assistant") {
+		t.Errorf("found %q, %v", got, err)
+	}
+	for _, name := range []string{"other", "nothing"} {
+		if got, err := (Program{Path: name}).executable(); !errors.Is(err, system.ErrNotFound) {
+			t.Errorf("%s is %q, %v", name, got, err)
+		}
+	}
+	if got, err := (Program{Path: "/opt/vendor/assistant"}).executable(); err != nil || got != "/opt/vendor/assistant" {
+		t.Errorf("a program's own place = %q, %v", got, err)
+	}
+
+	h := startProgram(t, Program{Name: "test", Path: "nothing", Args: func(ProgramSession) []string { return nil }})
+	c := h.dial(t, system.ShellHello{Command: "new terminal-one", PTY: true, Term: "xterm", Cols: 80, Rows: 24})
+	var out bytes.Buffer
+	if _, err := out.ReadFrom(c); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "nothing isn't installed on this server") {
+		t.Errorf("a program that isn't there showed %q", out.String())
 	}
 }
 

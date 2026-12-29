@@ -32,9 +32,9 @@ func ReadLine(r *bufio.Reader, limit int) ([]byte, error) {
 	}
 }
 
-// formatMessage is a message as it goes between a host and the panel: one
-// line of JSON.
-func formatMessage(m system.ProgramMessage) ([]byte, error) {
+// FormatMessage is a message as it goes between a program's host and the
+// panel's tools: one line of JSON.
+func FormatMessage(m system.ProgramMessage) ([]byte, error) {
 	data, err := json.Marshal(m)
 	if err != nil {
 		return nil, err
@@ -42,7 +42,8 @@ func formatMessage(m system.ProgramMessage) ([]byte, error) {
 	return append(data, '\n'), nil
 }
 
-func parseMessage(line []byte) (system.ProgramMessage, error) {
+// ParseMessage reads such a line.
+func ParseMessage(line []byte) (system.ProgramMessage, error) {
 	var m system.ProgramMessage
 	err := json.Unmarshal(line, &m)
 	return m, err
