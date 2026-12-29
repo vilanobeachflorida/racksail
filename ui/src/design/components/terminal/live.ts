@@ -71,8 +71,19 @@ const typed: Partial<Record<TerminalKey, string>> = {
 };
 const arrows: Partial<Record<TerminalKey, string>> = { up: "A", down: "B", right: "C", left: "D" };
 
+/** What someone using a terminal does in it. */
+const acts = ["keydown", "input", "paste", "pointerdown", "pointerup", "wheel"] as const;
+
 /** How long after its person did something in a terminal its program may copy to the clipboard. */
 const copyWithin = 5000;
+
+/**
+ * How long after its person did something what the terminal sends is still
+ * theirs. The rest are answers to what a program asks of the terminal,
+ * which it may do as often as it likes, and must not keep a person signed
+ * in who left.
+ */
+const typedWithin = 1000;
 
 /**
  * An xterm.js terminal joined to its transport. It shows where it is
@@ -91,6 +102,7 @@ export class LiveTerminal implements Kept {
   private observer: ResizeObserver | null = null;
   private opened = false;
   private ended = false;
+  // When its person last did something in it.
   private active = 0;
 
   constructor(options: LiveOptions) {
@@ -112,6 +124,12 @@ export class LiveTerminal implements Kept {
     this.term = term;
     term.loadAddon(this.fit);
     term.loadAddon(new WebLinksAddon());
+    const did = () => {
+      this.active = Date.now();
+    };
+    for (const type of acts) {
+      this.holder.addEventListener(type, did, { capture: true, passive: true });
+    }
     if (options.copies) {
       term.parser.registerOscHandler(52, (data) => {
         const text = copiedText(data);
@@ -120,12 +138,6 @@ export class LiveTerminal implements Kept {
         }
         return true;
       });
-      const did = () => {
-        this.active = Date.now();
-      };
-      for (const type of ["keydown", "pointerup"] as const) {
-        this.holder.addEventListener(type, did, true);
-      }
     }
     // Tab belongs to the shell, so keyboard users leave the terminal with
     // Esc and then Tab, as in the code editor.
@@ -160,7 +172,9 @@ export class LiveTerminal implements Kept {
       transport.onData((data) => term.write(data)),
       transport.onClose((reason) => this.update({ phase: "closed", reason })),
     );
-    const input = term.onData((data) => transport.send(data));
+    const input = term.onData((data) =>
+      Date.now() - this.active < typedWithin ? transport.send(data) : transport.answer(data),
+    );
     this.ends.push(() => input.dispose());
   }
 
@@ -203,6 +217,7 @@ export class LiveTerminal implements Kept {
 
   /** Types a key, as a keyboard would. */
   press(key: TerminalKey) {
+    this.active = Date.now();
     const arrow = arrows[key];
     // Programs that take over the screen can ask for other arrow keys.
     const lead = this.term.modes.applicationCursorKeysMode ? "\x1bO" : "\x1b[";

@@ -48,6 +48,7 @@ export function replayTransport(data: Uint8Array): TerminalTransport {
   });
   return {
     send: () => {},
+    answer: () => {},
     resize: () => {},
     onData: (listener) => {
       listeners.data.add(listener);

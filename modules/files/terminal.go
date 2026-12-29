@@ -243,7 +243,8 @@ func (m *Module) registerTerminals(a huma.API) {
 			OperationID: c.id, Method: http.MethodGet, Path: api.Prefix + c.path, Tags: []string{tag}, Security: api.Protected,
 			Summary: c.summary,
 			Description: "Upgrades the request to a WebSocket joined to the terminal a ticket opens: binary frames carry what it shows, and JSON " +
-				"messages what is typed, {\"type\":\"input\",\"data\":\"...\"}, and its size, {\"type\":\"resize\",\"cols\":120,\"rows\":32}. " +
+				"messages what is typed, {\"type\":\"input\",\"data\":\"...\"}, what the browser's terminal answers a program by itself, such as where its " +
+				"cursor is, {\"type\":\"answer\",\"data\":\"...\"}, which doesn't count as typing, and its size, {\"type\":\"resize\",\"cols\":120,\"rows\":32}. " +
 				"The ticket works once, for the session that asked for it. The terminal closes once it couldn't be opened any more, " +
 				"as when that sign-in ends or no longer works from where it was opened, and when the panel stops, saying why in its close message.",
 			Responses: map[string]*huma.Response{"101": {Description: "The terminal, on the WebSocket"}},

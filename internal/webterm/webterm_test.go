@@ -154,7 +154,7 @@ func TestSession(t *testing.T) {
 	if typ, data, err := ws.ReadMessage(); err != nil || typ != websocket.BinaryMessage || string(data) != "$ " {
 		t.Fatalf("the browser got %d %q, %v", typ, data, err)
 	}
-	for _, msg := range []string{`{"type":"input","data":"ls\n"}`, `{"type":"resize","cols":120,"rows":40}`, `{"type":"resize","cols":-1,"rows":40}`, "not JSON"} {
+	for _, msg := range []string{`{"type":"input","data":"ls\n"}`, `{"type":"answer","data":"\u001b[1;1R"}`, `{"type":"resize","cols":120,"rows":40}`, `{"type":"resize","cols":-1,"rows":40}`, "not JSON"} {
 		if err := ws.WriteMessage(websocket.TextMessage, []byte(msg)); err != nil {
 			t.Fatal(err)
 		}
@@ -164,7 +164,7 @@ func TestSession(t *testing.T) {
 	}
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
 		typed, cols, rows := con.has()
-		if typed == "ls\n\x03" && cols == 120 && rows == 40 {
+		if typed == "ls\n\x1b[1;1R\x03" && cols == 120 && rows == 40 {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -182,6 +182,53 @@ func TestSession(t *testing.T) {
 	var closed *websocket.CloseError
 	if _, _, err := ws.ReadMessage(); !errors.As(err, &closed) || closed.Text != "The shell ended." {
 		t.Errorf("the browser is told %v", err)
+	}
+}
+
+// What the browser's terminal answers a program by itself reaches the
+// program, but isn't someone typing.
+func TestAnswersArentTyping(t *testing.T) {
+	con := newConsole()
+	s := session()
+	looks := make(chan time.Time)
+	s.Look = func(ctx context.Context, typed time.Time) (string, string) {
+		select {
+		case looks <- typed:
+		case <-ctx.Done():
+		}
+		return "", ""
+	}
+	ws, ended := serve(t, s, con)
+	send := func(msg, all string) {
+		t.Helper()
+		if err := ws.WriteMessage(websocket.TextMessage, []byte(msg)); err != nil {
+			t.Fatal(err)
+		}
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+			typed, _, _ := con.has()
+			if typed == all {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("the program got %q, want %q", typed, all)
+			}
+		}
+	}
+	opened := <-looks
+	send(`{"type":"answer","data":"\u001b[1;1R"}`, "\x1b[1;1R")
+	// The first look may have begun before the answer came.
+	<-looks
+	if typed := <-looks; !typed.Equal(opened) {
+		t.Error("an answer counts as typing")
+	}
+	send(`{"type":"input","data":"q"}`, "\x1b[1;1Rq")
+	<-looks
+	if typed := <-looks; !typed.After(opened) {
+		t.Error("typing doesn't count")
+	}
+	ws.Close()
+	if r := result(t, ended); r.In != 1 {
+		t.Errorf("%d bytes were typed, want 1", r.In)
 	}
 }
 

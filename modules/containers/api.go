@@ -227,8 +227,8 @@ type execInput struct {
 	Upgrade string   `header:"Upgrade" doc:"websocket, as a WebSocket client sends it"`
 }
 
-// terminalMessage is what the panel's terminal sends: input, or the new
-// size of the terminal.
+// terminalMessage is what the panel's terminal sends: input, what it
+// answers a program by itself, or its new size.
 type terminalMessage struct {
 	Type string `json:"type"`
 	Data string `json:"data"`
@@ -311,7 +311,7 @@ func bridge(follow context.Context, ws *websocket.Conn, stream agent.ExecStream)
 				continue
 			}
 			switch m.Type {
-			case "input":
+			case "input", "answer":
 				if stream.Send([]byte(m.Data)) != nil {
 					return
 				}
@@ -876,7 +876,8 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			OperationID: "execContainers" + kind.id, Method: http.MethodGet, Path: base + "/exec",
 			Summary: "Open a shell in " + kind.title,
 			Description: "Opens a shell in a running container of " + kind.title + " over a WebSocket, as the panel's console does. " +
-				"Text messages are {\"type\":\"input\",\"data\":...} and {\"type\":\"resize\",\"cols\":...,\"rows\":...}; the shell's output comes back as binary messages, " +
+				"Text messages are {\"type\":\"input\",\"data\":...}, {\"type\":\"answer\",\"data\":...} for what the terminal answers a program by itself, and " +
+				"{\"type\":\"resize\",\"cols\":...,\"rows\":...}; the shell's output comes back as binary messages, " +
 				"and the connection closes with the shell's exit code as its reason, or with why the panel closed it, as when the sign-in it was opened with stops working. " +
 				"Everything the shell does in the container is as the container's user, " +
 				"so who may open it is held to containers.app.exec.",

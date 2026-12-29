@@ -64,6 +64,11 @@ class FakeXTerm {
   }
   /** Someone types in the terminal. */
   type(data: string) {
+    this.textarea?.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true }));
+    this.answer(data);
+  }
+  /** The terminal says something to its program by itself. */
+  answer(data: string) {
     for (const listener of this.listeners) {
       listener(data);
     }
@@ -97,6 +102,7 @@ function fakeTransport() {
     };
   const transport = {
     send: vi.fn(),
+    answer: vi.fn(),
     resize: vi.fn(),
     close: vi.fn(),
     onData: on(listeners.data),
@@ -303,6 +309,36 @@ describe("a terminal on a touch screen", () => {
 });
 
 describe("a terminal's program", () => {
+  it("gets answers from the terminal that don't pass for typing", async () => {
+    const session = fakeTransport();
+    renderWithProviders(<Terminal label="Shell" connect={() => session.transport} />);
+    await screen.findByText("Connecting");
+    const xterm = terminals[0] as FakeXTerm;
+    xterm.answer("\x1b[1;1R");
+    expect(session.transport.answer).toHaveBeenLastCalledWith("\x1b[1;1R");
+    expect(session.transport.send).not.toHaveBeenCalled();
+    xterm.type("l");
+    expect(session.transport.send).toHaveBeenLastCalledWith("l");
+    // What the program asks once its person stopped typing.
+    const later = Date.now() + 2000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+    xterm.answer("\x1b[1;2R");
+    clock.mockRestore();
+    expect(session.transport.answer).toHaveBeenLastCalledWith("\x1b[1;2R");
+    expect(session.transport.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("hears a person who only turns the wheel", async () => {
+    const session = fakeTransport();
+    renderWithProviders(<Terminal label="Shell" connect={() => session.transport} />);
+    await screen.findByText("Connecting");
+    const xterm = terminals[0] as FakeXTerm;
+    xterm.textarea?.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 40 }));
+    xterm.answer("\x1b[<65;1;1M");
+    expect(session.transport.send).toHaveBeenLastCalledWith("\x1b[<65;1;1M");
+    expect(session.transport.answer).not.toHaveBeenCalled();
+  });
+
   const link = "https://login.example.com/authorize?state=1";
 
   it("shows where a link goes before it opens", async () => {
@@ -444,6 +480,8 @@ describe("the WebSocket transport", () => {
     ]);
     transport.send("\u0003");
     expect(socket.sent.at(-1)).toBe('{"type":"input","data":"\\u0003"}');
+    transport.answer("\x1b[1;1R");
+    expect(socket.sent.at(-1)).toBe('{"type":"answer","data":"\\u001b[1;1R"}');
 
     socket.receive("hello\r\n");
     socket.receive(new Uint8Array([0x1b, 0x5b, 0x48]).buffer);
@@ -468,6 +506,7 @@ describe("a terminal's ticket transport", () => {
       "https://panel.example.com/files/terminal",
     );
     transport.resize(100, 30);
+    transport.answer("\x1b[1;1R");
     transport.send("ls\r");
     give({ url: "/api/v1/files/terminals/t" });
     await waitFor(() => expect(FakeWebSocket.sockets).toHaveLength(1));
@@ -476,6 +515,7 @@ describe("a terminal's ticket transport", () => {
     socket.open();
     expect(socket.sent).toEqual([
       '{"type":"resize","cols":100,"rows":30}',
+      '{"type":"answer","data":"\\u001b[1;1R"}',
       '{"type":"input","data":"ls\\r"}',
     ]);
   });

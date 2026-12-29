@@ -677,7 +677,7 @@ export interface paths {
         };
         /**
          * Connect to your assistant terminal
-         * @description Upgrades the request to a WebSocket joined to the terminal a ticket opens: binary frames carry what it shows, and JSON messages what is typed, {"type":"input","data":"..."}, and its size, {"type":"resize","cols":120,"rows":32}. The ticket works once, for the session that asked for it. The program ends with the terminal, which closes once it couldn't be opened any more, as when that sign-in ends, and when the panel stops, saying why in its close message.
+         * @description Upgrades the request to a WebSocket joined to the terminal a ticket opens: binary frames carry what it shows, and JSON messages what is typed, {"type":"input","data":"..."}, what the browser's terminal answers the program by itself, such as where its cursor is, {"type":"answer","data":"..."}, which doesn't count as typing, and its size, {"type":"resize","cols":120,"rows":32}. The ticket works once, for the session that asked for it. The program ends with the terminal, which closes once it couldn't be opened any more, as when that sign-in ends, and when the panel stops, saying why in its close message.
          */
         get: operations["connectAiTerminal"];
         put?: never;
@@ -3689,7 +3689,7 @@ export interface paths {
         };
         /**
          * Open a shell in an app
-         * @description Opens a shell in a running container of an app over a WebSocket, as the panel's console does. Text messages are {"type":"input","data":...} and {"type":"resize","cols":...,"rows":...}; the shell's output comes back as binary messages, and the connection closes with the shell's exit code as its reason, or with why the panel closed it, as when the sign-in it was opened with stops working. Everything the shell does in the container is as the container's user, so who may open it is held to containers.app.exec.
+         * @description Opens a shell in a running container of an app over a WebSocket, as the panel's console does. Text messages are {"type":"input","data":...}, {"type":"answer","data":...} for what the terminal answers a program by itself, and {"type":"resize","cols":...,"rows":...}; the shell's output comes back as binary messages, and the connection closes with the shell's exit code as its reason, or with why the panel closed it, as when the sign-in it was opened with stops working. Everything the shell does in the container is as the container's user, so who may open it is held to containers.app.exec.
          */
         get: operations["execContainersApp"];
         put?: never;
@@ -4205,7 +4205,7 @@ export interface paths {
         };
         /**
          * Open a shell in a stack
-         * @description Opens a shell in a running container of a stack over a WebSocket, as the panel's console does. Text messages are {"type":"input","data":...} and {"type":"resize","cols":...,"rows":...}; the shell's output comes back as binary messages, and the connection closes with the shell's exit code as its reason, or with why the panel closed it, as when the sign-in it was opened with stops working. Everything the shell does in the container is as the container's user, so who may open it is held to containers.app.exec.
+         * @description Opens a shell in a running container of a stack over a WebSocket, as the panel's console does. Text messages are {"type":"input","data":...}, {"type":"answer","data":...} for what the terminal answers a program by itself, and {"type":"resize","cols":...,"rows":...}; the shell's output comes back as binary messages, and the connection closes with the shell's exit code as its reason, or with why the panel closed it, as when the sign-in it was opened with stops working. Everything the shell does in the container is as the container's user, so who may open it is held to containers.app.exec.
          */
         get: operations["execContainersStack"];
         put?: never;
@@ -9189,7 +9189,7 @@ export interface paths {
         };
         /**
          * Connect to the server's sign-in prompt
-         * @description Upgrades the request to a WebSocket joined to the terminal a ticket opens: binary frames carry what it shows, and JSON messages what is typed, {"type":"input","data":"..."}, and its size, {"type":"resize","cols":120,"rows":32}. The ticket works once, for the session that asked for it. The terminal closes once it couldn't be opened any more, as when that sign-in ends or no longer works from where it was opened, and when the panel stops, saying why in its close message.
+         * @description Upgrades the request to a WebSocket joined to the terminal a ticket opens: binary frames carry what it shows, and JSON messages what is typed, {"type":"input","data":"..."}, what the browser's terminal answers a program by itself, such as where its cursor is, {"type":"answer","data":"..."}, which doesn't count as typing, and its size, {"type":"resize","cols":120,"rows":32}. The ticket works once, for the session that asked for it. The terminal closes once it couldn't be opened any more, as when that sign-in ends or no longer works from where it was opened, and when the panel stops, saying why in its close message.
          */
         get: operations["connectFilesRootTerminal"];
         put?: never;
@@ -9209,7 +9209,7 @@ export interface paths {
         };
         /**
          * Connect to a shell in an account's sandbox
-         * @description Upgrades the request to a WebSocket joined to the terminal a ticket opens: binary frames carry what it shows, and JSON messages what is typed, {"type":"input","data":"..."}, and its size, {"type":"resize","cols":120,"rows":32}. The ticket works once, for the session that asked for it. The terminal closes once it couldn't be opened any more, as when that sign-in ends or no longer works from where it was opened, and when the panel stops, saying why in its close message.
+         * @description Upgrades the request to a WebSocket joined to the terminal a ticket opens: binary frames carry what it shows, and JSON messages what is typed, {"type":"input","data":"..."}, what the browser's terminal answers a program by itself, such as where its cursor is, {"type":"answer","data":"..."}, which doesn't count as typing, and its size, {"type":"resize","cols":120,"rows":32}. The ticket works once, for the session that asked for it. The terminal closes once it couldn't be opened any more, as when that sign-in ends or no longer works from where it was opened, and when the panel stops, saying why in its close message.
          */
         get: operations["connectFilesTerminal"];
         put?: never;

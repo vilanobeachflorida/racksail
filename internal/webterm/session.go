@@ -37,9 +37,10 @@ const (
 )
 
 // Session joins a browser's WebSocket to a terminal: binary frames carry
-// what the terminal shows, and JSON messages what is typed and the
-// terminal's size. It ends when either side does, when the panel stops,
-// and as soon as Look finds a reason.
+// what the terminal shows, and JSON messages what is typed, what the
+// browser's terminal answers a program by itself, and its size. It ends
+// when either side does, when the panel stops, and as soon as Look finds a
+// reason.
 type Session struct {
 	// Now is the clock it keeps time by, Check how often it looks whether
 	// it may stay open, and Settle how long it waits to look after
@@ -236,6 +237,12 @@ func (s *Session) read(ws *websocket.Conn, con system.Console) {
 		switch msg.Type {
 		case "input":
 			typing(len(msg.Data))
+			if _, err := con.Write([]byte(msg.Data)); err != nil {
+				return
+			}
+		case "answer":
+			// Programs ask terminals things, such as where the cursor is,
+			// as often as they like, so nobody typed this.
 			if _, err := con.Write([]byte(msg.Data)); err != nil {
 				return
 			}

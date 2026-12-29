@@ -266,7 +266,7 @@ func (m *Module) serveConsole(w http.ResponseWriter, r *http.Request, svc *modul
 			continue
 		}
 		switch msg.Type {
-		case "input":
+		case "input", "answer":
 			if _, err := con.Write([]byte(msg.Data)); err != nil {
 				return
 			}
