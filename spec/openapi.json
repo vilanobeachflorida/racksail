@@ -76321,7 +76321,7 @@
           },
           "hsts": {
             "$ref": "#/components/schemas/WebHSTSRule",
-            "description": "Tell browsers to only ever use HTTPS for the site"
+            "description": "Tell browsers to only ever use HTTPS for the site, at its names on the internet"
           },
           "maintenance": {
             "$ref": "#/components/schemas/WebMaintenanceRule",
@@ -77518,9 +77518,9 @@
     },
     "securitySchemes": {
       "session": {
-        "description": "The session cookie set when signing in to the panel.",
+        "description": "The session cookie set when signing in to the panel. Without HTTPS, as in development, it is called racksail_session.",
         "in": "cookie",
-        "name": "racksail_session",
+        "name": "__Host-Http-racksail_session",
         "type": "apiKey"
       },
       "token": {
@@ -82526,9 +82526,18 @@
           {
             "description": "The cookie starting the sign-in set, which the provider's answer must match",
             "in": "cookie",
-            "name": "racksail_signin_state",
+            "name": "__Host-Http-racksail_signin_state",
             "schema": {
               "description": "The cookie starting the sign-in set, which the provider's answer must match",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The same cookie without HTTPS, as in development",
+            "in": "cookie",
+            "name": "racksail_signin_state",
+            "schema": {
+              "description": "The same cookie without HTTPS, as in development",
               "type": "string"
             }
           },

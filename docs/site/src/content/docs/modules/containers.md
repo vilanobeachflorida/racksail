@@ -118,7 +118,7 @@ A temporary name goes under the panel's own, the [`hostname`](../../install/sett
 - It has the certificate the panel's own port has, so a device that [trusts the server](../../install/trust/) opens it without a warning too. If you told your browser to accept that certificate instead, it may ask again at the app's port.
 - The panel's sign-in works there as it does at a host name. Signing in to one app doesn't open another, though whoever is signed in to the panel gets through to each app they may use without typing anything.
 
-Browsers share cookies among all the ports of an address, so apps at the server's ports can read and set each other's. The edge keeps the panel's cookies from them. Among your own apps at home that does no harm, but give an app a host name of its own when it belongs to someone else, such as a customer.
+Browsers share cookies among all the ports of an address, so apps at the server's ports can read and set each other's. The edge keeps the panel's cookies from the apps it publishes there. An app that opens a port itself and speaks HTTPS at it doesn't pass the edge, and a browser sends it every cookie it has for the address, the panel's included. Among your own apps at home that does no harm, but give an app a host name of its own when it belongs to someone else, such as a customer, and open the ports of theirs in a browser that isn't signed in to the panel.
 
 ## Updates
 

@@ -161,7 +161,7 @@ type sessionAuth struct{}
 var errSessionExpired = i18n.Define("apitest.session_expired", http.StatusUnauthorized, "Your session has expired. Sign in again.")
 
 func (sessionAuth) Authenticate(ctx context.Context, r *http.Request) (*auth.Actor, error) {
-	c, err := r.Cookie(SessionCookie)
+	c, err := r.Cookie(auth.SessionCookie)
 	switch {
 	case err != nil:
 		return nil, nil
@@ -176,7 +176,7 @@ func TestInvalidCredentials(t *testing.T) {
 	type out struct{ Body struct{ OK bool } }
 	huma.Register(s.API(), huma.Operation{OperationID: "secret", Method: "GET", Path: "/api/v1/secret", Summary: "Secret", Security: Protected},
 		func(ctx context.Context, _ *struct{}) (*out, error) { return &out{}, nil })
-	expired := map[string]string{"Cookie": SessionCookie + "=stale"}
+	expired := map[string]string{"Cookie": auth.SessionCookie + "=stale"}
 	if resp, body := do(t, s.Handler(), "GET", "/", expired); resp.StatusCode != 200 || body != "ui" {
 		t.Errorf("the UI, with its sign-in screen, loads with an expired session: %d %s", resp.StatusCode, body)
 	}
@@ -187,7 +187,7 @@ func TestInvalidCredentials(t *testing.T) {
 	if resp.StatusCode != 401 || !strings.Contains(body, "apitest.session_expired") {
 		t.Errorf("protected operations explain why: %d %s", resp.StatusCode, body)
 	}
-	if resp, _ := do(t, s.Handler(), "GET", "/api/v1/secret", map[string]string{"Cookie": SessionCookie + "=good"}); resp.StatusCode != 200 {
+	if resp, _ := do(t, s.Handler(), "GET", "/api/v1/secret", map[string]string{"Cookie": auth.SessionCookie + "=good"}); resp.StatusCode != 200 {
 		t.Errorf("a valid session gets through: %d", resp.StatusCode)
 	}
 }

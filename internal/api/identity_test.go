@@ -50,7 +50,7 @@ type stepUpAnswer struct {
 
 func (s *stack) browser() *browser {
 	jar, _ := cookiejar.New(nil)
-	return &browser{t: s.t, s: s, client: &http.Client{Jar: jar}, header: http.Header{"Sec-Fetch-Site": {"same-origin"}}}
+	return &browser{t: s.t, s: s, client: &http.Client{Jar: jar, Transport: s.http.Client().Transport}, header: http.Header{"Sec-Fetch-Site": {"same-origin"}}}
 }
 
 func (b *browser) do(method, path string, body, out any) *http.Response {
@@ -1532,6 +1532,71 @@ func TestLinkingProvidersOverTheAPI(t *testing.T) {
 	resp = b.do("GET", "/api/v1/auth/providers/"+string(sso)+"/callback?code=bad", nil, nil)
 	if !strings.HasPrefix(resp.Header.Get("Location"), "/settings/security#error=") {
 		t.Errorf("a link that failed = %s", resp.Header.Get("Location"))
+	}
+}
+
+// Browsers send the panel the cookies that pages at the other ports of its
+// host set, and those at names below it. Over HTTPS the panel goes by none
+// that such a page can set, so one that is planted signs nobody out, nor in
+// as someone else.
+func TestCookiesOtherPagesPlant(t *testing.T) {
+	s := newStack(t, RateLimit{})
+	s.http = httptest.NewTLSServer(s.server.Handler())
+	t.Cleanup(s.http.Close)
+	session, state := auth.CookieName(auth.SessionCookie, true), auth.CookieName(providerStateCookie, true)
+	// The longer its path, the earlier a cookie is sent.
+	plant := func(b *browser, name, value string) {
+		b.client.Jar.SetCookies(mustURL(t, s.http.URL), []*http.Cookie{{Name: name, Value: value, Path: "/api/v1", Secure: true}})
+	}
+	signedIn := func(b *browser) bool {
+		t.Helper()
+		resp := b.do("GET", "/api/v1/session", nil, nil)
+		return resp.StatusCode == http.StatusOK
+	}
+
+	b := s.setUp()
+	resp := b.do("POST", "/api/v1/auth/sign-in", map[string]any{"username": "ada", "password": testPassword, "remember": true}, nil)
+	set := resp.Cookies()
+	if len(set) != 1 || set[0].Name != session || !set[0].Secure || !set[0].HttpOnly || set[0].Path != "/" || set[0].Domain != "" || set[0].SameSite != http.SameSiteStrictMode {
+		t.Fatalf("signing in over HTTPS set %v", set)
+	}
+	plant(b, auth.SessionCookie, "junk")
+	if !signedIn(b) {
+		t.Error("a planted session signed someone out")
+	}
+	other := s.browser()
+	plant(other, auth.SessionCookie, b.cookie(session))
+	if signedIn(other) {
+		t.Error("a planted session signed someone in")
+	}
+
+	// Nor does one finish a trip to a provider that somebody else began.
+	sso := s.connectProvider("oidc", auth.MethodRedirect)
+	b.do("POST", "/api/v1/session/step-up", map[string]any{"password": testPassword}, nil)
+	callback := func(b *browser) string {
+		t.Helper()
+		b.client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		return b.do("GET", "/api/v1/auth/providers/"+string(sso)+"/callback?code=good", nil, nil).Header.Get("Location")
+	}
+	start := func() {
+		t.Helper()
+		if resp := b.do("POST", "/api/v1/me/links/"+string(sso)+"/start", nil, nil); resp.StatusCode != http.StatusOK || b.cookie(state) == "" {
+			t.Fatalf("starting = %d %s", resp.StatusCode, bodyOf(resp))
+		}
+	}
+	start()
+	plant(other, providerStateCookie, b.cookie(state))
+	if to := callback(other); !strings.HasPrefix(to, "/sign-in#error=") {
+		t.Errorf("with somebody else's trip planted: %s", to)
+	}
+	start()
+	plant(b, providerStateCookie, "junk")
+	if to := callback(b); to != "/settings/security#linked="+string(sso) || b.cookie(state) != "" {
+		t.Errorf("back from the provider: %s, with the cookie %q", to, b.cookie(state))
+	}
+
+	if resp := b.do("POST", "/api/v1/auth/sign-out", nil, nil); resp.StatusCode != http.StatusNoContent || b.cookie(session) != "" {
+		t.Errorf("signing out = %d, with the cookie %q", resp.StatusCode, b.cookie(session))
 	}
 }
 

@@ -11,10 +11,13 @@ import (
 	"log"
 	"net/http"
 	"net/http/cookiejar"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 )
 
 const (
@@ -30,9 +33,9 @@ const (
 type session struct {
 	panel  string
 	client *http.Client
-	// password is the admin's, with which the session confirms it's them
-	// when the panel asks.
-	password string
+	// username and password are the admin's, with which the session confirms
+	// it's them when the panel asks, and signs in again.
+	username, password string
 }
 
 // signIn signs in to the panel as its first admin, the way the person who set
@@ -45,7 +48,7 @@ func signIn(ctx context.Context, s SSH, panel, password string) (*session, error
 	if err != nil {
 		return nil, err
 	}
-	p := &session{panel: panel, client: &http.Client{Transport: panelClient.Transport, Jar: jar, Timeout: 2 * time.Minute}, password: password}
+	p := &session{panel: panel, client: &http.Client{Transport: panelClient.Transport, Jar: jar, Timeout: 2 * time.Minute}, username: s.User, password: password}
 	var setup struct{ Required bool }
 	if err := p.call(ctx, http.MethodGet, "/auth/setup", nil, &setup); err != nil {
 		return nil, fmt.Errorf("asking whether the panel has an admin: %w", err)
@@ -95,21 +98,43 @@ func (p *session) call(ctx context.Context, method, path string, in, out any) er
 // send sends a request with a body of any type, and returns the answer. Some
 // the panel takes only from someone who confirmed a moment ago that it's them,
 // such as one that deletes data: then the session does that, and sends the
-// request again.
+// request again. So it does when an update signed the admin out.
 func (p *session) send(ctx context.Context, method, path, contentType string, body []byte) ([]byte, error) {
 	data, err := p.request(ctx, method, path, contentType, body)
 	var r *refusal
+	if errors.As(err, &r) && r.status == http.StatusUnauthorized && p.older() {
+		log.Print("  the update signed the admin out, who signs in again")
+		if err := p.give(ctx, "/auth/sign-in", map[string]string{"username": p.username, "password": p.password}); err != nil {
+			return nil, fmt.Errorf("signing in again: %w", err)
+		}
+		data, err = p.request(ctx, method, path, contentType, body)
+	}
 	if !errors.As(err, &r) || r.code != "auth.step_up_required" {
 		return data, err
 	}
-	password, err := json.Marshal(map[string]string{"password": p.password})
-	if err != nil {
-		return nil, err
-	}
-	if _, err := p.request(ctx, http.MethodPost, "/session/step-up", "application/json", password); err != nil {
+	if err := p.give(ctx, "/session/step-up", map[string]string{"password": p.password}); err != nil {
 		return nil, fmt.Errorf("confirming it's the admin: %w", err)
 	}
 	return p.request(ctx, method, path, contentType, body)
+}
+
+// give sends what the admin types to prove who they are.
+func (p *session) give(ctx context.Context, path string, typed map[string]string) error {
+	body, err := json.Marshal(typed)
+	if err != nil {
+		return err
+	}
+	_, err = p.request(ctx, http.MethodPost, path, "application/json", body)
+	return err
+}
+
+// older reports whether the admin signed in at a release before
+// 0.2.0-beta.5. Those kept the session in a cookie that other pages at the
+// server's name could set as well, which panels since don't take over HTTPS,
+// so everyone signs in once more after that update.
+func (p *session) older() bool {
+	at, err := url.Parse(p.panel)
+	return err == nil && p.client.Jar != nil && slices.ContainsFunc(p.client.Jar.Cookies(at), func(c *http.Cookie) bool { return c.Name == auth.SessionCookie })
 }
 
 // request sends a request as it is, and returns the answer.

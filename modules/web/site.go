@@ -266,7 +266,7 @@ type SiteRules struct {
 	Headers   []HeaderRule   `json:"headers,omitempty" maxItems:"40" doc:"Headers added to every answer"`
 	// SecurityHeaders adds a preset of security headers.
 	SecurityHeaders string           `json:"securityHeaders,omitempty" enum:"basic,strict,off" doc:"Security headers added to every answer: basic stops sniffing and framing by other sites, strict also sends a content security policy; basic when left out"`
-	HSTS            *HSTSRule        `json:"hsts,omitempty" doc:"Tell browsers to only ever use HTTPS for the site"`
+	HSTS            *HSTSRule        `json:"hsts,omitempty" doc:"Tell browsers to only ever use HTTPS for the site, at its names on the internet"`
 	Protected       []ProtectedPath  `json:"protected,omitempty" maxItems:"50" doc:"Paths that ask for a username and password"`
 	Credentials     string           `json:"credentials,omitempty" doc:"A reference to the passwords of the protected paths, hashed"`
 	Access          []AccessRule     `json:"access,omitempty" maxItems:"200" doc:"Addresses let in or kept out, on the whole site or under a path"`

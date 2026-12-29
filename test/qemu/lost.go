@@ -516,7 +516,7 @@ func (l *lostServer) restore(ctx context.Context, h *host) error {
 	}
 
 	// The panel restarts as the old one, in which its admin is signed in still.
-	was := &session{panel: h.url, client: l.was.client, password: l.was.password}
+	was := &session{panel: h.url, client: l.was.client, username: l.was.username, password: l.was.password}
 	if err := until(ctx, "the panel doesn't restart as the old one", func() (bool, error) {
 		err := was.call(ctx, http.MethodGet, "/session", nil, nil)
 		return err == nil, err

@@ -175,9 +175,10 @@ func checkServices(ctx context.Context, s SSH) error {
 
 // upgrade upgrades the server from the earlier release it runs to the
 // package at url, as apt upgrades people's servers, and checks that it came
-// back on version with what it had: whoever is signed in to the panel, the
-// authority that devices trust, unless the earlier release had none, and its
-// services, enabled and running. All of it must finish within timeout.
+// back on version with what it had: whoever is signed in to the panel, or
+// their password when the earlier release's cookie doesn't count any more,
+// the authority that devices trust, unless the earlier release had none, and
+// its services, enabled and running. All of it must finish within timeout.
 func upgrade(ctx context.Context, s SSH, panel, url, version string, timeout time.Duration, logs string) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

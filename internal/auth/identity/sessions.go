@@ -49,7 +49,7 @@ func (s *Service) Authenticate(ctx context.Context, r *http.Request) (*auth.Acto
 		}
 		return s.authenticateToken(ctx, strings.TrimSpace(value), client, r)
 	}
-	c, err := r.Cookie(auth.SessionCookie)
+	c, err := r.Cookie(auth.CookieName(auth.SessionCookie, client.Secure))
 	if err != nil || c.Value == "" {
 		return nil, nil
 	}
@@ -66,6 +66,7 @@ func (s *Service) clientOf(ctx context.Context, r *http.Request) auth.Client {
 	if c.UserAgent == "" {
 		c.UserAgent = r.UserAgent()
 	}
+	c.Secure = c.Secure || r.TLS != nil
 	return c
 }
 

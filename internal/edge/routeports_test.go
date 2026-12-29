@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -326,17 +327,23 @@ func TestUpstreamsAtPortsOverHTTPS(t *testing.T) {
 
 // Browsers share cookies among all ports of a host, so what the edge serves
 // at a port, or under a name people reach the panel at too, gets none of the
-// panel's and sets none. At a port it doesn't have browsers insist on HTTPS
-// at the others either.
+// panel's and sets none. Nor does it have browsers insist on HTTPS at the
+// other ports of such a host, or clear the cookies of what is there.
 func TestThePanelsCookiesStayWithThePanel(t *testing.T) {
 	ctx := context.Background()
 	var got atomic.Value
 	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got.Store(strings.Join(r.Header.Values("Cookie"), " | "))
-		w.Header().Add("Set-Cookie", "racksail_session=forged; Path=/")
-		w.Header().Add("Set-Cookie", "app=1; Path=/")
-		w.Header().Add("Set-Cookie", "racksail_edge_62001=forged; Path=/")
+		for _, c := range []string{
+			"racksail_session=forged; Path=/", "app=1; Path=/", "racksail_edge_62001=forged; Path=/", "__Host-app=2; Path=/; Secure",
+			"__Host-Http-racksail_session=forged; Path=/; Secure; HttpOnly", "__Host-racksail_session=forged; Path=/; Secure", "__Secure-racksail_device=forged; Secure",
+			// Browsers keep one without a name, and send its value alone.
+			"=racksail_session=forged; Path=/", " = racksail_session=forged; Path=/", "racksail_session; Path=/",
+		} {
+			w.Header().Add("Set-Cookie", c)
+		}
 		w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+		w.Header().Set("Clear-Site-Data", r.URL.Query().Get("clear"))
 		if r.Header.Get("Upgrade") != "" {
 			conn, rw, err := http.NewResponseController(w).Hijack()
 			if err != nil {
@@ -361,7 +368,7 @@ func TestThePanelsCookiesStayWithThePanel(t *testing.T) {
 	}
 	port := freePort(t)
 	proxy := Handler{Type: HandleProxy, Upstreams: []Upstream{{Network: "tcp", Address: strings.TrimPrefix(app.URL, "http://")}}}
-	if err := te.admin.SetRoutes(ctx, store.NewID("app"), []Route{{ID: "web", Port: port, Handler: proxy}, {ID: "named", Hosts: []string{"nas.test"}, Handler: proxy}}); err != nil {
+	if err := te.admin.SetRoutes(ctx, store.NewID("app"), []Route{{ID: "web", Port: port, Handler: proxy}, {ID: "named", Hosts: []string{"nas.test", "app.example.com"}, Handler: proxy}}); err != nil {
 		t.Fatal(err)
 	}
 	te.waitRunning(t, true)
@@ -381,21 +388,42 @@ func TestThePanelsCookiesStayWithThePanel(t *testing.T) {
 		resp.Body.Close()
 		return resp
 	}
-	resp := ask(c, at(port, "/"), "racksail_session=secret; theme=dark; racksail_edge_62001=token; racksail_device=d; lang=en")
+	own := []string{"app=1; Path=/", "__Host-app=2; Path=/; Secure"}
+	resp := ask(c, at(port, "/"), "__Host-Http-racksail_session=secret; theme=dark; racksail_edge_62001=token; racksail_device=d; lang=en")
 	if cookies := got.Load(); cookies != "theme=dark; lang=en" {
 		t.Errorf("the app got the cookies %q", cookies)
 	}
-	if set := resp.Header.Values("Set-Cookie"); !slices.Equal(set, []string{"app=1; Path=/"}) || resp.Header.Get("Strict-Transport-Security") != "" {
-		t.Errorf("the browser got %v", resp.Header)
+	if set := resp.Header.Values("Set-Cookie"); !slices.Equal(set, own) {
+		t.Errorf("the browser got the cookies %q", set)
 	}
-	ask(c, at(port, "/"), "racksail_session=secret")
-	if cookies := got.Load(); cookies != "" {
-		t.Errorf("with the panel's alone the app got the cookies %q", cookies)
+	for _, cookie := range []string{"racksail_session=secret", "__Host-Http-racksail_session=secret"} {
+		ask(c, at(port, "/"), cookie)
+		if cookies := got.Load(); cookies != "" {
+			t.Errorf("with the panel's alone the app got the cookies %q", cookies)
+		}
 	}
-	// Under a name, whether browsers insist on HTTPS is the app's business.
-	resp = ask(te.client(t), "https://nas.test/", "racksail_session=secret; theme=dark; racksail_device=d")
-	if set := resp.Header.Values("Set-Cookie"); got.Load() != "theme=dark" || !slices.Equal(set, []string{"app=1; Path=/"}) || resp.Header.Get("Strict-Transport-Security") == "" {
-		t.Errorf("under a name the app got %q and the browser %v", got.Load(), resp.Header)
+
+	// A name on the internet is the app's own, and so is what browsers do
+	// with all of it.
+	for base, shared := range map[string]bool{at(port, "/"): true, "https://nas.test/": true, "https://app.example.com/": false} {
+		c := c
+		if base != at(port, "/") {
+			c = te.client(t)
+		}
+		for clear, left := range map[string]string{
+			`"cookies"`: "", `"cache", "cookies","storage"`: `"cache", "storage"`, `"*"`: `"cache", "storage"`, `"storage"`: `"storage"`,
+		} {
+			resp := ask(c, base+"?clear="+url.QueryEscape(clear), "racksail_session=secret; theme=dark; __Host-Http-racksail_session=s")
+			if !shared {
+				left = clear
+			}
+			if set := resp.Header.Values("Set-Cookie"); got.Load() != "theme=dark" || !slices.Equal(set, own) {
+				t.Errorf("at %s the app got %q and the browser %q", base, got.Load(), set)
+			}
+			if h := resp.Header; (h.Get("Strict-Transport-Security") == "") != shared || h.Get("Clear-Site-Data") != left {
+				t.Errorf("at %s, clearing %s: %q, %q", base, clear, h.Get("Strict-Transport-Security"), h.Get("Clear-Site-Data"))
+			}
+		}
 	}
 
 	// An upgraded connection passes, with the same left out of its answer.
@@ -424,7 +452,7 @@ func TestThePanelGetsItsCookiesUnderEveryName(t *testing.T) {
 	var got atomic.Value
 	panel := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got.Store(r.URL.Path + " " + r.Header.Get("Cookie"))
-		w.Header().Add("Set-Cookie", "racksail_session=new; Path=/")
+		w.Header().Add("Set-Cookie", "__Host-Http-racksail_session=new; Path=/; Secure; HttpOnly")
 		io.WriteString(w, "the panel")
 	}))
 	defer panel.Close()
@@ -443,13 +471,13 @@ func TestThePanelGetsItsCookiesUnderEveryName(t *testing.T) {
 	c := te.client(t)
 	for _, host := range []string{"panel.test", "reseller.test"} {
 		req, _ := http.NewRequest("GET", "https://"+host+"/sites", nil)
-		req.Header.Set("Cookie", "racksail_session=secret; racksail_device=d")
+		req.Header.Set("Cookie", "__Host-Http-racksail_session=secret; racksail_device=d")
 		resp, err := c.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
 		resp.Body.Close()
-		if got.Load() != "/sites racksail_session=secret; racksail_device=d" || resp.Header.Get("Set-Cookie") != "racksail_session=new; Path=/" {
+		if got.Load() != "/sites __Host-Http-racksail_session=secret; racksail_device=d" || resp.Header.Get("Set-Cookie") != "__Host-Http-racksail_session=new; Path=/; Secure; HttpOnly" {
 			t.Errorf("at %s the panel got %q and the browser %v", host, got.Load(), resp.Header)
 		}
 		got.Store("nothing")

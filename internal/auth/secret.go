@@ -128,9 +128,27 @@ func NewRecoveryCodes() []string {
 
 // Cookies the panel sets. Both are HTTP-only, Secure and SameSite=Strict.
 const (
-	// SessionCookie holds the secret of the browser's session.
+	// SessionCookie holds the secret of the browser's session. Over HTTPS
+	// it goes by another name (CookieName).
 	SessionCookie = "racksail_session"
 	// DeviceCookie holds the secret of a device someone chose to trust, so
 	// it skips the second sign-in step.
 	DeviceCookie = "racksail_device"
 )
+
+// HostCookie starts the names of cookies that a browser takes only from an
+// answer over HTTPS, for that host alone and all of it. One that knows no
+// more than the first half still takes them for nothing else.
+const HostCookie = "__Host-Http-"
+
+// CookieName is what one of the panel's cookies is called in a browser that
+// reaches it over HTTPS, or without, as in development. Pages at other ports
+// of the server, and at names below the panel's, can set cookies the browser
+// sends along to the panel, before the panel's own if they like. Under its
+// plain name, one of those could sign people out, or in as someone else.
+func CookieName(name string, secure bool) string {
+	if secure {
+		return HostCookie + name
+	}
+	return name
+}

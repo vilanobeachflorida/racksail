@@ -18,7 +18,8 @@ import (
 
 // The cookie that carries a sign-in through an outside provider's page and
 // back. It is Lax, unlike the session's, because the browser comes back
-// from another site.
+// from another site. Over HTTPS it goes by another name, as the session's
+// does (auth.CookieName).
 const providerStateCookie = "racksail_signin_state"
 
 // Paths the cookies are sent to: the session's everywhere, the trusted
@@ -47,7 +48,7 @@ func withOrigin(ctx context.Context, r *http.Request, c auth.Client) context.Con
 
 func sessionCookie(issued *identity.Issued, secure bool) http.Cookie {
 	c := http.Cookie{
-		Name: auth.SessionCookie, Value: issued.Secret, Path: "/", HttpOnly: true, Secure: secure, SameSite: http.SameSiteStrictMode,
+		Name: auth.CookieName(auth.SessionCookie, secure), Value: issued.Secret, Path: "/", HttpOnly: true, Secure: secure, SameSite: http.SameSiteStrictMode,
 	}
 	if issued.Session.Persistent {
 		c.MaxAge = int(time.Until(issued.Session.ExpiresAt).Seconds())
@@ -56,8 +57,9 @@ func sessionCookie(issued *identity.Issued, secure bool) http.Cookie {
 	return c
 }
 
-func clearCookie(name, path string, secure bool) http.Cookie {
-	return http.Cookie{Name: name, Value: "", Path: path, MaxAge: -1, HttpOnly: true, Secure: secure, SameSite: http.SameSiteStrictMode}
+// clearedSession has the browser forget its session.
+func clearedSession(secure bool) http.Cookie {
+	return http.Cookie{Name: auth.CookieName(auth.SessionCookie, secure), Path: "/", MaxAge: -1, HttpOnly: true, Secure: secure, SameSite: http.SameSiteStrictMode}
 }
 
 // issuedCookies are the cookies of a session handed to the browser.
@@ -198,7 +200,9 @@ type redirectOutput struct {
 
 type providerCallbackInput struct {
 	ID    store.ID `path:"id" doc:"The sign-in provider's ID"`
-	State string   `cookie:"racksail_signin_state" doc:"The cookie starting the sign-in set, which the provider's answer must match"`
+	State string   `cookie:"__Host-Http-racksail_signin_state" doc:"The cookie starting the sign-in set, which the provider's answer must match"`
+	// PlainState is State where the panel is reached without HTTPS.
+	PlainState string `cookie:"racksail_signin_state" doc:"The same cookie without HTTPS, as in development"`
 	// Device comes only when the provider sent the browser back without
 	// leaving the panel's site; otherwise the start kept it.
 	Device string `cookie:"racksail_device" doc:"A trusted browser's cookie"`
@@ -220,9 +224,15 @@ func providerCallback(ctx context.Context, id store.ID) string {
 }
 
 // providerState is the cookie that carries a sign-in or a link through a
-// provider's page and back.
+// provider's page and back. Empty, it clears the one of the trip that ends.
 func providerState(state string, secure bool) http.Cookie {
-	return http.Cookie{Name: providerStateCookie, Value: state, Path: providerPath, MaxAge: 600, HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode}
+	c := http.Cookie{
+		Name: auth.CookieName(providerStateCookie, secure), Value: state, Path: "/", MaxAge: 600, HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode,
+	}
+	if state == "" {
+		c.MaxAge = -1
+	}
+	return c
 }
 
 // linkingCookie says a trip through a provider's page links an identity,
@@ -524,12 +534,12 @@ func (s *Server) registerAuth() {
 		}
 		c := auth.ClientFrom(ctx)
 		out := &redirectOutput{Status: http.StatusSeeOther, Location: "/"}
-		out.SetCookie = []http.Cookie{
-			{Name: providerStateCookie, Value: "", Path: providerPath, MaxAge: -1, HttpOnly: true, Secure: c.Secure, SameSite: http.SameSiteLaxMode},
-			linkingCookie(false, c.Secure),
-			stepUpCookie("", c.Secure),
+		out.SetCookie = []http.Cookie{providerState("", c.Secure), linkingCookie(false, c.Secure), stepUpCookie("", c.Secure)}
+		state := in.State
+		if !c.Secure {
+			state = in.PlainState
 		}
-		res, err := id.CompleteProviderSignIn(ctx, in.State, providerCallback(ctx, in.ID), queryOf(ctx), in.Device, c)
+		res, err := id.CompleteProviderSignIn(ctx, state, providerCallback(ctx, in.ID), queryOf(ctx), in.Device, c)
 		back, steppingUp := stepUpReturn(in.StepUp)
 		switch {
 		case err != nil && steppingUp:
@@ -606,7 +616,7 @@ func (s *Server) registerAuth() {
 				return nil, err
 			}
 		}
-		return &cookieOnly{SetCookie: []http.Cookie{clearCookie(auth.SessionCookie, "/", c.Secure)}}, nil
+		return &cookieOnly{SetCookie: []http.Cookie{clearedSession(c.Secure)}}, nil
 	})
 }
 

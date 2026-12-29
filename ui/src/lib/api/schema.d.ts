@@ -55543,7 +55543,7 @@ export interface components {
             headers?: components["schemas"]["WebHeaderRule"][] | null;
             /** @description Keep other sites from showing the site's images and media */
             hotlink?: components["schemas"]["WebHotlinkRule"];
-            /** @description Tell browsers to only ever use HTTPS for the site */
+            /** @description Tell browsers to only ever use HTTPS for the site, at its names on the internet */
             hsts?: components["schemas"]["WebHSTSRule"];
             /** @description Show a maintenance page instead of the site */
             maintenance?: components["schemas"]["WebMaintenanceRule"];
@@ -58656,6 +58656,8 @@ export interface operations {
             };
             cookie?: {
                 /** @description The cookie starting the sign-in set, which the provider's answer must match */
+                "__Host-Http-racksail_signin_state"?: string;
+                /** @description The same cookie without HTTPS, as in development */
                 racksail_signin_state?: string;
                 /** @description A trusted browser's cookie */
                 racksail_device?: string;

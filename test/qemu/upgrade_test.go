@@ -19,6 +19,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 )
 
 // sshStub stands in for ssh: it runs the remote command here.
@@ -153,7 +155,8 @@ func (a *testAuthority) issue(t *testing.T, names ...string) tls.Certificate {
 // after, with the stubs on the PATH. It serves another certificate then,
 // signed by the same authority. Markers in the state directory change what
 // happens: "stuck" keeps the panel on 1.2.4, "old" has it without an
-// authority until the upgrade, "no-authority" without one after it,
+// authority until the upgrade, and with a cookie that means nothing to the
+// panel after it, "no-authority" has it without one after the upgrade,
 // "new-authority" gives it another then, "signed-out" has it forget who
 // signed in before, and "broken" stops its services.
 func upgradeRig(t *testing.T, markers ...string) (panel, state, logs string) {
@@ -170,6 +173,8 @@ func upgradeRig(t *testing.T, markers ...string) (panel, state, logs string) {
 		return err == nil
 	}
 
+	cookie := func() string { return auth.CookieName(auth.SessionCookie, !has("old") || has("upgraded")) }
+	var password string
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /api/v1/version":
@@ -186,10 +191,19 @@ func upgradeRig(t *testing.T, markers ...string) (panel, state, logs string) {
 				http.Error(w, "that isn't right", http.StatusUnauthorized)
 				return
 			}
-			http.SetCookie(w, &http.Cookie{Name: "session", Value: "first", Path: "/", Secure: true, HttpOnly: true})
+			password = admin["password"]
+			http.SetCookie(w, &http.Cookie{Name: cookie(), Value: "first", Path: "/", Secure: true, HttpOnly: true})
+			fmt.Fprint(w, `{"signedIn":true}`)
+		case "POST /api/v1/auth/sign-in":
+			var admin map[string]string
+			if json.NewDecoder(r.Body).Decode(&admin); admin["username"] != "admin" || admin["password"] != password || has("signed-out") {
+				http.Error(w, "nobody here has that password", http.StatusUnauthorized)
+				return
+			}
+			http.SetCookie(w, &http.Cookie{Name: cookie(), Value: "first", Path: "/", Secure: true, HttpOnly: true})
 			fmt.Fprint(w, `{"signedIn":true}`)
 		case "GET /api/v1/session":
-			if c, err := r.Cookie("session"); err != nil || c.Value != "first" || has("upgraded") && has("signed-out") {
+			if c, err := r.Cookie(cookie()); err != nil || c.Value != "first" || has("upgraded") && has("signed-out") {
 				http.Error(w, "sign in first", http.StatusUnauthorized)
 				return
 			}
@@ -246,10 +260,11 @@ func TestUpgrade(t *testing.T) {
 	}
 
 	// Devices could trust nothing but the panel's own certificate before
-	// servers had an authority, which this upgrade gives this one.
+	// servers had an authority, which this upgrade gives this one, and the
+	// admin has to sign in again.
 	panel, _, logs = upgradeRig(t, "old")
 	if err := upgrade(context.Background(), server, panel, url, "1.3.0", 10*time.Second, logs); err != nil {
-		t.Errorf("a server without a certificate authority must get one: %v", err)
+		t.Errorf("an old server must get a certificate authority, and keep its admin's password: %v", err)
 	}
 
 	failures := []struct {
@@ -259,6 +274,7 @@ func TestUpgrade(t *testing.T) {
 		want    string
 	}{
 		{[]string{"broken"}, "1.3.0", 10 * time.Second, "after the upgrade: not all of Racksail's services are enabled and running"},
+		{[]string{"old", "signed-out"}, "1.3.0", 10 * time.Second, "so the panel's state didn't carry over: signing in again: POST /auth/sign-in: 401"},
 		{[]string{"new-authority"}, "1.3.0", 10 * time.Second, "has another certificate authority after the upgrade"},
 		{[]string{"no-authority"}, "1.3.0", 10 * time.Second, "no authority behind the panel's certificate"},
 		{[]string{"signed-out"}, "1.3.0", 10 * time.Second, "whoever was signed in isn't any more after the upgrade"},

@@ -47,9 +47,6 @@ const (
 	TokenScheme   = "token"
 )
 
-// SessionCookie is the name of the session cookie.
-const SessionCookie = auth.SessionCookie
-
 // Protected is the security requirement of operations that need a signed-in
 // actor: a session cookie or an API token.
 var Protected = []map[string][]string{{SessionScheme: {}}, {TokenScheme: {}}}
@@ -237,8 +234,11 @@ func New(opts Options) *Server {
 		"Errors are RFC 9457 problem details with a stable code."
 	cfg.Info.License = &huma.License{Name: "AGPL-3.0-or-later", Identifier: "AGPL-3.0-or-later"}
 	cfg.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
-		SessionScheme: {Type: "apiKey", In: "cookie", Name: SessionCookie, Description: "The session cookie set when signing in to the panel."},
-		TokenScheme:   {Type: "http", Scheme: "bearer", Description: "An API token, scoped to permissions and accounts."},
+		SessionScheme: {
+			Type: "apiKey", In: "cookie", Name: auth.CookieName(auth.SessionCookie, true),
+			Description: "The session cookie set when signing in to the panel. Without HTTPS, as in development, it is called " + auth.SessionCookie + ".",
+		},
+		TokenScheme: {Type: "http", Scheme: "bearer", Description: "An API token, scoped to permissions and accounts."},
 	}
 	closing, close := context.WithCancel(context.Background())
 	s := &Server{

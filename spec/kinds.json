@@ -52688,7 +52688,7 @@
               },
               "hsts": {
                 "$ref": "#/$defs/WebHSTSRule",
-                "description": "Tell browsers to only ever use HTTPS for the site"
+                "description": "Tell browsers to only ever use HTTPS for the site, at its names on the internet"
               },
               "maintenance": {
                 "$ref": "#/$defs/WebMaintenanceRule",
