@@ -208,7 +208,7 @@ func servePanelSocket(ctx context.Context, ln net.Listener, handler http.Handler
 // whether the panel answers the edge on the socket systemd passed in.
 func edgeLink(ctx context.Context, cfg config.Config, agentClient agent.Client, socket bool, log *slog.Logger) *edge.Link {
 	opts := edge.LinkOptions{
-		Client: edge.DialAdmin(cfg.Edge.Socket), Responder: edge.DefaultAnswers, Log: log,
+		Client: edge.DialAdmin(cfg.Edge.Socket), Responder: edge.DefaultAnswers, Signs: true, Log: log,
 		Running: func(ctx context.Context) (bool, error) {
 			st, err := agent.UnitStatus.Call(ctx, agentClient, agent.UnitStatusInput{Name: system.EdgeUnit}, agent.CallOptions{})
 			return st.Active() || st.ActiveState == "activating", err

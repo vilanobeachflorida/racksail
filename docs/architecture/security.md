@@ -14,7 +14,7 @@ Racksail runs as root on machines connected to the internet and is trusted with 
 | Prompt injection through logs, emails, files or DNS records reaching the assistant | Untrusted content marked as data; the assistant has the user's permissions only; every change goes through preview and approval; no free-form command, HTTP or email tools; secrets never reach the model |
 | Supply chain | Pinned upstream sources, signature and checksum verification, a delay before new upstream releases reach the catalog, signed Racksail releases with SBOMs, dependency scanning, license allowlist |
 | Someone gets the key of the server's own certificate authority, which people's devices trust | It is encrypted with the panel's other secrets, and nothing but the panel has it; name constraints, marked critical, keep what it signs to this server and private networks, so it can't imitate a site on the internet |
-| Someone takes over the edge, which the internet reaches first, and wants certificates that people's devices trust | The edge has no key of the server's own authority; it asks the panel, which has the authority sign only for names and addresses the panel itself has the edge serve |
+| Someone takes over the edge, which the internet reaches first, and wants certificates that people's devices trust | The edge has no key of the server's own authority; it asks the panel, which has the authority sign only for names and addresses the panel itself has the edge serve, and nothing for the edges of a cluster's other servers |
 | Someone at the console | The console menu requires the admin password for anything beyond showing status; safe mode and password reset are logged |
 
 ## Rules for code

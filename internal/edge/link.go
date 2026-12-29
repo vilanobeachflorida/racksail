@@ -69,7 +69,11 @@ type LinkOptions struct {
 	// SetLook would set it before the edge is reached. Without one the
 	// edge keeps its own until SetLook.
 	Look *string
-	Log  *slog.Logger
+	// Signs says that the server's own authority signs for this edge, as
+	// it does for the panel's own. Another server's edge has its local CA:
+	// the devices that trust this server haven't said they trust that one.
+	Signs bool
+	Log   *slog.Logger
 }
 
 // NewLink returns a link that answers questions until ctx is done.
@@ -464,7 +468,9 @@ func (l *Link) Traffic(ctx context.Context) (Traffic, error) {
 
 // linkResponder answers the questions of a link's edge. An edge is what the
 // internet reaches first, so the server's own authority, which devices at
-// home trust, signs for it only what the panel has it serve.
+// home trust, signs for it only what the panel has it serve, by the hosts
+// of its routes. That a module lets a name have an on-demand certificate
+// isn't enough, as it may be served by another edge.
 type linkResponder struct {
 	Responder
 	l *Link
@@ -472,6 +478,9 @@ type linkResponder struct {
 
 // SignCertificate implements Responder.
 func (r linkResponder) SignCertificate(ctx context.Context, request string) (string, error) {
+	if !r.l.opts.Signs {
+		return "", ErrNoSigner
+	}
 	block, _ := pem.Decode([]byte(request))
 	if block == nil {
 		return "", errors.New("the question has no certificate request")
@@ -485,12 +494,8 @@ func (r linkResponder) SignCertificate(ctx context.Context, request string) (str
 		names = append(names, ip.String())
 	}
 	for _, n := range names {
-		if r.l.serves(n) {
-			continue
-		}
-		// A module may have its routes take names as they come.
-		if err := r.AllowCertificate(ctx, n); err != nil {
-			return "", fmt.Errorf("the panel has the edge serve nothing at %s: %w", n, err)
+		if !r.l.serves(n) {
+			return "", fmt.Errorf("the panel has the edge serve nothing at %s: %w", n, ErrDenied)
 		}
 	}
 	return r.Responder.SignCertificate(ctx, request)

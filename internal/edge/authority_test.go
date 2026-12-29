@@ -121,7 +121,7 @@ func TestTheServersAuthorityCertifiesPrivateNames(t *testing.T) {
 	ca := ownAuthority(t)
 	answers := &Answers{}
 	answers.SetSigner(ca)
-	link := NewLink(ctx, LinkOptions{Client: te.admin, Responder: answers, Log: slog.New(slog.DiscardHandler)})
+	link := NewLink(ctx, LinkOptions{Client: te.admin, Responder: answers, Signs: true, Log: slog.New(slog.DiscardHandler)})
 	defer link.Close()
 	if err := link.SetPanelTLS(ctx, panelWith(t, ca)); err != nil {
 		t.Fatal(err)
@@ -308,7 +308,7 @@ func TestTheEdgeGetsNoCertificatesForWhatItDoesntServe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	link := NewLink(ctx, LinkOptions{Client: te.admin, Responder: answers, Panel: &panel, Log: slog.New(slog.DiscardHandler)})
+	link := NewLink(ctx, LinkOptions{Client: te.admin, Responder: answers, Panel: &panel, Signs: true, Log: slog.New(slog.DiscardHandler)})
 	defer link.Close()
 	site, app := store.NewID("site"), store.NewID("app")
 	if err := link.SetRoutes(ctx, site, []Route{respond("nas", TLS{}, "nas.lan", "192.168.1.20")}); err != nil {
@@ -318,12 +318,14 @@ func TestTheEdgeGetsNoCertificatesForWhatItDoesntServe(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := linkResponder{answers, link}
-	for _, names := range [][]string{{"nas.lan"}, {"NAS.lan"}, {"192.168.1.20"}, {"*.apps.lan"}, {"photos.apps.lan"}, {"panel.lan"}, {"nas.lan", "photos.apps.lan"}, {"customer.lan"}} {
+	for _, names := range [][]string{{"nas.lan"}, {"NAS.lan"}, {"192.168.1.20"}, {"*.apps.lan"}, {"photos.apps.lan"}, {"panel.lan"}, {"nas.lan", "photos.apps.lan"}} {
 		if got, err := r.SignCertificate(ctx, requestFor(t, names...)); err != nil || got != "signed" {
 			t.Errorf("%v: %q, %v", names, got, err)
 		}
 	}
-	for _, names := range [][]string{{"router.lan"}, {"nas.lan", "router.lan"}, {"192.168.1.1"}, {"a.photos.apps.lan"}, {"apps.lan"}, {"*.lan"}, {"*.nas.lan"}} {
+	// Nor for a site of another server's, though the panel lets that have
+	// its certificate.
+	for _, names := range [][]string{{"router.lan"}, {"nas.lan", "router.lan"}, {"customer.lan"}, {"192.168.1.1"}, {"a.photos.apps.lan"}, {"apps.lan"}, {"*.lan"}, {"*.nas.lan"}} {
 		if got, err := r.SignCertificate(ctx, requestFor(t, names...)); !errors.Is(err, ErrDenied) {
 			t.Errorf("%v: %q, %v", names, got, err)
 		}
@@ -332,6 +334,15 @@ func TestTheEdgeGetsNoCertificatesForWhatItDoesntServe(t *testing.T) {
 		if got, err := r.SignCertificate(ctx, request); err == nil {
 			t.Errorf("%q: %q", request, got)
 		}
+	}
+	// The edge of another server gets none, not even for its own sites.
+	theirs := NewLink(ctx, LinkOptions{Client: te.admin, Responder: answers, Log: slog.New(slog.DiscardHandler)})
+	defer theirs.Close()
+	if err := theirs.SetRoutes(ctx, site, []Route{respond("nas", TLS{}, "nas.lan", "192.168.1.20")}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := (linkResponder{answers, theirs}).SignCertificate(ctx, requestFor(t, "nas.lan")); !errors.Is(err, ErrNoSigner) {
+		t.Errorf("for another server's edge: %q, %v", got, err)
 	}
 	// Once a route is gone, so is its name.
 	if err := link.DeleteRoutes(ctx, site); err != nil {
