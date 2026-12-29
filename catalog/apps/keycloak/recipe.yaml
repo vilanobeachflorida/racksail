@@ -3,7 +3,7 @@ kind: app
 id: keycloak
 name: Keycloak
 # renovate: datasource=docker depName=quay.io/keycloak/keycloak
-version: "26.8.3"
+version: "26.8.4"
 summary: One sign-in for all your apps, over OpenID Connect and SAML, with two-step sign-in and passkeys.
 description: >-
   Keycloak signs people in to your other apps: they have one account, with a second step or a passkey if you
@@ -82,8 +82,8 @@ resources:
       name: keycloak
       description: Keycloak sign-in
       # renovate: datasource=docker depName=quay.io/keycloak/keycloak
-      image: quay.io/keycloak/keycloak:26.8.3
-      digest: sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
+      image: quay.io/keycloak/keycloak:26.8.4
+      digest: sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       command: [start]
