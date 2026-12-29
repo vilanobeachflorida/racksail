@@ -32,13 +32,16 @@ func (stranger) Authenticate(context.Context, *http.Request) (*auth.Actor, error
 // vault keeps secrets in memory, and fails when a test says so.
 type vault struct {
 	secrets.Store
-	fail error
+	server store.ID
+	fail   error
+	refs   []secrets.Ref
 }
 
 func (v *vault) Put(ctx context.Context, ref secrets.Ref, value []byte) error {
 	if v.fail != nil {
 		return v.fail
 	}
+	v.refs = append(v.refs, ref)
 	return v.Store.Put(ctx, ref, value)
 }
 
@@ -53,17 +56,21 @@ func harbour(t *testing.T) (*ownca.Service, *vault) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v := &vault{Store: secrets.NewMemory(box)}
-	id := store.NewID("server")
-	ca := ownca.New(ownca.Options{
-		Secrets: v, Owner: func(context.Context) (store.ID, error) { return id, nil }, Dir: t.TempDir(),
-		Host: func() (string, error) { return "harbour", nil }, Search: func() []string { return []string{"lan"} },
-		Log: slog.New(slog.DiscardHandler),
-	})
+	v := &vault{Store: secrets.NewMemory(box), server: store.NewID("server")}
+	ca := started(t, v)
 	if err := ca.Refresh(t.Context(), []netip.Addr{netip.MustParseAddr("192.168.1.20")}); err != nil {
 		t.Fatal(err)
 	}
 	return ca, v
+}
+
+// started is the panel of a server that keeps its secrets in v.
+func started(t *testing.T, v *vault) *ownca.Service {
+	return ownca.New(ownca.Options{
+		Secrets: v, Owner: func(context.Context) (store.ID, error) { return v.server, nil }, Dir: t.TempDir(),
+		Host: func() (string, error) { return "harbour", nil }, Search: func() []string { return []string{"lan"} },
+		Log: slog.New(slog.DiscardHandler),
+	})
 }
 
 // serverOf is an API whose server has an authority, for whoever signs in.
@@ -89,13 +96,32 @@ func TestADeviceGetsTheAuthoritysFile(t *testing.T) {
 	outside := serverOf(stranger{}, ca, nil)
 	admin := serverOf(signedIn{person(auth.Grant{Role: auth.RoleAdmin, Scope: store.ServerScope()})}, ca, nil)
 	st := authorityOf(t, admin)
-	if st.Name != "Racksail on harbour" || !st.Panel || !st.FirstDownload.IsZero() || len(st.Uncovered) != 0 ||
+	if !strings.HasPrefix(st.Name, "Racksail on harbour (") || st.State != ownca.Valid || !st.Panel || !st.FirstDownload.IsZero() || len(st.Uncovered) != 0 ||
 		!slices.Contains(st.Names, "192.168.1.20") || !slices.Contains(st.Names, "harbour.lan") {
 		t.Errorf("the authority = %+v", st)
 	}
 
-	rec := httptest.NewRecorder()
-	outside.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/edge/authority/file", nil))
+	fetch := func(h http.Handler, host string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, "/api/v1/edge/authority/file", nil)
+		r.Host = host
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		return rec
+	}
+	// On the internet the panel has a certificate every browser trusts, and
+	// what the server is called at home is nobody's business there.
+	if rec := fetch(outside, "panel.example.com"); rec.Code != http.StatusUnauthorized || strings.Contains(rec.Body.String(), "CERTIFICATE") {
+		t.Errorf("a stranger on the internet gets %d %s", rec.Code, rec.Body)
+	}
+	if rec := fetch(admin, "panel.example.com"); rec.Code != http.StatusOK {
+		t.Errorf("an admin on the internet gets %d %s", rec.Code, rec.Body)
+	}
+	for _, host := range []string{"nas.lan:8443", "harbour", "[fd00::20]:8443", "203.0.113.10:8443"} {
+		if rec := fetch(outside, host); rec.Code != http.StatusOK {
+			t.Errorf("at %s a device gets %d %s", host, rec.Code, rec.Body)
+		}
+	}
+	rec := fetch(outside, "192.168.1.20:8443")
 	if h := rec.Header(); rec.Code != http.StatusOK || h.Get("Content-Type") != "application/x-x509-ca-cert" || h.Get("Content-Disposition") != "inline; filename=racksail-harbour.crt" {
 		t.Errorf("the file = %d %v", rec.Code, h)
 	}
@@ -195,6 +221,40 @@ func TestTheAuthorityIsMadeAnew(t *testing.T) {
 	}
 	if d := string(recs[0].Details); !strings.Contains(d, old.Fingerprint) || !strings.Contains(d, made.Fingerprint) {
 		t.Errorf("recorded with %s", d)
+	}
+}
+
+// The panel can't read the authority it has once the vault's key is another
+// one, and somebody has to say that it may have a new one.
+func TestAnAuthorityThatCantBeReadIsMadeAnew(t *testing.T) {
+	_, v := harbour(t)
+	if err := v.Put(t.Context(), v.refs[0], []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	ca := started(t, v)
+	if err := ca.Refresh(t.Context(), []netip.Addr{netip.MustParseAddr("192.168.1.20")}); err == nil {
+		t.Fatal("the authority was replaced without a word")
+	}
+	log := events.NewMemory(100)
+	h := serverOf(signedIn{person(auth.Grant{Role: auth.RoleAdmin, Scope: store.ServerScope()})}, ca, log)
+	if st := authorityOf(t, h); st.State != ownca.Unreadable || st.Name != "" || !st.NotAfter.IsZero() || !st.Panel {
+		t.Errorf("the authority = %+v", st)
+	}
+	if code, body := do(t, h, http.MethodGet, "/api/v1/edge/authority/file"); code != http.StatusNotFound || !strings.Contains(string(body), "edge.no_authority") {
+		t.Errorf("its file = %d %s", code, body)
+	}
+	if code, body := do(t, h, http.MethodPost, "/api/v1/edge/authority/replace?dryRun=true"); code != http.StatusOK {
+		t.Errorf("a dry run = %d %s", code, body)
+	}
+	if code, body := do(t, h, http.MethodPost, "/api/v1/edge/authority/replace"); code != http.StatusOK {
+		t.Fatalf("replacing it = %d %s", code, body)
+	}
+	if st := authorityOf(t, h); st.State != ownca.Valid || !slices.Contains(st.Names, "192.168.1.20") {
+		t.Errorf("the new authority = %+v", st)
+	}
+	recs, _, err := log.QueryAudit(t.Context(), events.Query{Types: []string{"core.certificate.replace"}, Limit: 10})
+	if err != nil || len(recs) != 1 || recs[0].Outcome != events.OutcomeSuccess || strings.Contains(string(recs[0].Details), "before") {
+		t.Errorf("recorded %+v (%v)", recs, err)
 	}
 }
 

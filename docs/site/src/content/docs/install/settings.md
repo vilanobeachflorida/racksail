@@ -61,6 +61,7 @@ Without `hostname`, the panel answers at its addresses only. Give it one, pointe
 
 - once the server serves a site or an app at a name, the web server serves the panel at that name on port 443 too, with a certificate from Let's Encrypt, which the panel's own port serves as well, so `https://panel.example.com` needs no port and brings no warning;
 - what you publish without a host name of its own, such as an app, gets a temporary name under it, such as `web-4k2m9x7q.panel.example.com`, which opens once DNS leads every name under `panel.example.com` to the server too; without a name, or with one like `nas` that no other name goes under, it gets [a port of the server](../../modules/containers/#without-a-host-name) instead;
+- browsers are told to use nothing but HTTPS with that name, at every port of it, once it has a certificate they trust; at the server's addresses and at names of your home network they aren't, so an app that speaks plain HTTP at a port of the server still opens there;
 - links in notifications, invitations and security alerts lead there; without a name, a panel listening on every address can't tell which of its addresses people use, and its messages go without links;
 - passkeys are made for that name; without one, they're made for the name the browser used, and a panel reached at an address can't have any;
 - authenticator apps show the name beside the username, and the panel's own certificate names it as well.

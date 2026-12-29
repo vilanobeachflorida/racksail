@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"log/slog"
 	"maps"
+	"net"
+	"net/http"
 	"net/netip"
 	"slices"
 	"strings"
@@ -32,6 +34,10 @@ import (
 // reached at, and fetches the certificates the edge renewed.
 const panelRefresh = 5 * time.Minute
 
+// maxNames is how many names and addresses the panel's own certificate has
+// besides those the server knows it goes by.
+const maxNames = 16
+
 // panelEdge is what the panel asks of the edge about its own route.
 type panelEdge interface {
 	SetPanel(ctx context.Context, route *edge.Route) error
@@ -43,7 +49,7 @@ var _ panelEdge = (*edge.Link)(nil)
 
 // panelCA gives the panel certificates of its own.
 type panelCA interface {
-	Refresh(ctx context.Context, addresses []netip.Addr) error
+	Refresh(ctx context.Context, addresses []netip.Addr, also ...string) error
 	Authority() []byte
 	Certificate() *tls.Certificate
 	For(hello *tls.ClientHelloInfo) *tls.Certificate
@@ -60,8 +66,10 @@ type panelHosts struct {
 	socket bool
 	edge   panelEdge
 	ca     panelCA
-	// addresses lists the server's shared addresses.
-	addresses func(ctx context.Context) ([]capabilities.NetworkAddress, error)
+	// addresses lists the server's addresses as the network module keeps
+	// them, and interfaces those the machine has at the moment.
+	addresses  func(ctx context.Context) ([]capabilities.NetworkAddress, error)
+	interfaces func() []netip.Addr
 	// public says which addresses a public CA certifies.
 	public func(netip.Addr) bool
 	// serve says whether the panel's port serves the edge's certificates:
@@ -72,8 +80,13 @@ type panelHosts struct {
 
 	// sent are the hosts of the route the edge has; only refresh uses it.
 	sent []string
+	// woken has run refresh at once.
+	woken chan struct{}
 
 	mu sync.RWMutex
+	// names are the names and addresses people reached the panel at that
+	// its own certificate didn't have.
+	names []string
 	// own is the panel's own certificate, served when the edge has none:
 	// the configured one, or the one from the server's authority.
 	own *tls.Certificate
@@ -87,9 +100,9 @@ type panelHosts struct {
 // panel's hostname alone; the addresses come with the first refresh.
 func newPanelHosts(cfg config.Config, socket bool, e panelEdge, ca panelCA, addresses func(context.Context) ([]capabilities.NetworkAddress, error), public func(netip.Addr) bool, log *slog.Logger) *panelHosts {
 	return &panelHosts{
-		cfg: cfg, socket: socket, edge: e, ca: ca, addresses: addresses, public: public,
+		cfg: cfg, socket: socket, edge: e, ca: ca, addresses: addresses, interfaces: interfaceAddresses, public: public,
 		serve: !cfg.Panel.Insecure && cfg.Panel.TLSCert == "", log: log, now: time.Now,
-		sent: hostnameOf(cfg), certs: map[string]*tls.Certificate{}, at: map[netip.Addr]string{},
+		sent: hostnameOf(cfg), woken: make(chan struct{}, 1), certs: map[string]*tls.Certificate{}, at: map[netip.Addr]string{},
 	}
 }
 
@@ -113,8 +126,56 @@ func (p *panelHosts) run(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		case <-p.woken:
 		}
 	}
+}
+
+// reached hears of a request of someone who is signed in. A router may call
+// the server something it never hears of. The panel's port has a certificate
+// made for such a name as it is asked for, but the apps at ports of the
+// server have the panel's own, so the name joins that.
+func (p *panelHosts) reached(r *http.Request) {
+	host := edge.NormalizeHost(r.Host)
+	if p.cfg.Panel.TLSCert != "" || overEdge(r) || !ownca.Private(host) {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.names) == maxNames || slices.Contains(p.names, host) || p.own != nil && p.own.Leaf.VerifyHostname(host) == nil {
+		return
+	}
+	p.names = append(p.names, host)
+	select {
+	case p.woken <- struct{}{}:
+	default:
+	}
+}
+
+// strict reports whether browsers are told to use nothing but HTTPS with
+// the host a request names, which they then do for a year and at every port
+// of it, letting nobody past a warning. So it takes a name on the internet
+// with a certificate every browser trusts. At home, an app may well speak
+// plain HTTP at another port of the server, and devices no longer trust the
+// server's own authority once it is made anew.
+func (p *panelHosts) strict(r *http.Request) bool {
+	host := edge.NormalizeHost(r.Host)
+	if p.cfg.Panel.Insecure || !edge.PublicName(host) {
+		return false
+	}
+	// The edge has a certificate for what it passes on.
+	if overEdge(r) || p.cfg.Panel.TLSCert != "" {
+		return true
+	}
+	cert := p.cert(host)
+	return cert != nil && p.now().Before(cert.Leaf.NotAfter)
+}
+
+// overEdge reports whether a request came in through the edge, which
+// reaches the panel at a socket nothing else gets to.
+func overEdge(r *http.Request) bool {
+	at, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
+	return ok && at.Network() == "unix"
 }
 
 // refresh sees to the panel's own certificate, sends the edge the panel's
@@ -186,18 +247,43 @@ func stopgap(host string, cert *tls.Certificate) bool {
 // refreshOwn has the server's authority certify the panel for the names and
 // addresses the server has now.
 func (p *panelHosts) refreshOwn(ctx context.Context, list []capabilities.NetworkAddress) error {
-	at := interfaceIPs(list)
-	if len(at) == 0 {
-		// The network module is off, or doesn't know them yet.
-		at = interfaceAddresses()
-	}
-	if err := p.ca.Refresh(ctx, at); err != nil {
+	p.mu.RLock()
+	names := slices.Clone(p.names)
+	p.mu.RUnlock()
+	if err := p.ca.Refresh(ctx, p.ownAddresses(list), names...); err != nil {
 		return err
 	}
 	if p.cfg.Panel.TLSCert == "" {
 		p.serveOwn(p.ca.Certificate())
 	}
 	return nil
+}
+
+// ownAddresses are the addresses the panel's own certificate is for: those
+// the machine has now, which a router may change any day, and the shared
+// ones the network module knows of, with what NAT maps to them. A public
+// one that is there for something else, such as an account, doesn't tell
+// its visitors which server it belongs to.
+func (p *panelHosts) ownAddresses(list []capabilities.NetworkAddress) []netip.Addr {
+	other := map[netip.Addr]bool{}
+	var known []netip.Addr
+	for _, a := range list {
+		if a.Role != capabilities.AddressShared {
+			other[a.IP.Unmap()] = p.public(a.IP.Unmap())
+			continue
+		}
+		known = append(known, a.IP.Unmap())
+		if a.Public.IsValid() {
+			known = append(known, a.Public.Unmap())
+		}
+	}
+	var out []netip.Addr
+	for _, ip := range slices.Concat(p.interfaces(), known) {
+		if !other[ip] && !slices.Contains(out, ip) {
+			out = append(out, ip)
+		}
+	}
+	return out
 }
 
 func (p *panelHosts) serveOwn(own *tls.Certificate) {
@@ -234,7 +320,7 @@ func (p *panelHosts) hostsOf(list []capabilities.NetworkAddress) ([]string, map[
 	at := map[netip.Addr]string{}
 	for _, a := range list {
 		reached := a.Reached().Unmap()
-		if !reached.IsValid() || !p.public(reached) {
+		if a.Role != capabilities.AddressShared || !reached.IsValid() || !p.public(reached) {
 			continue
 		}
 		s := reached.String()

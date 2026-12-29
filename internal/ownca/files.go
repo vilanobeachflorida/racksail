@@ -66,9 +66,10 @@ func writeFile(name string, data []byte, mode fs.FileMode) error {
 
 // Stored is the certificate the panel last had, or, without one that still
 // works, one signed by nobody else for this machine by itself and hosts:
-// for when the authority is out of reach.
+// for when the authority is out of reach. One that isn't valid yet says
+// that the clock is wrong, which it won't be for long.
 func Stored(dir string, hosts []string, now time.Time) (*tls.Certificate, error) {
-	if cert, err := tls.LoadX509KeyPair(files(dir)); err == nil && !now.Before(cert.Leaf.NotBefore) && now.Before(cert.Leaf.NotAfter) {
+	if cert, err := tls.LoadX509KeyPair(files(dir)); err == nil && now.Before(cert.Leaf.NotAfter) {
 		return &cert, nil
 	}
 	cert, err := selfSigned(slices.Concat([]string{"localhost", "127.0.0.1", "::1"}, hosts), now)

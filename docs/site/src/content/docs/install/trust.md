@@ -26,6 +26,8 @@ racksail certificate authority
 
 The command needs [an API token](../../api/cli/#sign-in), like everything the `racksail` command asks of the panel.
 
+At a name on the internet, such as `panel.example.com`, the file is only there for people who have signed in: browsers don't warn there, and the file tells what your server is called at home.
+
 ## What it can vouch for
 
 Trusting an authority is a big thing to ask, so this one can do very little. It signs for this server's own names and addresses, for private addresses, and for names that only mean something on a private network, such as those ending in `.local`, `.lan`, `.home.arpa` and `.internal`. The file itself says so, and browsers refuse anything else it might sign: nobody could use it to pass for your bank, not even someone who had broken into the server.
@@ -34,10 +36,11 @@ Its key is kept with the panel's secrets, encrypted, and never leaves the server
 
 ## When things change
 
-- **The server's address or name changes:** nothing to do. The panel has a certificate for the new one within a few minutes, and your devices trust it already.
-- **The certificate runs out:** nothing to do either. The panel's lasts a year and is renewed a month before its end. The authority itself lasts ten years.
+- **The server's address or name changes**, as when your router gives it another address: nothing to do. The panel has a certificate for the new one within a few minutes, and your devices trust it already.
+- **The certificate runs out:** nothing to do either. The panel's lasts a year and is renewed a month before its end. The authority itself lasts ten years, and **Settings → Certificates** tells you two months ahead to make a new one.
+- **The server's clock is wrong**, as after its battery went flat: nothing to do. Your devices go by their own clocks, and the authority they trust stays.
 - **The server gets an address or a name on the internet** after you downloaded the file: it can't vouch for that one. **Settings → Certificates** then says where browsers still warn, and **Make a new one** makes an authority that vouches for it too. A name with a certificate from Let's Encrypt doesn't need this.
-- **The key may have got out**, as when someone else had access to the server: make a new one, and delete the old one from your devices. It's called "Racksail on" and the server's name there.
+- **The key may have got out**, as when someone else had access to the server: make a new one, and delete the old one from your devices. It's called "Racksail on" there, with the server's name and the day it was made.
 
 After making a new one, every device needs the new file. The sites and apps with names of your home network's get their certificates from it within a few minutes. Delete the old one from a device too when you stop using the server.
 

@@ -2,10 +2,12 @@ package api
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -124,6 +126,45 @@ func TestSecurityHeaders(t *testing.T) {
 	}
 	if resp.Header.Get("Strict-Transport-Security") != "" {
 		t.Error("plain HTTP gets no HSTS")
+	}
+}
+
+// Over HTTPS, browsers are told to keep to it only where that is for the
+// panel to say, and to forget it anywhere else.
+func TestStrictTransport(t *testing.T) {
+	var heard []string
+	s := New(Options{
+		Auth: auth.DevAuthenticator{}, Log: slog.New(slog.DiscardHandler),
+		StrictTransport: func(r *http.Request) bool { return r.Host == "panel.example.com" },
+		SignedInAt:      func(r *http.Request) { heard = append(heard, r.Host) },
+	})
+	ask := func(s *Server, host string, over *tls.ConnectionState) string {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, "/api/v1/session", nil)
+		r.Host, r.TLS = host, over
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, r)
+		return rec.Header().Get("Strict-Transport-Security")
+	}
+	secure := &tls.ConnectionState{}
+	for _, c := range []struct {
+		host string
+		over *tls.ConnectionState
+		want string
+	}{
+		{"panel.example.com", secure, "max-age=31536000"}, {"nas.lan", secure, "max-age=0"}, {"panel.example.com", nil, ""},
+	} {
+		if got := ask(s, c.host, c.over); got != c.want {
+			t.Errorf("at %s, over TLS: %v: %q", c.host, c.over != nil, got)
+		}
+	}
+	if want := []string{"panel.example.com", "nas.lan", "panel.example.com"}; !slices.Equal(heard, want) {
+		t.Errorf("the panel heard of people at %v", heard)
+	}
+	// Nobody is signed in here, and nobody says where.
+	nobody := New(Options{Auth: auth.NoAuthenticator{}, Log: slog.New(slog.DiscardHandler), SignedInAt: func(*http.Request) { t.Error("someone was signed in") }})
+	if got := ask(nobody, "panel.example.com", secure); got != "max-age=0" {
+		t.Errorf("without a word on it: %q", got)
 	}
 }
 

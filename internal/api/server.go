@@ -119,6 +119,13 @@ type Options struct {
 	AllowFrom []netip.Prefix
 	// RateLimit bounds how often callers may call the API.
 	RateLimit RateLimit
+	// StrictTransport reports whether browsers are told to use nothing but
+	// HTTPS with the host a request names. They hold to it for a year, at
+	// every port of that host. Nil means never.
+	StrictTransport func(r *http.Request) bool
+	// SignedInAt hears of each request of someone who is signed in, for the
+	// hosts people reach the panel at.
+	SignedInAt func(r *http.Request)
 	// Metrics returns the panel's metrics for GET /api/v1/metrics, besides
 	// those of the API itself; nil means those alone.
 	Metrics func(ctx context.Context) ([]Metric, error)
@@ -601,7 +608,10 @@ func (s *Server) Handler() http.Handler {
 		}()
 		client = clientOf(r, trustedForwarder(r, s.opts.Dev))
 		isAPI := r.URL.Path == apiRoot || strings.HasPrefix(r.URL.Path, apiRoot+"/")
-		setSecurityHeaders(rec.Header(), isAPI, client.Secure)
+		setSecurityHeaders(rec.Header(), isAPI)
+		if client.Secure {
+			setStrictTransport(rec.Header(), s.opts.StrictTransport != nil && s.opts.StrictTransport(r))
+		}
 		if len(s.opts.AllowFrom) > 0 && !s.allowed(addrPort(client.IP)) {
 			writeProblem(rec, ErrAddressNotAllowed.New("address", client.IP))
 			return
@@ -636,6 +646,9 @@ func (s *Server) Handler() http.Handler {
 		case found != nil:
 			actor = found
 			ctx = auth.WithActor(ctx, actor)
+			if s.opts.SignedInAt != nil {
+				s.opts.SignedInAt(r)
+			}
 		}
 		if who, ok := s.pathActor(r.URL.Path); ok {
 			// The token in the path signs the request in, never the

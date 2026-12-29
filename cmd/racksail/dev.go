@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -295,12 +296,16 @@ func newDevServerOn(ctx context.Context, cfg config.Config, dataDir string, on d
 // own, for the apps at ports of the server. The panel in development
 // speaks plain HTTP.
 func (d *devServer) servePorts(ctx context.Context) error {
-	list, err := d.core.sharedAddresses(ctx)
+	list, err := d.core.serverAddresses(ctx)
 	if err != nil {
 		return err
 	}
+	var at []netip.Addr
+	for _, a := range list {
+		at = append(at, a.IP)
+	}
 	ca := d.core.services.OwnCA
-	if err := ca.Refresh(ctx, interfaceIPs(list)); err != nil {
+	if err := ca.Refresh(ctx, at); err != nil {
 		return err
 	}
 	t, err := edge.NewPanelTLS(*ca.Certificate(), ca.Authority(), nil, nil)

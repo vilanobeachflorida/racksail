@@ -79,6 +79,8 @@ type core struct {
 	// hosts are the other names the panel is served under, such as
 	// resellers' own.
 	hosts auth.PanelHosts
+	// front is how the panel is served to browsers, nil in development.
+	front *panelHosts
 	// publishing is what the panel does with the edge for modules, and
 	// answers the edge about requests to what it publishes.
 	publishing *publishing.Service
@@ -737,9 +739,9 @@ func (c *core) background(f func(ctx context.Context)) {
 	c.work.Go(func() { f(c.base) })
 }
 
-// sharedAddresses lists the server's shared addresses, as the network
-// module keeps them: none while it is off.
-func (c *core) sharedAddresses(ctx context.Context) ([]capabilities.NetworkAddress, error) {
+// serverAddresses lists the server's addresses, as the network module keeps
+// them: none while it is off.
+func (c *core) serverAddresses(ctx context.Context) ([]capabilities.NetworkAddress, error) {
 	addrs, err := capabilities.Addresses.Get(c.services.Capabilities)
 	if capabilities.ErrUnavailable.Is(err) {
 		return nil, nil
@@ -747,7 +749,7 @@ func (c *core) sharedAddresses(ctx context.Context) ([]capabilities.NetworkAddre
 	if err != nil {
 		return nil, err
 	}
-	return addrs.Addresses(ctx, c.services.Store, capabilities.AddressFilter{Role: capabilities.AddressShared})
+	return addrs.Addresses(ctx, c.services.Store, capabilities.AddressFilter{})
 }
 
 // handler serves the API, with what the edge asks the panel about requests
@@ -853,10 +855,16 @@ func (c *core) apiServer(authn auth.Authenticator, dev bool) (*api.Server, error
 		c.log.Info("this binary has no web UI; the panel serves a page explaining how to build it")
 	}
 	states := func() map[string]modules.State { return c.manager.States() }
+	var strict func(*http.Request) bool
+	var signedInAt func(*http.Request)
+	if c.front != nil {
+		strict, signedInAt = c.front.strict, c.front.reached
+	}
 	return api.New(api.Options{
 		Auth: authn, Dev: dev, Modules: c.modules, Services: c.services, Timeline: c.timeline, Webhooks: c.webhooks,
 		Identity: c.identity, Accounts: c.owners, PanelHosts: c.hosts, ModuleStates: states,
 		Inbox: c.inbox, Health: c.health, AllowFrom: allow, RateLimit: api.RateLimit{PerActor: cfg.API.RateLimit, PerAddress: cfg.API.AnonymousRateLimit},
+		StrictTransport: strict, SignedInAt: signedInAt,
 		Metrics: c.metrics, Answers: c.answers, Themes: c.themes, UI: webui.Handler(assets), Log: c.log,
 	}), nil
 }

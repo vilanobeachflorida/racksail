@@ -21,6 +21,7 @@ import (
 	"github.com/libdns/libdns"
 	"golang.org/x/net/publicsuffix"
 
+	"github.com/vilanobeachflorida/racksail/internal/ownca"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -276,7 +277,9 @@ func (iss *caddyACMEIssuer) SetConfig(cfg *certmagic.Config) {
 // certifiable reports whether the CA certificates come from over ACME
 // certifies a subject. A public CA only does for names that end in a domain
 // somebody registers names under, so not for made-up ones such as nas.lan
-// or a bare nas, which a CA of the server's own choosing may know.
+// or a bare nas, which a CA of the server's own choosing may know. Nor does
+// it for the ones home routers give out in a domain that is registered,
+// such as nas.fritz.box.
 func certifiable(subject string, ownCA bool) bool {
 	if !certmagic.SubjectQualifiesForPublicCert(subject) {
 		return false
@@ -284,9 +287,16 @@ func certifiable(subject string, ownCA bool) bool {
 	if ownCA || certmagic.SubjectIsIP(subject) {
 		return true
 	}
-	suffix, registry := publicsuffix.PublicSuffix(strings.ToLower(subject))
+	subject = strings.ToLower(subject)
+	suffix, registry := publicsuffix.PublicSuffix(subject)
 	// The list answers with a name's last label when it doesn't know it.
-	return registry || strings.Contains(suffix, ".")
+	return (registry || strings.Contains(suffix, ".")) && !ownca.Private(subject)
+}
+
+// PublicName reports whether a host is a name a public CA certifies, which
+// means the same server to everyone.
+func PublicName(host string) bool {
+	return !certmagic.SubjectIsIP(host) && certifiable(host, false)
 }
 
 // takes reports whether a subject is one this issuer's kind takes.

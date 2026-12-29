@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,7 +23,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
-	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/config"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/ownca"
@@ -93,7 +95,8 @@ func runPanel(ctx context.Context, cfg config.Config, errOut io.Writer, log *slo
 	defer edge.DefaultAnswers.SetSigner(c.services.OwnCA)()
 	// The edge serves the panel at the server's addresses too, and
 	// the certificates it keeps for them reach the panel's port.
-	hosts := newPanelHosts(cfg, sockets.edge != nil, link, c.services.OwnCA, c.sharedAddresses, system.PublicAddress, log)
+	hosts := newPanelHosts(cfg, sockets.edge != nil, link, c.services.OwnCA, c.serverAddresses, system.PublicAddress, log)
+	c.front = hosts
 	// The panel's own certificate serves the apps at ports of the server
 	// too, which speak HTTPS even when the panel itself doesn't.
 	panelTLS, err := hosts.tlsConfig(ctx)
@@ -281,25 +284,21 @@ func storedCertificate(cfg config.Config) (*tls.Certificate, error) {
 	return ownca.Stored(filepath.Join(cfg.Paths.State, "tls"), hosts, time.Now())
 }
 
-// interfaceIPs are the addresses on the server's interfaces of those the
-// network module lists.
-func interfaceIPs(list []capabilities.NetworkAddress) []netip.Addr {
-	out := make([]netip.Addr, len(list))
-	for i, a := range list {
-		out[i] = a.IP
-	}
-	return out
-}
-
 // bridges start the names of the interfaces container and VM software
 // makes, whose addresses only what runs on the server reaches it at.
 var bridges = []string{"docker", "br-", "podman", "cni-", "incusbr", "lxdbr", "virbr", "veth"}
 
-// interfaceAddresses are the addresses others reach the machine at.
+// interfaceAddresses are the addresses others reach the machine at, but for
+// those that come and go.
 func interfaceAddresses() []netip.Addr {
 	interfaces, err := net.Interfaces()
 	if err != nil {
 		return nil
+	}
+	var passing []netip.Addr
+	if f, err := os.Open(inet6File); err == nil {
+		passing = passingAddresses(f)
+		f.Close()
 	}
 	var out []netip.Addr
 	for _, i := range interfaces {
@@ -312,10 +311,50 @@ func interfaceAddresses() []netip.Addr {
 		}
 		for _, a := range addrs {
 			if n, ok := a.(*net.IPNet); ok && n.IP.IsGlobalUnicast() {
-				if addr, ok := netip.AddrFromSlice(n.IP); ok {
+				if addr, ok := netip.AddrFromSlice(n.IP); ok && !slices.Contains(passing, addr.Unmap()) {
 					out = append(out, addr.Unmap())
 				}
 			}
+		}
+	}
+	return out
+}
+
+// inet6File lists the machine's IPv6 addresses with their flags, in the
+// part of /proc about the panel itself, which is all it sees of that.
+const inet6File = "/proc/self/net/if_inet6"
+
+// Flags of the addresses there, from the kernel's linux/if_addr.h.
+const (
+	addressTemporary = 0x01
+	addressPermanent = 0x80
+)
+
+// passingAddresses are the IPv6 addresses in inet6File that a machine has
+// for a while only: those it makes up for its privacy, a new one every day,
+// and public ones in a network that is lent to it, which many providers
+// change as often.
+func passingAddresses(r io.Reader) []netip.Addr {
+	var out []netip.Addr
+	sc := bufio.NewScanner(r)
+	for sc.Scan() {
+		// The address, the interface's number, the prefix's length, the
+		// scope, the flags and the interface's name.
+		f := strings.Fields(sc.Text())
+		if len(f) != 6 {
+			continue
+		}
+		raw, err := hex.DecodeString(f[0])
+		if err != nil {
+			continue
+		}
+		flags, err := strconv.ParseUint(f[4], 16, 32)
+		if err != nil {
+			continue
+		}
+		addr, ok := netip.AddrFromSlice(raw)
+		if ok && (flags&addressTemporary != 0 || flags&addressPermanent == 0 && system.PublicAddress(addr)) {
+			out = append(out, addr)
 		}
 	}
 	return out

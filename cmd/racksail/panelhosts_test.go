@@ -14,10 +14,13 @@ import (
 	"log/slog"
 	"math/big"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -117,17 +120,18 @@ func pairOf(t *testing.T, cert edge.ExportedCertificate) *tls.Certificate {
 }
 
 // fakeCA gives the panel the certificate a test has for it, and records the
-// addresses it was to be for.
+// addresses and other names it was to be for.
 type fakeCA struct {
 	authority []byte
 	own       *tls.Certificate
 	at        [][]netip.Addr
+	also      []string
 	elsewhere []string
 	fail      error
 }
 
-func (f *fakeCA) Refresh(_ context.Context, at []netip.Addr) error {
-	f.at = append(f.at, at)
+func (f *fakeCA) Refresh(_ context.Context, at []netip.Addr, also ...string) error {
+	f.at, f.also = append(f.at, at), also
 	return f.fail
 }
 
@@ -191,6 +195,8 @@ func TestThePanelIsServedAtTheServersAddresses(t *testing.T) {
 		address("203.0.113.10", "", capabilities.AddressShared),
 		address("10.0.0.5", "198.51.100.20", capabilities.AddressShared),
 		address("192.168.1.10", "", capabilities.AddressShared),
+		address("203.0.113.77", "", capabilities.AddressDedicated),
+		address("192.168.1.77", "", capabilities.AddressDedicated),
 	}
 	var readErr error
 	own := exported(t, "localhost", "panel.example.com")
@@ -199,13 +205,19 @@ func TestThePanelIsServedAtTheServersAddresses(t *testing.T) {
 	p := newPanelHosts(cfg, true, fake, ca, func(context.Context) ([]capabilities.NetworkAddress, error) {
 		return addrs, readErr
 	}, documented, slog.New(slog.DiscardHandler))
+	// The router gave the server another address since the network module
+	// first saw it.
+	now := []netip.Addr{addrs[0].IP, addrs[1].IP, netip.MustParseAddr("192.168.1.11"), addrs[3].IP, addrs[4].IP}
+	p.interfaces = func() []netip.Addr { return now }
 	conf, err := p.tlsConfig(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The panel's own certificate is for the addresses on the server's
-	// interfaces: whoever comes in over NAT gets the edge's.
-	if want := []netip.Addr{addrs[0].IP, addrs[1].IP, addrs[2].IP}; len(ca.at) != 1 || !slices.Equal(ca.at[0], want) {
+	// The panel's own certificate is for the addresses the server has and
+	// those it is reached at over NAT, but not for a public one that is an
+	// account's, which it would tie to the server.
+	want := []netip.Addr{now[0], now[1], now[2], now[4], addrs[1].Public, addrs[2].IP}
+	if len(ca.at) != 1 || !slices.Equal(ca.at[0], want) {
 		t.Errorf("the panel's own certificate is for %v", ca.at)
 	}
 	if len(conf.Certificates) != 0 || conf.GetCertificate == nil {
@@ -213,8 +225,8 @@ func TestThePanelIsServedAtTheServersAddresses(t *testing.T) {
 	}
 
 	p.refresh(ctx)
-	want := []string{"panel.example.com", "203.0.113.10", "198.51.100.20"}
-	if len(fake.routes) != 1 || fake.routes[0] == nil || !slices.Equal(fake.routes[0].Hosts, want) || !fake.routes[0].Passive {
+	hosts := []string{"panel.example.com", "203.0.113.10", "198.51.100.20"}
+	if len(fake.routes) != 1 || fake.routes[0] == nil || !slices.Equal(fake.routes[0].Hosts, hosts) || !fake.routes[0].Passive {
 		t.Fatalf("the panel's routes = %+v", fake.routes)
 	}
 	if up := fake.routes[0].Handler.Upstreams; len(up) != 1 || up[0].Address != system.PanelSocket {
@@ -223,7 +235,7 @@ func TestThePanelIsServedAtTheServersAddresses(t *testing.T) {
 	// The edge serves the apps at ports of the server the same way: at the
 	// same hosts and addresses with its own certificates, and with the
 	// panel's elsewhere.
-	if told := fake.tls; told.Certificate != own.Certificate || !slices.Equal(told.Hosts, want) || len(told.At) != 3 ||
+	if told := fake.tls; told.Certificate != own.Certificate || !slices.Equal(told.Hosts, hosts) || len(told.At) != 3 ||
 		told.At[netip.MustParseAddr("10.0.0.5")] != "198.51.100.20" || told.At[netip.MustParseAddr("203.0.113.10")] != "203.0.113.10" {
 		t.Errorf("the edge was told %v %v", told.Hosts, told.At)
 	}
@@ -287,10 +299,10 @@ func TestThePanelIsServedAtTheServersAddresses(t *testing.T) {
 	}
 	addrs = addrs[:1]
 	p.refresh(ctx)
-	if len(fake.routes) != 2 || !slices.Equal(fake.routes[1].Hosts, want[:2]) {
+	if len(fake.routes) != 2 || !slices.Equal(fake.routes[1].Hosts, hosts[:2]) {
 		t.Fatalf("the panel's routes = %+v", fake.routes)
 	}
-	if !slices.Equal(fake.tls.Hosts, want[:2]) || len(fake.tls.At) != 1 {
+	if !slices.Equal(fake.tls.Hosts, hosts[:2]) || len(fake.tls.At) != 1 {
 		t.Errorf("the edge was told %v %v", fake.tls.Hosts, fake.tls.At)
 	}
 	if leaf := served("", "10.0.0.5:8443"); !leaf.Equal(ownPair.Leaf) {
@@ -486,6 +498,153 @@ func TestThePanelStartsWithoutItsAuthority(t *testing.T) {
 	defer p.mu.RUnlock()
 	if !p.own.Leaf.Equal(ca.own.Leaf) {
 		t.Error("the apps at ports of the server don't have the authority's certificate")
+	}
+}
+
+// asked is a request for a host, as the panel's port or the edge's socket
+// has it.
+func asked(host string, socket bool) *http.Request {
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.Host = host
+	var at net.Addr = net.TCPAddrFromAddrPort(netip.MustParseAddrPort("192.168.1.10:8443"))
+	if socket {
+		at = &net.UnixAddr{Name: system.PanelSocket, Net: "unix"}
+	}
+	return r.WithContext(context.WithValue(r.Context(), http.LocalAddrContextKey, at))
+}
+
+// A router may have names for the server that nobody told it, which the
+// apps at its ports are opened at too.
+func TestTheNamesPeopleOpenThePanelAtJoinItsCertificate(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cfg := config.Default()
+	ca := &fakeCA{own: pairOf(t, exported(t, "nas.lan", "192.168.1.10"))}
+	p := newPanelHosts(cfg, true, &fakePanelEdge{}, ca, sharedAt("192.168.1.10"), documented, slog.New(slog.DiscardHandler))
+	p.refresh(ctx)
+	for _, r := range []*http.Request{
+		// It has these, or could never have them, and the edge has
+		// certificates of its own.
+		asked("nas.lan:8443", false), asked("192.168.1.10:8443", false), asked("nas:8443", false), asked("panel.example.com:8443", false),
+		asked("203.0.113.9:8443", false), asked("", false), asked("photos.lan", true),
+	} {
+		p.reached(r)
+	}
+	if len(p.names) != 0 || len(p.woken) != 0 {
+		t.Errorf("the panel took up %v", p.names)
+	}
+	done := make(chan struct{})
+	go func() { defer close(done); p.run(ctx, time.Hour) }()
+	for range 3 {
+		p.reached(asked("NAS.fritz.box:8443", false))
+		p.reached(asked("[fd00::5]:8443", false))
+	}
+	// It doesn't wait for the next look at the addresses.
+	want := []string{"fd00::5", "nas.fritz.box"}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		p.mu.RLock()
+		names := slices.Sorted(slices.Values(p.names))
+		p.mu.RUnlock()
+		if !slices.Equal(names, want) {
+			t.Fatalf("the panel took up %v", names)
+		}
+		if len(p.woken) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the panel's certificate stays as it is")
+		}
+	}
+	cancel()
+	<-done
+	p.refresh(context.Background())
+	if got := slices.Sorted(slices.Values(ca.also)); !slices.Equal(got, want) {
+		t.Errorf("the certificate is also for %v", got)
+	}
+	// Whoever is signed in can say anything, but not without end.
+	for i := range 100 {
+		p.reached(asked(strings.Repeat("a", i+1)+".lan", false))
+	}
+	if len(p.names) != maxNames {
+		t.Errorf("the panel took up %d names", len(p.names))
+	}
+
+	cfg.Panel.TLSCert = "/etc/panel.crt"
+	configured := newPanelHosts(cfg, true, &fakePanelEdge{}, ca, sharedAt("192.168.1.10"), documented, slog.New(slog.DiscardHandler))
+	if configured.reached(asked("nas.fritz.box", false)); len(configured.names) != 0 {
+		t.Errorf("with a certificate that the settings name, the panel took up %v", configured.names)
+	}
+}
+
+// A browser that is told to use nothing but HTTPS does so at every port of
+// the host, for a year, and lets nobody past a warning.
+func TestWhereBrowsersAreToldToKeepToHTTPS(t *testing.T) {
+	ctx := context.Background()
+	cfg := config.Default()
+	cfg.Panel.Hostname = "panel.example.com"
+	fake := &fakePanelEdge{certs: map[string]edge.ExportedCertificate{}}
+	p := newPanelHosts(cfg, true, fake, &fakeCA{own: pairOf(t, exported(t, "panel.example.com"))}, sharedAt("192.168.1.10"), documented, slog.New(slog.DiscardHandler))
+	p.refresh(ctx)
+	atHome := []string{"nas.lan", "nas", "nas.local:8443", "nas.fritz.box", "localhost", "192.168.1.10:8443", "[fd00::5]:8443", "203.0.113.10", ""}
+	for _, host := range atHome {
+		if p.strict(asked(host, false)) || p.strict(asked(host, true)) {
+			t.Errorf("at %q", host)
+		}
+	}
+	// With nothing but the certificate of its own, a device that trusts it
+	// may stop to.
+	if p.strict(asked("panel.example.com:8443", false)) {
+		t.Error("at its hostname with a certificate of its own")
+	}
+	if !p.strict(asked("panel.example.com", true)) || !p.strict(asked("panel.example.net", true)) {
+		t.Error("not where the edge serves it")
+	}
+	fake.mu.Lock()
+	fake.certs["panel.example.com"] = exported(t, "panel.example.com")
+	fake.mu.Unlock()
+	p.refresh(ctx)
+	if !p.strict(asked("Panel.example.com:8443", false)) || p.strict(asked("other.example.com:8443", false)) {
+		t.Error("the panel's port with the edge's certificate for its hostname")
+	}
+	p.now = func() time.Time { return time.Now().AddDate(2, 0, 0) }
+	if p.strict(asked("panel.example.com:8443", false)) {
+		t.Error("with a certificate that has expired")
+	}
+
+	cfg.Panel.TLSCert = "/etc/panel.crt"
+	configured := newPanelHosts(cfg, true, fake, &fakeCA{}, sharedAt("192.168.1.10"), documented, slog.New(slog.DiscardHandler))
+	if !configured.strict(asked("panel.example.com:8443", false)) || configured.strict(asked("nas.lan:8443", false)) {
+		t.Error("with a certificate that the settings name")
+	}
+	cfg.Panel.TLSCert, cfg.Panel.Insecure = "", true
+	if newPanelHosts(cfg, true, fake, &fakeCA{}, sharedAt("192.168.1.10"), documented, slog.New(slog.DiscardHandler)).strict(asked("panel.example.com", true)) {
+		t.Error("on a panel that speaks plain HTTP")
+	}
+}
+
+// IPv6 addresses that a server has for a while only would have it make its
+// certificate anew every day.
+func TestPassingAddresses(t *testing.T) {
+	const list = `00000000000000000000000000000001 01 80 10 80       lo
+fe80000000000000021122fffe334455 02 40 20 80     eth0
+2a02123400000000021122fffe334455 02 40 00 00     eth0
+2a02123400000000a1b2c3d4e5f60718 02 40 00 01     eth0
+2a02123400000000a1b2c3d4e5f60719 02 40 00 21     eth0
+2a02567800000000000000000000beef 02 40 00 80     eth0
+fd12345678900000021122fffe334455 02 40 00 00     eth0
+fd123456789000009988776655443322 02 40 00 01     eth0
+2a0299990000000000000000000000ff 0c 80 00 400    ens18
+nonsense
+zz 02 40 00 00 eth0
+2a02 02 40 00 00 eth0
+`
+	want := []netip.Addr{
+		netip.MustParseAddr("2a02:1234::211:22ff:fe33:4455"), netip.MustParseAddr("2a02:1234::a1b2:c3d4:e5f6:718"),
+		netip.MustParseAddr("2a02:1234::a1b2:c3d4:e5f6:719"), netip.MustParseAddr("fd12:3456:7890:0:9988:7766:5544:3322"),
+		netip.MustParseAddr("2a02:9999::ff"),
+	}
+	if got := passingAddresses(strings.NewReader(list)); !slices.Equal(got, want) {
+		t.Errorf("got %v", got)
 	}
 }
 

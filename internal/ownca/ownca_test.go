@@ -172,7 +172,7 @@ func TestTheAuthorityIsHeldToTheServer(t *testing.T) {
 	refresh(t, s, "192.168.1.20", "203.0.113.7", "2001:db8:1:2::20")
 	d := trusting(t, s)
 	st, _ := s.Status()
-	if st.Name != "Racksail on harbour" || len(st.Uncovered) != 0 || !strings.Contains(strings.Join(st.Covers, " "), "203.0.113.7") {
+	if st.Name != "Racksail on harbour (2027-01-02)" || st.State != Valid || len(st.Uncovered) != 0 || !strings.Contains(strings.Join(st.Covers, " "), "203.0.113.7") {
 		t.Errorf("status %+v", st)
 	}
 	// Whoever had its key could sign anything with it.
@@ -288,6 +288,11 @@ func TestTheAuthorityStaysOnceADeviceHasIt(t *testing.T) {
 	if fresh.Fingerprint == kept.Fingerprint || !fresh.Given.IsZero() || len(fresh.Uncovered) != 0 {
 		t.Errorf("replaced: %+v", fresh)
 	}
+	// It has what the server goes by now, and nothing it once did.
+	if !slices.Contains(fresh.Covers, "harbour.other.example.com") || slices.Contains(fresh.Covers, "harbour.office.example.com") ||
+		again.ca.permits("harbour.office.example.com") || again.ca.permits("203.0.113.7") {
+		t.Errorf("replaced, it goes on for the names before: %v", fresh.Covers)
+	}
 	if err := d.opens(again.Certificate(), "192.168.1.20", srv.now); err == nil {
 		t.Error("a device trusts the new authority without its file")
 	}
@@ -295,17 +300,143 @@ func TestTheAuthorityStaysOnceADeviceHasIt(t *testing.T) {
 		t.Errorf("with the new file: %v", err)
 	}
 
-	// One that has run out is of no use to anyone.
-	srv.now = srv.now.Add(validity)
-	refresh(t, again, "192.168.1.20")
-	if st, _ := again.Status(); st.Fingerprint == fresh.Fingerprint || !st.Given.IsZero() {
-		t.Errorf("ten years on: %+v", st)
+}
+
+// The clock of a server may be wrong when it starts, until it has asked the
+// network for the time. What devices trust outlasts that.
+func TestAWrongClockTakesNothingAway(t *testing.T) {
+	srv := newServer(t, "harbour", "lan")
+	s := srv.start(t, "")
+	refresh(t, s, "192.168.1.20")
+	d := trusting(t, s)
+	was, _ := s.Status()
+	// The certificate was renewed since, and three years went by.
+	srv.now = srv.now.Add(3 * 365 * 24 * time.Hour)
+	refresh(t, s, "192.168.1.20", "192.168.1.21")
+	srv.now = srv.now.Add(200 * 24 * time.Hour)
+	refresh(t, s, "192.168.1.20", "192.168.1.21")
+	own, right := s.Certificate(), srv.now
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
 	}
-	// The clock was wrong when it was made.
-	srv.now = srv.now.Add(-5 * 365 * 24 * time.Hour)
-	refresh(t, again, "192.168.1.20")
-	if err := trusting(t, again).opens(again.Certificate(), "192.168.1.20", srv.now); err != nil {
-		t.Errorf("once the clock was right: %v", err)
+	for _, c := range []struct {
+		clock time.Time
+		state State
+	}{
+		{time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC), Early},
+		{was.NotAfter.Add(-24 * time.Hour), Ending},
+		{time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC), Ended},
+	} {
+		srv.now = c.clock
+		again := srv.start(t, "")
+		for range 2 {
+			refresh(t, again, "192.168.1.20")
+		}
+		st, _ := again.Status()
+		if st.Fingerprint != was.Fingerprint || !st.Given.Equal(was.Given) || st.State != c.state {
+			t.Errorf("in %d there is another authority: %+v", c.clock.Year(), st)
+		}
+		if c.state != Early {
+			continue
+		}
+		if !slices.EqualFunc(again.Certificate().Certificate, own.Certificate, slices.Equal) {
+			t.Error("another certificate for the panel")
+		}
+		// The devices' clocks are right.
+		hello := &tls.ClientHelloInfo{ServerName: "nas.fritz.box"}
+		made := again.For(hello)
+		if err := d.opens(made, "nas.fritz.box", right); err != nil {
+			t.Errorf("a name the panel was asked for: %v", err)
+		}
+		if again.For(hello) != made {
+			t.Error("another one each time")
+		}
+		chain, err := again.SignCertificate(request(t, key, nil, "photos.lan"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		block, _ := pem.Decode(chain)
+		if leaf, err := x509.ParseCertificate(block.Bytes); err != nil || !leaf.NotBefore.Equal(own.Leaf.NotBefore) {
+			t.Errorf("a site's certificate: %v", err)
+		}
+		// Its address changed meanwhile.
+		refresh(t, again, "192.168.1.22")
+		if err := d.opens(again.Certificate(), "192.168.1.22", right); err != nil {
+			t.Errorf("at a new address: %v", err)
+		}
+	}
+	srv.now = right
+	back := srv.start(t, "")
+	refresh(t, back, "192.168.1.20")
+	if err := d.opens(back.Certificate(), "192.168.1.20", right); err != nil {
+		t.Errorf("once the clock was right again: %v", err)
+	}
+
+	// One nobody has yet is made anew instead, also when it was the clock
+	// it was made by that was wrong.
+	srv = newServer(t, "harbour")
+	srv.now = right.Add(5 * 365 * 24 * time.Hour)
+	fresh := srv.start(t, "")
+	refresh(t, fresh, "192.168.1.20")
+	srv.now = right
+	refresh(t, fresh, "192.168.1.20")
+	if err := trusting(t, fresh).opens(fresh.Certificate(), "192.168.1.20", right); err != nil {
+		t.Errorf("made while the clock was wrong: %v", err)
+	}
+	// A few hours off, as for a clock that is set to the local time, do no
+	// harm.
+	if err := trusting(t, fresh).opens(fresh.Certificate(), "192.168.1.20", right.Add(-14*time.Hour)); err != nil {
+		t.Errorf("on a device that is behind: %v", err)
+	}
+}
+
+// People reach a server at names and addresses it never hears of, and the
+// apps at its ports have the panel's own certificate.
+func TestTheNamesPeopleReachTheServerAt(t *testing.T) {
+	srv := newServer(t, "harbour", "lan")
+	s := srv.start(t, "")
+	refresh(t, s, "192.168.1.20")
+	d := trusting(t, s)
+	hello := &tls.ClientHelloInfo{ServerName: "nas.fritz.box"}
+	asked := s.For(hello)
+	at := []netip.Addr{netip.MustParseAddr("192.168.1.20")}
+	if err := s.Refresh(t.Context(), at, "NAS.fritz.box.", "10.8.0.1", "nas", "bank.example", "8.8.8.8", "photos album.lan", "", "harbour.lan"); err != nil {
+		t.Fatal(err)
+	}
+	for _, host := range []string{"nas.fritz.box", "10.8.0.1", "harbour.lan", "192.168.1.20"} {
+		if err := d.opens(s.Certificate(), host, srv.now); err != nil {
+			t.Errorf("at %s: %v", host, err)
+		}
+	}
+	if s.For(hello) != asked {
+		t.Error("the panel's port has another certificate for a name it had one for")
+	}
+	st, _ := s.Status()
+	if len(st.Uncovered) != 0 || slices.ContainsFunc(st.Covers, func(h string) bool { return h == "nas" || h == "bank.example" || h == "8.8.8.8" }) {
+		t.Errorf("%+v", st)
+	}
+	// None of them is one the authority is made for.
+	if err := s.Replace(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if s.ca.permits("bank.example") || s.ca.permits("8.8.8.8") || !names(s.Certificate(), "10.8.0.1") {
+		t.Error("a new authority is for names people only said")
+	}
+}
+
+// Nobody is told that browsers warn where the panel has a certificate that
+// its settings name.
+func TestAConfiguredCertificateCoversEverything(t *testing.T) {
+	srv := newServer(t, "harbour")
+	opts := srv.start(t, "panel.example.com").opts
+	opts.Configured = true
+	s := New(opts)
+	refresh(t, s, "192.168.1.20")
+	trusting(t, s)
+	refresh(t, s, "192.168.1.20", "203.0.113.9")
+	if st, ok := s.Status(); !ok || st.Panel || len(st.Uncovered) != 0 {
+		t.Errorf("%+v", st)
 	}
 }
 
@@ -508,14 +639,17 @@ func TestWithoutItsKey(t *testing.T) {
 	if err := broken.Refresh(t.Context(), nil); !errors.Is(err, errBroken) {
 		t.Errorf("refresh = %v", err)
 	}
-	if _, ok := broken.Status(); ok || broken.Certificate() != nil {
-		t.Error("it has an authority all the same")
+	if st, ok := broken.Status(); !ok || st.State != Unreadable || !st.Panel || st.Name != "" || broken.Certificate() != nil {
+		t.Errorf("status = %+v, %v", st, ok)
 	}
 	if _, _, err := broken.File(t.Context()); !errors.Is(err, ErrNone) {
 		t.Errorf("file = %v", err)
 	}
-	if err := broken.Replace(t.Context()); !errors.Is(err, ErrNone) {
+	if err := broken.Replace(t.Context()); !errors.Is(err, errBroken) {
 		t.Errorf("replace = %v", err)
+	}
+	if err := srv.start(t, "").Replace(t.Context()); !errors.Is(err, ErrNone) {
+		t.Errorf("replace before the server's addresses are known = %v", err)
 	}
 	// The panel goes on with the certificate it had, and gets one of its
 	// own when that is gone too.
@@ -536,8 +670,23 @@ func TestWithoutItsKey(t *testing.T) {
 	if err := srv.vault.Put(t.Context(), secrets.NewRef(serverID, secretName), []byte(`{"certificate":"x","key":"y"}`)); err != nil {
 		t.Fatal(err)
 	}
-	if err := srv.start(t, "").Refresh(t.Context(), nil); err == nil {
+	lost := srv.start(t, "")
+	if err := lost.Refresh(t.Context(), nil); err == nil {
 		t.Error("an authority that can't be read was replaced without a word")
+	}
+	if st, ok := lost.Status(); !ok || st.State != Unreadable {
+		t.Errorf("status = %+v, %v", st, ok)
+	}
+	// Someone may have it replaced.
+	if err := lost.Replace(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if st, ok := lost.Status(); !ok || st.State != Valid {
+		t.Errorf("replaced: %+v, %v", st, ok)
+	}
+	refresh(t, lost, "192.168.1.20")
+	if err := trusting(t, lost).opens(lost.Certificate(), "192.168.1.20", srv.now); err != nil {
+		t.Errorf("replaced: %v", err)
 	}
 }
 

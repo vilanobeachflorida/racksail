@@ -7,9 +7,11 @@ import { fakeApi, json, renderShell } from "@/test/render";
 import { mayWarn, thisDevice } from "./device";
 
 const authority = {
-  name: "Racksail on harbour",
+  state: "valid",
+  name: "Racksail on harbour (2026-12-28)",
   fingerprint: "AB:CD:EF",
-  notAfter: "2036-12-26T03:04:05Z",
+  notBefore: "2026-12-26T12:04:05Z",
+  notAfter: "2036-12-26T12:04:05Z",
   names: ["localhost", "harbour.lan", "192.168.1.20"],
   panel: true,
 };
@@ -81,9 +83,10 @@ describe("the server's own certificate", () => {
     await user.click(await screen.findByRole("option", { name: "iPhone or iPad" }));
     await waitFor(() =>
       expect(guide).toHaveTextContent(
-        "Certificate Trust Settings, and turn on “Racksail on harbour”",
+        "Certificate Trust Settings, and turn on “Racksail on harbour (2026-12-28)”",
       ),
     );
+    expect(within(card).getByText("racksail certificate authority")).toBeInTheDocument();
     await user.click(within(card).getByRole("combobox", { name: "Device" }));
     await user.click(await screen.findByRole("option", { name: "Linux" }));
     expect(within(card).getByText("chrome://certificate-manager")).toBeInTheDocument();
@@ -116,6 +119,38 @@ describe("the server's own certificate", () => {
     expect(made).toBe(1);
     await user.click(within(card).getByRole("button", { name: "Details" }));
     expect(within(card).getByText("Racksail on pier")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["early", "This certificate isn't valid before December 26, 2026"],
+    ["ending", "This certificate runs out on December 26, 2036"],
+    ["ended", "This certificate ran out on December 26, 2036"],
+  ])("says so when it is %s", async (state, title) => {
+    openPage({ "GET /api/v1/edge/authority": () => json({ ...authority, state }) });
+    const card = await screen.findByRole("region", { name: "Open the panel without a warning" });
+    expect(within(card).getByText(title)).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: "Download the certificate" })).toBeVisible();
+  });
+
+  it("can be made anew when the panel can't read it", async () => {
+    const user = userEvent.setup();
+    openPage({
+      "GET /api/v1/edge/authority": () => json({ state: "unreadable", panel: true }),
+      "POST /api/v1/edge/authority/replace": () => json(authority),
+    });
+    const card = await screen.findByRole("region", { name: "Open the panel without a warning" });
+    expect(
+      within(card).getByText("The panel can't read the server's certificate"),
+    ).toBeInTheDocument();
+    expect(within(card).queryByRole("link", { name: "Download the certificate" })).toBeNull();
+    expect(within(card).queryByRole("button", { name: "Details" })).toBeNull();
+    await user.click(within(card).getByRole("button", { name: "Make a new one" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Make a new certificate?" });
+    await user.click(within(dialog).getByRole("button", { name: "Make a new one" }));
+    expect(
+      await within(card).findByRole("link", { name: "Download the certificate" }),
+    ).toBeVisible();
+    expect(within(card).queryByText("The panel can't read the server's certificate")).toBeNull();
   });
 
   it("isn't made anew by people who may only look", async () => {

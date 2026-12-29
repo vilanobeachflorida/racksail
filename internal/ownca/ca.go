@@ -38,12 +38,15 @@ import (
 // How long the authority and its certificates last. Devices trust an
 // authority people add themselves for as long as it says, and take its
 // certificates when they last no more than 825 days. Those of sites are
-// renewed by the edge once a third of their time is left.
+// renewed by the edge once a third of their time is left. All of them count
+// from a while before they are made: a server's clock may be hours ahead
+// until it has asked the network for the time, and a device's may be behind.
 const (
 	validity     = 10 * 365 * 24 * time.Hour
 	certValidity = 365 * 24 * time.Hour
 	siteValidity = 90 * 24 * time.Hour
 	renewBefore  = 30 * 24 * time.Hour
+	headStart    = 48 * time.Hour
 )
 
 // privateDomains are the domains whose names lead somewhere on private
@@ -88,11 +91,10 @@ func newAuthority(name string, hosts []string, now time.Time) (*authority, error
 	domains, networks := limits(hosts)
 	tmpl := &x509.Certificate{
 		SerialNumber: serial,
-		// The name is what people find among their device's certificates.
-		Subject:   pkix.Name{CommonName: "Racksail on " + name, Organization: []string{"Racksail"}},
-		NotBefore: now.Add(-time.Hour),
-		NotAfter:  now.Add(validity),
-		KeyUsage:  x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		Subject:      pkix.Name{CommonName: commonName(name, now), Organization: []string{"Racksail"}},
+		NotBefore:    now.Add(-headStart),
+		NotAfter:     now.Add(validity),
+		KeyUsage:     x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
 		// It vouches for servers, not for programs or mail.
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
@@ -112,6 +114,17 @@ func newAuthority(name string, hosts []string, now time.Time) (*authority, error
 		return nil, err
 	}
 	return &authority{cert: cert, key: key}, nil
+}
+
+// commonName is what people find the authority under among their device's
+// certificates. The day tells it from one the server had before. A common
+// name has no more than 64 characters.
+func commonName(server string, now time.Time) string {
+	name, day := "Racksail on "+server, now.Format(" (2006-01-02)")
+	if most := 64 - len(day); len(name) > most {
+		name = name[:most]
+	}
+	return name + day
 }
 
 // limits are the domains and networks an authority for hosts certifies.
@@ -150,6 +163,15 @@ func certifiable(name string) bool {
 	return suffix != name || !icann && !strings.Contains(name, ".")
 }
 
+// Private reports whether a name or an address leads somewhere on private
+// networks only, where it means another machine to everyone.
+func Private(host string) bool {
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return inNetworks(privateNetworks, addr)
+	}
+	return inDomains(privateDomains, host)
+}
+
 func inDomains(domains []string, name string) bool {
 	return slices.ContainsFunc(domains, func(d string) bool { return name == d || strings.HasSuffix(name, "."+d) })
 }
@@ -171,23 +193,70 @@ func Permits(ca *x509.Certificate, host string) bool {
 	return slices.ContainsFunc(ca.PermittedIPRanges, func(n *net.IPNet) bool { return n.Contains(addr.AsSlice()) })
 }
 
-// lasts reports whether the authority is valid at a moment, and goes on to
-// be for a while.
-func (a *authority) lasts(now time.Time) bool { return current(a.cert, now) }
+// State says where a moment is in an authority's time.
+type State string
 
-// current reports whether a certificate is valid and needs no renewal yet.
-func current(cert *x509.Certificate, now time.Time) bool {
-	return !now.Before(cert.NotBefore) && now.Before(cert.NotAfter.Add(-renewBefore))
+// The states of an authority. Early means that it isn't valid yet, so the
+// server's clock is wrong, or was when the authority was made. Unreadable
+// means that nothing else is known of the one the server has.
+const (
+	Valid      State = "valid"
+	Early      State = "early"
+	Ending     State = "ending"
+	Ended      State = "ended"
+	Unreadable State = "unreadable"
+)
+
+// endingFor is how long ahead of its end an authority is said to be ending,
+// for people to give their devices another in time.
+const endingFor = 60 * 24 * time.Hour
+
+func (a *authority) state(now time.Time) State {
+	switch {
+	case now.Before(a.cert.NotBefore):
+		return Early
+	case !now.Before(a.cert.NotAfter):
+		return Ended
+	case !now.Before(a.cert.NotAfter.Add(-endingFor)):
+		return Ending
+	}
+	return Valid
+}
+
+// stale reports whether a certificate the authority signed is to be signed
+// anew: it isn't valid yet, or is soon over although the authority isn't.
+// At a moment outside the authority's own time another would do no better,
+// and the clock may well be wrong.
+func (a *authority) stale(cert *x509.Certificate, now time.Time) bool {
+	if s := a.state(now); s == Early || s == Ended {
+		return false
+	}
+	return now.Before(cert.NotBefore) || !now.Before(cert.NotAfter.Add(-renewBefore)) && cert.NotAfter.Before(a.cert.NotAfter)
+}
+
+// clock is the moment another certificate counts as made at: now, unless
+// that is outside the authority's own time. A server whose clock lost its
+// power starts long in the past, while the devices that open the panel know
+// better, so then it is when the panel's last certificate was made.
+func (a *authority) clock(now time.Time, last *tls.Certificate) time.Time {
+	if s := a.state(now); s != Early && s != Ended {
+		return now
+	}
+	made := a.cert
+	if last != nil && a.issued(last) {
+		made = last.Leaf
+	}
+	return made.NotBefore.Add(headStart)
 }
 
 // issue signs a certificate for hosts, with a key of its own. A single one
 // the authority may not certify would have browsers refuse it for all.
-func (a *authority) issue(hosts []string, now time.Time) (*tls.Certificate, error) {
+func (a *authority) issue(hosts []string, at time.Time) (*tls.Certificate, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, err
 	}
-	tmpl, err := serverCertificate(hosts, now)
+	tmpl, err := serverCertificate(hosts, at)
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +313,7 @@ func serverCertificate(hosts []string, now time.Time) (*x509.Certificate, error)
 	tmpl := &x509.Certificate{
 		SerialNumber:          serial,
 		Subject:               pkix.Name{CommonName: "Racksail panel", Organization: []string{"Racksail"}},
-		NotBefore:             now.Add(-time.Hour),
+		NotBefore:             now.Add(-headStart),
 		NotAfter:              now.Add(certValidity),
 		KeyUsage:              x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},

@@ -8305,7 +8305,7 @@ export interface paths {
         };
         /**
          * Download the file that has a device trust the server
-         * @description Answers with the certificate of the server's own authority, in PEM. A device that trusts it opens the panel without a warning, also once the panel's certificate is renewed or the server's address changes. It holds no key, and works without signing in: a device needs it to sign in safely, and every connection to the panel shows it anyway.
+         * @description Answers with the certificate of the server's own authority, in PEM. A device that trusts it opens the panel without a warning, also once the panel's certificate is renewed or the server's address changes. It holds no key. At an address, or a name of a private network, it works without signing in, since a device needs it to sign in safely.
          */
         get: operations["downloadCertificateAuthority"];
         put?: never;
@@ -8327,7 +8327,7 @@ export interface paths {
         put?: never;
         /**
          * Make the server's own certificate authority anew
-         * @description Gives the server a new authority with a new key, for every name and address it has now, and the panel a certificate from it. Browsers warn about the panel again on every device until the device trusts the new file. It's for when the old one doesn't vouch for a name the server got since, or its key may have got out. The audit log records it as core.certificate.replace. A dry run only checks that there is one to replace.
+         * @description Gives the server a new authority with a new key, for every name and address it has now, and the panel a certificate from it. Browsers warn about the panel again on every device until the device trusts the new file. It's for when the old one doesn't vouch for a name the server got since, runs out soon, can't be read, or its key may have got out. The audit log records it as core.certificate.replace. A dry run only checks that there is one to replace.
          */
         post: operations["replaceCertificateAuthority"];
         delete?: never;
@@ -24601,7 +24601,7 @@ export interface components {
         };
         CertificateAuthority: {
             /** @description The SHA-256 of its certificate, as devices show it */
-            fingerprint: string;
+            fingerprint?: string;
             /**
              * Format: date-time
              * @description When its file was first downloaded; from then on it stays until someone replaces it
@@ -24609,18 +24609,28 @@ export interface components {
             firstDownload?: string;
             /**
              * @description What it is called among a device's certificates
-             * @example Racksail on harbour
+             * @example Racksail on harbour (2026-12-29)
              */
-            name: string;
+            name?: string;
             /** @description The server's names and addresses it vouches for */
-            names: string[] | null;
+            names?: string[] | null;
             /**
              * Format: date-time
              * @description When it expires
              */
-            notAfter: string;
+            notAfter?: string;
+            /**
+             * Format: date-time
+             * @description When it becomes valid, two days before it was made
+             */
+            notBefore?: string;
             /** @description Whether the panel's own port uses its certificate where no public authority certifies the panel, as it does unless the panel's settings name a certificate */
             panel: boolean;
+            /**
+             * @description Whether it is valid by the server's clock. Early is not yet, so the clock is wrong, or was when it was made; ending is for less than two more months; and unreadable means that the panel can't read it, and knows none of the rest
+             * @enum {string}
+             */
+            state: "valid" | "early" | "ending" | "ended" | "unreadable";
             /** @description The server's names and addresses it may not vouch for, since the server had none of them when it was made; a new one would */
             uncovered?: string[] | null;
         };

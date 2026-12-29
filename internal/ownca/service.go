@@ -60,6 +60,12 @@ type Service struct {
 	ca    *authority
 	given time.Time
 	own   *tls.Certificate
+	// refreshed says that Refresh ran, with these addresses and other names,
+	// and unread that it couldn't read the authority the secrets hold.
+	refreshed bool
+	addresses []netip.Addr
+	also      []string
+	unread    bool
 	// uncovered are the server's names and addresses the authority may not
 	// certify, and elsewhere those another authority certifies.
 	uncovered []string
@@ -102,24 +108,34 @@ func New(opts Options) *Service {
 }
 
 // Refresh sees to it that the panel's certificate has every name the server
-// goes by and the addresses it has now, and lasts. The authority itself
-// stays, once a device may trust it, for as long as it is valid; until
-// then it is made anew when it couldn't certify one of them.
-func (s *Service) Refresh(ctx context.Context, addresses []netip.Addr) error {
+// goes by and the addresses it has now, and lasts. The names and addresses
+// in also, which people were seen to reach the server at, join them as far
+// as the authority may certify them.
+//
+// Once a device may trust the authority, only Replace makes another, even
+// when it isn't valid by the server's clock, which may be what is wrong.
+// Until then there is a new one whenever it couldn't certify one of the
+// server's names and addresses, or isn't valid for much longer.
+func (s *Service) Refresh(ctx context.Context, addresses []netip.Addr, also ...string) error {
 	s.changing.Lock()
 	defer s.changing.Unlock()
 	now := s.opts.Now()
-	hosts := s.hosts(addresses)
-	s.mu.RLock()
+	s.mu.Lock()
+	s.refreshed, s.addresses, s.also = true, slices.Clone(addresses), slices.Clone(also)
 	ca, given, own := s.ca, s.given, s.own
-	s.mu.RUnlock()
+	s.mu.Unlock()
+	hosts := s.hosts(addresses)
 	if ca == nil {
 		var err error
-		if ca, given, err = s.load(ctx); err != nil {
+		ca, given, err = s.load(ctx)
+		s.mu.Lock()
+		s.unread = err != nil
+		s.mu.Unlock()
+		if err != nil {
 			return err
 		}
 	}
-	if ca == nil || !ca.lasts(now) || given.IsZero() && slices.ContainsFunc(hosts, func(h string) bool { return !ca.permits(h) }) {
+	if ca == nil || given.IsZero() && (ca.state(now) != Valid || slices.ContainsFunc(hosts, func(h string) bool { return !ca.permits(h) })) {
 		var err error
 		if ca, err = s.replace(ctx, hosts, now); err != nil {
 			return err
@@ -129,8 +145,8 @@ func (s *Service) Refresh(ctx context.Context, addresses []netip.Addr) error {
 	return s.certify(ca, given, own, hosts, now)
 }
 
-// certify gives the panel a certificate for hosts, unless own already is
-// one.
+// certify gives the panel a certificate for hosts and the other names
+// people reach the server at, unless own already is one.
 func (s *Service) certify(ca *authority, given time.Time, own *tls.Certificate, hosts []string, now time.Time) error {
 	var covered, uncovered []string
 	for _, h := range hosts {
@@ -140,14 +156,19 @@ func (s *Service) certify(ca *authority, given time.Time, own *tls.Certificate, 
 			uncovered = append(uncovered, h)
 		}
 	}
+	for _, h := range s.also {
+		if h = plainHost(h); h != "" && ca.permits(h) && !slices.Contains(covered, h) {
+			covered = append(covered, h)
+		}
+	}
 	if own == nil {
 		if pair, err := tls.LoadX509KeyPair(files(s.opts.Dir)); err == nil {
 			own = &pair
 		}
 	}
-	if own == nil || !ca.issued(own) || !current(own.Leaf, now) || slices.ContainsFunc(covered, func(h string) bool { return !names(own, h) }) {
+	if own == nil || !ca.issued(own) || ca.stale(own.Leaf, now) || slices.ContainsFunc(covered, func(h string) bool { return !names(own, h) }) {
 		var err error
-		if own, err = ca.issue(covered, now); err != nil {
+		if own, err = ca.issue(covered, ca.clock(now, own)); err != nil {
 			return err
 		}
 		if err := save(s.opts.Dir, own); err != nil {
@@ -161,7 +182,7 @@ func (s *Service) certify(ca *authority, given time.Time, own *tls.Certificate, 
 	if s.ca != ca {
 		clear(s.others)
 	}
-	s.ca, s.given, s.own, s.uncovered = ca, given, own, uncovered
+	s.ca, s.given, s.own, s.uncovered, s.unread = ca, given, own, uncovered, false
 	return nil
 }
 
@@ -185,13 +206,15 @@ func (s *Service) For(hello *tls.ClientHelloInfo) *tls.Certificate {
 	s.mu.RLock()
 	ca, own, other := s.ca, s.own, s.others[host]
 	s.mu.RUnlock()
+	// A browser that was told to go past its warning about one certificate
+	// warns about the next, so a name keeps the one it has.
+	if other != nil && !ca.stale(other.Leaf, now) {
+		return other
+	}
 	if own == nil || host == "" || names(own, host) || !ca.permits(host) {
 		return own
 	}
-	if other != nil && current(other.Leaf, now) {
-		return other
-	}
-	made, err := ca.issue([]string{host}, now)
+	made, err := ca.issue([]string{host}, ca.clock(now, own))
 	if err != nil {
 		s.opts.Log.Warn("making a certificate for a name the panel was asked for", "name", host, "error", err)
 		return own
@@ -211,12 +234,8 @@ func (s *Service) For(hello *tls.ClientHelloInfo) *tls.Certificate {
 // asked is the name a client asks for, or the address it reached when it
 // names none, as browsers don't at an address.
 func asked(hello *tls.ClientHelloInfo) string {
-	if name := hello.ServerName; name != "" {
-		if addr, err := netip.ParseAddr(name); err == nil {
-			return addr.Unmap().WithZone("").String()
-		}
-		name, _ = hostName(name)
-		return name
+	if hello.ServerName != "" {
+		return plainHost(hello.ServerName)
 	}
 	if hello.Conn == nil {
 		return ""
@@ -233,7 +252,11 @@ func asked(hello *tls.ClientHelloInfo) string {
 type Status struct {
 	Name        string
 	Fingerprint string
+	NotBefore   time.Time
 	NotAfter    time.Time
+	// State says whether it is valid by the server's clock, or that it
+	// can't be read, when nothing but Panel is known.
+	State State
 	// Given is when its file was first downloaded, zero when it never was.
 	Given time.Time
 	// Panel says whether the panel serves the authority's certificate.
@@ -258,15 +281,20 @@ func (s *Service) Status() (Status, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.ca == nil {
-		return Status{}, false
+		return Status{State: Unreadable, Panel: !s.opts.Configured}, s.unread
 	}
 	st := Status{
-		Name: s.ca.cert.Subject.CommonName, Fingerprint: s.ca.fingerprint(), NotAfter: s.ca.cert.NotAfter, Given: s.given,
+		Name: s.ca.cert.Subject.CommonName, Fingerprint: s.ca.fingerprint(), Given: s.given,
+		NotBefore: s.ca.cert.NotBefore, NotAfter: s.ca.cert.NotAfter, State: s.ca.state(s.opts.Now()),
 		Panel:  !s.opts.Configured,
 		Covers: slices.Clone(s.own.Leaf.DNSNames),
 	}
 	for _, ip := range s.own.Leaf.IPAddresses {
 		st.Covers = append(st.Covers, ip.String())
+	}
+	if s.opts.Configured {
+		// The panel serves the certificate its settings name everywhere.
+		return st, true
 	}
 	for _, h := range s.uncovered {
 		if !slices.Contains(s.elsewhere, h) {
@@ -330,7 +358,7 @@ const maxNames = 100
 // may ask for is for the caller to know.
 func (s *Service) SignCertificate(request []byte) ([]byte, error) {
 	s.mu.RLock()
-	ca := s.ca
+	ca, own := s.ca, s.own
 	s.mu.RUnlock()
 	if ca == nil {
 		return nil, ErrNone
@@ -371,7 +399,7 @@ func (s *Service) SignCertificate(request []byte) ([]byte, error) {
 			return nil, fmt.Errorf("the server's certificate authority can't certify %s", h)
 		}
 	}
-	now := s.opts.Now()
+	now := ca.clock(s.opts.Now(), own)
 	tmpl, err := serverCertificate(hosts, now)
 	if err != nil {
 		return nil, err
@@ -389,19 +417,20 @@ func (s *Service) SignCertificate(request []byte) ([]byte, error) {
 	return append(certificatePEM(der), ca.certPEM()...), nil
 }
 
-// Replace makes a new authority, which no device trusts until it gets the
-// new file, and the panel's certificate with it.
+// Replace makes a new authority for the names and addresses the server has
+// now, which no device trusts until it gets the new file, and the panel's
+// certificate with it.
 func (s *Service) Replace(ctx context.Context) error {
 	s.changing.Lock()
 	defer s.changing.Unlock()
 	now := s.opts.Now()
-	st, ok := s.Status()
-	if !ok {
+	s.mu.RLock()
+	refreshed, addresses := s.refreshed, s.addresses
+	s.mu.RUnlock()
+	if !refreshed {
 		return ErrNone
 	}
-	s.mu.RLock()
-	hosts := slices.Concat(st.Covers, s.uncovered)
-	s.mu.RUnlock()
+	hosts := s.hosts(addresses)
 	ca, err := s.replace(ctx, hosts, now)
 	if err != nil {
 		return err
@@ -519,6 +548,16 @@ func hostName(name string) (string, bool) {
 		return "", false
 	}
 	return name, true
+}
+
+// plainHost is a name or an address the way certificates have it, empty when
+// it is neither.
+func plainHost(host string) string {
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return addr.Unmap().WithZone("").String()
+	}
+	name, _ := hostName(host)
+	return name
 }
 
 // searchDomains are the domains the machine looks names without a domain up

@@ -70,6 +70,33 @@ function Fact({ term, children }: { term: string; children: ReactNode }) {
   );
 }
 
+// What is wrong with a certificate that isn't simply valid.
+const troubles = {
+  early: ["trust.earlyTitle", "trust.early"],
+  ending: ["trust.endingTitle", "trust.ending"],
+  ended: ["trust.endedTitle", "trust.ended"],
+  unreadable: ["trust.unreadableTitle", "trust.unreadable"],
+} as const;
+
+function Trouble({ authority }: { authority: Authority }) {
+  const intl = useIntl();
+  if (authority.state === "valid") {
+    return null;
+  }
+  const [title, help] = troubles[authority.state];
+  const date = authority.state === "early" ? authority.notBefore : authority.notAfter;
+  return (
+    <Alert
+      tone="warning"
+      title={intl.formatMessage(m(title), {
+        date: date ? intl.formatDate(date, { dateStyle: "long" }) : "",
+      })}
+    >
+      {intl.formatMessage(m(help))}
+    </Alert>
+  );
+}
+
 function Trust({ authority }: { authority: Authority }) {
   const intl = useIntl();
   const id = useId();
@@ -77,6 +104,7 @@ function Trust({ authority }: { authority: Authority }) {
   // Whoever downloads the file needs the steps next.
   const [guide, setGuide] = useState(false);
   const uncovered = authority.uncovered ?? [];
+  const known = authority.state !== "unreadable";
   const mayReplace = allowed("core.certificate.replace");
   return (
     <Card aria-labelledby={id}>
@@ -86,6 +114,7 @@ function Trust({ authority }: { authority: Authority }) {
           {intl.formatMessage(m(authority.panel ? "trust.help" : "trust.notPanel"))}
         </CardDescription>
       </CardHeader>
+      <Trouble authority={authority} />
       {uncovered.length > 0 ? (
         <Alert
           tone="warning"
@@ -97,45 +126,60 @@ function Trust({ authority }: { authority: Authority }) {
         </Alert>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        <DownloadCertificate onClick={() => setGuide(true)} />
-        {mayReplace ? <Replace urgent={uncovered.length > 0} /> : null}
+        {known ? <DownloadCertificate onClick={() => setGuide(true)} /> : null}
+        {mayReplace ? (
+          <Replace urgent={uncovered.length > 0 || authority.state !== "valid"} />
+        ) : null}
       </div>
-      <Collapsible open={guide} onOpenChange={setGuide}>
-        <CollapsibleTrigger>{intl.formatMessage(m("trust.how"))}</CollapsibleTrigger>
-        <CollapsibleContent className="pt-3">
-          <TrustGuide name={authority.name} />
-        </CollapsibleContent>
-      </Collapsible>
-      <Collapsible>
-        <CollapsibleTrigger>{intl.formatMessage(m("trust.details"))}</CollapsibleTrigger>
-        <CollapsibleContent className="pt-3">
-          <dl className="flex flex-col gap-3 text-sm">
-            <Fact term={intl.formatMessage(m("trust.name"))}>
-              <span translate="no">{authority.name}</span>
-            </Fact>
-            <Fact term={intl.formatMessage(m("trust.covers"))}>
-              <span translate="no">
-                <FormattedList type="unit" value={authority.names ?? []} />
-              </span>
-            </Fact>
-            <Fact term={intl.formatMessage(m("trust.expires"))}>
-              <When time={authority.notAfter} />
-            </Fact>
-            {authority.firstDownload ? (
-              <Fact term={intl.formatMessage(m("trust.firstDownload"))}>
-                <When time={authority.firstDownload} />
-              </Fact>
-            ) : null}
-            <Fact term={intl.formatMessage(m("trust.fingerprint"))}>
-              <code className="break-all font-mono text-xs" translate="no">
-                {authority.fingerprint}
-              </code>
-            </Fact>
-          </dl>
-        </CollapsibleContent>
-      </Collapsible>
-      <p className="text-muted-foreground text-xs">{intl.formatMessage(m("trust.limits"))}</p>
+      {known ? (
+        <>
+          <Collapsible open={guide} onOpenChange={setGuide}>
+            <CollapsibleTrigger>{intl.formatMessage(m("trust.how"))}</CollapsibleTrigger>
+            <CollapsibleContent className="pt-3">
+              <TrustGuide name={authority.name ?? ""} />
+            </CollapsibleContent>
+          </Collapsible>
+          <Collapsible>
+            <CollapsibleTrigger>{intl.formatMessage(m("trust.details"))}</CollapsibleTrigger>
+            <CollapsibleContent className="pt-3">
+              <Facts authority={authority} />
+            </CollapsibleContent>
+          </Collapsible>
+          <p className="text-muted-foreground text-xs">{intl.formatMessage(m("trust.limits"))}</p>
+        </>
+      ) : null}
     </Card>
+  );
+}
+
+function Facts({ authority }: { authority: Authority }) {
+  const intl = useIntl();
+  return (
+    <dl className="flex flex-col gap-3 text-sm">
+      <Fact term={intl.formatMessage(m("trust.name"))}>
+        <span translate="no">{authority.name}</span>
+      </Fact>
+      <Fact term={intl.formatMessage(m("trust.covers"))}>
+        <span translate="no">
+          <FormattedList type="unit" value={authority.names ?? []} />
+        </span>
+      </Fact>
+      {authority.notAfter ? (
+        <Fact term={intl.formatMessage(m("trust.expires"))}>
+          <When time={authority.notAfter} />
+        </Fact>
+      ) : null}
+      {authority.firstDownload ? (
+        <Fact term={intl.formatMessage(m("trust.firstDownload"))}>
+          <When time={authority.firstDownload} />
+        </Fact>
+      ) : null}
+      <Fact term={intl.formatMessage(m("trust.fingerprint"))}>
+        <code className="break-all font-mono text-xs" translate="no">
+          {authority.fingerprint}
+        </code>
+      </Fact>
+    </dl>
   );
 }
 

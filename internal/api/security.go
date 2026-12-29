@@ -99,15 +99,23 @@ func trustedForwarder(r *http.Request, dev bool) bool {
 // limiter and the allowlist read.
 func addrPort(ip string) string { return net.JoinHostPort(ip, "0") }
 
+// setStrictTransport tells a browser to use nothing but HTTPS with the
+// panel's host, or, where that isn't for the panel to say, to forget that
+// it was told so before.
+func setStrictTransport(h http.Header, strict bool) {
+	age := "0"
+	if strict {
+		age = "31536000"
+	}
+	h.Set("Strict-Transport-Security", "max-age="+age)
+}
+
 // setSecurityHeaders sets the headers every answer carries; the UI's own
 // page adds its Content Security Policy.
-func setSecurityHeaders(h http.Header, api, secure bool) {
+func setSecurityHeaders(h http.Header, api bool) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Cross-Origin-Opener-Policy", "same-origin")
 	h.Set("Cross-Origin-Resource-Policy", "same-origin")
-	if secure {
-		h.Set("Strict-Transport-Security", "max-age=31536000")
-	}
 	if api {
 		h.Set("Content-Security-Policy", apiPolicy)
 		h.Set("X-Frame-Options", "DENY")

@@ -155,7 +155,7 @@ func TestTheServersAuthorityCertifiesPrivateNames(t *testing.T) {
 		}
 	}
 	for _, s := range []string{"nas.lan", "*.apps.lan", "127.0.0.1", "imap.lan"} {
-		if issuers[s] != "local Racksail on harbour" {
+		if !strings.HasPrefix(issuers[s], "local Racksail on harbour (") {
 			t.Errorf("%s comes from %q", s, issuers[s])
 		}
 	}

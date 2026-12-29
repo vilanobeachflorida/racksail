@@ -13,6 +13,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
@@ -35,17 +36,30 @@ const authorityType = "application/x-x509-ca-cert"
 // CertificateAuthority is the server's own certificate authority, whose
 // file devices are given to trust.
 type CertificateAuthority struct {
-	Name          string    `json:"name" doc:"What it is called among a device's certificates" example:"Racksail on harbour"`
-	Fingerprint   string    `json:"fingerprint" doc:"The SHA-256 of its certificate, as devices show it"`
-	NotAfter      time.Time `json:"notAfter" doc:"When it expires"`
-	FirstDownload time.Time `json:"firstDownload,omitzero" doc:"When its file was first downloaded; from then on it stays until someone replaces it"`
-	Names         []string  `json:"names" doc:"The server's names and addresses it vouches for"`
-	Uncovered     []string  `json:"uncovered,omitempty" doc:"The server's names and addresses it may not vouch for, since the server had none of them when it was made; a new one would"`
-	Panel         bool      `json:"panel" doc:"Whether the panel's own port uses its certificate where no public authority certifies the panel, as it does unless the panel's settings name a certificate"`
+	State         ownca.State `json:"state" enum:"valid,early,ending,ended,unreadable" doc:"Whether it is valid by the server's clock. Early is not yet, so the clock is wrong, or was when it was made; ending is for less than two more months; and unreadable means that the panel can't read it, and knows none of the rest"`
+	Name          string      `json:"name,omitempty" doc:"What it is called among a device's certificates" example:"Racksail on harbour (2026-12-29)"`
+	Fingerprint   string      `json:"fingerprint,omitempty" doc:"The SHA-256 of its certificate, as devices show it"`
+	NotBefore     time.Time   `json:"notBefore,omitzero" doc:"When it becomes valid, two days before it was made"`
+	NotAfter      time.Time   `json:"notAfter,omitzero" doc:"When it expires"`
+	FirstDownload time.Time   `json:"firstDownload,omitzero" doc:"When its file was first downloaded; from then on it stays until someone replaces it"`
+	Names         []string    `json:"names,omitempty" doc:"The server's names and addresses it vouches for"`
+	Uncovered     []string    `json:"uncovered,omitempty" doc:"The server's names and addresses it may not vouch for, since the server had none of them when it was made; a new one would"`
+	Panel         bool        `json:"panel" doc:"Whether the panel's own port uses its certificate where no public authority certifies the panel, as it does unless the panel's settings name a certificate"`
 }
 
 type authorityOutput struct {
 	Body CertificateAuthority
+}
+
+// authorityFileInput is a request for the authority's file.
+type authorityFileInput struct {
+	host string
+}
+
+// Resolve implements huma.Resolver.
+func (in *authorityFileInput) Resolve(ctx huma.Context) []error {
+	in.host = ctx.Host()
+	return nil
 }
 
 type replaceAuthorityInput struct {
@@ -62,7 +76,7 @@ func ownAuthority(svc *modules.Services) (*ownca.Service, *authorityOutput, erro
 		return nil, nil, ErrNoAuthority.New()
 	}
 	return svc.OwnCA, &authorityOutput{Body: CertificateAuthority{
-		Name: st.Name, Fingerprint: st.Fingerprint, NotAfter: st.NotAfter, FirstDownload: st.Given,
+		State: st.State, Name: st.Name, Fingerprint: st.Fingerprint, NotBefore: st.NotBefore, NotAfter: st.NotAfter, FirstDownload: st.Given,
 		Names: st.Covers, Uncovered: st.Uncovered, Panel: st.Panel,
 	}}, nil
 }
@@ -84,25 +98,33 @@ func registerAuthority(a huma.API, svc *modules.Services) {
 		return out, err
 	})
 
-	// The panel shows this certificate to whoever connects, so there is
-	// nothing in it to keep from them.
+	// Where browsers warn about the panel, it shows this certificate to
+	// whoever connects, and a device needs the file to sign in safely. On
+	// the internet the panel has another, and this one's name and limits
+	// tell more of the server than strangers there need to know.
 	op = huma.Operation{
 		OperationID: "downloadCertificateAuthority", Method: http.MethodGet, Path: api.Prefix + "/edge/authority/file", Tags: tags,
 		Summary: "Download the file that has a device trust the server",
 		Description: "Answers with the certificate of the server's own authority, in PEM. A device that trusts it opens the panel without a warning, also " +
-			"once the panel's certificate is renewed or the server's address changes. It holds no key, and works without signing in: a device needs it " +
-			"to sign in safely, and every connection to the panel shows it anyway.",
+			"once the panel's certificate is renewed or the server's address changes. It holds no key. At an address, or a name of a private network, it " +
+			"works without signing in, since a device needs it to sign in safely.",
 		Responses: map[string]*huma.Response{"200": {Description: "The certificate, in PEM", Content: map[string]*huma.MediaType{
 			authorityType: {Schema: &huma.Schema{Type: "string", Format: "binary"}},
 		}}},
 	}
 	api.Describe(&op, api.Info{Risk: store.RiskRead})
-	huma.Register(a, op, func(ctx context.Context, _ *struct{}) (*huma.StreamResponse, error) {
+	huma.Register(a, op, func(ctx context.Context, in *authorityFileInput) (*huma.StreamResponse, error) {
+		if _, ok := auth.ActorFrom(ctx); !ok && edge.PublicName(edge.NormalizeHost(in.host)) {
+			return nil, i18n.ErrUnauthenticated.New()
+		}
 		ca, _, err := ownAuthority(svc)
 		if err != nil {
 			return nil, err
 		}
 		name, file, err := ca.File(ctx)
+		if errors.Is(err, ownca.ErrNone) {
+			err = ErrNoAuthority.Wrap(err)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -122,7 +144,8 @@ func registerAuthority(a huma.API, svc *modules.Services) {
 		Summary: "Make the server's own certificate authority anew",
 		Description: "Gives the server a new authority with a new key, for every name and address it has now, and the panel a certificate from it. Browsers " +
 			"warn about the panel again on every device until the device trusts the new file. It's for when the old one doesn't vouch for a name the " +
-			"server got since, or its key may have got out. The audit log records it as core.certificate.replace. A dry run only checks that there is one to replace.",
+			"server got since, runs out soon, can't be read, or its key may have got out. The audit log records it as core.certificate.replace. A dry run " +
+			"only checks that there is one to replace.",
 	}
 	api.Describe(&op, api.Info{Permission: string(PermAuthorityReplace), Risk: store.RiskMedium})
 	huma.Register(a, op, func(ctx context.Context, in *replaceAuthorityInput) (*authorityOutput, error) {
@@ -165,7 +188,10 @@ func auditReplacement(ctx context.Context, svc *modules.Services, before, after 
 		Actor: *actor, Action: string(PermAuthorityReplace), Scope: store.ServerScope(), Outcome: events.OutcomeSuccess,
 		Summary: "Made the server's own certificate authority anew", RequestID: events.RequestID(ctx),
 	}
-	fingerprints := map[string]string{"before": before.Body.Fingerprint}
+	fingerprints := map[string]string{}
+	if before.Body.Fingerprint != "" {
+		fingerprints["before"] = before.Body.Fingerprint
+	}
 	if cause != nil {
 		rec.Outcome, rec.Reason = events.OutcomeFailed, i18n.From(cause).Message
 		rec.Summary = "Make the server's own certificate authority anew"

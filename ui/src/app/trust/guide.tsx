@@ -81,6 +81,11 @@ export function TrustGuide({ name }: { name: string }) {
           <li key={id}>{intl.formatMessage(m(id), values)}</li>
         ))}
       </ol>
+      <p className="text-muted-foreground text-xs">
+        {intl.formatMessage(m("trust.check"), {
+          command: <Code key="command">racksail certificate authority</Code>,
+        })}
+      </p>
     </div>
   );
 }
