@@ -74,6 +74,9 @@ const arrows: Partial<Record<TerminalKey, string>> = { up: "A", down: "B", right
 /** What someone using a terminal does in it. */
 const acts = ["keydown", "input", "paste", "pointerdown", "pointerup", "wheel"] as const;
 
+/** How tall the terminal's letters are, in pixels. */
+const fontSize = 13;
+
 /** How long after its person did something in a terminal its program may copy to the clipboard. */
 const copyWithin = 5000;
 
@@ -107,9 +110,10 @@ export class LiveTerminal implements Kept {
 
   constructor(options: LiveOptions) {
     this.holder.className = "h-full w-full";
+    const font = readToken("font-mono") || "monospace";
     const term = new XTerm({
-      fontFamily: readToken("font-mono") || "monospace",
-      fontSize: 13,
+      fontFamily: font,
+      fontSize,
       cursorBlink: true,
       scrollback: 5000,
       screenReaderMode: options.screenReaderMode,
@@ -176,6 +180,7 @@ export class LiveTerminal implements Kept {
       Date.now() - this.active < typedWithin ? transport.send(data) : transport.answer(data),
     );
     this.ends.push(() => input.dispose());
+    void this.fitFont(font);
   }
 
   /**
@@ -265,6 +270,25 @@ export class LiveTerminal implements Kept {
     } catch {
       // A hidden terminal has no size to fit to.
     }
+  }
+
+  // The browser loads the font once something is written in it, which is
+  // after the terminal counted how many lines have room, with the letters
+  // of another. Counted anew, none of them is out of sight.
+  private async fitFont(font: string) {
+    try {
+      await document.fonts?.load(`${fontSize}px ${font}`);
+    } catch {
+      // It can't be had, so what was counted stays right.
+      return;
+    }
+    if (this.ended) {
+      return;
+    }
+    // xterm.js measures letters again only when it is given another font.
+    this.term.options.fontFamily = "monospace";
+    this.term.options.fontFamily = font;
+    this.fitNow();
   }
 
   // What a program copies goes to the clipboard while its person is at it,

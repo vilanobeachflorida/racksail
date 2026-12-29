@@ -1,4 +1,4 @@
-import type { APIRequestContext } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 import { applyPreview, turnOn } from "./flows";
 import { expect, test } from "./panel";
 import { offered, scriptedProvider } from "./provider";
@@ -81,6 +81,19 @@ test("proposes a change set from a scripted model, which the person applies", as
   }
 });
 
+/** Holds the terminal's font back, as a slow line does the first time, until what it returns is called. */
+async function lateFont(page: Page): Promise<() => void> {
+  let come = () => {};
+  const held = new Promise<void>((resolve) => {
+    come = resolve;
+  });
+  await page.route(/jetbrains-mono[^/]*\.woff2$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  return come;
+}
+
 // The assistant terminal, whose program racksail dev has a stand-in for:
 // the person sets it up and signs in to it in the dock, it works with the
 // panel's tools, and a change that needs the person's approval is only
@@ -99,6 +112,7 @@ test("runs a person's own assistant in the dock's terminal", async ({ page }) =>
     await page.keyboard.press("Enter");
   };
 
+  const fontComes = await lateFont(page);
   await test.step("set up from the assistant's page", async () => {
     await page.goto("/ai/terminal");
     await main.getByRole("checkbox", { name: /terms/ }).check();
@@ -106,6 +120,17 @@ test("runs a person's own assistant in the dock's terminal", async ({ page }) =>
     await applyPreview(page, "Set up Claude Code");
     await dock.getByRole("button", { name: "Start", exact: true }).click({ timeout: 60_000 });
     await expect(screen).toContainText("paste the code here", { timeout: 60_000 });
+  });
+
+  await test.step("every line in sight once its font has come", async () => {
+    const lines = screen.locator("> div");
+    const before = await lines.count();
+    fontComes();
+    // Its letters are of another height than those of the font that stood in for it.
+    await expect.poll(() => lines.count()).not.toBe(before);
+    const shown = await screen.boundingBox();
+    const room = await dock.locator('[data-slot="terminal"]').boundingBox();
+    expect((shown?.y ?? 0) + (shown?.height ?? 0)).toBeLessThanOrEqual((room?.y ?? 0) + (room?.height ?? 0));
   });
 
   await test.step("signed in to in the terminal, with the panel's tools", async () => {

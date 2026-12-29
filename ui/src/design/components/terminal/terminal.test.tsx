@@ -11,10 +11,15 @@ import { type TerminalTransport, ticketTransport, webSocketTransport } from "./t
 // that records what the component does with it.
 const terminals: FakeXTerm[] = [];
 
+/** How many lines have room, with the letters the browser has now. */
+let room = 24;
+
 class FakeXTerm {
   options: Record<string, unknown>;
   cols = 80;
   rows = 24;
+  /** The lines that have room by the letters it measured last. */
+  fitting = room;
   textarea: HTMLTextAreaElement | undefined;
   written: (string | Uint8Array)[] = [];
   disposed = false;
@@ -30,10 +35,20 @@ class FakeXTerm {
   private listeners = new Set<(data: string) => void>();
 
   constructor(options: Record<string, unknown>) {
-    this.options = options;
+    // It measures its letters again when it is given another font.
+    this.options = new Proxy(options, {
+      set: (target, name, value) => {
+        if (name === "fontFamily" && target.fontFamily !== value) {
+          this.fitting = room;
+        }
+        return Reflect.set(target, name, value);
+      },
+    });
     terminals.push(this);
   }
-  loadAddon() {}
+  loadAddon(addon: { terminal?: FakeXTerm }) {
+    addon.terminal = this;
+  }
   attachCustomKeyEventHandler(handler: (event: KeyboardEvent) => boolean) {
     this.keyHandler = handler;
   }
@@ -81,7 +96,12 @@ class FakeXTerm {
 vi.mock("@xterm/xterm", () => ({ Terminal: FakeXTerm }));
 vi.mock("@xterm/addon-fit", () => ({
   FitAddon: class {
-    fit() {}
+    terminal?: FakeXTerm;
+    fit() {
+      if (this.terminal) {
+        this.terminal.rows = this.terminal.fitting;
+      }
+    }
   },
 }));
 vi.mock("@xterm/addon-web-links", () => ({ WebLinksAddon: class {} }));
@@ -125,6 +145,9 @@ function fakeTransport() {
 
 afterEach(() => {
   terminals.length = 0;
+  room = 24;
+  Reflect.deleteProperty(document, "fonts");
+  document.documentElement.style.removeProperty("--rs-font-mono");
   vi.unstubAllGlobals();
 });
 
@@ -150,6 +173,36 @@ describe("the terminal", () => {
     unmount();
     expect(session.transport.close).toHaveBeenCalled();
     expect(xterm.disposed).toBe(true);
+  });
+
+  it("counts its lines again once its font has come", async () => {
+    let come = () => {};
+    const load = vi.fn(() => new Promise<void>((resolve) => (come = resolve)));
+    Object.defineProperty(document, "fonts", { configurable: true, value: { load } });
+    document.documentElement.style.setProperty("--rs-font-mono", "Plex");
+    room = 35;
+    const session = fakeTransport();
+    renderWithProviders(<Terminal label="Shell" connect={() => session.transport} />);
+    await screen.findByText("Connecting");
+    session.open();
+    expect(session.transport.resize).toHaveBeenLastCalledWith(80, 35);
+    expect(load).toHaveBeenCalledWith("13px Plex");
+    // Its letters are taller than those of the font that stood in for it.
+    room = 31;
+    await act(async () => come());
+    expect(session.transport.resize).toHaveBeenLastCalledWith(80, 31);
+    expect((terminals[0] as FakeXTerm).options.fontFamily).toBe("Plex");
+  });
+
+  it("keeps the lines it counted when its font can't be had", async () => {
+    const load = vi.fn(() => Promise.reject(new Error("offline")));
+    Object.defineProperty(document, "fonts", { configurable: true, value: { load } });
+    const session = fakeTransport();
+    renderWithProviders(<Terminal label="Shell" connect={() => session.transport} />);
+    await screen.findByText("Connecting");
+    session.open();
+    expect(load).toHaveBeenCalled();
+    expect(session.transport.resize).toHaveBeenLastCalledWith(80, 24);
   });
 
   it("keeps Tab for the shell, except after Esc, which lets keyboard users leave", async () => {
