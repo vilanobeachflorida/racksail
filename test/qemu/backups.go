@@ -443,16 +443,8 @@ func (b *backupTrial) run(ctx context.Context, policy string, live bool) (string
 	if err := b.done(ctx, job); err != nil {
 		return "", err
 	}
-	var ran struct {
-		Status struct {
-			Last struct{ Outcome, Message string }
-		}
-	}
-	if err := b.call(ctx, http.MethodGet, "/backups/policies/"+policy, nil, &ran); err != nil {
+	if err := b.backedUp(ctx, policy); err != nil {
 		return "", err
-	}
-	if last := ran.Status.Last; last.Outcome != "succeeded" {
-		return "", fmt.Errorf("the run was %s: %s", last.Outcome, last.Message)
 	}
 	switch said, err := b.said(ctx, job, "Reading files as they are, not from a snapshot"); {
 	case err != nil:

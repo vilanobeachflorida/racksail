@@ -93,6 +93,9 @@ type toolServer struct {
 	// for, and why is why that fails then.
 	busy int
 	why  string
+	// late is how often a policy doesn't say yet how its backup went once
+	// the job that took it is done: first nothing, then that it runs.
+	late int
 	// asks counts what the harness asks for, and enough is called once that
 	// is as often as the test lets it.
 	asks   int
@@ -346,7 +349,12 @@ func (p *appPanel) useTool(w http.ResponseWriter, what string, body map[string]a
 	case "GET /backups/policies":
 		fmt.Fprint(w, `{"items":[{"id":"bkpol_1","spec":{"keep":{"last":3}}}]}`)
 	case "GET /backups/policies/bkpol_1", "GET /backups/policies/bkpol_2":
-		fmt.Fprintf(w, `{"status":{"last":{"outcome":%q,"message":"2 files"}}}`, cmp.Or(p.broken["outcome "+release], "succeeded"))
+		outcome := cmp.Or(p.broken["outcome "+release], "succeeded")
+		if p.late > 0 {
+			p.late--
+			outcome = []string{"running", ""}[p.late]
+		}
+		fmt.Fprintf(w, `{"status":{"last":{"outcome":%q,"message":"2 files"}}}`, outcome)
 	case "GET /backups/points":
 		points := []string{}
 		for _, id := range p.points {
@@ -358,6 +366,7 @@ func (p *appPanel) useTool(w http.ResponseWriter, what string, body map[string]a
 		if strings.Contains(what, "bkpol_2") {
 			holds, p.live = p.site, p.broken["read "+release] != ""
 		}
+		p.late = 2
 		if start("back up " + holds); p.broken["list "+release] == "" {
 			p.made++
 			id := fmt.Sprintf("point%d", p.made)
@@ -690,6 +699,7 @@ func TestWhatProgramsFailAt(t *testing.T) {
 		{program: "restic", name: "the release before", has: "1.9.0", never: true, want: `the panel says that restic "1.9.0" opened the backups last, not "2.0.0"`},
 		{program: "restic", name: "a run that fails", broken: map[string]string{"back up file 1 2.0.0": "Fatal: unable to open repository"}, want: "backing up: its job failed: Fatal: unable to open repository"},
 		{program: "restic", name: "a run that leaves something out", broken: map[string]string{"outcome 2.0.0": "partial"}, want: "backing up: the run was partial: 2 files"},
+		{program: "restic", name: "a run the panel never says the end of", broken: map[string]string{"outcome 2.0.0": "running"}, never: true, want: "backing up: its job is done, and the panel doesn't say yet how it went"},
 		{program: "restic", name: "a backup the panel doesn't list", broken: map[string]string{"list 2.0.0": "x"}, want: "backing up: the panel doesn't list it"},
 		{program: "restic", name: "a prune that fails", broken: map[string]string{"prune 2.0.0": "pack 1a2b is missing"}, want: "having restic prune the backups: its job failed: pack 1a2b is missing"},
 		{program: "restic", name: "a check that fails", broken: map[string]string{"verify 2.0.0": "the repository is damaged"}, want: "having restic check the backups: its job failed: the repository is damaged"},

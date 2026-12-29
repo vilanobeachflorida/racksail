@@ -70,11 +70,17 @@ func (a *appServer) until(ctx context.Context, ask func(context.Context) error) 
 // wait asks every now and then how something goes, until it's done or fails.
 // What it still does goes into the error once the time for it is up.
 func (a *appServer) wait(ctx context.Context, ask func(context.Context) (still string, err error)) error {
+	last := ""
 	for {
 		still, err := ask(ctx)
+		// What the deadline cut short says less than the answer before it.
+		if err != nil && last != "" && ctx.Err() != nil {
+			return fmt.Errorf("%s: %w", last, context.Cause(ctx))
+		}
 		if err != nil || still == "" {
 			return err
 		}
+		last = still
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("%s: %w", still, context.Cause(ctx))
@@ -148,6 +154,29 @@ func (a *appServer) start(ctx context.Context, path string) (string, error) {
 	var started struct{ Job string }
 	err := a.act(ctx, path, struct{}{}, &started)
 	return started.Job, err
+}
+
+// backedUp fails unless the backup a policy just took worked in full. The
+// panel shows how it went a moment after the job that took it ends.
+func (a *appServer) backedUp(ctx context.Context, policy string) error {
+	return a.wait(ctx, func(ctx context.Context) (string, error) {
+		var pol struct {
+			Status struct {
+				Last struct{ Outcome, Message string }
+			}
+		}
+		if err := a.call(ctx, http.MethodGet, "/backups/policies/"+policy, nil, &pol); err != nil {
+			return "", err
+		}
+		switch last := pol.Status.Last; last.Outcome {
+		case "succeeded":
+			return "", nil
+		case "running", "":
+			return "its job is done, and the panel doesn't say yet how it went", nil
+		default:
+			return "", fmt.Errorf("the run was %s: %s", last.Outcome, last.Message)
+		}
+	})
 }
 
 // done waits for a job.

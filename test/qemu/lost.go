@@ -438,20 +438,11 @@ func (l *lostServer) inBackup(ctx context.Context, a *appServer) error {
 
 // runPolicy has the policy take a backup, all of which has to work.
 func (l *lostServer) runPolicy(ctx context.Context, a *appServer) error {
-	at := "/backups/policies/" + l.policy
-	if err := a.finish(ctx, at+"/actions/run"); err != nil {
+	if err := a.finish(ctx, "/backups/policies/"+l.policy+"/actions/run"); err != nil {
 		return err
 	}
-	var ran struct {
-		Status struct {
-			Last struct{ Outcome, Message string }
-		}
-	}
-	if err := a.call(ctx, http.MethodGet, at, nil, &ran); err != nil {
+	if err := a.backedUp(ctx, l.policy); err != nil {
 		return err
-	}
-	if last := ran.Status.Last; last.Outcome != "succeeded" {
-		return fmt.Errorf("the run was %s: %s", last.Outcome, last.Message)
 	}
 	return l.inBackup(ctx, a)
 }
