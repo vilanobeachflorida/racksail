@@ -516,7 +516,9 @@ type certKeeper struct {
 type keptSubject struct {
 	ctx    context.Context
 	cancel context.CancelFunc
-	busy   bool
+	// busy says that its certificate is being obtained or renewed, and
+	// missed that the edge looked for outdated ones meanwhile.
+	busy, missed bool
 }
 
 func newKeeper(e *Edge) *certKeeper {
@@ -582,11 +584,15 @@ func (k *certKeeper) sync() (stale bool) {
 		}
 		names[s] = struct{}{}
 		ctx, cancel := context.WithCancel(context.Background())
-		k.kept[s] = &keptSubject{ctx: ctx, cancel: cancel}
+		ks := &keptSubject{ctx: ctx, cancel: cancel, busy: true}
+		k.kept[s] = ks
 		if _, ok := k.states[s]; !ok {
 			k.states[s] = subjectState{status: CertObtaining, changed: k.now()}
 		}
-		go k.obtain(ctx, magic, s)
+		go func() {
+			defer k.done(ks)
+			k.obtain(ctx, magic, s)
+		}()
 	}
 	if tlsApp != nil && len(names) > 0 {
 		// Managed names are dropped from Caddy's cache when a reload no
@@ -618,6 +624,18 @@ func (k *certKeeper) load(ctx context.Context, magic *certmagic.Config, subject 
 		return
 	}
 	k.note(subject, CertValid, "")
+}
+
+// done ends the work on a subject's certificate, which may come from an
+// authority the server no longer has if that changed meanwhile.
+func (k *certKeeper) done(ks *keptSubject) {
+	k.mu.Lock()
+	missed := ks.missed
+	ks.busy, ks.missed = false, false
+	k.mu.Unlock()
+	if missed {
+		k.followLater()
+	}
 }
 
 // run renews kept certificates when they're due until ctx is done.
@@ -699,11 +717,7 @@ func (k *certKeeper) renew(subject string, force bool) bool {
 	ks.busy = true
 	k.mu.Unlock()
 	go func() {
-		defer func() {
-			k.mu.Lock()
-			ks.busy = false
-			k.mu.Unlock()
-		}()
+		defer k.done(ks)
 		if err := magic.RenewCertAsync(ks.ctx, subject, force); err != nil {
 			if ks.ctx.Err() == nil {
 				k.note(subject, CertFailed, err.Error())

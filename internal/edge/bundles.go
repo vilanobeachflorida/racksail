@@ -143,15 +143,22 @@ func (k *certKeeper) workOn(b *bundle, magic *certmagic.Config) {
 	ctx, cancel := context.WithCancel(context.Background())
 	b.busy, b.cancel = true, cancel
 	go func() {
+		var obtained bool
 		defer func() {
 			k.mu.Lock()
 			b.busy = false
 			k.mu.Unlock()
 			cancel()
+			if obtained {
+				// The server's own authority may have changed meanwhile,
+				// which the next look at the bundle finds.
+				k.wake()
+			}
 		}()
 		wait := bundleRetryMin
 		for {
-			err := k.ensureBundle(ctx, magic, b)
+			var err error
+			obtained, err = k.ensureBundle(ctx, magic, b)
 			if err == nil || ctx.Err() != nil {
 				return
 			}
@@ -178,12 +185,12 @@ func (k *certKeeper) noteBundle(b *bundle, status, msg string) {
 // new one when there is none, it doesn't name every host or it is due for
 // renewal. Only one edge obtains the certificate for a set of hosts at a
 // time; another waits and finds it stored.
-func (k *certKeeper) ensureBundle(ctx context.Context, magic *certmagic.Config, b *bundle) error {
+func (k *certKeeper) ensureBundle(ctx context.Context, magic *certmagic.Config, b *bundle) (obtained bool, err error) {
 	if k.loadBundle(ctx, magic, b, false) {
-		return nil
+		return false, nil
 	}
 	if err := magic.Storage.Lock(ctx, b.storage); err != nil {
-		return fmt.Errorf("waiting for the certificate's lock: %w", err)
+		return false, fmt.Errorf("waiting for the certificate's lock: %w", err)
 	}
 	defer func() {
 		if err := magic.Storage.Unlock(context.WithoutCancel(ctx), b.storage); err != nil {
@@ -193,7 +200,7 @@ func (k *certKeeper) ensureBundle(ctx context.Context, magic *certmagic.Config, 
 	// Another edge, or this one for another route with the same hosts,
 	// may have obtained it while this one waited.
 	if k.loadBundle(ctx, magic, b, false) {
-		return nil
+		return false, nil
 	}
 	k.mu.Lock()
 	if b.cert == nil {
@@ -202,22 +209,22 @@ func (k *certKeeper) ensureBundle(ctx context.Context, magic *certmagic.Config, 
 	k.mu.Unlock()
 	certPEM, keyPEM, local, err := issueBundle(ctx, magic, b.hosts)
 	if err != nil {
-		return err
+		return false, err
 	}
 	meta, err := json.Marshal(bundleMeta{Hosts: b.hosts, Local: local})
 	if err != nil {
-		return err
+		return false, err
 	}
 	for name, data := range map[string][]byte{"privkey.pem": keyPEM, "fullchain.pem": certPEM, "bundle.json": meta} {
 		if err := magic.Storage.Store(ctx, path.Join(b.storage, name), data); err != nil {
-			return fmt.Errorf("keeping the certificate: %w", err)
+			return false, fmt.Errorf("keeping the certificate: %w", err)
 		}
 	}
 	if !k.loadBundle(ctx, magic, b, true) {
-		return errors.New("the certificate just obtained couldn't be loaded")
+		return false, errors.New("the certificate just obtained couldn't be loaded")
 	}
 	k.e.log.Info("obtained a certificate for a bundle route", "route", b.key, "hosts", b.hosts)
-	return nil
+	return true, nil
 }
 
 // loadBundle loads a bundle's certificate from storage for handshakes and

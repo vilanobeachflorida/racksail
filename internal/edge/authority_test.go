@@ -215,6 +215,79 @@ func TestTheServersAuthorityCertifiesPrivateNames(t *testing.T) {
 	}
 }
 
+// slowSigner signs at once, and hands out what it signed once it may.
+type slowSigner struct {
+	Signer
+	asked, may chan struct{}
+}
+
+func (s slowSigner) SignCertificate(request []byte) ([]byte, error) {
+	chain, err := s.Signer.SignCertificate(request)
+	s.asked <- struct{}{}
+	<-s.may
+	return chain, err
+}
+
+// What an authority signed while it was replaced comes from the one before,
+// which no device trusts any more, so the name is certified once more.
+func TestAuthorityReplacedWhileItSigns(t *testing.T) {
+	for what, route := range map[string]Route{
+		"one name": respond("nas", TLS{}, "nas.lan"), "names together": respond("mail", TLS{Mode: TLSBundle}, "nas.lan", "imap.lan"),
+	} {
+		t.Run(what, func(t *testing.T) { testAuthorityReplacedWhileItSigns(t, route) })
+	}
+}
+
+func testAuthorityReplacedWhileItSigns(t *testing.T, route Route) {
+	ctx := t.Context()
+	te := startEdge(t, Options{}, func(e *Edge) { e.purgeDelay = 20 * time.Millisecond })
+	ca := ownAuthority(t)
+	answers := &Answers{}
+	link := NewLink(ctx, LinkOptions{Client: te.admin, Responder: answers, Signs: true, Log: slog.New(slog.DiscardHandler)})
+	defer link.Close()
+	owner := store.NewID("site")
+	replaced := func(when string, sign func()) {
+		t.Helper()
+		slow := slowSigner{Signer: ca, asked: make(chan struct{}, 10), may: make(chan struct{})}
+		answers.SetSigner(slow)
+		sign()
+		<-slow.asked
+		if err := ca.Replace(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := link.SetPanelTLS(ctx, panelWith(t, ca)); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, "the edge's look at its certificates", func() error {
+			te.keeper.mu.Lock()
+			defer te.keeper.mu.Unlock()
+			if te.keeper.unfollowed {
+				return errors.New("it is still to come")
+			}
+			return nil
+		})
+		close(slow.may)
+		device := trusts(t, ca)
+		eventually(t, "replaced while it is "+when, func() error { return te.opens(device, "nas.lan") })
+	}
+	if err := link.SetPanelTLS(ctx, panelWith(t, ca)); err != nil {
+		t.Fatal(err)
+	}
+	replaced("obtained", func() {
+		if err := link.SetRoutes(ctx, owner, []Route{route}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	replaced("renewed", func() {
+		if err := ca.Replace(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := link.SetPanelTLS(ctx, panelWith(t, ca)); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
 // While the panel doesn't answer, a new name's certificate comes from the
 // local CA, until the panel signs a better one. What the server's own
 // authority signed before isn't given up for that.
@@ -256,10 +329,11 @@ func TestTheLocalCAStandsInForThePanel(t *testing.T) {
 	if te.answered() {
 		t.Fatal("the panel still counts as answering")
 	}
-	if !te.keeper.renew("nas.lan", true) {
-		t.Fatal("nas.lan isn't kept")
-	}
 	eventually(t, "the renewal without the panel", func() error {
+		// The one before may still be ending, which this one waits for.
+		if !te.keeper.renew("nas.lan", true) {
+			t.Fatal("nas.lan isn't kept")
+		}
 		i := slices.IndexFunc(te.Certificates(ctx), func(c Certificate) bool { return c.Subject == "nas.lan" && c.Status == CertFailed })
 		if i < 0 {
 			return errors.New("it didn't fail")

@@ -166,18 +166,30 @@ func (k *certKeeper) follow() {
 	}
 	_, takes := issuerSource(magic.Issuers[private])
 	for _, s := range subjects {
-		if !takes(s) {
+		if !takes(s) || k.underWay(s) {
 			continue
 		}
 		certPEM, _, _, err := storedCertificate(context.Background(), magic, s)
 		if err != nil {
-			// It is being obtained.
 			continue
 		}
 		if leaf, err := leafOf(certPEM); err == nil && k.outdated(leaf, s) {
 			k.renew(s, true)
 		}
 	}
+}
+
+// underWay reports whether a subject's certificate is being obtained or
+// renewed. If so, the edge looks for outdated ones again once it is there.
+func (k *certKeeper) underWay(subject string) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	ks := k.kept[subject]
+	if ks == nil || !ks.busy {
+		return false
+	}
+	ks.missed = true
+	return true
 }
 
 // supersede notes that a subject has a certificate from the server's own
