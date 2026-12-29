@@ -3,7 +3,7 @@ kind: app
 id: miniflux
 name: Miniflux
 # renovate: datasource=docker depName=ghcr.io/miniflux/miniflux
-version: "2.3.6"
+version: "2.3.7"
 summary: A small, fast and plain news reader for feeds, with nothing in the way of reading.
 description: >-
   Miniflux reads RSS and Atom feeds and shows them plainly, with keyboard shortcuts, full-text search and
@@ -87,8 +87,8 @@ resources:
       name: miniflux
       description: Miniflux news reader
       # renovate: datasource=docker depName=ghcr.io/miniflux/miniflux
-      image: ghcr.io/miniflux/miniflux:2.3.6
-      digest: sha256:80e9be0525e4aa9f73af94eeead7aa95bbbde719539ca0622ff9c344c6c7e4bf
+      image: ghcr.io/miniflux/miniflux:2.3.7
+      digest: sha256:7dee4a95e5b8a954f95568d5ac9dac4571e7ff41a4432cbe9d59d5f8e4b0a58a
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       env:
