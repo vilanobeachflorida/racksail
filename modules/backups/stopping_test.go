@@ -590,6 +590,10 @@ func TestARestoreThatWasCutOffLetsGo(t *testing.T) {
 	if err := store.SetStatus(ctx, te.Store, r.ID, was); err != nil {
 		t.Fatal(err)
 	}
+	// A restore stops something once no reconcile of it runs any more.
+	if err := te.Runner.Idle(ctx, blog); err != nil {
+		t.Fatal(err)
+	}
 	if err := te.Machine.Backend().Files.Remove(ctx, runningFile(slug, "blog")); err != nil {
 		t.Fatal(err)
 	}

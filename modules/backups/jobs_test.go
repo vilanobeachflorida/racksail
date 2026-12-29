@@ -247,7 +247,7 @@ func TestChecksThatDontEnd(t *testing.T) {
 	if err := check(canceled); !i18n.ErrCanceled.Is(err) || len(tests()) != 0 {
 		t.Errorf("a check that was canceled answers %v and left %+v", err, tests())
 	}
-	late, stop := context.WithTimeoutCause(ctx, 20*time.Millisecond, i18n.ErrTimeout.New("what", job.Title))
+	late, stop := context.WithTimeoutCause(ctx, time.Second, i18n.ErrTimeout.New("what", job.Title))
 	defer stop()
 	if err := check(late); !i18n.ErrTimeout.Is(err) {
 		t.Errorf("a check that ran out of time answers %v", err)

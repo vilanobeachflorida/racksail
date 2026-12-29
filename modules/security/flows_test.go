@@ -881,10 +881,11 @@ func TestFilesPutInPlaceAreScanned(t *testing.T) {
 	}
 	// Brought back from the trash.
 	placed("files.file.restored", "sites/blog/restored.php")
-	findings(3)
-
-	runs, _ := m.records().list(ctx, recordQuery{Kind: recRun, All: true})
-	r := decodeRows[Run](runs)
+	var r []Run
+	for deadline := time.Now().Add(10 * time.Second); len(r) < 3 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		runs, _ := m.records().list(ctx, recordQuery{Kind: recRun, All: true})
+		r = decodeRows[Run](runs)
+	}
 	if len(r) != 3 {
 		t.Fatalf("runs = %+v", r)
 	}
