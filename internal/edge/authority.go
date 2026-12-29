@@ -10,7 +10,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/caddyserver/caddy/v2/modules/caddytls"
 	"github.com/caddyserver/certmagic"
 
 	"github.com/vilanobeachflorida/racksail/internal/ownca"
@@ -77,6 +76,12 @@ func (e *Edge) sign(ctx context.Context, csr *x509.CertificateRequest) (string, 
 		err = errors.New("the panel answered without a certificate")
 	}
 	if err == nil {
+		if now := e.authority(); now != nil && !now.Equal(ca) {
+			if leaf, err := leafOf([]byte(chain)); err == nil && leaf.CheckSignatureFrom(now) != nil {
+				// The server got another authority since the panel was asked.
+				return e.sign(ctx, csr)
+			}
+		}
 		return chain, nil
 	}
 	if has := e.keeper.inUse(names); has != nil && (has.CheckSignatureFrom(ca) == nil || !due(has, e.keeper.now())) {
@@ -122,8 +127,16 @@ func (k *certKeeper) outdated(leaf *x509.Certificate, names ...string) bool {
 	return ca != nil && leaf.CheckSignatureFrom(ca) != nil && permitted(ca, names) && k.e.answered()
 }
 
-// followLater has the edge look for outdated certificates: once the panel
+// changed notes that certificates may be outdated from now on: the panel
 // named another authority, or answers again after it didn't.
+func (k *certKeeper) changed() {
+	k.mu.Lock()
+	k.changes++
+	k.mu.Unlock()
+	k.followLater()
+}
+
+// followLater has the edge look for outdated certificates.
 func (k *certKeeper) followLater() {
 	k.mu.Lock()
 	k.unfollowed = true
@@ -164,6 +177,7 @@ func (k *certKeeper) follow() {
 	if private < 0 {
 		return
 	}
+	k.followVisited()
 	_, takes := issuerSource(magic.Issuers[private])
 	for _, s := range subjects {
 		if !takes(s) || k.underWay(s) {
@@ -203,13 +217,12 @@ func (k *certKeeper) supersede(subject string) {
 	}
 	now := k.now()
 	var signed, elsewhere bool
-	for _, c := range caddytls.AllMatchingCertificates(subject) {
-		if c.Leaf == nil || !slices.Contains(c.Names, subject) || now.After(c.Leaf.NotAfter) {
-			continue
-		}
-		if c.Leaf.CheckSignatureFrom(ca) == nil {
+	for _, leaf := range loadedFor(subject) {
+		switch {
+		case now.After(leaf.NotAfter):
+		case leaf.CheckSignatureFrom(ca) == nil:
 			signed = true
-		} else {
+		default:
 			elsewhere = true
 		}
 	}
@@ -220,6 +233,98 @@ func (k *certKeeper) supersede(subject string) {
 	k.superseded[subject], k.purge = true, true
 	k.mu.Unlock()
 	k.wake()
+}
+
+// loadedFor are the certificates Caddy has for a subject itself, rather
+// than for a wildcard it comes under.
+func loadedFor(subject string) []*x509.Certificate {
+	var leaves []*x509.Certificate
+	for _, c := range loadedCertificates(subject) {
+		if c.Leaf != nil && slices.Contains(c.Names, subject) {
+			leaves = append(leaves, c.Leaf)
+		}
+	}
+	return leaves
+}
+
+// visit is called when somebody opens a name Caddy has no certificate for,
+// before it looks for one in storage or has one made. The keeper notes the
+// private names it doesn't keep, such as a site's temporary address or a
+// name whose wildcard has no certificate yet, and removes an outdated
+// certificate from storage, so that another is made.
+func (k *certKeeper) visit(ctx context.Context, name string) {
+	_, magic := k.e.tls()
+	if magic == nil || !k.e.takes(issuePrivate, name, k.e.Settings().CA != "") {
+		return
+	}
+	if len(loadedFor(name)) > 0 {
+		// It has one that is due, and renewing that takes what storage has.
+		return
+	}
+	k.mu.Lock()
+	kept := k.kept[name] != nil
+	if !kept {
+		k.visited[name] = k.changes
+	}
+	k.mu.Unlock()
+	if kept {
+		return
+	}
+	k.forgetting.Lock()
+	defer k.forgetting.Unlock()
+	certPEM, _, issuer, err := storedCertificate(ctx, magic, name)
+	if err != nil {
+		return
+	}
+	if iss, ok := issuer.(*caddyLocalIssuer); !ok || iss.Kind != issuePrivate {
+		return
+	}
+	if leaf, err := leafOf(certPEM); err != nil || !k.outdated(leaf, name) {
+		return
+	}
+	if err := magic.Storage.Delete(ctx, certmagic.StorageKeys.CertsSitePrefix(issuer.IssuerKey(), name)); err != nil {
+		k.e.log.Warn("removing an outdated certificate", "subject", name, "error", err)
+	}
+}
+
+// followVisited looks at the certificates of the names somebody opened, each
+// once after every change, so that names the panel doesn't sign for even so
+// aren't dropped over and over.
+func (k *certKeeper) followVisited() {
+	k.mu.Lock()
+	var names []string
+	for n, at := range k.visited {
+		if at != k.changes {
+			names = append(names, n)
+		}
+	}
+	k.mu.Unlock()
+	for _, n := range names {
+		k.lookAt(n)
+	}
+}
+
+// lookAt has Caddy drop the certificate of a name somebody opened if it is
+// outdated. The next one who opens it has another made. One that is only
+// being made has its turn the next time.
+func (k *certKeeper) lookAt(name string) {
+	k.mu.Lock()
+	changes := k.changes
+	k.mu.Unlock()
+	now, leaves := k.now(), loadedFor(name)
+	outdated := slices.ContainsFunc(leaves, func(leaf *x509.Certificate) bool { return !now.After(leaf.NotAfter) && k.outdated(leaf, name) })
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	switch {
+	case k.kept[name] != nil:
+		delete(k.visited, name)
+	case len(leaves) > 0:
+		k.visited[name] = changes
+		if outdated {
+			k.superseded[name], k.purge = true, true
+			k.wake()
+		}
+	}
 }
 
 // supersededSubjects are the subjects whose certificates Caddy is to drop

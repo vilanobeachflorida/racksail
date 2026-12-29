@@ -179,7 +179,8 @@ func TestTheServersAuthorityCertifiesPrivateNames(t *testing.T) {
 			t.Errorf("%s still has a certificate of the authority before", name)
 		}
 	}
-	if n := te.Loads() - loads; n < 1 || n > 3 {
+	// Once or twice for what changed at about the same time.
+	if n := te.Loads() - loads; n < 1 || n > 2*len(names) {
 		t.Errorf("Caddy was reloaded %d times", n)
 	}
 	eventually(t, "the names whose certificates changed", func() error {
@@ -215,17 +216,193 @@ func TestTheServersAuthorityCertifiesPrivateNames(t *testing.T) {
 	}
 }
 
-// slowSigner signs at once, and hands out what it signed once it may.
+// Names certified as somebody opens them follow the authority too: that of
+// a route certified on demand, such as a site's temporary address, and one
+// opened before its wildcard had a certificate. So does a name that got a
+// route of its own later, under a wildcard Caddy keeps already.
+func TestNamesSomebodyOpensFollowTheAuthority(t *testing.T) {
+	ctx := t.Context()
+	te := startEdge(t, Options{}, func(e *Edge) { e.purgeDelay = 20 * time.Millisecond })
+	ca := ownAuthority(t)
+	slow := slowSigner{Signer: ca, only: "*.apps.lan", asked: make(chan struct{}, 10), may: make(chan struct{})}
+	answers := &Answers{}
+	answers.SetSigner(slow)
+	link := NewLink(ctx, LinkOptions{Client: te.admin, Responder: answers, Signs: true, Log: slog.New(slog.DiscardHandler)})
+	defer link.Close()
+	if err := link.SetPanelTLS(ctx, panelWith(t, ca)); err != nil {
+		t.Fatal(err)
+	}
+	if err := link.SetRoutes(ctx, store.NewID("site"), []Route{
+		respond("apps", TLS{}, "*.apps.lan"), respond("temporary", TLS{Mode: TLSOnDemand}, "shop.temporary.lan"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	te.waitRunning(t, true)
+	slow.signed(t)
+	device := trusts(t, ca)
+	names := []string{"photos.apps.lan", "shop.temporary.lan"}
+	for _, name := range names {
+		eventually(t, name, func() error { return te.opens(device, name) })
+	}
+	close(slow.may)
+	certified := func(subject string) {
+		t.Helper()
+		eventually(t, "the certificate of "+subject, func() error {
+			if !slices.ContainsFunc(te.Certificates(ctx), func(c Certificate) bool { return c.Subject == subject && c.Status == CertValid }) {
+				return errors.New("it isn't there")
+			}
+			return nil
+		})
+	}
+	certified("*.apps.lan")
+	if err := link.SetRoutes(ctx, store.NewID("app"), []Route{respond("notes", TLS{}, "notes.apps.lan")}); err != nil {
+		t.Fatal(err)
+	}
+	certified("notes.apps.lan")
+	names = append(names, "notes.apps.lan")
+
+	if err := ca.Replace(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := link.SetPanelTLS(ctx, panelWith(t, ca)); err != nil {
+		t.Fatal(err)
+	}
+	next := trusts(t, ca)
+	for _, name := range names {
+		eventually(t, name+" after the change", func() error { return te.opens(next, name) })
+	}
+}
+
+// What an earlier run of the edge stored for a name somebody opened isn't
+// served to anyone once it is outdated.
+func TestStoredCertificatesOfAFormerAuthority(t *testing.T) {
+	ctx := t.Context()
+	ca := ownAuthority(t)
+	answers := &Answers{}
+	answers.SetSigner(ca)
+	run := func(te *testEdge) *Link {
+		t.Helper()
+		link := NewLink(ctx, LinkOptions{Client: te.admin, Responder: answers, Signs: true, Log: slog.New(slog.DiscardHandler)})
+		if err := link.SetPanelTLS(ctx, panelWith(t, ca)); err != nil {
+			t.Fatal(err)
+		}
+		if err := link.SetRoutes(ctx, store.NewID("site"), []Route{respond("temporary", TLS{Mode: TLSOnDemand}, "shop.temporary.lan")}); err != nil {
+			t.Fatal(err)
+		}
+		te.waitRunning(t, true)
+		eventually(t, "the panel's answers", func() error {
+			if !te.answered() {
+				return errors.New("it doesn't answer yet")
+			}
+			return nil
+		})
+		if err := te.opens(trusts(t, ca), "shop.temporary.lan"); err != nil {
+			t.Fatal(err)
+		}
+		return link
+	}
+	te := startEdge(t, Options{})
+	run(te).Close()
+	te.stop()
+	if err := ca.Replace(ctx); err != nil {
+		t.Fatal(err)
+	}
+	again := startEdge(t, Options{StateDir: te.opts.StateDir})
+	defer run(again).Close()
+
+	// One Caddy has already stays where it is, since renewing it takes it.
+	if err := ca.Replace(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := again.admin.SetPanelTLS(ctx, panelWith(t, ca)); err != nil {
+		t.Fatal(err)
+	}
+	_, magic := again.tls()
+	again.keeper.visit(ctx, "shop.temporary.lan")
+	if _, _, _, err := storedCertificate(ctx, magic, "shop.temporary.lan"); err != nil {
+		t.Error(err)
+	}
+}
+
+// refuser is a panel that signs nothing.
+type refuser struct{}
+
+func (refuser) SignCertificate([]byte) ([]byte, error) { return nil, errors.New("no") }
+
+// A name somebody opens that the panel doesn't sign for has the local CA's
+// certificate, and isn't dropped again and again for that.
+func TestNamesThePanelDoesntSignFor(t *testing.T) {
+	ctx := t.Context()
+	te := startEdge(t, Options{}, func(e *Edge) { e.purgeDelay = 20 * time.Millisecond })
+	ca := ownAuthority(t)
+	answers := &Answers{}
+	answers.SetSigner(refuser{})
+	link := NewLink(ctx, LinkOptions{Client: te.admin, Responder: answers, Signs: true, Log: slog.New(slog.DiscardHandler)})
+	defer link.Close()
+	if err := link.SetPanelTLS(ctx, panelWith(t, ca)); err != nil {
+		t.Fatal(err)
+	}
+	if err := link.SetRoutes(ctx, store.NewID("site"), []Route{respond("temporary", TLS{Mode: TLSOnDemand}, "shop.temporary.lan")}); err != nil {
+		t.Fatal(err)
+	}
+	te.waitRunning(t, true)
+	open := func() error { return te.opens(te.localRoots(t), "shop.temporary.lan") }
+	eventually(t, "the local CA's certificate", open)
+	loads := te.Loads()
+	if err := ca.Replace(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := link.SetPanelTLS(ctx, panelWith(t, ca)); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "another try after the change", func() error {
+		if te.Loads() == loads {
+			return errors.New("the certificate wasn't dropped")
+		}
+		return open()
+	})
+	for range 20 {
+		// The edge looks at its certificates for other reasons too.
+		te.keeper.followLater()
+		if err := open(); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if n := te.Loads() - loads; n > 2 {
+		t.Errorf("Caddy was reloaded %d times", n)
+	}
+}
+
+// slowSigner signs at once, and hands out what it signed once it may. With
+// only set, it does so for that name alone and hands out the rest at once.
 type slowSigner struct {
 	Signer
+	only       string
 	asked, may chan struct{}
 }
 
 func (s slowSigner) SignCertificate(request []byte) ([]byte, error) {
 	chain, err := s.Signer.SignCertificate(request)
+	if s.only != "" {
+		block, _ := pem.Decode(request)
+		if csr, err := x509.ParseCertificateRequest(block.Bytes); err != nil || !slices.Contains(csr.DNSNames, s.only) {
+			return chain, err
+		}
+	}
 	s.asked <- struct{}{}
 	<-s.may
 	return chain, err
+}
+
+// signed waits until it signed something.
+func (s slowSigner) signed(t *testing.T) {
+	t.Helper()
+	select {
+	case <-s.asked:
+	case <-time.After(20 * time.Second):
+		t.Fatal("nobody asked for a certificate")
+	}
 }
 
 // What an authority signed while it was replaced comes from the one before,
@@ -233,6 +410,7 @@ func (s slowSigner) SignCertificate(request []byte) ([]byte, error) {
 func TestAuthorityReplacedWhileItSigns(t *testing.T) {
 	for what, route := range map[string]Route{
 		"one name": respond("nas", TLS{}, "nas.lan"), "names together": respond("mail", TLS{Mode: TLSBundle}, "nas.lan", "imap.lan"),
+		"a name somebody opens": respond("temporary", TLS{Mode: TLSOnDemand}, "nas.lan"),
 	} {
 		t.Run(what, func(t *testing.T) { testAuthorityReplacedWhileItSigns(t, route) })
 	}
@@ -245,13 +423,21 @@ func testAuthorityReplacedWhileItSigns(t *testing.T, route Route) {
 	answers := &Answers{}
 	link := NewLink(ctx, LinkOptions{Client: te.admin, Responder: answers, Signs: true, Log: slog.New(slog.DiscardHandler)})
 	defer link.Close()
+	if route.TLS.Mode == TLSOnDemand {
+		go func() {
+			for ctx.Err() == nil {
+				te.opens(x509.NewCertPool(), "nas.lan")
+				time.Sleep(5 * time.Millisecond)
+			}
+		}()
+	}
 	owner := store.NewID("site")
 	replaced := func(when string, sign func()) {
 		t.Helper()
 		slow := slowSigner{Signer: ca, asked: make(chan struct{}, 10), may: make(chan struct{})}
 		answers.SetSigner(slow)
 		sign()
-		<-slow.asked
+		slow.signed(t)
 		if err := ca.Replace(ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -452,4 +638,13 @@ func TestTheEdgeKeepsTheServersAuthority(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+// Caddy has nowhere to keep certificates while it is stopped. Someone who
+// opens a port of the edge's right then doesn't end it.
+func TestCertificatesWithoutCaddy(t *testing.T) {
+	startEdge(t, Options{Dev: true}).stop()
+	if cert := loadedCertificate("nas.lan", time.Now()); cert != nil {
+		t.Errorf("it has %v", cert.Leaf.DNSNames)
+	}
 }

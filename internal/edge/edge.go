@@ -165,8 +165,11 @@ type Edge struct {
 	httpsAddr string
 	loads     int
 	lastErr   error
-	tlsApp    *caddytls.TLS
-	magic     *certmagic.Config
+	// subjects are those whose certificates Caddy was last configured to
+	// keep.
+	subjects []string
+	tlsApp   *caddytls.TLS
+	magic    *certmagic.Config
 	// panel is how the panel serves itself, once it said so, for the
 	// routes at ports of their own.
 	panel *panelTLS
@@ -235,7 +238,7 @@ func New(opts Options) (*Edge, error) {
 		pages:  newPageCache(opts.CacheBytes),
 	}
 	e.keeper = newKeeper(e)
-	e.questions.heard = e.keeper.followLater
+	e.questions.heard = e.keeper.changed
 	e.ports = newOwnPorts(e)
 	e.purgeDelay, e.startRetry = 2*time.Minute, 10*time.Second
 	e.traffic = newTraffic(time.Now())
@@ -875,9 +878,35 @@ func (e *Edge) reloadCaddy() error {
 }
 
 // loadCaddy (re)loads Caddy's configuration. The caller holds caddyOwner.
+//
+// It leaves out the subjects whose certificates are superseded, which has
+// Caddy drop what it had for them; the keeper or their next visitor brings
+// them back. Caddy drops only what its configuration had it keep, so when
+// that lacks one of them, one with them all comes first.
 func (e *Edge) loadCaddy(names bool) error {
 	superseded := e.keeper.supersededSubjects()
-	cfg, err := e.caddyConfig(names, superseded)
+	var subjects []string
+	if names {
+		routes, _ := e.table.Routes(context.Background())
+		subjects = slices.DeleteFunc(keptSubjects(routes), func(s string) bool { return slices.Contains(superseded, s) })
+	}
+	e.mu.Lock()
+	unknown := e.running && slices.ContainsFunc(superseded, func(s string) bool { return !slices.Contains(e.subjects, s) })
+	e.mu.Unlock()
+	if unknown {
+		if err := e.configureCaddy(names, slices.Concat(subjects, superseded)); err != nil {
+			return err
+		}
+	}
+	if err := e.configureCaddy(names, subjects); err != nil {
+		return err
+	}
+	e.keeper.dropped(superseded)
+	return nil
+}
+
+func (e *Edge) configureCaddy(names bool, subjects []string) error {
+	cfg, err := e.caddyConfig(names, subjects)
 	if err != nil {
 		return err
 	}
@@ -887,10 +916,9 @@ func (e *Edge) loadCaddy(names bool) error {
 		e.mu.Unlock()
 		return err
 	}
-	e.keeper.dropped(superseded)
 	e.mu.Lock()
 	e.loads++
-	e.lastErr = nil
+	e.lastErr, e.subjects = nil, subjects
 	e.mu.Unlock()
 	return nil
 }

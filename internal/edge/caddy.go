@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"slices"
 
 	"github.com/caddyserver/caddy/v2"
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
@@ -67,10 +66,9 @@ const (
 // caddyConfig is the configuration the edge runs Caddy with. Routes
 // aren't in it: Racksail's router module serves them from the table, so
 // changing a route never reloads Caddy. Only when names says so does Caddy
-// listen on the edge's own ports, for the routes with hosts. Of the hosts
-// whose certificates it is to load, it leaves out those in without, which
-// has it drop what it had for them; the keeper brings them back.
-func (e *Edge) caddyConfig(names bool, without []string) ([]byte, error) {
+// listen on the edge's own ports, for the routes with hosts. The subjects
+// are those whose certificates it keeps until a configuration without them.
+func (e *Edge) caddyConfig(names bool, subjects []string) ([]byte, error) {
 	s := e.Settings()
 	httpAddr, httpsAddr := e.Addrs()
 	httpPort, httpsPort := portOf(httpAddr), portOf(httpsAddr)
@@ -82,12 +80,6 @@ func (e *Edge) caddyConfig(names bool, without []string) ([]byte, error) {
 	protocols := []string{"h1", "h2", "h3"}
 	if s.DisableHTTP3 {
 		protocols = protocols[:2]
-	}
-	automate := []string{}
-	if names {
-		routes, _ := e.table.Routes(context.Background())
-		automate = append(automate, keptSubjects(routes)...)
-		automate = slices.DeleteFunc(automate, func(s string) bool { return slices.Contains(without, s) })
 	}
 	servers := obj{
 		// What reaches it has TLS already, which the edge speaks at those
@@ -136,7 +128,7 @@ func (e *Edge) caddyConfig(names bool, without []string) ([]byte, error) {
 			// touches the system's trust store.
 			"pki": obj{"certificate_authorities": obj{"local": obj{"name": LocalCAName, "install_trust": false}}},
 			"tls": obj{
-				"certificates": obj{"automate": automate},
+				"certificates": obj{"automate": append([]string{}, subjects...)},
 				"automation": obj{
 					"policies": []obj{{
 						"issuers":         issuers,

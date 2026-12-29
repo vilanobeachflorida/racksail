@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/caddyserver/caddy/v2/modules/caddytls"
+	"github.com/caddyserver/certmagic"
 )
 
 // PanelTLS is how the panel serves itself on its own port. The edge serves
@@ -141,7 +142,7 @@ func (e *Edge) SetPanelTLS(_ context.Context, t PanelTLS) error {
 		return nil
 	}
 	if another {
-		e.keeper.followLater()
+		e.keeper.changed()
 	}
 	data, err := json.MarshalIndent(t, "", "  ")
 	if err != nil {
@@ -204,10 +205,22 @@ func (e *Edge) portCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, er
 // serves it with on 443, the longest-lasting one when there are several.
 func loadedCertificate(subject string, now time.Time) *tls.Certificate {
 	var best *tls.Certificate
-	for _, c := range caddytls.AllMatchingCertificates(subject) {
+	for _, c := range loadedCertificates(subject) {
 		if c.Leaf != nil && now.Before(c.Leaf.NotAfter) && (best == nil || c.Leaf.NotAfter.After(best.Leaf.NotAfter)) {
 			best = &c.Certificate
 		}
 	}
 	return best
+}
+
+// loadedCertificates are all those Caddy could serve a subject with.
+func loadedCertificates(subject string) (certs []certmagic.Certificate) {
+	// It has nowhere to keep any before it runs and once it has stopped,
+	// and panics when asked then.
+	defer func() {
+		if recover() != nil {
+			certs = nil
+		}
+	}()
+	return caddytls.AllMatchingCertificates(subject)
 }

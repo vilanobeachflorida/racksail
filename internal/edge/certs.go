@@ -116,6 +116,14 @@ func (p *caddyPermission) CertificateAllowed(ctx context.Context, name string) e
 }
 
 func (e *Edge) allowCertificate(ctx context.Context, name string) error {
+	if err := e.mayCertify(ctx, name); err != nil {
+		return err
+	}
+	e.keeper.visit(ctx, name)
+	return nil
+}
+
+func (e *Edge) mayCertify(ctx context.Context, name string) error {
 	route, ok := e.table.MatchHost(name)
 	if !ok {
 		return fmt.Errorf("%w: no route serves %s", caddytls.ErrPermissionDenied, name)
@@ -507,8 +515,17 @@ type certKeeper struct {
 	unfollowed bool
 	superseded map[string]bool
 	purge      bool
-	woken      chan struct{}
-	now        func() time.Time
+	// visited are the private names somebody opened that the keeper
+	// doesn't keep, each with the number of changes to who certifies them
+	// when their certificate was last looked at.
+	visited map[string]int
+	changes int
+	woken   chan struct{}
+	now     func() time.Time
+
+	// forgetting is held while an outdated certificate is looked for and
+	// removed from storage, so that nobody removes the one made after it.
+	forgetting sync.Mutex
 }
 
 // keptSubject is a subject the keeper works on; its context ends when the
@@ -524,7 +541,7 @@ type keptSubject struct {
 func newKeeper(e *Edge) *certKeeper {
 	return &certKeeper{
 		e: e, kept: map[string]*keptSubject{}, states: map[string]subjectState{}, bundles: map[string]*bundle{},
-		superseded: map[string]bool{}, woken: make(chan struct{}, 1), now: time.Now,
+		superseded: map[string]bool{}, visited: map[string]int{}, woken: make(chan struct{}, 1), now: time.Now,
 	}
 }
 
@@ -624,6 +641,7 @@ func (k *certKeeper) load(ctx context.Context, magic *certmagic.Config, subject 
 		return
 	}
 	k.note(subject, CertValid, "")
+	k.supersede(subject)
 }
 
 // done ends the work on a subject's certificate, which may come from an
@@ -725,7 +743,6 @@ func (k *certKeeper) renew(subject string, force bool) bool {
 			return
 		}
 		k.load(ks.ctx, magic, subject)
-		k.supersede(subject)
 	}()
 	return true
 }
