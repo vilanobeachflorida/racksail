@@ -504,18 +504,15 @@ func (u *Updater) Run(ctx context.Context) {
 		}
 		// A development build has no releases to look for, but its
 		// server's packages are kept up to date all the same.
-		if now := u.opts.Now(); !u.dev() {
-			if u.checkDue(now, lastCheck, failed) {
-				lastCheck = now
-				_, err := u.Check(ctx)
-				failed = err != nil
-				if err != nil && ctx.Err() == nil {
-					u.opts.Logger.Warn("checking for updates", "error", err)
-				}
+		if now := u.opts.Now(); !u.dev() && u.checkDue(now, lastCheck, failed) {
+			lastCheck = now
+			_, err := u.Check(ctx)
+			failed = err != nil
+			if err != nil && ctx.Err() == nil {
+				u.opts.Logger.Warn("checking for updates", "error", err)
 			}
-			u.automatic(ctx)
 		}
-		u.scheduled(ctx)
+		u.nightly(ctx)
 		select {
 		case <-ctx.Done():
 			return
@@ -539,6 +536,16 @@ func (u *Updater) checkDue(now, last time.Time, failed bool) bool {
 		every = min(every, checkAgain)
 	}
 	return now.Sub(last) >= every
+}
+
+// nightly asks for the updates that install themselves and are due: the
+// server's packages first, then Racksail, which restarts onto its new
+// release and would turn away an upgrade of the packages behind it.
+func (u *Updater) nightly(ctx context.Context) {
+	u.scheduled(ctx)
+	if !u.dev() {
+		u.automatic(ctx)
+	}
 }
 
 // automatic installs what the last check found, when updates install
@@ -589,7 +596,60 @@ func (u *Updater) leftWithImage(ctx context.Context, version string) bool {
 // Reconciler returns the reconciler of core.update_settings, whose actions
 // the updater carries out.
 func (u *Updater) Reconciler() reconcile.Reconciler {
-	return reconcile.Typed(Kind, settingsReconciler{u: u})
+	r := settingsReconciler{u: u}
+	return mergingReconciler{Reconciler: reconcile.Typed(Kind, r), actions: r}
+}
+
+// mergingReconciler is the settings' reconciler as the runner sees it. The
+// updater writes the settings' status too, as it looks for releases,
+// installs one and upgrades the packages, and a reconcile may run
+// meanwhile, so the runner merges what the reconcile returns into the
+// status stored by then rather than writing over it.
+type mergingReconciler struct {
+	reconcile.Reconciler
+	actions settingsReconciler
+}
+
+func (r mergingReconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
+	return r.actions.PlanAction(ctx, req)
+}
+
+func (r mergingReconciler) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
+	return r.actions.ApplyAction(ctx, req)
+}
+
+// MergeStatus implements reconcile.StatusMerger. A reconcile owns the
+// fields every status has and what it read of the server; the rest stays as
+// the updater left it, but for a release the settings no longer take.
+func (r mergingReconciler) MergeStatus(_ context.Context, stored *store.Resource, applied json.RawMessage) (json.RawMessage, bool, error) {
+	var got SettingsStatus
+	if err := json.Unmarshal(applied, &got); err != nil {
+		return nil, false, err
+	}
+	cur, err := Kind.Decode(stored)
+	if err != nil {
+		return nil, false, err
+	}
+	st := cur.Status
+	st.Status, st.Running = got.Status, got.Running
+	st.Available = offered(cur.Spec, st.Available)
+	if got.OS != nil {
+		st.OS = got.OS
+	}
+	out, err := json.Marshal(st)
+	return out, false, err
+}
+
+// offered is the release the last look found, or none when the settings
+// have moved to a channel since that doesn't take it.
+func offered(s SettingsSpec, a *Available) *Available {
+	if a == nil || s.Channel == "" {
+		return a
+	}
+	if ch, err := ChannelOf(a.Tag); err != nil || !s.Channel.Accepts(ch) {
+		return nil
+	}
+	return a
 }
 
 type settingsReconciler struct {
@@ -626,11 +686,7 @@ func (r settingsReconciler) Apply(ctx context.Context, obj *store.Object[Setting
 	st := obj.Status
 	st.Running = r.u.opts.Build.Version
 	// A new channel or new mirrors may offer another release.
-	if obj.Spec.Channel != "" && st.Available != nil {
-		if ch, err := ChannelOf(st.Available.Tag); err != nil || !obj.Spec.Channel.Accepts(ch) {
-			st.Available = nil
-		}
-	}
+	st.Available = offered(obj.Spec, st.Available)
 	err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, r.u.opts.Now())
 	if os, oerr := r.u.osStatus(ctx); oerr == nil {
 		st.OS = os

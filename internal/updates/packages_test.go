@@ -12,6 +12,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -222,6 +223,45 @@ func TestScheduledPackageUpgrades(t *testing.T) {
 	set(time.Date(2026, 10, 17, 3, 5, 0, 0, time.UTC))
 	s.updater.scheduled(ctx)
 	waitFor(t, "the next day's upgrade ran", func() bool { return ran().At.After(first) })
+}
+
+// A night with both a release and packages to install does both: the
+// packages go first, since the release restarts the panel, which turns away
+// what comes after it.
+func TestPackagesAndAReleaseTheSameNight(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 10, 16, 3, 10, 0, 0, time.UTC)
+	s := newServer(t, newGitHub(t, release{"v1.3.0", []byte("racksail 1.3.0")}), "1.2.0", func(o *Options) { o.Now = func() time.Time { return now } })
+	if err := s.machine.Backend().Packages.Install(ctx, system.PackageRequest{Name: "openssh-server"}); err != nil {
+		t.Fatal(err)
+	}
+	s.machine.OfferUpgrade("openssh-server", "1:10.0p1-8")
+	s.update(t, func(spec *SettingsSpec) {
+		spec.Automatic = true
+		spec.Window = &Window{Start: "03:00", End: "05:00"}
+		spec.Packages = &PackageUpdates{Security: true, Scheduled: true}
+	})
+	if _, err := s.updater.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	s.updater.nightly(ctx)
+	waitFor(t, "the release is installed", func() bool { return s.read(t, binaryPath) == "racksail 1.3.0" })
+	waitFor(t, "the change sets are done", func() bool {
+		list, _, err := s.jobs.List(ctx, jobs.Filter{})
+		return err == nil && !slices.ContainsFunc(list, func(j *jobs.Job) bool { return !j.State.Done() })
+	})
+	list, _, err := s.jobs.List(ctx, jobs.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, j := range list {
+		if j.State != jobs.StateSucceeded {
+			t.Errorf("%s: %s, %v", j.Title, j.State, j.Error)
+		}
+	}
+	if st, err := s.updater.Settings(ctx); err != nil || st.Status.Packages == nil || st.Status.Packages.Upgraded != 1 {
+		t.Errorf("the packages weren't upgraded: %+v, %v", st.Status.Packages, err)
+	}
 }
 
 func TestNextAt(t *testing.T) {
