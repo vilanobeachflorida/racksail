@@ -69,8 +69,11 @@ type Machine struct {
 	builtin   map[string]bool
 	reloads   int
 	packages  map[string]system.Package
-	noLists   bool // set while the package lists were never downloaded
-	changing  bool // while something holds the lock packages are changed with
+	noLists   bool          // set while the package lists were never downloaded
+	changing  bool          // while something holds the lock packages are changed with
+	keepers   int           // how many hold it so that nothing changes them
+	freed     chan struct{} // closed once none of them does any more
+	boots     int
 	offers    map[string]string
 	sources   map[string]system.AptSource
 	archives  map[string]system.Archive

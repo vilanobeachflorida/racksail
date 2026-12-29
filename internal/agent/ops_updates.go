@@ -563,8 +563,8 @@ func (in ScheduleRebootInput) Validate() error {
 var ScheduleReboot = Register(Def[ScheduleRebootInput, Result]{
 	Name:    "ScheduleReboot",
 	Summary: "Schedule a reboot",
-	Description: "Restarts the server at a time. While apt or dpkg changes packages then, or a new Racksail has yet to prove that it works, the restart waits until " +
-		"that is done, for two hours at most. Scheduling again moves the restart.",
+	Description: "Restarts the server at a time. While apt or dpkg changes packages then, a new Racksail or a new system image has yet to prove that it works, or the USB " +
+		"stick the server runs from isn't plugged in, the restart waits until that is over, for two hours at most. Scheduling again moves the restart.",
 	Effects: func(in ScheduleRebootInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectService, Action: "schedule-reboot", Target: rebootTimer, Detail: in.At.UTC().Format(time.RFC3339)}}
 	},
@@ -574,6 +574,7 @@ var ScheduleReboot = Register(Def[ScheduleRebootInput, Result]{
 			Description: "Racksail scheduled reboot",
 			OnCalendar:  []string{in.At.UTC().Format(calendarLayout) + " UTC"},
 			Accuracy:    time.Second,
+			Once:        true,
 			Unit:        rebootService,
 		}.Render()
 		if err != nil {

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -20,6 +21,10 @@ var (
 		"Packages are being installed, updated or removed on the server right now, and stopping it would leave them half done. Try again in a few minutes.")
 	// ErrGoingDown refuses a second way down.
 	ErrGoingDown = i18n.Define("agent.going_down", http.StatusConflict, "The server is restarting or shutting down already.")
+	// ErrImageProving keeps a server that runs from a USB stick on while it
+	// tries a new system image.
+	ErrImageProving = i18n.Define("agent.image_proving", http.StatusConflict,
+		"The server just started its new system image, {image}, and has to stay on until that has proved to work: once stopped, it would start the one before. Try again in a few minutes.")
 )
 
 const progSystemdRun = "/usr/bin/systemd-run"
@@ -32,13 +37,37 @@ const soonDelay = 3 * time.Second
 // asked for first is what happens.
 const stopUnit = "racksail-stop"
 
-// soon has systemctl stop the server in soonDelay, one way or another. It
-// runs as a unit of its own, since the agent is among what that stops.
-func soon(ctx context.Context, sys *system.Backend, args ...string) error {
-	_, err := sys.Exec.Run(ctx, system.Command{Path: progSystemdRun, Args: append([]string{
-		"--unit=" + stopUnit, "--collect", "--quiet", fmt.Sprintf("--on-active=%ds", int(soonDelay.Seconds())), "--timer-property=AccuracySec=1s", progSystemctl,
-	}, args...), Timeout: time.Minute})
-	return err
+// holdFor is how long the server's packages stay as they are for a stop that
+// doesn't come. A server has begun to go down by then, and apt, which waits
+// longer than that for its lock, goes on if it hasn't.
+const holdFor = 2 * time.Minute
+
+// goDown has systemctl stop the server in soonDelay, one way or another, once
+// write has written what has to be there for it. It runs as a unit of its
+// own, since the agent is among what that stops.
+//
+// Nobody changes the server's packages any more from before that until the
+// server is down. A module that is being set up would otherwise go on to
+// install some, and the stop leave them half done.
+func goDown(ctx context.Context, sys *system.Backend, write func() error, args ...string) error {
+	release, err := holdPackages(ctx, sys)
+	if err != nil {
+		return err
+	}
+	if write != nil {
+		err = write()
+	}
+	if err == nil {
+		_, err = sys.Exec.Run(ctx, system.Command{Path: progSystemdRun, Args: append([]string{
+			"--unit=" + stopUnit, "--collect", "--quiet", fmt.Sprintf("--on-active=%ds", int(soonDelay.Seconds())), "--timer-property=AccuracySec=1s", progSystemctl,
+		}, args...), Timeout: time.Minute})
+	}
+	if err != nil {
+		release()
+		return err
+	}
+	time.AfterFunc(holdFor, release)
+	return nil
 }
 
 // keepsOn are the checks KeepOn registered.
@@ -58,10 +87,45 @@ func KeepOn(check func(ctx context.Context, sys *system.Backend) error) {
 }
 
 // MayStop refuses to stop the server while something is under way that a
-// stop would leave half done, and once it is going down already.
+// stop would leave half done, and once it is going down already. Nor may a
+// server stop that runs from a USB stick and tries a new system image: it
+// would start the one before next, and never try that one again by itself.
 func MayStop(ctx context.Context, sys *system.Backend) error {
+	if err := mayGoBack(ctx, sys); err != nil {
+		return err
+	}
+	st, onStick, err := usb.ReadState(ctx, sys.Files)
+	if err != nil {
+		return err
+	}
+	if onStick && st.Trial && st.Phase == usb.PhaseReady {
+		return ErrImageProving.New("image", st.Image)
+	}
+	return nil
+}
+
+// mayRestart is MayStop for a server that is to start again, which one that
+// runs from a USB stick can't do without it.
+func mayRestart(ctx context.Context, sys *system.Backend) error {
+	st, onStick, err := usb.ReadState(ctx, sys.Files)
+	if err != nil {
+		return err
+	}
+	if onStick {
+		if stick, err := usb.Open(sys, st.Stick); err != nil {
+			return err
+		} else if !stick.Present(ctx) {
+			return ErrConflict.New("op", "RestartServer", "reason", "the USB stick isn't plugged in")
+		}
+	}
+	return MayStop(ctx, sys)
+}
+
+// mayGoBack is MayStop for a server that is to start the system image before
+// the one it runs, which it may do while it still tries that one.
+func mayGoBack(ctx context.Context, sys *system.Backend) error {
 	for _, unit := range []string{stopUnit + ".timer", stopUnit + ".service"} {
-		if st, err := sys.Units.Status(ctx, unit); err == nil && underWay(st) {
+		if UnderWay(ctx, sys, unit) {
 			return ErrGoingDown.New()
 		}
 	}
@@ -79,7 +143,13 @@ func MayStop(ctx context.Context, sys *system.Backend) error {
 	return nil
 }
 
-// underWay reports whether a unit runs, or a timer waits for its time.
+// UnderWay reports whether a unit runs, or waits for its time as a timer.
+func UnderWay(ctx context.Context, sys *system.Backend, unit string) bool {
+	st, err := sys.Units.Status(ctx, unit)
+	return err == nil && underWay(st)
+}
+
+// underWay is UnderWay of a unit whose state is known.
 func underWay(st system.UnitState) bool {
 	return st.ActiveState == "activating" || st.Active() && st.SubState != "elapsed"
 }
@@ -90,11 +160,15 @@ func underWay(st system.UnitState) bool {
 func RebootWhenIdle(ctx context.Context, sys *system.Backend, every, patience time.Duration) error {
 	until := time.Now().Add(patience)
 	for {
-		err := MayStop(ctx, sys)
+		err := mayRestart(ctx, sys)
+		var release func()
+		if err == nil {
+			release, err = holdPackages(ctx, sys)
+		}
 		switch {
 		case err == nil:
-			_, err := sys.Exec.Run(ctx, system.Command{Path: progSystemctl, Args: []string{"reboot"}, Timeout: time.Minute})
-			return err
+			defer release()
+			return reboot(ctx, sys)
 		case ErrGoingDown.Is(err):
 			return nil
 		case time.Until(until) < every:
@@ -108,23 +182,55 @@ func RebootWhenIdle(ctx context.Context, sys *system.Backend, every, patience ti
 	}
 }
 
+// reboot restarts the server, and returns once that ends this program, whose
+// hold on the server's packages goes with it.
+func reboot(ctx context.Context, sys *system.Backend) error {
+	if _, err := sys.Exec.Run(ctx, system.Command{Path: progSystemctl, Args: []string{"reboot"}, Timeout: time.Minute}); err != nil {
+		return err
+	}
+	select {
+	case <-ctx.Done():
+		return nil
+	case <-time.After(holdFor):
+		return fmt.Errorf("the server is still on %s after it was told to restart", holdFor)
+	}
+}
+
 // packagesIdle refuses while something changes the server's packages: dpkg
 // ends halfway when the server goes down under it, and installs nothing any
-// more until someone has it finish what it had begun.
+// more until someone has it finish what it had begun. A disk that can't even
+// say so doesn't keep the server on.
 func packagesIdle(ctx context.Context, sys *system.Backend) error {
 	w, ok := sys.Packages.(system.PackageWatcher)
 	if !ok {
 		return nil
 	}
-	changing, err := w.Changing(ctx)
-	if err != nil {
-		return err
-	}
-	if changing {
+	if changing, _ := w.Changing(ctx); changing {
 		return ErrPackagesChanging.New()
 	}
 	return nil
 }
+
+// holdPackages keeps the server's packages as they are until release is
+// called or this program ends, and refuses as packagesIdle does.
+func holdPackages(ctx context.Context, sys *system.Backend) (release func(), err error) {
+	w, ok := sys.Packages.(system.PackageWatcher)
+	if !ok {
+		return func() {}, nil
+	}
+	release, err = w.Hold(ctx)
+	switch {
+	case errors.Is(err, system.ErrChanging):
+		return nil, ErrPackagesChanging.New()
+	case err != nil:
+		return func() {}, nil
+	}
+	return release, nil
+}
+
+// staysOn is what MayStop does, in the descriptions of what stops the server.
+const staysOn = "While apt or dpkg changes packages, the server stays on, as it would leave them half done, and until it goes down none can change any more. It also " +
+	"stays on while a new Racksail or a new system image has yet to prove that it works."
 
 func restartEffect() system.Effect {
 	return system.Effect{Type: system.EffectService, Action: "restart", Target: "server"}
@@ -140,38 +246,25 @@ var RestartServer = Register(Def[Empty, Result]{
 	Name:    "RestartServer",
 	Summary: "Restart the server",
 	Description: "Restarts the server a few seconds later. One that runs from a USB stick tries the new image on the stick then, if there is one, and the stick " +
-		"must be plugged in, since the server can't start without it. While apt or dpkg changes packages, or a new Racksail has yet to prove that it works, the server " +
-		"isn't restarted, as that would leave either half done.",
+		"must be plugged in, since the server can't start without it. " + staysOn,
 	Effects: func(Empty) []system.Effect { return []system.Effect{restartEffect()} },
 	Run: func(ctx context.Context, env *Env, _ Empty) (Result, error) {
-		st, onStick, err := usb.ReadState(ctx, env.System.Files)
-		if err != nil {
-			return Result{}, err
-		}
-		if onStick {
-			if stick, err := usb.Open(env.System, st.Stick); err != nil {
-				return Result{}, err
-			} else if !stick.Present(ctx) {
-				return Result{}, ErrConflict.New("op", "RestartServer", "reason", "the USB stick isn't plugged in")
-			}
-		}
-		if err := MayStop(ctx, env.System); err != nil {
+		if err := mayRestart(ctx, env.System); err != nil {
 			return Result{}, err
 		}
 		if env.Check {
 			return Changed(restartEffect()), nil
 		}
-		return Changed(restartEffect()), soon(ctx, env.System, "reboot")
+		return Changed(restartEffect()), goDown(ctx, env.System, nil, "reboot")
 	},
 })
 
 // ShutDownServer turns the server off.
 var ShutDownServer = Register(Def[Empty, Result]{
-	Name:    "ShutDownServer",
-	Summary: "Shut down the server",
-	Description: "Shuts the server down and turns it off a few seconds later. It stays off until someone turns it on again. " +
-		"While apt or dpkg changes packages, or a new Racksail has yet to prove that it works, the server isn't shut down, as that would leave either half done.",
-	Effects: func(Empty) []system.Effect { return []system.Effect{shutDownEffect()} },
+	Name:        "ShutDownServer",
+	Summary:     "Shut down the server",
+	Description: "Shuts the server down and turns it off a few seconds later. It stays off until someone turns it on again. " + staysOn,
+	Effects:     func(Empty) []system.Effect { return []system.Effect{shutDownEffect()} },
 	Run: func(ctx context.Context, env *Env, _ Empty) (Result, error) {
 		if err := MayStop(ctx, env.System); err != nil {
 			return Result{}, err
@@ -179,6 +272,6 @@ var ShutDownServer = Register(Def[Empty, Result]{
 		if env.Check {
 			return Changed(shutDownEffect()), nil
 		}
-		return Changed(shutDownEffect()), soon(ctx, env.System, "poweroff")
+		return Changed(shutDownEffect()), goDown(ctx, env.System, nil, "poweroff")
 	},
 })

@@ -2,6 +2,7 @@ package linux
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -33,7 +35,16 @@ const aptTimeout = 30 * time.Minute
 // installs what its modules need right away.
 const lockWait = "DPkg::Lock::Timeout=300"
 
-type packages struct{ h *host }
+type packages struct {
+	h *host
+
+	// held is the file whose lock Hold took, for as many as holds says. A
+	// process loses its locks on a file once it closes the file, however
+	// often it has it open, so nothing else here opens it meanwhile.
+	mu    sync.Mutex
+	held  *os.File
+	holds int
+}
 
 func checkPackages(names []string) error {
 	for _, n := range names {
@@ -323,13 +334,69 @@ var packageLocks = []string{"/var/lib/dpkg/lock-frontend", "/var/lib/dpkg/lock"}
 // Changing implements system.PackageWatcher. It asks whether the locks could
 // be had without taking them, so it is never in another's way.
 func (p *packages) Changing(context.Context) (bool, error) {
-	for _, name := range packageLocks {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	locks := packageLocks
+	if p.held != nil {
+		locks = locks[1:]
+	}
+	for _, name := range locks {
 		held, err := lockHeld(p.h.path(name))
 		if err != nil || held {
 			return held, err
 		}
 	}
 	return false, nil
+}
+
+// Hold implements system.PackageWatcher with the lock that apt and dpkg take
+// first. Either waits for it or gives up, as it does while the other has it.
+func (p *packages) Hold(context.Context) (func(), error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.held == nil {
+		f, err := takeLock(p.h.path(packageLocks[0]))
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, unix.EROFS) {
+			// There are no packages, or none that can change.
+			return func() {}, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if busy, err := lockHeld(p.h.path(packageLocks[1])); err != nil || busy {
+			f.Close()
+			return nil, cmp.Or(err, system.ErrChanging)
+		}
+		p.held = f
+	}
+	p.holds++
+	return sync.OnceFunc(func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if p.holds--; p.holds == 0 {
+			p.held.Close()
+			p.held = nil
+		}
+	}), nil
+}
+
+// takeLock locks a file the way apt does, and makes it if it isn't there.
+// ErrChanging says that another process has the lock. Closing the file gives
+// it up.
+func takeLock(name string) (*os.File, error) {
+	f, err := os.OpenFile(name, os.O_RDWR|os.O_CREATE|unix.O_NOFOLLOW, 0o640)
+	if err != nil {
+		return nil, err
+	}
+	err = unix.FcntlFlock(f.Fd(), unix.F_SETLK, &unix.Flock_t{Type: unix.F_WRLCK})
+	if err == nil {
+		return f, nil
+	}
+	f.Close()
+	if errors.Is(err, unix.EAGAIN) || errors.Is(err, unix.EACCES) {
+		return nil, system.ErrChanging
+	}
+	return nil, &os.PathError{Op: "lock", Path: name, Err: err}
 }
 
 // lockHeld reports whether another process, or a program this one runs, has

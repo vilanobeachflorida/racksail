@@ -217,8 +217,26 @@ func TestInstallImage(t *testing.T) {
 	if st = s.stick(t); st.Image != "1.1.0+20261222" || !st.Trial || st.Next != "" || st.Previous != "1.0.0+20261215" {
 		t.Fatalf("after a restart the server is %+v", st)
 	}
+	// Once stopped it would start the one before, which is for who wants that.
+	tryStop := func(op *agent.Op[agent.Empty, agent.Result]) error {
+		_, err := op.Call(t.Context(), s.agent, agent.Empty{}, agent.CallOptions{Check: true})
+		return err
+	}
+	for _, op := range []*agent.Op[agent.Empty, agent.Result]{agent.RestartServer, agent.ShutDownServer} {
+		if err := tryStop(op); !agent.ErrImageProving.Is(err) {
+			t.Errorf("%s while the image is tried: %v", op.Name(), err)
+		}
+	}
+	if err := tryStop(agent.GoBackToImage); err != nil {
+		t.Errorf("going back while the image is tried: %v", err)
+	}
 	if _, err := agent.ConfirmImage.Call(t.Context(), s.agent, agent.ConfirmImageInput{}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
+	}
+	for _, op := range []*agent.Op[agent.Empty, agent.Result]{agent.RestartServer, agent.ShutDownServer} {
+		if err := tryStop(op); err != nil {
+			t.Errorf("%s once the image works: %v", op.Name(), err)
+		}
 	}
 	s.machine.Reboot()
 	if st = s.stick(t); st.Image != "1.1.0+20261222" || st.Trial || st.WentBack != nil {

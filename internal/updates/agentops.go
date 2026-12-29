@@ -498,9 +498,15 @@ func init() { agent.KeepOn(proving) }
 
 // proving keeps the server on while a release has yet to confirm that it
 // works: a restart would take the guard along that puts the one before back
-// when it doesn't. A release the guard should have dealt with by now keeps
-// nothing up.
+// when it doesn't. So does a guard at work, which has the panel's database
+// and the binary half replaced. A release the guard should have dealt with
+// by now keeps nothing up.
 func proving(ctx context.Context, sys *system.Backend) error {
+	for _, guard := range []string{GuardUnit + ".service", GuardUnit + "-now.timer", GuardUnit + "-now.service", usb.GuardUnit} {
+		if agent.UnderWay(ctx, sys, guard) {
+			return ErrGoingBack.New()
+		}
+	}
 	st, err := readState(ctx, sys.Files)
 	if err != nil || st.State != StateInstalled {
 		return nil

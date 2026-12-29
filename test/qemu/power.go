@@ -121,9 +121,9 @@ func (p *session) stopServer(ctx context.Context, action string, every time.Dura
 }
 
 // notNow are the codes with which the panel refuses to stop the server for
-// a while: its packages change, as they may after a start, or a release it
-// just got has yet to prove itself.
-var notNow = []string{"agent.packages_changing", "updates.proving"}
+// a while: its packages change, as they may after a start, or a release or a
+// system image it just got has yet to prove itself.
+var notNow = []string{"agent.packages_changing", "agent.image_proving", "updates.proving", "updates.going_back"}
 
 // stops sends the panel a change that restarts the server or turns it off,
 // as soon as the panel does that.

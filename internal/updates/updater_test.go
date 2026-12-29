@@ -37,6 +37,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 	"github.com/vilanobeachflorida/racksail/internal/updates/sigstore/sigstoretest"
+	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
 
 func TestChannelOf(t *testing.T) {
@@ -465,6 +466,19 @@ func TestUpdateConfirmAndRollBack(t *testing.T) {
 	}
 	if err := stop(); err != nil {
 		t.Errorf("restarting the server long after an update: %v", err)
+	}
+	// One at work does, however long it takes.
+	units := s.machine.Backend().Units
+	for _, guard := range []string{GuardUnit + ".service", GuardUnit + "-now.service", usb.GuardUnit} {
+		if err := errors.Join(units.WriteUnit(ctx, guard, []byte("[Service]\nExecStart="+PreviousBinary+" update guard\n")), units.Start(ctx, guard)); err != nil {
+			t.Fatal(err)
+		}
+		if err := stop(); !ErrGoingBack.Is(err) {
+			t.Errorf("restarting the server under %s: %v", guard, err)
+		}
+		if err := errors.Join(units.Stop(ctx, guard), units.RemoveUnit(ctx, guard)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	st.InstalledAt = installed
 	if err := writeState(ctx, files, &st); err != nil {

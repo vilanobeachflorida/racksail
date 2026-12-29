@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -420,7 +421,7 @@ func (p simPackages) Install(ctx context.Context, pkgs ...system.PackageRequest)
 	}
 	// About 40 MB/s for downloading and unpacking together.
 	m.delay(ctx, opInstall, time.Duration(bytes/(40<<10))*time.Millisecond)
-	if err := m.lock(ctx); err != nil {
+	if err := m.lockPackages(ctx); err != nil {
 		return err
 	}
 	defer m.mu.Unlock()
@@ -480,7 +481,7 @@ func (p simPackages) Install(ctx context.Context, pkgs ...system.PackageRequest)
 func (p simPackages) Remove(ctx context.Context, purge bool, names ...string) error {
 	m := p.m
 	m.delay(ctx, opRemove, 0)
-	if err := m.lock(ctx); err != nil {
+	if err := m.lockPackages(ctx); err != nil {
 		return err
 	}
 	defer m.mu.Unlock()
@@ -702,7 +703,7 @@ func kernelRelease(version, arch string) string {
 func (p simPackages) Upgrade(ctx context.Context, full bool) error {
 	m := p.m
 	m.delay(ctx, opUpgrade, 0)
-	if err := m.lock(ctx); err != nil {
+	if err := m.lockPackages(ctx); err != nil {
 		return err
 	}
 	defer m.mu.Unlock()
@@ -778,6 +779,70 @@ func (p simPackages) Changing(ctx context.Context) (bool, error) {
 	return m.changing, nil
 }
 
+// Hold implements system.PackageWatcher. The lock goes with the program that
+// has it when the server restarts.
+func (p simPackages) Hold(ctx context.Context) (func(), error) {
+	m := p.m
+	if err := m.lock(ctx); err != nil {
+		return nil, err
+	}
+	defer m.mu.Unlock()
+	if m.changing {
+		return nil, system.ErrChanging
+	}
+	if m.freed == nil {
+		m.freed = make(chan struct{})
+	}
+	m.keepers++
+	freed := m.freed
+	return sync.OnceFunc(func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.freed != freed {
+			return
+		}
+		if m.keepers--; m.keepers == 0 {
+			m.freePackages()
+		}
+	}), nil
+}
+
+// freePackages lets go of the lock Hold took, for all who did. The caller
+// holds m.mu.
+func (m *Machine) freePackages() {
+	if m.freed != nil {
+		close(m.freed)
+	}
+	m.freed, m.keepers = nil, 0
+}
+
+// lockPackages takes m.mu for apt once nobody holds the lock packages are
+// changed with, which apt waits for. A restart of the server ends that apt.
+func (m *Machine) lockPackages(ctx context.Context) error {
+	m.mu.Lock()
+	boots := m.boots
+	m.mu.Unlock()
+	for {
+		if err := m.lock(ctx); err != nil {
+			return err
+		}
+		freed := m.freed
+		if m.boots != boots {
+			m.mu.Unlock()
+			return &system.ExitError{Program: "apt-get", ExitCode: -1, Signal: syscall.SIGTERM}
+		}
+		if freed == nil {
+			return nil
+		}
+		m.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-freed:
+		}
+	}
+}
+
 // SetPackagesChanging has something change packages, as an upgrade someone
 // started in a terminal does, until it is set back.
 func (m *Machine) SetPackagesChanging(changing bool) {
@@ -811,6 +876,8 @@ func (m *Machine) rebootLocked() {
 	}
 	clear(m.transient)
 	clear(m.timers)
+	m.boots++
+	m.freePackages()
 	// Encrypted volumes stay closed until someone opens them again.
 	for name := range m.crypts {
 		m.mounts = slices.DeleteFunc(m.mounts, func(mt system.Mount) bool { return mt.Source == m.crypts[name].Volume.Path })

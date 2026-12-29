@@ -174,8 +174,8 @@ func newUpdateCommand() *cobra.Command {
 	reboot := &cobra.Command{
 		Use:   "reboot",
 		Short: "Restart the server once nothing is left half done",
-		Long: "The agent has systemd run this at the time it was told to restart the server. While packages are being changed, or a new " +
-			"release has yet to confirm that it works, it waits, for two hours at most.",
+		Long: "The agent has systemd run this at the time it was told to restart the server. While packages are being changed, a new release " +
+			"or system image has yet to prove that it works, or the USB stick the server runs from isn't plugged in, it waits, for two hours at most.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := requireRoot("cli.root.update_reboot"); err != nil {

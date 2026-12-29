@@ -244,6 +244,7 @@ var (
 	ErrUpdateFailed     = i18n.Define("updates.failed", http.StatusBadGateway, "The update couldn't be installed: {reason}.")
 	ErrRestarting       = i18n.Define("updates.restarting", http.StatusConflict, "Racksail is restarting onto a new release. Try again in a few minutes.")
 	ErrProving          = i18n.Define("updates.proving", http.StatusConflict, "Racksail was just updated to {version}, and the server has to stay on until that has proved to work. Try again in a few minutes.")
+	ErrGoingBack        = i18n.Define("updates.going_back", http.StatusConflict, "Racksail is going back to the version before, and the server has to stay on until that is done. Try again in a few minutes.")
 )
 
 // Kind is core.update_settings.

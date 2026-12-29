@@ -16,9 +16,9 @@ import (
 const (
 	StartUnit     = "racksail-usb-start.service"
 	KeepUnit      = "racksail-usb-keep.service"
+	GuardUnit     = "racksail-usb-guard.service"
 	keepPath      = "racksail-usb-keep.path"
 	keepTimer     = "racksail-usb-keep.timer"
-	guardUnit     = "racksail-usb-guard.service"
 	guardTimer    = "racksail-usb-guard.timer"
 	localeUnit    = "racksail-usb-locale.service"
 	sshDropIn     = system.UnitDir + "/ssh.service.d/racksail-usb.conf"
@@ -96,13 +96,13 @@ func Units(binary string) (map[string][]byte, error) {
 		Add("DefaultDependencies", "no").Add("ConditionKernelCommandLine", fromStick).Add("ConditionPathExists", ProvingFile).
 		Add("Conflicts", "shutdown.target").Add("Before", "shutdown.target").Add("FailureAction", "reboot")
 	guard.Section("Service").Add("Type", "oneshot").Add("Environment", "HOME=/root").Add("ExecStart", rootDir+binary+" usb guard")
-	files[guardUnit] = guard
+	files[GuardUnit] = guard
 
 	var trial system.UnitFile
 	trial.Section("Unit").Add("Description", "Give what the server tries time to prove itself").Add("Documentation", docs).
 		Add("DefaultDependencies", "no").Add("ConditionKernelCommandLine", fromStick).
 		Add("Conflicts", "shutdown.target").Add("Before", "shutdown.target")
-	trial.Section("Timer").Add("OnActiveSec", strconv.Itoa(int(TrialTime.Minutes()))+"min").Add("Unit", guardUnit)
+	trial.Section("Timer").Add("OnActiveSec", strconv.Itoa(int(TrialTime.Minutes()))+"min").Add("Unit", GuardUnit)
 	trial.Section("Install").Add("WantedBy", "timers.target")
 	files[guardTimer] = trial
 

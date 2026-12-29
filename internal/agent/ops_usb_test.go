@@ -42,16 +42,35 @@ func makePool(t *testing.T, c *Local) PoolMountInput {
 }
 
 // restartsWhenIdle checks that something that restarts the server is refused
-// while packages change, which a restart would leave half done.
+// while packages change, which a restart would leave half done, and when that
+// begins right after it was looked at. Refused, it changes nothing: the next
+// start would go by what it left.
 func restartsWhenIdle(t *testing.T, m *sim.Machine, do func(check bool) error) {
 	t.Helper()
-	m.SetPackagesChanging(true)
-	defer m.SetPackagesChanging(false)
-	for _, check := range []bool{true, false} {
+	refused := func(when string, check bool) {
+		t.Helper()
+		m.ResetCalls()
 		if err := do(check); !ErrPackagesChanging.Is(err) {
-			t.Errorf("while packages change (check %v): %v", check, err)
+			t.Errorf("%s (check %v): %v", when, check, err)
+		}
+		// du only reads.
+		changed := slices.DeleteFunc(m.Calls(), func(c sim.Call) bool { return c.Target == "/usr/bin/du" })
+		if len(changed) != 0 {
+			t.Errorf("%s (check %v) it changed %v", when, check, changed)
 		}
 	}
+	m.SetPackagesChanging(true)
+	defer m.SetPackagesChanging(false)
+	refused("while packages change", true)
+	refused("while packages change", false)
+	m.SetPackagesChanging(false)
+	was := keepsOn.checks
+	defer func() { keepsOn.checks = was }()
+	KeepOn(func(context.Context, *system.Backend) error {
+		m.SetPackagesChanging(true)
+		return nil
+	})
+	refused("when packages begin to change at the last moment", false)
 }
 
 func moveTo(pool string) MoveServerDataInput {
@@ -78,6 +97,33 @@ func mountAt(t *testing.T, m *sim.Machine, target string) (system.Mount, bool) {
 		return system.Mount{}, false
 	}
 	return mounts[i], true
+}
+
+// Going back to the image before writes that to the stick first, and only
+// when the server does restart.
+func TestGoBackToImage(t *testing.T) {
+	m, c := newStick(t)
+	makePool(t, c)
+	must(t, MoveServerData, c, moveTo("tank"))
+	first := state(t, m).Image
+	if err := m.PutImage(t.Context(), "1.1.0+20261222"); err != nil {
+		t.Fatal(err)
+	}
+	m.Reboot()
+	must(t, ConfirmImage, c, ConfirmImageInput{})
+	restartsWhenIdle(t, m, func(check bool) error {
+		_, err := GoBackToImage.Call(t.Context(), c, Empty{}, CallOptions{Check: check})
+		return err
+	})
+	m.Reboot()
+	if st := state(t, m); st.Image != "1.1.0+20261222" {
+		t.Fatalf("after it was refused the server is %+v", st)
+	}
+	must(t, GoBackToImage, c, Empty{})
+	m.Reboot()
+	if st := must(t, StickStatus, c, Empty{}); st.Image != first || st.WentBack == nil || !st.WentBack.ByHand {
+		t.Errorf("after going back the server is %+v", st)
+	}
 }
 
 func TestMoveServerData(t *testing.T) {

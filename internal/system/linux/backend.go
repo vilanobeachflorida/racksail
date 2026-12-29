@@ -104,7 +104,7 @@ func NewWith(opts Options) *system.Backend {
 		Users:     &users{h},
 		Files:     files,
 		Units:     unitsAdapter,
-		Packages:  &packages{h},
+		Packages:  &packages{h: h},
 		Btrfs:     &btrfs{h: h, kernel: kernelSubvolumes{}},
 		Mounts:    &mounts{h},
 		Disks:     &disks{h},

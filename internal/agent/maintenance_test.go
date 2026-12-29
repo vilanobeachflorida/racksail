@@ -109,6 +109,11 @@ func TestUpgradesSnapshotFirstAndSkipHeldPackages(t *testing.T) {
 	if unit, err := b.Units.ReadUnit(ctx, rebootService); err != nil || !strings.Contains(string(unit), "ExecStart="+system.PackagedRacksail+" update reboot\n") {
 		t.Errorf("the reboot runs %s (%v)", unit, err)
 	}
+	// Once its time has come and gone the server isn't said to restart any
+	// more.
+	if timer, err := b.Units.ReadUnit(ctx, rebootTimer); err != nil || !strings.Contains(string(timer), "\nRemainAfterElapse=no\n") {
+		t.Errorf("the reboot's timer is %s (%v)", timer, err)
+	}
 	if _, err := ScheduleReboot.Call(ctx, c, ScheduleRebootInput{At: time.Now().Add(-time.Minute)}, CallOptions{}); !errors.Is(err, ErrInvalidInput) {
 		t.Errorf("a time in the past: %v", err)
 	}

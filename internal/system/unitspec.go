@@ -530,6 +530,9 @@ type TimerSpec struct {
 	Accuracy        time.Duration
 	// Persistent runs a missed event at the next boot.
 	Persistent bool
+	// Once has a timer whose last event is over stop, rather than stay
+	// active as one that still waits does.
+	Once bool
 	// Unit is the service the timer starts; the one with the timer's name
 	// by default.
 	Unit     string
@@ -567,6 +570,9 @@ func (t TimerSpec) Render() ([]byte, error) {
 	}
 	if t.Persistent {
 		timer.Add("Persistent", "yes")
+	}
+	if t.Once {
+		timer.Add("RemainAfterElapse", "no")
 	}
 	if t.Unit != "" {
 		if !ValidUnitName(t.Unit) {

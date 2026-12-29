@@ -453,10 +453,9 @@ var MoveServerData = Register(Def[MoveServerDataInput, Result]{
 		if env.Check {
 			return Changed(effect), nil
 		}
-		if err := usb.WritePlan(ctx, sys.Files, usb.Plan{Pool: pool, Instead: in.Instead}); err != nil {
-			return Result{}, err
-		}
-		return Changed(effect), soon(ctx, sys, "--no-block", "isolate", "--", usb.MoveTarget)
+		return Changed(effect), goDown(ctx, sys, func() error {
+			return usb.WritePlan(ctx, sys.Files, usb.Plan{Pool: pool, Instead: in.Instead})
+		}, "--no-block", "isolate", "--", usb.MoveTarget)
 	},
 })
 
@@ -532,13 +531,11 @@ var BringServerBack = Register(Def[ServerDataInput, Result]{
 		if env.Check {
 			return Changed(effect), nil
 		}
-		switch err := usb.BringBack(ctx, sys, pool, at); {
-		case errors.Is(err, usb.ErrNoStick):
+		err = goDown(ctx, sys, func() error { return usb.BringBack(ctx, sys, pool, at) }, "reboot")
+		if errors.Is(err, usb.ErrNoStick) {
 			return refuse("the USB stick isn't plugged in")
-		case err != nil:
-			return Result{}, err
 		}
-		return Changed(effect), soon(ctx, sys, "reboot")
+		return Changed(effect), err
 	},
 })
 
@@ -680,19 +677,21 @@ var GoBackToImage = Register(Def[Empty, Result]{
 		case st.Previous == "":
 			return refuse("the stick has no image before " + st.Image)
 		}
-		if err := MayStop(ctx, env.System); err != nil {
+		if err := mayGoBack(ctx, env.System); err != nil {
 			return Result{}, err
 		}
 		effect := system.Effect{Type: system.EffectStorage, Action: "start-image", Target: st.Previous, Detail: "the server restarts"}
 		if env.Check {
 			return Changed(effect), nil
 		}
-		if _, err := usb.GoBack(ctx, env.System); errors.Is(err, usb.ErrNoStick) {
+		err = goDown(ctx, env.System, func() error {
+			_, err := usb.GoBack(ctx, env.System)
+			return err
+		}, "reboot")
+		if errors.Is(err, usb.ErrNoStick) {
 			return refuse("the USB stick isn't plugged in")
-		} else if err != nil {
-			return Result{}, err
 		}
-		return Changed(effect), soon(ctx, env.System, "reboot")
+		return Changed(effect), err
 	},
 })
 

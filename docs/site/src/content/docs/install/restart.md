@@ -18,6 +18,7 @@ Sites, apps, shares and virtual machines stop in order, so what they write is sa
 
 - **While packages are being installed or updated.** Stopping then could leave the system half updated. Try again when it's done, usually a few minutes later.
 - **Right after Racksail was updated.** The server stays on until the new release has shown that it works, or the one before is back, which takes a few minutes.
+- **Right after a server that runs from a [USB stick](../usb-stick/) started a new system image.** It stays on until the image has shown that it works, usually within ten minutes, since the next start would bring back the one before.
 - **When the USB stick isn't plugged in**, on a server that [runs from one](../usb-stick/). It couldn't start again without it. Such a server can still be shut down.
 
 ## Turning it on again

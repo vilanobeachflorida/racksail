@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/bzip2"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -71,7 +72,15 @@ type PackageWatcher interface {
 	// Changing reports whether apt or dpkg holds the lock it takes to
 	// install, upgrade or remove packages.
 	Changing(ctx context.Context) (bool, error)
+	// Hold takes that lock, so that whoever wants to change packages waits
+	// until release is called or the program that called Hold ends. It fails
+	// with ErrChanging while someone changes them.
+	Hold(ctx context.Context) (release func(), err error)
 }
+
+// ErrChanging is what PackageWatcher.Hold fails with while packages are being
+// changed.
+var ErrChanging = errors.New("packages are being changed")
 
 // PublicFetcher is implemented by package adapters that can download from
 // addresses anyone on the internet reaches and from nowhere else, for URLs
