@@ -13,6 +13,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/ownca"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -27,6 +28,9 @@ func TestSitesKeepToTheirOwnNames(t *testing.T) {
 	ctx := context.Background()
 	e := newTestEnvZones(t, []string{"example.com"})
 	e.Services.Config.Panel.Hostname = "cp.hosting.example"
+	e.Services.OwnCA = ownca.New(ownca.Options{
+		Host: func() (string, error) { return "nas", nil }, Search: func() []string { return []string{"home.example"} },
+	})
 	alice, aliceSlug := e.scope, e.slug
 	e.dns.AddZone("alice.zone", alice)
 	blog := e.create(t, SiteSpec{Name: "blog2", Domains: []SiteDomain{{Name: "alice-shop.example"}}}, nil)
@@ -89,12 +93,16 @@ func TestSitesKeepToTheirOwnNames(t *testing.T) {
 		"shop.example.com":                              ErrZoneServer,
 		"www.alice.zone":                                ErrZoneElsewhere,
 		"alice-shop.example":                            ErrDomainTaken,
+		"nas.local":                                     ErrDomainHome,
+		"www.nas.local":                                 ErrDomainHome,
+		"nas.home.example":                              ErrDomainHome,
+		"*.home.example":                                ErrDomainHome,
 	} {
 		if got := refusal(owner, name); got != want.Code {
 			t.Errorf("%s as another account's site = %q, want %s", name, got, want.Code)
 		}
 	}
-	for _, name := range []string{"bob.example", "bob.example.org", "*.bob.example"} {
+	for _, name := range []string{"bob.example", "bob.example.org", "*.bob.example", "photos.nas.local", "bob.home.example"} {
 		if got := refusal(owner, name); got != "" {
 			t.Errorf("%s, a name of Bob's own, = %s", name, got)
 		}
@@ -102,6 +110,23 @@ func TestSitesKeepToTheirOwnNames(t *testing.T) {
 	// The server's admins own its zones, and give names in them to sites.
 	if got := refusal(e.Admin, "shop.example.com"); got != "" {
 		t.Errorf("an admin giving a name in the server's zone = %s", got)
+	}
+	// So are the names people reach the panel at on its port, and a site
+	// that has one keeps it as its owner changes other settings.
+	if got := refusal(e.Admin, "nas.local"); got != "" {
+		t.Errorf("an admin giving the server's name at home = %s", got)
+	}
+	e.scope = bob
+	home := e.create(t, SiteSpec{Name: "home", Domains: []SiteDomain{{Name: "nas.local"}}}, nil)
+	spec := home.Spec
+	spec.WWW = WWWOff
+	if cs, err := e.Submit(t, changeset.Request{Title: "Change it", Actor: owner, Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Site.Name(), ID: home.ID, Revision: home.Revision, Spec: modulestest.JSON(t, spec),
+	}}}); err != nil || cs.State != changeset.StateApplied {
+		t.Errorf("its owner changing the site at the server's name = %+v, %v", cs, err)
+	}
+	if !slices.Contains(home.Status.Hosts, "nas.local") {
+		t.Errorf("the site at the server's name is served at %v", home.Status.Hosts)
 	}
 
 	// A name a site had before sites were held to this stays its own as

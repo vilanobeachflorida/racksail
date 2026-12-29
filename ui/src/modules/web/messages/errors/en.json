@@ -26,6 +26,7 @@
   "error.web.awaits_data": "{name} goes on once its files are in place. If a restore of those failed, try it again or delete it on the Restores page of Backups; if an import from another server did, try that again or finish its migration.",
   "error.web.zone_elsewhere": "{domain} is in a DNS zone another account has on this server, so only that account can serve it.",
   "error.web.zone_server": "{domain} is in one of the server's own DNS zones, so only the server's admins can give it to a site.",
+  "error.web.domain_home": "{domain} is a name people reach this server's panel at, so only the server's admins can give it to a site.",
   "error.web.domain_reserved": "{domain} is one of the server's own names, or a name under one, where the panel and temporary addresses are, so no site can have it.",
   "error.web.domain_served": "{domain} is already served on this server, for another site or someone else, so this site can't have it.",
   "error.web.plan_isolation": "The account's plan, {plan}, keeps what its sites run {isolation, select, container {in containers} other {in a system container or VM}}, so {what, select, stack {a site of this stack} build {building on the server} hooks {deploy hooks} schedules {scheduled jobs} other {{what}}} can't run on the server itself. Serve static files, or {isolation, select, container {run a container image or send requests to an Incus instance} other {send requests to an Incus instance}}.",

@@ -202,6 +202,25 @@ func TestTheAuthorityIsHeldToTheServer(t *testing.T) {
 	}
 }
 
+// Whoever hands out names on the server learns which people reach the
+// panel at.
+func TestTheNamesAServerGoesBy(t *testing.T) {
+	for _, c := range []struct {
+		hostname, host string
+		search, want   []string
+	}{
+		{host: "nas", search: []string{"lan", "Fritz.Box", "lan."}, want: []string{"nas", "nas.local", "nas.lan", "nas.fritz.box"}},
+		{hostname: "Panel.example.com.", host: "web1.example.com", search: []string{"example.com"}, want: []string{"panel.example.com", "web1.example.com", "web1.local"}},
+		{hostname: "localhost", host: "localhost", want: nil},
+		{host: "bad name", want: nil},
+	} {
+		s := New(Options{Hostname: c.hostname, Host: func() (string, error) { return c.host, nil }, Search: func() []string { return c.search }})
+		if got := s.Names(); !slices.Equal(got, c.want) {
+			t.Errorf("%q, with the panel at %q, goes by %v, want %v", c.host, c.hostname, got, c.want)
+		}
+	}
+}
+
 // A server may be called something people register names under.
 func TestAServerNamedLikeADomain(t *testing.T) {
 	for _, host := range []string{"media", "cloud", "com"} {

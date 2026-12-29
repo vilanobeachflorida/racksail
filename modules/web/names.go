@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
@@ -24,7 +25,8 @@ import (
 // goes to whichever sorts first, its scripts' paths included. Sites keep
 // to names that are nobody else's here: never the server's own, where
 // temporary addresses and the panel are, and never one the server serves
-// for someone else.
+// for someone else. The names the server goes by at home, where people
+// reach the panel on its port, are for its admins to give.
 
 // Errors of the names a site asks for.
 var (
@@ -34,6 +36,8 @@ var (
 		"{domain} is already served on this server, for another site or someone else, so this site can't have it.")
 	ErrZoneServer = i18n.Define("web.zone_server", http.StatusForbidden,
 		"{domain} is in one of the server's own DNS zones, so only the server's admins can give it to a site.")
+	ErrDomainHome = i18n.Define("web.domain_home", http.StatusForbidden,
+		"{domain} is a name people reach this server's panel at, so only the server's admins can give it to a site.")
 )
 
 // sslipDomain is the wildcard DNS service temporary addresses are under
@@ -129,6 +133,7 @@ func (m *Module) checkNames(ctx context.Context, c *hooks.Context) error {
 		fields = append(fields, i18n.Field(fmt.Sprintf("spec.domains[%d].name", i), def, "domain", name))
 	}
 	zones := m.zoneCheck(ctx, rd, c.Actor, ch.Scope)
+	home := m.homeCheck(ctx, c.Actor)
 	n := newNameCheck(m, ch.ID, ch.Scope)
 	for i, d := range spec.Domains {
 		def, err := zones(d.Name, !slices.Contains(had, d.Name))
@@ -158,6 +163,9 @@ func (m *Module) checkNames(ctx context.Context, c *hooks.Context) error {
 			def, err := n.problem(ctx, rd, name)
 			if err != nil {
 				return err
+			}
+			if def == nil && home(name) {
+				def = ErrDomainHome
 			}
 			if def != nil {
 				refuse(i, def, name)
@@ -203,6 +211,26 @@ func (m *Module) mayGiveZone(ctx context.Context, actor *auth.Actor, zone capabi
 		return false
 	}
 	return svc.Authorizer.Authorize(ctx, actor, auth.KindPermission("dns.zone", "update"), auth.Target{Scope: zone.Scope, Object: zone.ID}) == nil
+}
+
+// homeCheck returns what says whether a name is one the server goes by at
+// home, or a wildcard that covers one, which the actor may not give to a
+// site. People reach the panel there on its own port, so a page at the name
+// itself could pass for the panel's. Only those who may make sites for the
+// server itself decide on that.
+func (m *Module) homeCheck(ctx context.Context, actor *auth.Actor) func(name string) bool {
+	svc := m.svc()
+	if svc == nil || svc.OwnCA == nil {
+		return func(string) bool { return false }
+	}
+	may := sync.OnceValue(func() bool {
+		return actor != nil && svc.Authorizer != nil &&
+			svc.Authorizer.Authorize(ctx, actor, auth.KindPermission(Site.Name(), "create"), auth.Target{Scope: store.ServerScope()}) == nil
+	})
+	names := svc.OwnCA.Names()
+	return func(name string) bool {
+		return slices.ContainsFunc(names, func(h string) bool { return nameCovers(name, h) }) && !may()
+	}
 }
 
 // nameCheck holds what deciding on a site's names reads once: the

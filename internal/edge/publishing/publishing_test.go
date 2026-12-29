@@ -995,6 +995,27 @@ func TestPublishingWhatWasPublished(t *testing.T) {
 		t.Errorf("another app at an app's temporary name = %v", err)
 	}
 
+	// Where people reach the panel at home, only the server's own is
+	// published, and what was there before the server got the name.
+	theirs := web("home", capabilities.EdgePublic)
+	theirs.Host = "nas.lan"
+	early := te.newApp(t, te.Account(t), appSpec{Publications: []capabilities.EdgePublication{theirs}})
+	te.service.opts.Names = func() []string { return []string{"nas", "nas.local", "nas.lan"} }
+	theirs.Access = capabilities.EdgePanel
+	if _, err := te.changeApp(t, early, appSpec{Publications: []capabilities.EdgePublication{theirs}}); err != nil {
+		t.Errorf("changing what was published at a name the server got since = %v", err)
+	}
+	theirs.Host = "nas.local"
+	if err := te.refused(fresh, appSpec{Publications: []capabilities.EdgePublication{theirs}}); !capabilities.ErrHostReserved.Is(err) {
+		t.Errorf("an account's app where people reach the panel = %v", err)
+	}
+	if _, err := certs.Request(ctx, te.Store, capabilities.CertificateRequest{Owner: fresh, Name: "imap", Hosts: []string{"nas.local"}}); !capabilities.ErrHostReserved.Is(err) {
+		t.Errorf("a certificate of an account's for a name of the panel's = %v", err)
+	}
+	if err := te.refused(fresh, appSpec{Publications: []capabilities.EdgePublication{{Name: "web", Host: "photos.nas.local", Access: capabilities.EdgePublic, Upstream: theirs.Upstream}}}); err != nil {
+		t.Errorf("an account's app at a name under the server's at home = %v", err)
+	}
+
 	server := appIn(store.ServerScope())
 	at := func(host, path string) appSpec {
 		p := web("web", capabilities.EdgePublic)
@@ -1005,6 +1026,9 @@ func TestPublishingWhatWasPublished(t *testing.T) {
 		if err := te.refused(server, spec); !capabilities.ErrHostReserved.Is(err) {
 			t.Errorf("a publication of the server's at the panel's hostname, %s = %v", spec.Publications[0].Path, err)
 		}
+	}
+	if err := te.refused(server, at("nas.local", "")); err != nil {
+		t.Errorf("a publication of the server's at its name at home = %v", err)
 	}
 	if err := te.refused(server, at("media.server.example.test", "")); err != nil {
 		t.Errorf("a publication of the server's under its hostname = %v", err)

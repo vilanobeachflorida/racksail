@@ -472,33 +472,39 @@ func (s *Service) ref(ctx context.Context) (secrets.Ref, error) {
 }
 
 // hosts are the names and addresses the panel's certificate is for: those
-// that always mean this machine, the panel's own host name, the server's
-// name by itself and in the domains of its network, and its addresses.
+// that always mean this machine, the names it goes by, and its addresses.
 func (s *Service) hosts(addresses []netip.Addr) []string {
-	out := []string{"localhost", "127.0.0.1", "::1"}
-	add := func(h string) {
-		if !slices.Contains(out, h) {
+	out := append([]string{"localhost", "127.0.0.1", "::1"}, s.Names()...)
+	for _, a := range addresses {
+		if a = a.Unmap(); !a.IsGlobalUnicast() {
+			continue
+		}
+		if h := a.WithZone("").String(); !slices.Contains(out, h) {
 			out = append(out, h)
 		}
 	}
-	name := func(h string) {
-		if h, ok := hostName(h); ok && (inDomains(privateDomains, h) || certifiable(h)) {
-			add(h)
+	return out
+}
+
+// Names are the names people reach the panel at that the server knows of:
+// the panel's own host name, and the server's name by itself and in the
+// domains of its network. A router may well give it others.
+func (s *Service) Names() []string {
+	var out []string
+	add := func(name string) {
+		h, ok := hostName(name)
+		if ok && h != "localhost" && !slices.Contains(out, h) && (inDomains(privateDomains, h) || certifiable(h)) {
+			out = append(out, h)
 		}
 	}
-	name(s.opts.Hostname)
+	add(s.opts.Hostname)
 	if host, err := s.opts.Host(); err == nil {
-		name(host)
+		add(host)
 		if short, _, _ := strings.Cut(host, "."); short != "" && short != "localhost" {
-			name(short + ".local")
+			add(short + ".local")
 			for _, d := range s.opts.Search() {
-				name(short + "." + d)
+				add(short + "." + d)
 			}
-		}
-	}
-	for _, a := range addresses {
-		if a = a.Unmap(); a.IsGlobalUnicast() {
-			add(a.WithZone("").String())
 		}
 	}
 	return out

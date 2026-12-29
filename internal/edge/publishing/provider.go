@@ -169,6 +169,9 @@ type claimant struct {
 	path        string
 	certificate bool
 	mine        func(*store.Resource) bool
+	// has are the hosts the owner has already, which it keeps should the
+	// server come to go by one of them.
+	has []string
 	// routes are the edge's, read once for every host claimed.
 	routes []edge.Route
 	read   bool
@@ -187,16 +190,17 @@ func (s *Service) edgeRoutes(ctx context.Context, c *claimant) ([]edge.Route, er
 }
 
 // claim checks that a host is one an owner may use: not the server's own,
-// unless what claims it is the server's, and never the panel's own
-// hostname for a publication, whose routes would come before the panel's
-// for their paths; not published or certified for another scope, nor at
-// the same path by another owner of the scope, not served by the edge for
-// another scope, such as a website's, nor at the same path for another
-// owner of the scope, and not in a DNS zone this server serves for someone
-// else.
+// nor one people reach the panel at on its own port, unless what claims it
+// is the server's, and never the panel's own hostname for a publication,
+// whose routes would come before the panel's for their paths; not
+// published or certified for another scope, nor at the same path by
+// another owner of the scope, not served by the edge for another scope,
+// such as a website's, nor at the same path for another owner of the
+// scope, and not in a DNS zone this server serves for someone else.
 func (s *Service) claim(ctx context.Context, rd store.Reader, c *claimant, host string) error {
 	server := c.owner.Scope.Level == store.ScopeServer
-	if s.reserved(host) && (!server || host == s.opts.Hostname && !c.certificate) {
+	if s.reserved(host) && (!server || host == s.opts.Hostname && !c.certificate) ||
+		!server && s.opts.Names != nil && slices.Contains(s.opts.Names(), host) && !slices.Contains(c.has, host) {
 		return capabilities.ErrHostReserved.New("host", host, "what", c.what)
 	}
 	taken := capabilities.ErrHostTaken.New("host", host, "what", c.what)
@@ -357,6 +361,9 @@ func (s *Service) Publish(ctx context.Context, rd store.Reader, req capabilities
 	var kept []*publication
 	ours := func(r *store.Resource) bool { return r.Labels[capabilities.OwnerLabel] == string(req.Owner.ID) }
 	claims := &claimant{owner: req.Owner, mine: ours}
+	for _, p := range have {
+		claims.has = append(claims.has, p.Spec.Host)
+	}
 	var fields []i18n.FieldError
 	for i, p := range req.Publications {
 		prefix := fmt.Sprintf("publications[%d].", i)
@@ -656,16 +663,19 @@ func (s *Service) Request(ctx context.Context, rd store.Reader, req capabilities
 		}
 	}
 	ours := func(r *store.Resource) bool { return r.Labels[capabilities.OwnerLabel] == string(req.Owner.ID) }
+	have, err := owned(ctx, rd, CertificateKind, req.Owner.ID, func(c ServiceCertificateSpec) string { return c.Name })
+	if err != nil {
+		return capabilities.CertificatePlan{}, err
+	}
 	claims := &claimant{owner: req.Owner, what: "certificate " + spec.Name, certificate: true, mine: ours}
+	for _, c := range have {
+		claims.has = append(claims.has, c.Spec.Hosts...)
+	}
 	for _, h := range spec.Hosts {
 		// The server's own services answer on its hostname, as mail does.
 		if err := s.claim(ctx, rd, claims, h); err != nil {
 			return capabilities.CertificatePlan{}, err
 		}
-	}
-	have, err := owned(ctx, rd, CertificateKind, req.Owner.ID, func(c ServiceCertificateSpec) string { return c.Name })
-	if err != nil {
-		return capabilities.CertificatePlan{}, err
 	}
 	old := have[spec.Name]
 	id := store.NewID(CertificateKind.Info().Prefix)
