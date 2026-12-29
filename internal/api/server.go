@@ -125,7 +125,7 @@ type Options struct {
 	StrictTransport func(r *http.Request) bool
 	// SignedInAt hears of each request of someone who is signed in, for the
 	// hosts people reach the panel at.
-	SignedInAt func(r *http.Request)
+	SignedInAt func(r *http.Request, actor *auth.Actor)
 	// Metrics returns the panel's metrics for GET /api/v1/metrics, besides
 	// those of the API itself; nil means those alone.
 	Metrics func(ctx context.Context) ([]Metric, error)
@@ -647,7 +647,7 @@ func (s *Server) Handler() http.Handler {
 			actor = found
 			ctx = auth.WithActor(ctx, actor)
 			if s.opts.SignedInAt != nil {
-				s.opts.SignedInAt(r)
+				s.opts.SignedInAt(r, actor)
 			}
 		}
 		if who, ok := s.pathActor(r.URL.Path); ok {

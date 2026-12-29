@@ -134,15 +134,18 @@ func (p *panelHosts) run(ctx context.Context, every time.Duration) {
 // reached hears of a request of someone who is signed in. A router may call
 // the server something it never hears of. The panel's port has a certificate
 // made for such a name as it is asked for, but the apps at ports of the
-// server have the panel's own, so the name joins that.
-func (p *panelHosts) reached(r *http.Request) {
+// server have the panel's own, so the name joins that. The edge gets that
+// one with its key, and a request can name any host at all, such as the
+// router. So it takes someone who may do as they like with the authority,
+// as manages reports.
+func (p *panelHosts) reached(r *http.Request, manages func() bool) {
 	host := edge.NormalizeHost(r.Host)
-	if p.cfg.Panel.TLSCert != "" || overEdge(r) || !ownca.Private(host) {
+	if p.cfg.Panel.TLSCert != "" || overEdge(r) || !ownca.Private(host) || p.covers(host) || !manages() {
 		return
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if len(p.names) == maxNames || slices.Contains(p.names, host) || p.own != nil && p.own.Leaf.VerifyHostname(host) == nil {
+	if len(p.names) == maxNames || slices.Contains(p.names, host) {
 		return
 	}
 	p.names = append(p.names, host)
@@ -150,6 +153,14 @@ func (p *panelHosts) reached(r *http.Request) {
 	case p.woken <- struct{}{}:
 	default:
 	}
+}
+
+// covers reports whether the panel's own certificate has a host, or gets it
+// anyway.
+func (p *panelHosts) covers(host string) bool {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return slices.Contains(p.names, host) || p.own != nil && p.own.Leaf.VerifyHostname(host) == nil
 }
 
 // strict reports whether browsers are told to use nothing but HTTPS with

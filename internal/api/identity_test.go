@@ -136,7 +136,12 @@ func TestStrictTransport(t *testing.T) {
 	s := New(Options{
 		Auth: auth.DevAuthenticator{}, Log: slog.New(slog.DiscardHandler),
 		StrictTransport: func(r *http.Request) bool { return r.Host == "panel.example.com" },
-		SignedInAt:      func(r *http.Request) { heard = append(heard, r.Host) },
+		SignedInAt: func(r *http.Request, actor *auth.Actor) {
+			if actor == nil {
+				t.Error("nobody is said to be there")
+			}
+			heard = append(heard, r.Host)
+		},
 	})
 	ask := func(s *Server, host string, over *tls.ConnectionState) string {
 		t.Helper()
@@ -162,7 +167,7 @@ func TestStrictTransport(t *testing.T) {
 		t.Errorf("the panel heard of people at %v", heard)
 	}
 	// Nobody is signed in here, and nobody says where.
-	nobody := New(Options{Auth: auth.NoAuthenticator{}, Log: slog.New(slog.DiscardHandler), SignedInAt: func(*http.Request) { t.Error("someone was signed in") }})
+	nobody := New(Options{Auth: auth.NoAuthenticator{}, Log: slog.New(slog.DiscardHandler), SignedInAt: func(*http.Request, *auth.Actor) { t.Error("someone was signed in") }})
 	if got := ask(nobody, "panel.example.com", secure); got != "max-age=0" {
 		t.Errorf("without a word on it: %q", got)
 	}

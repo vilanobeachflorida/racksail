@@ -28,6 +28,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/config"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/edge/publishing"
+	"github.com/vilanobeachflorida/racksail/internal/edge/publishing/publishingapi"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/events/webhook"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
@@ -856,9 +857,14 @@ func (c *core) apiServer(authn auth.Authenticator, dev bool) (*api.Server, error
 	}
 	states := func() map[string]modules.State { return c.manager.States() }
 	var strict func(*http.Request) bool
-	var signedInAt func(*http.Request)
+	var signedInAt func(*http.Request, *auth.Actor)
 	if c.front != nil {
-		strict, signedInAt = c.front.strict, c.front.reached
+		strict = c.front.strict
+		signedInAt = func(r *http.Request, actor *auth.Actor) {
+			c.front.reached(r, func() bool {
+				return c.services.Authorizer.Authorize(r.Context(), actor, publishingapi.PermAuthorityReplace, auth.Target{Scope: store.ServerScope()}) == nil
+			})
+		}
 	}
 	return api.New(api.Options{
 		Auth: authn, Dev: dev, Modules: c.modules, Services: c.services, Timeline: c.timeline, Webhooks: c.webhooks,

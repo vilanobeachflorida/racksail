@@ -522,22 +522,28 @@ func TestTheNamesPeopleOpenThePanelAtJoinItsCertificate(t *testing.T) {
 	ca := &fakeCA{own: pairOf(t, exported(t, "nas.lan", "192.168.1.10"))}
 	p := newPanelHosts(cfg, true, &fakePanelEdge{}, ca, sharedAt("192.168.1.10"), documented, slog.New(slog.DiscardHandler))
 	p.refresh(ctx)
+	manages, customer := func() bool { return true }, func() bool { return false }
 	for _, r := range []*http.Request{
 		// It has these, or could never have them, and the edge has
 		// certificates of its own.
 		asked("nas.lan:8443", false), asked("192.168.1.10:8443", false), asked("nas:8443", false), asked("panel.example.com:8443", false),
 		asked("203.0.113.9:8443", false), asked("", false), asked("photos.lan", true),
 	} {
-		p.reached(r)
+		p.reached(r, func() bool {
+			t.Errorf("who may make the authority anew was asked at %s", r.Host)
+			return true
+		})
 	}
+	// Nor does it take a customer's word for what the server is called.
+	p.reached(asked("router.lan:8443", false), customer)
 	if len(p.names) != 0 || len(p.woken) != 0 {
 		t.Errorf("the panel took up %v", p.names)
 	}
 	done := make(chan struct{})
 	go func() { defer close(done); p.run(ctx, time.Hour) }()
 	for range 3 {
-		p.reached(asked("NAS.fritz.box:8443", false))
-		p.reached(asked("[fd00::5]:8443", false))
+		p.reached(asked("NAS.fritz.box:8443", false), manages)
+		p.reached(asked("[fd00::5]:8443", false), manages)
 	}
 	// It doesn't wait for the next look at the addresses.
 	want := []string{"fd00::5", "nas.fritz.box"}
@@ -561,9 +567,9 @@ func TestTheNamesPeopleOpenThePanelAtJoinItsCertificate(t *testing.T) {
 	if got := slices.Sorted(slices.Values(ca.also)); !slices.Equal(got, want) {
 		t.Errorf("the certificate is also for %v", got)
 	}
-	// Whoever is signed in can say anything, but not without end.
+	// Nor are there names without end.
 	for i := range 100 {
-		p.reached(asked(strings.Repeat("a", i+1)+".lan", false))
+		p.reached(asked(strings.Repeat("a", i+1)+".lan", false), manages)
 	}
 	if len(p.names) != maxNames {
 		t.Errorf("the panel took up %d names", len(p.names))
@@ -571,7 +577,7 @@ func TestTheNamesPeopleOpenThePanelAtJoinItsCertificate(t *testing.T) {
 
 	cfg.Panel.TLSCert = "/etc/panel.crt"
 	configured := newPanelHosts(cfg, true, &fakePanelEdge{}, ca, sharedAt("192.168.1.10"), documented, slog.New(slog.DiscardHandler))
-	if configured.reached(asked("nas.fritz.box", false)); len(configured.names) != 0 {
+	if configured.reached(asked("nas.fritz.box", false), manages); len(configured.names) != 0 {
 		t.Errorf("with a certificate that the settings name, the panel took up %v", configured.names)
 	}
 }
