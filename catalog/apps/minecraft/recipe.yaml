@@ -3,7 +3,7 @@ kind: app
 id: minecraft
 name: Minecraft Server
 # renovate: datasource=docker depName=itzg/minecraft-server
-version: "2026.12.1"
+version: "2026.12.2"
 summary: "A Minecraft: Java Edition server for friends and family, with worlds that are backed up."
 description: >-
   This runs a server for Minecraft: Java Edition, which friends join at the server's address. Racksail runs
@@ -82,8 +82,8 @@ resources:
       name: minecraft
       description: "Minecraft: Java Edition server"
       # renovate: datasource=docker depName=itzg/minecraft-server
-      image: itzg/minecraft-server:2026.12.1
-      digest: sha256:d71916ce6996a920963e385a9b48fb1888a96ca1c430e9a2290404f094d234c1
+      image: itzg/minecraft-server:2026.12.2
+      digest: sha256:1c0beee366897125d47c1de222c2da5f108eaadd371a29a6a6da3fab5718d956
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       # The installer showed Minecraft's license, and whoever installs this
