@@ -344,11 +344,13 @@ func (s *seeding) serverWide() []changeSet {
 		create("hosting.billing", serverScope, fields{"provider": "invoiceninja", "events": []string{"hosting.customer.*"}}).
 			withSecrets(map[string]string{"secret": "budgets-billing-token"}))
 	// Nothing during the run asks the provider anything, so neither its
-	// address nor its model's name matters.
+	// address nor its model's name matters. The terminal gets the stand-in
+	// that racksail dev has for its program.
 	add("ai", "Set up the assistant",
 		create("ai.provider", serverScope, fields{"name": "primary", "type": s.providerType, "models": []string{"general"}}).
 			withSecrets(map[string]string{"apiKey": "budgets-provider-key"}),
-		create("ai.local", serverScope, fields{}))
+		create("ai.local", serverScope, fields{}),
+		create("ai.terminal", serverScope, fields{"program": "claude-code", "acceptTerms": true}))
 	add("automations", "Set up automations",
 		create("automations.workflow", serverScope, fields{
 			"name": "Tell the team", "triggers": []fields{{"id": "now", "type": "manual"}},
