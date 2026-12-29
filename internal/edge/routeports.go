@@ -10,11 +10,9 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
-	"github.com/caddyserver/caddy/v2"
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
 )
 
@@ -28,10 +26,6 @@ import (
 // Caddy loading its configuration again, which would cut off what is open,
 // and a port something else on the server took holds up its own route
 // alone.
-
-// PanelCookies starts the name of every cookie the panel sets, and of
-// those its sign-in sets at what the edge serves.
-const PanelCookies = "racksail_"
 
 const (
 	// portsNetwork is the network Caddy's server for the routes at ports of
@@ -227,76 +221,8 @@ func arrivedAt(r *http.Request) int {
 	return 0
 }
 
-// portHandler stands between a route at a port of its own and what
-// answers it. Browsers share cookies among all ports of a host, so the
-// panel's come along with every request, and the ones its sign-in set at
-// other ports: the upstream gets none of them and sets none. Nor does it
-// have browsers insist on HTTPS, which would count for every port of the
-// host too, those of apps that only speak HTTP among them.
-type portHandler struct{}
-
-// CaddyModule implements caddy.Module.
-func (portHandler) CaddyModule() caddy.ModuleInfo {
-	return caddy.ModuleInfo{ID: "http.handlers.racksail_port", New: func() caddy.Module { return new(portHandler) }}
-}
-
-// ServeHTTP implements caddyhttp.MiddlewareHandler.
-func (portHandler) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddyhttp.Handler) error {
-	if cookies := r.Header.Values("Cookie"); len(cookies) > 0 {
-		r.Header.Del("Cookie")
-		for _, c := range cookies {
-			if c = withoutPanelCookies(c); c != "" {
-				r.Header.Add("Cookie", c)
-			}
-		}
-	}
-	// Some programs only make addresses of their own with the port when they
-	// are told it apart from the host.
-	r.Header.Set("X-Forwarded-Port", strconv.Itoa(arrivedAt(r)))
-	return next.ServeHTTP(&portWriter{ResponseWriterWrapper: &caddyhttp.ResponseWriterWrapper{ResponseWriter: w}}, r)
-}
-
-// withoutPanelCookies is a Cookie header without the panel's cookies, nor
-// the gaps that taking one out earlier left.
-func withoutPanelCookies(header string) string {
-	return strings.TrimSpace(strings.Join(slices.DeleteFunc(strings.Split(header, ";"), func(c string) bool {
-		return panelCookie(c) || strings.TrimSpace(c) == ""
-	}), ";"))
-}
-
-// panelCookie reports whether a cookie, as name=value with whatever follows
-// it, is one of the panel's.
-func panelCookie(c string) bool { return strings.HasPrefix(strings.TrimSpace(c), PanelCookies) }
-
-// portWriter leaves out of an answer what would count for other ports of
-// the host than the route's.
-type portWriter struct {
-	*caddyhttp.ResponseWriterWrapper
-	wrote bool
-}
-
-// WriteHeader implements http.ResponseWriter.
-func (w *portWriter) WriteHeader(code int) {
-	h := w.Header()
-	h.Del("Strict-Transport-Security")
-	if cookies := h.Values("Set-Cookie"); slices.ContainsFunc(cookies, panelCookie) {
-		h["Set-Cookie"] = slices.DeleteFunc(slices.Clone(cookies), panelCookie)
-	}
-	w.wrote = w.wrote || code >= 200 || code == http.StatusSwitchingProtocols
-	w.ResponseWriterWrapper.WriteHeader(code)
-}
-
-// Write implements http.ResponseWriter.
-func (w *portWriter) Write(b []byte) (int, error) {
-	if !w.wrote {
-		w.WriteHeader(http.StatusOK)
-	}
-	return w.ResponseWriterWrapper.Write(b)
-}
-
 var (
-	_ caddyhttp.MiddlewareHandler = portHandler{}
-	_ net.Listener                = (*portsListener)(nil)
+	_ net.Listener = (*portsListener)(nil)
 
 	errNoPanelTLS = errors.New("the panel hasn't given the edge its certificate yet")
 )

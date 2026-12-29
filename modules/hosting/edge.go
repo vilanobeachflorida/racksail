@@ -192,7 +192,7 @@ func (m *Module) panelRoute(ctx context.Context, owner store.ID, hostname string
 	// The name gives way to any site or app the edge comes to serve there
 	// before the reseller's next reconcile takes it down: routes of equal
 	// priority would go by their owners' IDs.
-	route := edge.Route{ID: "panel", Owner: owner, Hosts: []string{strings.ToLower(hostname)}, Priority: panelPriority, TLS: edge.TLS{Mode: edge.TLSAuto}}
+	route := edge.Route{ID: edge.PanelRouteID, Owner: owner, Hosts: []string{strings.ToLower(hostname)}, Priority: panelPriority, TLS: edge.TLS{Mode: edge.TLSAuto}}
 	routes, err := svc.Edge.Routes(ctx)
 	if err != nil {
 		return edge.Route{}, err
@@ -209,7 +209,7 @@ func (m *Module) panelRoute(ctx context.Context, owner store.ID, hostname string
 		}
 	}
 	for _, r := range routes {
-		if r.Owner == edge.PanelOwner && r.ID == "panel" {
+		if r.Owner == edge.PanelOwner && r.ID == edge.PanelRouteID {
 			route.Handler = r.Handler
 			return route, route.Validate()
 		}

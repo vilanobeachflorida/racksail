@@ -43,7 +43,7 @@ func init() {
 	caddy.RegisterModule(new(cacheHandler))
 	caddy.RegisterModule(new(wafHandler))
 	caddy.RegisterModule(new(pageHandler))
-	caddy.RegisterModule(portHandler{})
+	caddy.RegisterModule(apartHandler{})
 	caddy.RegisterNetwork(portsNetwork, listenAtPorts)
 }
 

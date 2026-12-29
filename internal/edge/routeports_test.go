@@ -324,10 +324,11 @@ func TestUpstreamsAtPortsOverHTTPS(t *testing.T) {
 	}
 }
 
-// Browsers share cookies among all ports of a host, so the upstream at a
-// port gets none of the panel's and sets none, and doesn't have browsers
-// insist on HTTPS at the others.
-func TestPortsKeepThePanelsCookiesFromUpstreams(t *testing.T) {
+// Browsers share cookies among all ports of a host, so what the edge serves
+// at a port, or under a name people reach the panel at too, gets none of the
+// panel's and sets none. At a port it doesn't have browsers insist on HTTPS
+// at the others either.
+func TestThePanelsCookiesStayWithThePanel(t *testing.T) {
 	ctx := context.Background()
 	var got atomic.Value
 	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -360,7 +361,7 @@ func TestPortsKeepThePanelsCookiesFromUpstreams(t *testing.T) {
 	}
 	port := freePort(t)
 	proxy := Handler{Type: HandleProxy, Upstreams: []Upstream{{Network: "tcp", Address: strings.TrimPrefix(app.URL, "http://")}}}
-	if err := te.admin.SetRoutes(ctx, store.NewID("app"), []Route{{ID: "web", Port: port, Handler: proxy}, {ID: "named", Hosts: []string{"app.test"}, Handler: proxy}}); err != nil {
+	if err := te.admin.SetRoutes(ctx, store.NewID("app"), []Route{{ID: "web", Port: port, Handler: proxy}, {ID: "named", Hosts: []string{"nas.test"}, Handler: proxy}}); err != nil {
 		t.Fatal(err)
 	}
 	te.waitRunning(t, true)
@@ -391,9 +392,9 @@ func TestPortsKeepThePanelsCookiesFromUpstreams(t *testing.T) {
 	if cookies := got.Load(); cookies != "" {
 		t.Errorf("with the panel's alone the app got the cookies %q", cookies)
 	}
-	// At a name of its own the app's cookies are its own business.
-	resp = ask(te.client(t), "https://app.test/", "racksail_session=theirs")
-	if got.Load() != "racksail_session=theirs" || len(resp.Header.Values("Set-Cookie")) != 3 || resp.Header.Get("Strict-Transport-Security") == "" {
+	// Under a name, whether browsers insist on HTTPS is the app's business.
+	resp = ask(te.client(t), "https://nas.test/", "racksail_session=secret; theme=dark; racksail_device=d")
+	if set := resp.Header.Values("Set-Cookie"); got.Load() != "theme=dark" || !slices.Equal(set, []string{"app=1; Path=/"}) || resp.Header.Get("Strict-Transport-Security") == "" {
 		t.Errorf("under a name the app got %q and the browser %v", got.Load(), resp.Header)
 	}
 
@@ -413,6 +414,48 @@ func TestPortsKeepThePanelsCookiesFromUpstreams(t *testing.T) {
 	fmt.Fprint(conn, "hello\n")
 	if line, err := br.ReadString('\n'); err != nil || line != "echo hello\n" || got.Load() != "a=b" {
 		t.Errorf("over the upgraded connection = %q, %v, with the cookies %q", line, err, got.Load())
+	}
+}
+
+// The panel gets its cookies wherever the edge serves it, under resellers'
+// host names too, but nobody reaches there what it answers the edge alone.
+func TestThePanelGetsItsCookiesUnderEveryName(t *testing.T) {
+	ctx := context.Background()
+	var got atomic.Value
+	panel := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got.Store(r.URL.Path + " " + r.Header.Get("Cookie"))
+		w.Header().Add("Set-Cookie", "racksail_session=new; Path=/")
+		io.WriteString(w, "the panel")
+	}))
+	defer panel.Close()
+	te := startEdge(t, Options{Dev: true})
+	own, err := PanelRoute("panel.test", strings.TrimPrefix(panel.URL, "http://"), "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := te.admin.SetRoutes(ctx, PanelOwner, []Route{own}); err != nil {
+		t.Fatal(err)
+	}
+	if err := te.admin.SetRoutes(ctx, store.NewID("reseller"), []Route{{ID: PanelRouteID, Hosts: []string{"reseller.test"}, Handler: own.Handler}}); err != nil {
+		t.Fatal(err)
+	}
+	te.waitRunning(t, true)
+	c := te.client(t)
+	for _, host := range []string{"panel.test", "reseller.test"} {
+		req, _ := http.NewRequest("GET", "https://"+host+"/sites", nil)
+		req.Header.Set("Cookie", "racksail_session=secret; racksail_device=d")
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if got.Load() != "/sites racksail_session=secret; racksail_device=d" || resp.Header.Get("Set-Cookie") != "racksail_session=new; Path=/" {
+			t.Errorf("at %s the panel got %q and the browser %v", host, got.Load(), resp.Header)
+		}
+		got.Store("nothing")
+		if r, _ := get(t, c, "https://"+host+PanelEdgePaths+"check"); r.StatusCode != http.StatusNotFound || got.Load() != "nothing" {
+			t.Errorf("at %s the edge's own paths = %d, and the panel got %q", host, r.StatusCode, got.Load())
+		}
 	}
 }
 

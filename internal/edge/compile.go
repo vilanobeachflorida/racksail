@@ -307,7 +307,7 @@ func (e *Edge) compile(r Route, fsName string) (caddyhttp.RouteList, error) {
 			{HandlersRaw: []json.RawMessage{server}},
 		}}))
 	case HandleProxy:
-		if e.opts.MapUpstream != nil && r.Owner != PanelOwner {
+		if e.opts.MapUpstream != nil && r.ID != PanelRouteID {
 			mapped := make([]Upstream, len(h.Upstreams))
 			for i, u := range h.Upstreams {
 				mapped[i] = e.opts.MapUpstream(u)
@@ -349,10 +349,7 @@ func (e *Edge) compile(r Route, fsName string) (caddyhttp.RouteList, error) {
 	default:
 		return nil, errors.New("unknown handler type " + string(h.Type))
 	}
-	if r.Port != 0 {
-		handlers = append([]json.RawMessage{module("racksail_port", nil)}, handlers...)
-	}
-	if r.Owner == PanelOwner {
+	if r.ID == PanelRouteID {
 		// Caddy matches paths without regard to case, after decoding them
 		// and merging slashes, so no spelling of these reaches the panel.
 		hidden := caddyhttp.Route{
@@ -362,13 +359,15 @@ func (e *Edge) compile(r Route, fsName string) (caddyhttp.RouteList, error) {
 		}
 		return append(caddyhttp.RouteList{hidden}, append(e.compileRules(r), caddyhttp.Route{HandlersRaw: append(pre, handlers...)})...), nil
 	}
+	apart := caddyhttp.Route{HandlersRaw: []json.RawMessage{module("racksail_apart", obj{"port": r.Port != 0})}}
 	if r.Auth == nil {
-		return append(e.compileRules(r), caddyhttp.Route{HandlersRaw: append(pre, handlers...)}), nil
+		return append(append(caddyhttp.RouteList{apart}, e.compileRules(r)...), caddyhttp.Route{HandlersRaw: append(pre, handlers...)}), nil
 	}
 	// The browser comes back from the panel's sign-in below the route's
 	// own path, which goes to the panel as it is; everything else is
 	// asked about first, before the route's rules, so nothing they answer,
-	// cached pages among it, reaches anyone the panel wouldn't let in.
+	// cached pages among it, reaches anyone the panel wouldn't let in. The
+	// panel needs its cookies for that, so they are kept back after it.
 	signIn := r.Auth.SignIn
 	if r.Path != "" && r.Path != "/" {
 		signIn = r.Path + signIn
@@ -376,6 +375,7 @@ func (e *Edge) compile(r Route, fsName string) (caddyhttp.RouteList, error) {
 	routes := caddyhttp.RouteList{
 		{MatcherSetsRaw: matchers(obj{"path": []string{signIn}}), HandlersRaw: []json.RawMessage{signInProxy(r.Auth)}, Terminal: true},
 		{HandlersRaw: forwardAuth(r.Auth)},
+		apart,
 	}
 	routes = append(append(routes, e.compileRules(r)...), caddyhttp.Route{HandlersRaw: handlers})
 	return caddyhttp.RouteList{{HandlersRaw: append(pre, module("subroute", obj{"routes": routes}))}}, nil

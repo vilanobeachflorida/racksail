@@ -13,12 +13,17 @@ import (
 // at the server's addresses.
 var PanelOwner = store.FromUUID("panel", uuid.UUID{})
 
+// PanelRouteID is the ID of every route that leads to the panel: its own,
+// and those that serve it under resellers' host names. No other gets the
+// panel's cookies.
+const PanelRouteID = "panel"
+
 // PanelEdgePaths are the panel's paths that answer the edge alone: its
 // checks of requests to routes with Auth, and the browser coming back from
 // signing in to one, which the edge reaches at Auth.Check and
-// Auth.SignInTo. The route that serves the panel under its hostname
-// answers 404 for them rather than passing them on, so nobody else reaches
-// them over the panel's socket.
+// Auth.SignInTo. The routes that lead to the panel answer 404 for them
+// rather than passing them on, so nobody else reaches them over the
+// panel's socket.
 const PanelEdgePaths = "/_racksail/edge/"
 
 // PanelRoute serves the panel on the edge under its own hostname. The route
@@ -42,7 +47,7 @@ func PanelRouteAt(hosts []string, listen, socket string, secure bool) (Route, er
 		return Route{}, err
 	}
 	r := Route{
-		ID: "panel", Owner: PanelOwner, Hosts: slices.Clone(hosts), Passive: true,
+		ID: PanelRouteID, Owner: PanelOwner, Hosts: slices.Clone(hosts), Passive: true,
 		Handler: Handler{Type: HandleProxy, Upstreams: []Upstream{upstream}},
 	}
 	return r, r.Validate()

@@ -39,7 +39,7 @@ The panel holds the keys to everything, so it runs with as little as possible:
 - every request is authenticated, and every operation asks the central authorizer, which a test holds to every operation the API has;
 - every change goes through the [change pipeline](../../architecture/change-pipeline/), where it's validated, run past rules and hooks, previewed and recorded in the audit log, whoever makes it;
 - secrets are encrypted at rest, with a key sealed by `systemd-creds`, through the TPM when the server has one, and they never appear in settings, previews, events or logs; see [Secrets](../../architecture/secrets/);
-- sessions are cookies other sites can't send or read, renewed when someone signs in, confirms it's them or gets other grants, and requests that change something from another site's page are refused; see [Signing in](../sign-in/).
+- sessions are cookies other sites can't send or read, and which the web server passes on to nothing but the panel, renewed when someone signs in, confirms it's them or gets other grants, and requests that change something from another site's page are refused; see [Signing in](../sign-in/).
 
 Its address can be limited to your own networks with `panel.allow_from`; see [Hardening](../hardening/).
 
