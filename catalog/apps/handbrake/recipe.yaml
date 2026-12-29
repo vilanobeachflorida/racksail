@@ -3,7 +3,7 @@ kind: app
 id: handbrake
 name: HandBrake
 # renovate: datasource=docker depName=jlesage/handbrake extractVersion=^v(?<version>.+)$
-version: "26.12.1"
+version: "26.12.3"
 summary: The video converter, on a screen in your browser, with a folder that converts whatever lands in it.
 description: >-
   HandBrake converts video from nearly any format to one that plays anywhere or takes less space. It is made
@@ -59,8 +59,8 @@ resources:
       name: handbrake
       description: HandBrake video converter in the browser
       # renovate: datasource=docker depName=jlesage/handbrake
-      image: jlesage/handbrake:v26.12.1
-      digest: sha256:420f78856e1d6a6edc765554eff35ee59b9c3bfe60bdc04aac7d1e5c66ff5a82
+      image: jlesage/handbrake:v26.12.3
+      digest: sha256:0f0d2115aa5092ccaf81f8b44474803c80f460de91b1b1ec1ad8845ae4568678
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       gpu: "${inputs.gpu}"
