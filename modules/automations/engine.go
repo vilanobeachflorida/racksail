@@ -135,11 +135,14 @@ type startRequest struct {
 	Trigger RunTrigger
 	Inputs  map[string]any
 	DryRun  bool
+	// At is when what starts the run happened, which can be a while ago;
+	// zero is now.
+	At time.Time
 }
 
 // start records a new run of a workflow, queued for the engine, unless
-// its concurrency limit or a hook holds it back, which records it as
-// skipped.
+// its concurrency limit or a hook holds it back, or it is too late for it,
+// which records it as skipped.
 func (m *Module) start(ctx context.Context, svc *modules.Services, wf *store.Object[WorkflowSpec, WorkflowStatus], req startRequest) (*Run, error) {
 	if off(svc) {
 		return nil, ErrOff.New()
@@ -173,7 +176,10 @@ func (m *Module) start(ctx context.Context, svc *modules.Services, wf *store.Obj
 		run.Vars[name] = v
 	}
 	skip := ""
-	if svc.Hooks != nil {
+	if !req.At.IsZero() {
+		skip = m.missedStop(ctx, svc, wf.Spec, req.At)
+	}
+	if skip == "" && svc.Hooks != nil {
 		if err := svc.Hooks.Check(ctx, pointRunBefore, identity, hookData(run)); err != nil {
 			skip = "a hook held the run back: " + i18n.From(err).Message
 		}
@@ -661,6 +667,9 @@ func (m *Module) actionStep(ctx context.Context, svc *modules.Services, wf *stor
 		if change.Input, err = json.Marshal(input); err != nil {
 			return failed(err)
 		}
+	}
+	if !run.DryRun && stopsServer(svc, st) && interrupted(ctx, svc, run) {
+		return failed(errors.New("the server started again since this run was asked for, so this doesn't stop it once more"))
 	}
 	title := wf.Spec.Name + ": " + stepTitle(st)
 	// The step's kind, resource and settings are what the workflow's author

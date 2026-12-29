@@ -61,7 +61,7 @@ func (m *Module) fireSchedules(ctx context.Context, svc *modules.Services, workf
 			if wf.Spec.Disabled {
 				continue
 			}
-			_, err = m.start(ctx, svc, wf, startRequest{Trigger: RunTrigger{Type: TriggerSchedule, ID: t.ID, Data: map[string]any{"time": next.Format(time.RFC3339)}}})
+			_, err = m.start(ctx, svc, wf, startRequest{At: next, Trigger: RunTrigger{Type: TriggerSchedule, ID: t.ID, Data: map[string]any{"time": next.Format(time.RFC3339)}}})
 			if err != nil {
 				m.warn(svc, "starting a scheduled run", err)
 			}
@@ -145,7 +145,7 @@ func (m *Module) followEvents(ctx context.Context, svc *modules.Services, workfl
 					continue
 				}
 				data := eventView(e)
-				_, err := m.start(ctx, svc, wf, startRequest{Trigger: RunTrigger{Type: TriggerEvent, ID: t.ID, Event: e.ID, EventType: e.Type, Data: data}})
+				_, err := m.start(ctx, svc, wf, startRequest{At: e.Time, Trigger: RunTrigger{Type: TriggerEvent, ID: t.ID, Event: e.ID, EventType: e.Type, Data: data}})
 				if err != nil {
 					m.warn(svc, "starting a run for an event", err)
 				}

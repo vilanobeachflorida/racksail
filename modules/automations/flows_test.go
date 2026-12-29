@@ -18,6 +18,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/notify"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
 var ctx = context.Background()
@@ -95,7 +96,7 @@ func newEnv(t *testing.T, more ...func(*modulestest.Options)) *harness {
 	m := New()
 	clock := &fakeClock{now: time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)}
 	m.now = clock.Now
-	opts := modulestest.Options{Kinds: []store.Kind{notify.ChannelKind, notify.PreferencesKind}}
+	opts := modulestest.Options{Machine: sim.New(sim.Options{Clock: clock.Now}), Kinds: []store.Kind{notify.ChannelKind, notify.PreferencesKind}}
 	for _, f := range more {
 		f(&opts)
 	}

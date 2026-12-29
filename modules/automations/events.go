@@ -50,7 +50,7 @@ func (m *Module) Events() []events.Type {
 		{Name: EventRunSucceeded, Description: "A workflow's run went through every step.", Severity: events.SeverityInfo, Data: RunEvent{}},
 		{Name: EventRunFailed, Description: "A workflow's run failed, timed out or was rejected.", Severity: events.SeverityError, Data: RunEvent{}},
 		{Name: EventRunCanceled, Description: "Someone canceled a workflow's run.", Severity: events.SeverityNotice, Data: RunEvent{}},
-		{Name: EventRunSkipped, Description: "A run didn't start: the workflow's concurrency limit or a hook held it back.", Severity: events.SeverityNotice, Data: RunEvent{}},
+		{Name: EventRunSkipped, Description: "A run didn't start: the workflow's concurrency limit or a hook held it back, or it was too late to stop the server.", Severity: events.SeverityNotice, Data: RunEvent{}},
 		{Name: EventApprovalRequested, Description: "A workflow's run waits for someone to approve or reject it.", Severity: events.SeverityNotice, Data: ApprovalEvent{}},
 		{Name: EventApprovalExpired, Description: "Nobody decided on a run waiting for approval in time, so it failed.", Severity: events.SeverityWarning, Data: ApprovalEvent{}},
 	}
