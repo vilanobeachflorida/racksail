@@ -3,7 +3,7 @@ kind: app
 id: xwiki
 name: XWiki
 # renovate: datasource=docker depName=xwiki extractVersion=^(?<version>.+)-postgres-tomcat$
-version: "18.10.1"
+version: "18.10.2"
 summary: A wiki for whole organizations, where pages can hold structured data, forms and small apps.
 description: >-
   XWiki is a wiki made for large collections and many people: pages in a tree, an editor anyone can use,
@@ -82,8 +82,8 @@ resources:
       name: xwiki
       description: XWiki
       # renovate: datasource=docker depName=xwiki
-      image: xwiki:18.10.1-postgres-tomcat
-      digest: sha256:8c97079870e9acfc55cc2d91aee135feb52a41cbe61b77ac1ebd668bfe7a35f1
+      image: xwiki:18.10.2-postgres-tomcat
+      digest: sha256:775683ef68ea5766396436503a60950b472b832680321096995708c4d1f8a0f5
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       env:
