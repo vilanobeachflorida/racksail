@@ -485,9 +485,13 @@ Operations registered anywhere in the binary are in the agent's allowlist, becau
 
 ### Programs in a terminal
 
-A module can offer each person of the panel a program of their own in a terminal. It registers the program from an init function (`shellhost.RegisterProgram`), gives it a system user (`system.ProgramUser`) with a home nobody else reads, and installs the socket and the service of its host, `racksail program host`, which holds it in a sandbox of the person's own. The agent joins the panel's terminal to that socket (`system.Terminals.Program`) as it does to an account's shell host, and the first message says what the session is for (`system.ProgramStart`): to start the program afresh, to go on where it was left, or to carry what the program asks of the panel's tools.
+A module can offer each person of the panel a program of their own in a terminal. It registers the program from an init function (`shellhost.RegisterProgram`), gives it a system user (`system.ProgramUser`) with a home nobody else reads, and installs the socket and the service of its host, `racksail program host`, which holds it in a sandbox of the person's own. The agent joins the panel's terminal to that socket (`system.Terminals.Program`) as it does to an account's shell host, though only root may connect to this one, and the first message says what the session is for (`system.ProgramStart`): to start the program afresh, to go on where it was left, or to carry what the program asks of the panel's tools.
 
 That last session is how a program reaches the panel. The panel opens it beside each terminal; the program starts `racksail program tools`, which passes its messages on through the host; and the panel answers them as whoever opened the terminal, with the grants they have at that moment. The program is given no API key, nothing it can reach outlives its terminal, and only the panel decides what it may do.
+
+The host ends as its last session does, and systemd then ends whatever else is left in the service, so nothing a program started goes on without a terminal. A connection that comes at that moment waits at the socket, for which systemd starts the host again. The homes are in one directory, `system.ProgramHomesDir`, which is a Btrfs subvolume of its own where the server has Btrfs: a snapshot of the system from before an update would otherwise keep a sign-in for weeks after its terminal was removed.
+
+A program can also ask the terminal something, such as where the cursor is, and xterm.js in the browser answers it. The browser sends such answers as `answer` messages, apart from what somebody typed, which goes as `input`: both reach the program, and only typing keeps the terminal, and the session of whoever opened it, from being idle.
 
 ## The edge
 

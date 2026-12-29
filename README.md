@@ -40,7 +40,7 @@ It's an open source alternative to hosting panels such as cPanel, Plesk, DirectA
 - **Storage**: disks, pools, parity arrays, network shares and backups with restic
 - **Hosting business**: plans, resellers, white-labelling and billing integration
 - **Operations**: monitoring, analytics, automations, migrations from other panels, and several servers managed as one
-- **AI assistant**: an optional chat beside every screen, with a local model on your server or a provider you choose
+- **AI assistant**: an optional chat beside every screen, with a local model on your server or a provider you choose, or Claude Code with your own Claude subscription
 
 Each area is a module. Modules ship in the binary but install nothing, open no ports and run nothing until you use them, so a server with every module off idles in under 100 MB of memory.
 

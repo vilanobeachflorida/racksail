@@ -1,9 +1,9 @@
 ---
 title: "Assistant"
-description: "Chat, providers, local models, model downloads, the MCP server and diagnostics."
+description: "Chat, providers, local models, model downloads, Claude Code with your own subscription, the MCP server and diagnostics."
 ---
 
-The assistant module docks a chat beside every screen of the panel. It answers with a model that runs on the server itself, through [llama.cpp](https://github.com/ggml-org/llama.cpp), or with a provider you connect: any OpenAI-compatible API, Anthropic or Google Gemini. It works through the panel's API with the permissions of whoever is talking to it, so it sees and does only what they could, and every change it proposes is a change set they review before it's applied. It also explains errors where they appear, runs diagnostics that end in a report, searches this documentation, and serves the API's tools to assistant apps outside the panel over MCP.
+The assistant module docks a chat beside every screen of the panel. It answers with a model that runs on the server itself, through [llama.cpp](https://github.com/ggml-org/llama.cpp), or with a provider you connect: any OpenAI-compatible API, Anthropic or Google Gemini. It works through the panel's API with the permissions of whoever is talking to it, so it sees and does only what they could, and every change it proposes is a change set they review before it's applied. It also explains errors where they appear, runs diagnostics that end in a report, searches this documentation, and serves the API's tools to assistant apps outside the panel over MCP. If you have a Claude subscription, it can also run [Claude Code](#the-assistant-terminal) beside the panel's screens, signed in with your own account.
 
 Turning the module on installs nothing. llama.cpp is installed the first time you set up the local model service, and models are downloaded only when you choose one.
 
@@ -25,6 +25,8 @@ Open **Assistant** in the sidebar, then **Providers**, and choose **Add a provid
 Give the provider a short **name**, which models are chosen by: a provider called `openai` offering `gpt-4o-mini` makes the model `openai/gpt-4o-mini`. List the models it offers by the names the provider gives them. The **API key** is kept encrypted with the panel's other secrets and never reaches the browser; servers on your own network, such as Ollama at `http://127.0.0.1:11434/v1`, need none. **Turned off** keeps a provider without using it.
 
 An add-on's provider takes no address. Its **settings**, one `name=value` a line, such as `region=eu`, go to the add-on with every question, with the API key as `apiKey`. The add-on answers each round of the conversation whole, so its answers appear at once rather than word by word. When the add-on is removed, its providers stay, marked degraded, until it's back or you delete them. `racksail ai provider types` lists the APIs the assistant speaks and the add-ons' providers; [SDKs](../../addons/sdks/#capabilities) describes what an add-on's provider is sent and answers.
+
+A Claude subscription, such as Pro or Max, comes without an API key, and Anthropic's API bills apart from it, so it can't be a provider. Use it in [the assistant terminal](#the-assistant-terminal) instead.
 
 From the command line, with the key read from a file so it stays out of your shell's history:
 
@@ -142,6 +144,62 @@ The bar at the top of the dock shows the conversation's model and [permission mo
 ### Conversations
 
 **Conversations** lists yours, newest first; nobody else sees them, admins included. Delete one, or all of them at once. Conversations are deleted on their own a number of days after their last message, 90 unless `retentionDays` says otherwise.
+
+## The assistant terminal
+
+[Claude Code](https://code.claude.com/docs) is Anthropic's own assistant for the command line. It works with a Claude subscription, and the server can run it for you: the program Anthropic publishes, unmodified, in a terminal beside every screen of the panel, where you sign in with your own Claude account.
+
+To set it up, open **Assistant**, choose **Use Claude Code with your subscription**, accept Anthropic's terms for it and choose **Set it up**. The preview shows what it adds to the server. Once it's ready, the dock has two sides, **Chat** and **Claude Code**. Press **Start** on the second.
+
+| It needs | |
+|---|---|
+| An account | A Claude Pro, Max, Ultra, Team or Enterprise plan, or an Anthropic API account. The free plan doesn't include Claude Code |
+| Space | About 160 MB to download and 310 MB on the server. A server that runs from a [USB stick](../../install/usb-stick/) keeps what is installed in memory, so there it takes that much memory |
+| Memory while it runs | At most 4 GB, and usually far less. It runs only while its terminal is open |
+
+Claude Code isn't open source. Anthropic's [Consumer Terms](https://www.anthropic.com/legal/consumer-terms) apply with a Pro, Max or Ultra plan, and its [Commercial Terms](https://www.anthropic.com/legal/commercial-terms) with a Team or Enterprise plan or an API account.
+
+### Signing in
+
+The first time, Claude Code asks you to sign in, as it would on your own computer. Open the address it shows, sign in there, then copy the code you get and paste it into the terminal. That is between you and Anthropic: the panel has no part in it and never sees your password or the sign-in. In Claude Code, `/status` shows the account it uses, and `/logout` signs out of it.
+
+The sign-in stays on the server, in a directory only the terminal's own system user and root can read, with Claude Code's settings and your conversations. Backups leave it out, so after [restoring the whole server](../backups/#restore-the-whole-server) you sign in again.
+
+### What it can do
+
+Claude Code works on the server with the panel's tools, the ones [the MCP server](#the-mcp-server) gives apps, with the permissions you have at that moment and under the same rules:
+
+- Tools that only look something up run without asking you.
+- Before any other tool, Claude Code asks you. Its own `/permissions` changes that.
+- A change that always waits for your approval, as [Tools](#tools) lists, is only previewed, whatever you answered in the terminal. Apply it in the panel once you've checked it.
+
+It runs in a sandbox, as a system user of its own. Commands it runs can write only in its own directory, where it works in a folder named `workspace`, and read only what every user of the server may, never the panel's data. It gets no key to the panel: the tools answer only while the terminal is open, with your permissions. Commands it runs can use the tools too, without Claude Code asking you about each, so let it run only commands you'd trust with them. The changes that always wait for your approval wait for it either way.
+
+What it reads goes to Anthropic, as what you ask a [provider](#providers) goes to that provider.
+
+### Using it
+
+It goes on working while the dock is closed, while it shows the chat, and as you move between screens. It ends when you press **End**, when you sign out of the panel, or when the page is closed or loaded again. **Go on where you left off** then takes up your last conversation. What Claude Code started ends with it, such as a command it left running in the background. If you have it open several times, that is when the last one ends.
+
+Claude Code uses the mouse itself, so hold Option on a Mac, or Shift elsewhere, while you select text to copy. On a phone or tablet, the keys a touch keyboard lacks are under the terminal: Esc, Tab, Ctrl+C, the arrows and paste.
+
+### Whose it is
+
+Each person sets up their own terminal and signs in with their own account. Nobody else can open it, admins included, not even while they view the panel as that person. It takes the `ai.terminal.open` permission, and `ai.terminal.create` to set one up, which the server's admins have. They also see whose terminals there are, without what is in them, and can remove one. Removing a person from the panel removes theirs.
+
+With `localOnly` on, open terminals close and no other opens, since Claude Code's model isn't on the server.
+
+### Updates
+
+It's installed from Anthropic's signed package repository, on its stable channel, and updates with the server's other packages: when **Every other update** is on in [**Settings → Updates**](../../install/updates/#debians-updates), or when you upgrade the packages there. A server that runs from a USB stick does it in its nightly round, unless security updates are off.
+
+### Removing it
+
+**Remove it**, on the page you set it up on, ends the terminal and deletes your sign-in, conversations and files on the server. The program and its repository go with the last terminal.
+
+### In your own shell
+
+The program is installed for the whole server, so `claude` also starts it in your own SSH session or the server's terminal. There it runs as you, without the sandbox and without the panel's tools, and as root it can change anything. To give it the panel's tools there too, connect it to [the MCP server](#the-mcp-server) with an API token.
 
 ## Permission modes
 
@@ -268,7 +326,7 @@ curl -s https://panel.example.com/api/v1/ai/mcp \
 - **Tokens a month**: their budget. Once it's used, questions are refused with `ai.budget_spent` until the next month.
 - **Turn the assistant off for the account**: no assistant for them, with `ai.access_disabled`.
 
-`localOnly` in the module's settings keeps every question on the server, whatever providers are set up.
+`localOnly` in the module's settings keeps every question on the server, whatever providers are set up. It also closes [the assistant terminal](#the-assistant-terminal).
 
 With hosting, the assistant is a feature of [plans](../hosting/#plans): the people of an account on a plan without it are refused with `capabilities.not_in_plan`, which names the plan, and the plan's `ai.tokens` limit is the account's monthly budget. An account with both a plan's limit and its own takes the smaller.
 
@@ -296,7 +354,7 @@ The module's settings are part of its `core.module` resource: **Settings → Ass
 | `retentionDays` | 90 | How many days after their last message conversations are deleted |
 | `defaultModel` | | The model jobs without one of their own use |
 | `routing` | | The model of each job, as [Which model does what](#which-model-does-what) lists |
-| `localOnly` | off | Uses local models only, whatever providers are set up |
+| `localOnly` | off | Uses local models only, whatever providers are set up, and keeps the assistant terminal closed |
 | `maxToolRounds` | 12 | How many rounds of tool calls one answer may take |
 | `shellTool` | off | Offers the shell tool to the server's admins, as [Safety](#safety) describes |
 
@@ -308,8 +366,9 @@ The module's settings are part of its `core.module` resource: **Settings → Ass
 | `ai.usage.read` | Seeing the assistant's usage |
 | `ai.mcp.use` | Using the tools from outside assistant apps through the MCP server |
 | `ai.shell.run` | Approving the shell commands the assistant proposes |
+| `ai.terminal.open` | Opening one's own [assistant terminal](#the-assistant-terminal) |
 
-Providers, local models, the local model service and accounts' access are resources with permissions of their own, such as `ai.provider.create` or `ai.model.speed_test`, which the server's admins have.
+Providers, local models, the local model service, accounts' access and assistant terminals are resources with permissions of their own, such as `ai.provider.create` or `ai.model.speed_test`, which the server's admins have.
 
 ## Hooks
 
