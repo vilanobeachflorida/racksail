@@ -150,12 +150,12 @@ var Kind = store.Define[USBStickSpec, USBStickStatus](store.KindInfo{
 		Description: "Moves everything the server has to remember to a pool: Racksail's settings and users, its logs, and what its services and apps keep outside their " +
 			"own volumes. It goes into a folder of its own, and the pool's other files stay as they are. The server restarts for it, which takes a few minutes, or " +
 			"longer when there is much to move. If it doesn't work, the data stays where it was. An SSD suits it best, since it is written to all the time and hard disks won't sleep.",
-		Risk: store.RiskHigh, Input: UsePoolInput{}, Past: "moved",
+		Risk: store.RiskHigh, Input: UsePoolInput{}, Past: "moved", StopsServer: true,
 	}, {
 		Name: "bring_back", Title: "Bring a server back", ChangeTitle: "Bring back the server whose data is on a pool", Summary: "Start the server whose data is on a pool from this stick",
 		Description: "For a new stick that takes the place of one that broke or was written anew: writes the settings of the server whose data is on a pool to the stick, and " +
 			"restarts as that server, with its name, network, users, shares and apps. What was set up on the new stick until then is gone.",
-		Risk: store.RiskHigh, Input: BringBackInput{}, Past: "brought_back",
+		Risk: store.RiskHigh, Input: BringBackInput{}, Past: "brought_back", StopsServer: true,
 	}, {
 		Name: "make_spare", Title: "Make a spare stick", ChangeTitle: "Make a spare USB stick", Summary: "Make a second stick that starts this server",
 		Description: "Erases another USB stick and makes one of it that starts this server too, with the image the server's own stick starts, its settings and the newest " +
@@ -176,12 +176,12 @@ var Kind = store.Define[USBStickSpec, USBStickStatus](store.KindInfo{
 		Name: "restart", Title: "Restart the server", ChangeTitle: "Restart the server", Summary: "Restart the server, into the new image if the stick has one",
 		Description: "Restarts the server, which takes a minute or two. Everything it serves stops until then. With a new image on the stick it tries that one, and goes back to " +
 			"the one before by itself if it doesn't work.",
-		Risk: store.RiskHigh, Past: "restarting",
+		Risk: store.RiskHigh, Past: "restarting", StopsServer: true,
 	}, {
 		Name: "go_back", Title: "Go back to the image before", ChangeTitle: "Go back to the system image before", Summary: "Restart the server into the other image on the stick",
 		Description: "Has the stick start the image before the one the server runs, and restarts the server into it. When that image has an earlier Racksail, the panel's own " +
 			"settings are the ones from before the update; what has changed since is kept on the data pool. Files, apps and their data stay as they are.",
-		Risk: store.RiskHigh, Destructive: true, Past: "went_back",
+		Risk: store.RiskHigh, Destructive: true, Past: "went_back", StopsServer: true,
 	}, {
 		Name: "keep_image", Title: "Keep the image that was picked", ChangeTitle: "Start the running system image from now on", Summary: "Have the stick start the image someone picked in its menu from now on",
 		Description: "An image that someone picks in the menu the stick starts with runs once, and the next start uses the other one again. This has the stick start the " +

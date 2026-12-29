@@ -30,6 +30,7 @@ type gateSpec struct {
 var gateKind = store.Define[gateSpec, pageStatus](store.KindInfo{
 	Name: "test.gate", Prefix: "gate", Scope: store.ScopeAccount, Title: "Gate", Plural: "gates",
 	Description: "Something whose apply takes as long as a test wants, for stopping jobs.",
+	Actions:     []store.Action{{Name: "halt", Title: "Halt", Summary: "Restart the server.", Risk: store.RiskHigh, StopsServer: true}},
 })
 
 var gates sync.Map

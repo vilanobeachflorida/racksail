@@ -144,6 +144,7 @@
   "error.hooks.unknown_provider": "There is no {capability} provider called {provider}.",
   "error.jobs.already_retried": "This job was retried already, as {job}. If that one failed too, retry it instead.",
   "error.jobs.interrupted": "The panel stopped while this job was running. Retry it to run it again.",
+  "error.jobs.lapsed": "The panel stopped before this job started, and it is too late for it now. Retry it to run it after all.",
   "error.jobs.not_retryable": "Only failed or canceled jobs can be retried.",
   "error.jobs.unknown_type": "There is no job type called {type}.",
   "error.modules.already_off": "{module} is already off.",

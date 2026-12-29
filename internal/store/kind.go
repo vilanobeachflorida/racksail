@@ -95,6 +95,13 @@ type Action struct {
 	// may need that: an app that is checked at its own address needs the
 	// publication its module's hook adds.
 	Confirms bool
+	// StopsServer says that the action restarts the server or shuts it
+	// down. It happens when it is asked for or not at all: its change set
+	// waits behind no other, isn't carried out late when the panel stopped
+	// before it began, and a schedule that came while the server was off
+	// leaves it out. It counts as done once its steps have run, since the
+	// panel goes down with the server moments later.
+	StopsServer bool
 }
 
 // EventName returns the event emitted after the action succeeds on kind.

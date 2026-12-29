@@ -900,6 +900,84 @@ func TestRestart(t *testing.T) {
 	}
 }
 
+// What a panel left of work nobody wants late: what still waited ends as
+// lapsed, however much of it there is, and what ran ends as its type says it
+// went.
+func TestWorkNobodyWantsLate(t *testing.T) {
+	db := openTestDB(t)
+	quiet := slog.New(slog.DiscardHandler)
+	handle := func(q *Manager) {
+		t.Helper()
+		if err := q.Handle(Type{
+			Name: "late.restart", Workers: 2, Lapses: true,
+			Finished: func(ctx context.Context, job *Job) bool { return job.Title == "done" },
+			Run: func(ctx context.Context, job *Job, args json.RawMessage, r Reporter) (any, error) {
+				if job.Title == "new" {
+					return "restarted", nil
+				}
+				<-ctx.Done()
+				return nil, ctx.Err()
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	q, err := NewSQL(ctx, db, ManagerOptions{Log: quiet})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handle(q)
+	q.Start()
+	done, _ := q.Enqueue(ctx, "late.restart", nil, Options{Title: "done"})
+	started(t, q, done.ID)
+	cut, _ := q.Enqueue(ctx, "late.restart", nil, Options{Title: "cut short"})
+	started(t, q, cut.ID)
+	var waiting []store.ID
+	for range store.MaxLimit + 1 {
+		job, err := q.Enqueue(ctx, "late.restart", nil, Options{Title: "waiting"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		waiting = append(waiting, job.ID)
+	}
+	stop()
+	if err := q.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	q2, err := NewSQL(t.Context(), db, ManagerOptions{Log: quiet})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { q2.Stop(context.Background()) })
+	handle(q2)
+	// A module that starts before the queue may ask for one, which is new.
+	early, err := q2.Enqueue(t.Context(), "late.restart", nil, Options{Title: "new"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q2.Start()
+	if got := wait(t, q2, early.ID); got.State != StateSucceeded {
+		t.Errorf("one asked for before the queue started = %+v", got)
+	}
+	if got, _ := q2.Get(t.Context(), done.ID); got.State != StateSucceeded || got.Error != nil || got.FinishedAt == nil {
+		t.Errorf("the one that did what it was to do = %+v", got)
+	}
+	if got, _ := q2.Get(t.Context(), cut.ID); got.State != StateFailed || got.Error.Code != ErrInterrupted.Code {
+		t.Errorf("the one that was cut short = %+v", got)
+	}
+	for _, id := range waiting {
+		if got, _ := q2.Get(t.Context(), id); got.State != StateFailed || got.Error.Code != ErrLapsed.Code {
+			t.Fatalf("one that waited = %+v", got)
+		}
+	}
+	job, _ := q2.Enqueue(t.Context(), "late.restart", nil, Options{Title: "new"})
+	if got := wait(t, q2, job.ID); got.State != StateSucceeded {
+		t.Errorf("one asked for once the panel is back = %+v", got)
+	}
+}
+
 // The jobs a database from a backup holds were another server's: none goes on
 // here, whether it ran or waited and whatever its type says. Those of this
 // server do, also the ones queued before the queue starts.

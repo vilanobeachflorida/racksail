@@ -46,6 +46,9 @@ type Manager struct {
 	started  bool
 	handlers map[string]Type
 	running  map[store.ID]*running
+	// early are the jobs queued here before the queue started, which are
+	// no previous run's. Start forgets them.
+	early map[store.ID]bool
 	// dropped counts the cancels of queued jobs under way; the dispatcher
 	// doesn't start a job while one is.
 	dropped map[store.ID]int
@@ -149,7 +152,7 @@ func newManager(ctx context.Context, s storage, opts ManagerOptions) *Manager {
 	base, stop := context.WithCancel(ctx)
 	return &Manager{
 		storage: s, log: opts.Log, now: opts.Now, base: base, stop: stop, workers: opts.Workers, retention: opts.Retention.withDefaults(),
-		wake: make(chan struct{}, 1), handlers: map[string]Type{}, running: map[store.ID]*running{}, dropped: map[store.ID]int{},
+		wake: make(chan struct{}, 1), handlers: map[string]Type{}, running: map[store.ID]*running{}, early: map[store.ID]bool{}, dropped: map[store.ID]int{},
 		ending: map[store.ID]int{}, waiters: map[store.ID]*waiter{}, watchers: map[store.ID]map[*watcher]bool{},
 	}
 }
@@ -294,7 +297,7 @@ func (m *Manager) Start() {
 			m.log.Error("picking up the jobs left from before the panel restarted", "error", err)
 		}
 		m.mu.Lock()
-		m.started = true
+		m.started, m.early = true, nil
 		m.mu.Unlock()
 		m.work.Add(1)
 		go func() {
@@ -305,16 +308,18 @@ func (m *Manager) Start() {
 }
 
 // interrupt ends a job that the panel stopped under and that doesn't go on.
-func (m *Manager) interrupt(job *Job) {
+func (m *Manager) interrupt(job *Job) { m.fail(job, ErrInterrupted.New()) }
+
+// fail ends a job that doesn't run here with an error.
+func (m *Manager) fail(job *Job, f *i18n.Error) {
 	now := m.now().UTC()
-	f := ErrInterrupted.New()
 	was := job.State
 	job.State, job.FinishedAt, job.Error = StateFailed, &now, &Failure{Code: f.Code, Message: f.Message, Params: f.Params}
 	m.end(job, was)
 }
 
-// recover deals with jobs a previous run left running, and with all that
-// another server left.
+// recover deals with jobs a previous run left running, with those it left
+// waiting that aren't to run late, and with all that another server left.
 func (m *Manager) recover() error {
 	ctx := context.WithoutCancel(m.base)
 	for _, job := range m.elsewhere {
@@ -335,7 +340,45 @@ func (m *Manager) recover() error {
 			m.appendLog(ctx, job.ID, slog.LevelWarn, "The panel restarted while this job ran, so it runs again.", nil)
 			continue
 		}
+		if ok && typ.Finished != nil && typ.Finished(ctx, job.clone()) {
+			now := m.now().UTC()
+			job.State, job.FinishedAt = StateSucceeded, &now
+			m.end(job, StateRunning)
+			continue
+		}
 		m.interrupt(job)
+	}
+	return m.lapse(ctx)
+}
+
+// lapse ends the jobs a previous run left waiting that nobody wants late.
+// Those of this one, which modules may queue as they start, aren't.
+func (m *Manager) lapse(ctx context.Context) error {
+	m.mu.Lock()
+	var types []string
+	for name, t := range m.handlers {
+		if t.Lapses {
+			types = append(types, name)
+		}
+	}
+	m.mu.Unlock()
+	for _, name := range types {
+		for cursor, more := "", true; more; more = cursor != "" {
+			waiting, next, err := m.storage.list(ctx, Filter{State: StateQueued, Type: name, Limit: store.MaxLimit, Cursor: cursor})
+			if err != nil {
+				return err
+			}
+			for _, job := range waiting {
+				// One is noted before it is stored, so any that shows is.
+				m.mu.Lock()
+				ours := m.early[job.ID]
+				m.mu.Unlock()
+				if !ours {
+					m.fail(job, ErrLapsed.New())
+				}
+			}
+			cursor = next
+		}
 	}
 	return nil
 }
@@ -411,6 +454,11 @@ func (m *Manager) fill() time.Duration {
 			break
 		}
 		for _, job := range ready {
+			// The jobs that end as the queue stops leave room for others,
+			// which wait for the next start.
+			if m.base.Err() != nil {
+				return time.Minute
+			}
 			m.start(job)
 		}
 	}
@@ -694,6 +742,11 @@ func (m *Manager) insert(ctx context.Context, job *Job) (*Job, error) {
 	if err := m.storage.prune(ctx, m.retention, job.CreatedAt); err != nil {
 		m.log.Warn("dropping old jobs", "error", err)
 	}
+	m.mu.Lock()
+	if !m.started {
+		m.early[job.ID] = true
+	}
+	m.mu.Unlock()
 	if err := m.storage.insert(ctx, job); err != nil {
 		return nil, fmt.Errorf("jobs: queueing %s: %w", job.Type, err)
 	}

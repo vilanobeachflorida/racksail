@@ -46,8 +46,12 @@ var (
 	ErrConfirmCreate     = i18n.Define("changeset.confirm_create", http.StatusUnprocessableEntity, "Creating the {kind} {expected} removes data that is there now. Type {expected} to confirm it.")
 )
 
-// ApplyJob is the job type that carries out applied change sets.
-const ApplyJob = "changeset.apply"
+// ApplyJob is the job type that carries out applied change sets, and
+// StopJob the one for those that restart the server or shut it down.
+const (
+	ApplyJob = "changeset.apply"
+	StopJob  = "changeset.stop"
+)
 
 // Options are the dependencies of an Engine. Hooks, Authorizer, Runner,
 // Events, Audit and Secrets may be nil; the corresponding stages are then
@@ -104,7 +108,7 @@ type Engine struct {
 
 var _ Pipeline = (*Engine)(nil)
 
-// NewEngine returns an engine and registers its apply job on the queue.
+// NewEngine returns an engine and registers its jobs on the queue.
 //
 // An apply job that the panel stopped under isn't run again when the panel
 // starts: its change set is marked failed, the resync carries out the
@@ -112,6 +116,11 @@ var _ Pipeline = (*Engine)(nil)
 // from the change that didn't finish, and never runs what an action does
 // once a second time, since the retry doesn't go through authorization and
 // the validate hooks again.
+//
+// What stops the server has a job type of its own, so that it doesn't wait
+// for hours behind other work, and is never left for the panel's next start
+// to carry out. The panel stops under it by its own doing, which is no
+// failure once its last change is done.
 func NewEngine(opts Options) (*Engine, error) {
 	if opts.Store == nil || opts.Kinds == nil || opts.Jobs == nil {
 		return nil, errors.New("changeset: an engine needs a store, kinds and a job queue")
@@ -133,8 +142,13 @@ func NewEngine(opts Options) (*Engine, error) {
 		}
 	}
 	e := &Engine{opts: opts, storage: opts.Storage, retention: opts.Retention.withDefaults(), claims: map[store.ID]bool{}, taking: map[store.ID]int{}}
-	if err := opts.Jobs.Handle(jobs.Type{Name: ApplyJob, Timeout: applyTimeout, Run: e.runApply, Ended: e.applyEnded, Retryable: e.retryable}); err != nil {
-		return nil, err
+	for _, t := range []jobs.Type{
+		{Name: ApplyJob, Timeout: applyTimeout, Run: e.runApply, Ended: e.applyEnded, Retryable: e.retryable},
+		{Name: StopJob, Timeout: applyTimeout, Run: e.runApply, Ended: e.applyEnded, Retryable: e.retryable, Workers: 1, Finished: e.carriedOut, Lapses: true},
+	} {
+		if err := opts.Jobs.Handle(t); err != nil {
+			return nil, err
+		}
 	}
 	return e, nil
 }
@@ -995,7 +1009,11 @@ func (e *Engine) record(ctx context.Context, cs *ChangeSet, key string, undone *
 	if err := e.save(ctx, cs, nil); err != nil {
 		return err
 	}
-	job, err := e.opts.Jobs.Enqueue(ctx, ApplyJob, cs.ID, jobs.Options{Title: cs.Title, Actor: cs.Actor, ChangeSet: cs.ID, Scope: cs.Owner()})
+	typ := ApplyJob
+	if slices.ContainsFunc(cs.Changes, e.stopsServer) {
+		typ = StopJob
+	}
+	job, err := e.opts.Jobs.Enqueue(ctx, typ, cs.ID, jobs.Options{Title: cs.Title, Actor: cs.Actor, ChangeSet: cs.ID, Scope: cs.Owner()})
 	if err != nil {
 		return err
 	}
@@ -1021,6 +1039,31 @@ func (e *Engine) record(ctx context.Context, cs *ChangeSet, key string, undone *
 		}
 	}
 	return nil
+}
+
+// stopsServer reports whether a change restarts the server or shuts it
+// down.
+func (e *Engine) stopsServer(c ResourceChange) bool {
+	if c.Op != OpAction {
+		return false
+	}
+	k, ok := e.opts.Kinds.Get(c.Kind)
+	if !ok {
+		return false
+	}
+	a, ok := k.Info().Action(c.Action)
+	return ok && a.StopsServer
+}
+
+// carriedOut reports whether every change of a job's change set is done,
+// which a job that stopped the server may not have got to say.
+func (e *Engine) carriedOut(ctx context.Context, job *jobs.Job) bool {
+	var id store.ID
+	if err := json.Unmarshal(job.Args, &id); err != nil {
+		return false
+	}
+	cs, err := e.Get(ctx, id)
+	return err == nil && !slices.ContainsFunc(cs.Changes, func(c ResourceChange) bool { return c.State != ChangeDone })
 }
 
 // atomically runs fn so that the writes it makes commit together, when the
@@ -1104,7 +1147,7 @@ func (e *Engine) runApply(ctx context.Context, job *jobs.Job, args json.RawMessa
 			break
 		}
 		output, err := e.applyChange(ctx, c, laterThan(cs.Changes, i), r)
-		if stopped := jobs.Stopped(ctx); stopped != nil {
+		if stopped := jobs.Stopped(ctx); stopped != nil && (err != nil || !e.stopsServer(c)) {
 			if jobs.ErrInterrupted.Is(stopped) {
 				// The panel is stopping: the job is reported as interrupted
 				// when it starts again, which marks the change set failed.
@@ -1359,7 +1402,8 @@ func (e *Engine) applyEnded(ctx context.Context, job *jobs.Job) {
 // applyChange carries out one change: an action's own steps, then the
 // resource's reconcile, which verifies its result with the plan's checks,
 // then the panel's own part of an action, then the checks of the action.
-// It returns the action's output.
+// It returns the action's output. An action that stops the server is only
+// its steps: there are moments left to say that it is done.
 func (e *Engine) applyChange(ctx context.Context, c ResourceChange, later map[store.ID]bool, r jobs.Reporter) (json.RawMessage, error) {
 	runner := e.opts.Runner
 	ctx = context.WithValue(ctx, applyingKey{}, applying{id: c.ID, op: c.Op, later: later})
@@ -1386,6 +1430,9 @@ func (e *Engine) applyChange(ctx context.Context, c ResourceChange, later map[st
 		if _, err := agent.Execute(ctx, client, c.Steps, agent.CallOptions{Owner: c.ID}, func(i int, s agent.Step) { progress(c.ID, i, s) }); err != nil {
 			return nil, err
 		}
+	}
+	if e.stopsServer(c) {
+		return nil, nil
 	}
 	rec, hasReconciler := e.reconciler(c.Kind)
 	switch {

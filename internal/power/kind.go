@@ -39,12 +39,12 @@ var Kind = store.Define[ServerSpec, ServerStatus](store.KindInfo{
 		Name: ActionRestart, Title: "Restart the server", ChangeTitle: "Restart the server", Summary: "Restart the server",
 		Description: "Restarts the server, which takes a few minutes. Everything it runs stops until then: sites, apps, shares, virtual machines and the panel. " +
 			"The preview names the work under way that this breaks into, and what becomes of it. While packages are installed or updated the server isn't restarted.",
-		Risk: store.RiskHigh, Past: "restarting",
+		Risk: store.RiskHigh, Past: "restarting", StopsServer: true,
 	}, {
 		Name: ActionShutDown, Title: "Shut down the server", ChangeTitle: "Shut down the server", Summary: "Turn the server off",
 		Description: "Stops everything the server runs and turns it off. It stays off until someone turns it on again, with its power button or, for a virtual server, at " +
 			"its provider. The preview names the work under way that this breaks into, and what becomes of it. While packages are installed or updated the server isn't shut down.",
-		Risk: store.RiskHigh, Past: "shutting_down",
+		Risk: store.RiskHigh, Past: "shutting_down", StopsServer: true,
 	}},
 	Risks: store.Risks{Create: store.RiskLow, Update: store.RiskLow, Delete: store.RiskLow},
 	UI: store.UIHints{

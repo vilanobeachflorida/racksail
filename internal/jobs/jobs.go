@@ -39,6 +39,7 @@ var (
 	ErrNotRetryable   = i18n.Define("jobs.not_retryable", http.StatusConflict, "Only failed or canceled jobs can be retried.")
 	ErrAlreadyRetried = i18n.Define("jobs.already_retried", http.StatusConflict, "This job was retried already, as {job}. If that one failed too, retry it instead.")
 	ErrInterrupted    = i18n.Define("jobs.interrupted", http.StatusServiceUnavailable, "The panel stopped while this job was running. Retry it to run it again.")
+	ErrLapsed         = i18n.Define("jobs.lapsed", http.StatusServiceUnavailable, "The panel stopped before this job started, and it is too late for it now. Retry it to run it after all.")
 )
 
 // IdempotencyWindow is how long a retry's Idempotency-Key keeps answering
@@ -150,6 +151,15 @@ type Type struct {
 	// jobs of this type then do when the panel restarts while they run.
 	// Others are reported as interrupted.
 	Resume bool
+	// Finished, when set, is asked about a job of the type that the panel
+	// stopped under and that doesn't resume, once the panel is back: true
+	// says that nothing was left to do, as for a job that restarts the
+	// server, which then ends as succeeded.
+	Finished func(ctx context.Context, job *Job) bool
+	// Lapses marks work nobody wants late, such as restarting the server:
+	// jobs of the type that still waited when the panel stopped end as
+	// jobs.lapsed once it is back, rather than run then.
+	Lapses bool
 	// Workers is how many jobs of the type run at once; zero means what the
 	// queue gives a type. They count for no other type, so work that takes
 	// days, such as a disk's burn-in, never keeps other work waiting.
