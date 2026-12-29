@@ -206,8 +206,20 @@ func TestStickGone(t *testing.T) {
 	if err := s.PutSettings(t.Context(), Named(1, one), one); !errors.Is(err, ErrNoStick) {
 		t.Errorf("without the stick: %v", err)
 	}
+	if s.Present(t.Context()) {
+		t.Error("the stick counts as plugged in")
+	}
 	if _, err := Open(m.sys, "../sda1"); !errors.Is(err, system.ErrInvalid) {
 		t.Errorf("a stick named after another device was taken: %v", err)
+	}
+}
+
+// A look for the stick that is cut short doesn't say it was pulled out.
+func TestStickNobodyCanLookFor(t *testing.T) {
+	m, s := newStick(t)
+	m.sys.Files = unreadable{m.sys.Files, context.Canceled}
+	if !s.Present(t.Context()) {
+		t.Error("the stick counts as pulled out")
 	}
 }
 

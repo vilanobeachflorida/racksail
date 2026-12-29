@@ -55,10 +55,11 @@ func Open(sys *system.Backend, uuid string) (*Stick, error) {
 	return &Stick{sys: sys, device: path.Join(system.DiskByUUIDDir, uuid), dir: StickDir, lock: lockAt}, nil
 }
 
-// Present reports whether the stick is plugged in.
+// Present reports whether the stick is plugged in. A look that fails, or
+// is cut short, doesn't make it one that was pulled out.
 func (s *Stick) Present(ctx context.Context) bool {
 	_, err := s.sys.Files.Stat(ctx, s.device)
-	return err == nil
+	return !errors.Is(err, system.ErrNotFound)
 }
 
 // OnStick is what a stick holds.
