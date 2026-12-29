@@ -1,6 +1,7 @@
 package vms
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/events"
@@ -127,5 +128,42 @@ func TestOffAndOnBeforeIncus(t *testing.T) {
 	te.TurnOn(t, "vms")
 	if st, err := te.Machine.Backend().Units.Status(ctx, "incus.service"); err != nil || st.LoadState != "not-found" {
 		t.Errorf("incus.service = %+v, %v", st, err)
+	}
+}
+
+// Whoever restarts the server sees which machines stay off after it: those
+// that run now and don't start with it.
+func TestMachinesARestartLeavesOff(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	left := func() []string {
+		t.Helper()
+		work, err := underWay{}.UnderWay(ctx, te.Store)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, w := range work {
+			out = append(out, w.Title+" "+w.After)
+		}
+		slices.Sort(out)
+		return out
+	}
+	back, box, off := debian("back"), debian("box"), debian("off")
+	box.Type, box.Firmware = TypeContainer, Firmware{}
+	back.Autostart.Enabled, off.State = true, StateStopped
+	te.create(t, back)
+	te.create(t, box)
+	te.create(t, off)
+	manual := te.create(t, debian("manual"))
+	want := []string{
+		"The system container box stays off once the server is back, until someone starts it",
+		"The virtual machine manual stays off once the server is back, until someone starts it",
+	}
+	if got := left(); !slices.Equal(got, want) {
+		t.Errorf("a restart leaves off %q, want %q", got, want)
+	}
+	te.action(t, manual.ID, "stop", nil)
+	if got := left(); !slices.Equal(got, want[:1]) {
+		t.Errorf("with one stopped, a restart leaves off %q, want %q", got, want[:1])
 	}
 }

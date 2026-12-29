@@ -28,6 +28,10 @@ func (u underWay) UnderWay(ctx context.Context, rd store.Reader) ([]capabilities
 	}
 	var out []capabilities.Work
 	for _, p := range pools {
+		// Another server of the cluster goes on while this one restarts.
+		if p.Server != "" {
+			continue
+		}
 		followed := slices.ContainsFunc(running, func(j *jobs.Job) bool {
 			return j.Resource == p.ID && slices.Contains([]string{JobReplace, JobRemove, JobRepair}, j.Type)
 		})

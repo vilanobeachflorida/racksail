@@ -10,8 +10,9 @@ Either way you see the [change preview](../../getting-started/panel-tour/#change
 - **Goes on by itself once the server is back**: the first build of a pool's parity, a disk's rebuild, or a backup
 - **Stops, and goes on at its next scheduled time**: a scrub, or bringing a pool's parity up to date
 - **Is cut short, and has to be started again**: a disk's burn-in test, or an app that is being installed
+- **Stays off once the server is back, until someone starts it**: a virtual machine that runs now and isn't set to [start with the server](../../modules/vms/#starting-with-the-server)
 
-Sites, apps, shares and virtual machines stop in order, so what they write is safe, and what was running starts again with the server. The page waits for the server and opens the panel again once it's back, which takes a few minutes.
+Sites, apps, shares and virtual machines stop in order, so what they write is safe, and everything else that was running starts again with the server. The page waits for the server and opens the panel again once it's back, which takes a few minutes.
 
 ## When it's refused
 

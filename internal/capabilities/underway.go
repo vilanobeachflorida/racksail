@@ -8,9 +8,10 @@ import (
 
 // UnderWay is core.under-way: the long work a module has the server do
 // beside the panel's jobs, such as a pool's parity being built by a service
-// of its own. Every module with such work provides it; the panel asks before
-// it restarts the server or shuts it down, so whoever does that knows what
-// it breaks into.
+// of its own, and what it runs that isn't back by itself after a restart,
+// such as a virtual machine that doesn't start with the server. Every module
+// with any provides it; the panel asks before it restarts the server or
+// shuts it down, so whoever does that knows what it breaks into.
 var UnderWay = Define[WorkUnderWay](Info{
 	Name: "core.under-way", Title: "Work under way", Many: true,
 	Description: "Says which long work goes on beside the panel's jobs, such as a pool's parity being built, and what becomes of it when the server restarts.",
@@ -46,6 +47,8 @@ const (
 	WorkWaits = "stops, and goes on at its next scheduled time"
 	// WorkEnds is for work that someone has to start again.
 	WorkEnds = "is cut short, and has to be started again"
+	// WorkStaysOff is for what runs now and doesn't start with the server.
+	WorkStaysOff = "stays off once the server is back, until someone starts it"
 )
 
 // AllUnderWay is what every module has under way.

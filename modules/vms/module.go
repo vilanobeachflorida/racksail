@@ -135,13 +135,15 @@ func (m *Module) HealthChecks() []modules.HealthCheck {
 }
 
 // Capabilities implements modules.CapabilityProvider: what the machines run
-// for monitoring, and their part of accounts' portable archives.
+// for monitoring, their part of accounts' portable archives, and which of
+// them a restart of the server leaves off.
 func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
 	m.keep(svc)
 	return []capabilities.Provision{
 		capabilities.Monitoring.Provide(monitoringTargets{m: m}),
 		capabilities.Archive.Provide(accountArchive{m: m}),
 		capabilities.Usage.Provide(usage{}),
+		capabilities.UnderWay.Provide(underWay{}),
 	}
 }
 

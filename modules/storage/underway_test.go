@@ -91,4 +91,23 @@ func TestUnderWay(t *testing.T) {
 	if w := work[1]; w.After != capabilities.WorkEnds || w.Job == "" {
 		t.Errorf("the burn-in: %+v", w)
 	}
+	// Another server's pool goes on while this one restarts.
+	pool, err := e.Store.Get(ctx, media)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.Server = store.NewID("srv")
+	if work, err = (underWay{m}).UnderWay(ctx, oneResource{e.Store, pool}); err != nil || len(work) != 1 || work[0].After != capabilities.WorkEnds {
+		t.Errorf("with the pool on another server: %+v (%v)", work, err)
+	}
+}
+
+// oneResource is a reader whose lists have one resource alone.
+type oneResource struct {
+	store.Reader
+	only *store.Resource
+}
+
+func (o oneResource) List(context.Context, store.Query) (*store.Page, error) {
+	return &store.Page{Items: []*store.Resource{o.only}}, nil
 }
