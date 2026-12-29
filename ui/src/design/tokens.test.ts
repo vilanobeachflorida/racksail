@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { cn } from "@/lib/utils";
 import {
   colorTokens,
   readChartPalette,
@@ -40,6 +41,15 @@ describe("theme tokens", () => {
     expect(used.size).toBeGreaterThan(20);
     for (const name of used) {
       expect(themeCSS, name).toContain(`${name}:`);
+    }
+  });
+
+  it("include the steps sizes and spaces have, which override each other like Tailwind's", () => {
+    const steps = [...read("globals.css").matchAll(/--spacing-([a-z-]+):/g)].map((m) => m[1]);
+    expect(steps).toContain("control-md");
+    for (const step of steps) {
+      expect(cn(`h-${step} px-${step}`, "h-auto px-0")).toBe("h-auto px-0");
+      expect(cn("h-8 px-3", `h-${step} px-${step}`)).toBe(`h-${step} px-${step}`);
     }
   });
 

@@ -17,7 +17,13 @@ export default function AssistantSheet({
   const shell = useShell();
   return (
     <Sheet open={shell.assistantOpen} onOpenChange={shell.setAssistantOpen}>
-      <SheetContent side="bottom" className="h-[85dvh] p-0" aria-describedby={undefined}>
+      {/* The assistant has a header of its own, which closes it. */}
+      <SheetContent
+        side="bottom"
+        hideClose
+        className="h-[85dvh] gap-1 p-0 pt-3"
+        aria-describedby={undefined}
+      >
         <SheetTitle className="sr-only">{intl.formatMessage(messages.assistantLabel)}</SheetTitle>
         <div id="assistant" className="min-h-0 flex-1 overflow-hidden">
           {shell.assistantOpen ? <PanelBody assistant={assistant} onClose={onClose} /> : null}

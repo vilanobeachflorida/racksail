@@ -1,5 +1,5 @@
 import { type ClassValue, clsx } from "clsx";
-import { twMerge } from "tailwind-merge";
+import { extendTailwindMerge } from "tailwind-merge";
 
 /**
  * Pairs list items with React keys made from their content. Items that
@@ -16,9 +16,27 @@ export function withKeys<T>(items: readonly T[], key: (item: T) => string): [str
   });
 }
 
+/** Merges classes with the theme's own steps among Tailwind's, as globals.css names them. */
+const merge = extendTailwindMerge({
+  extend: {
+    theme: {
+      spacing: [
+        "control-sm",
+        "control-md",
+        "control-lg",
+        "row",
+        "cell-x",
+        "cell-y",
+        "stack",
+        "card",
+      ],
+    },
+  },
+});
+
 /** Joins class names, letting a later Tailwind class override an earlier one. */
 export function cn(...inputs: ClassValue[]): string {
-  return twMerge(clsx(inputs));
+  return merge(clsx(inputs));
 }
 
 /**

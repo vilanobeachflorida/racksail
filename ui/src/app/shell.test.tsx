@@ -475,6 +475,8 @@ describe("the assistant dock", () => {
     expect(screen.queryByRole("link", { name: "Skip to the assistant" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Open the assistant" }));
     const sheet = await screen.findByRole("dialog", { name: "Assistant" });
+    // The assistant's own button is the only one that closes it.
+    expect(within(sheet).queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
     await user.click(await within(sheet).findByRole("button", { name: "Done" }));
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Assistant" })).not.toBeInTheDocument(),
