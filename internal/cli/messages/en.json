@@ -129,6 +129,7 @@
   "cli.root.convert": "converting this server",
   "cli.root.defaults": "applying the defaults",
   "cli.root.update_guard": "the update guard",
+  "cli.root.update_reboot": "restarting the server",
   "cli.root.promote": "promoting the standby panel",
   "cli.root.usb_start": "starting from a USB stick",
   "cli.root.usb_keep": "keeping the USB stick's settings",

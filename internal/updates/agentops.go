@@ -494,6 +494,23 @@ var InstallRelease = agent.Register(agent.Def[InstallReleaseInput, InstallReleas
 	},
 })
 
+func init() { agent.KeepOn(proving) }
+
+// proving keeps the server on while a release has yet to confirm that it
+// works: a restart would take the guard along that puts the one before back
+// when it doesn't. A release the guard should have dealt with by now keeps
+// nothing up.
+func proving(ctx context.Context, sys *system.Backend) error {
+	st, err := readState(ctx, sys.Files)
+	if err != nil || st.State != StateInstalled {
+		return nil
+	}
+	if since := time.Since(st.InstalledAt); since < 0 || since > GuardDelay+time.Minute {
+		return nil
+	}
+	return ErrProving.New("version", st.To)
+}
+
 func installEffects(in InstallReleaseInput) []system.Effect {
 	effects := []system.Effect{{Type: system.EffectDownload, Action: "download", Target: UpdateDir + "/" + in.Tag + "/" + in.Asset, Source: firstOf(in.URLs), DownloadBytes: in.Size}}
 	if in.Snapshot != "" {

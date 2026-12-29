@@ -18742,6 +18742,10 @@
       "RebootInfo": {
         "additionalProperties": false,
         "properties": {
+          "helps": {
+            "description": "Whether a restart would do it, since the server hasn't had one since it was needed",
+            "type": "boolean"
+          },
           "newest": {
             "type": "string"
           },
@@ -41092,7 +41096,7 @@
     },
     "/v1/ops/RestartServer": {
       "post": {
-        "description": "Restarts the server a few seconds later. One that runs from a USB stick tries the new image on the stick then, if there is one, and the stick must be plugged in, since the server can't start without it. While apt or dpkg changes packages the server isn't restarted, as that would leave them half installed.",
+        "description": "Restarts the server a few seconds later. One that runs from a USB stick tries the new image on the stick then, if there is one, and the stick must be plugged in, since the server can't start without it. While apt or dpkg changes packages, or a new Racksail has yet to prove that it works, the server isn't restarted, as that would leave either half done.",
         "operationId": "RestartServer",
         "parameters": [
           {
@@ -41881,6 +41885,7 @@
     },
     "/v1/ops/ScheduleReboot": {
       "post": {
+        "description": "Restarts the server at a time. While apt or dpkg changes packages then, or a new Racksail has yet to prove that it works, the restart waits until that is done, for two hours at most. Scheduling again moves the restart.",
         "operationId": "ScheduleReboot",
         "parameters": [
           {
@@ -43008,7 +43013,7 @@
     },
     "/v1/ops/ShutDownServer": {
       "post": {
-        "description": "Shuts the server down and turns it off a few seconds later. It stays off until someone turns it on again. While apt or dpkg changes packages the server isn't shut down, as that would leave them half installed.",
+        "description": "Shuts the server down and turns it off a few seconds later. It stays off until someone turns it on again. While apt or dpkg changes packages, or a new Racksail has yet to prove that it works, the server isn't shut down, as that would leave either half done.",
         "operationId": "ShutDownServer",
         "parameters": [
           {

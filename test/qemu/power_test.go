@@ -32,8 +32,9 @@ type powerPanel struct {
 	// file is what is downloaded in place of the authority's certificate.
 	names, uncovered, certified []string
 	file                        string
-	// changing is how many times the server's packages are found changing.
-	changing int
+	// notNow are what the panel refuses to restart the server for, one after
+	// another.
+	notNow []string
 	// refuse is the answer to a restart, and failed why it fails later.
 	refuse, failed string
 	// stays has the server not restart, runs has it not turn off, and
@@ -84,9 +85,10 @@ func (p *powerPanel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GET /core/server":
 		fmt.Fprint(w, `{"items":[{"id":"server_1"}]}`)
 	case "POST /core/server/server_1/actions/restart":
-		if p.changing > 0 {
-			p.changing--
-			problem(http.StatusConflict, "agent.packages_changing", "Packages are being installed.")
+		if len(p.notNow) > 0 {
+			code := p.notNow[0]
+			p.notNow = p.notNow[1:]
+			problem(http.StatusConflict, code, "Not now.")
 			return
 		}
 		if p.refuse != "" {
@@ -159,7 +161,7 @@ func checkPowerOf(t *testing.T, p *powerPanel) error {
 }
 
 func TestCheckPower(t *testing.T) {
-	for name, p := range map[string]*powerPanel{"at once": {}, "once its packages are installed": {changing: 3}} {
+	for name, p := range map[string]*powerPanel{"at once": {}, "once the panel does it": {notNow: append([]string{notNow[0]}, notNow...)}} {
 		if err := checkPowerOf(t, p); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}

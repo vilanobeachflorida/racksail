@@ -242,7 +242,7 @@ POST /v1/ops/ReadStickSettings out packed
 POST /v1/ops/ReadVolume in ?Racksail-Owner ?check dataset mount path! snapshotDir type!
 POST /v1/ops/ReadVolume out exists! quotaBytes snapshots! snapshots[].created snapshots[].name! snapshots[].sizeBytes usedBytes!
 POST /v1/ops/RebootStatus in ?Racksail-Owner ?check
-POST /v1/ops/RebootStatus out newest reasons required! running! scheduled
+POST /v1/ops/RebootStatus out helps newest reasons required! running! scheduled
 POST /v1/ops/RefreshConsoleScreen in ?Racksail-Owner ?check
 POST /v1/ops/RefreshConsoleScreen out changed! effects effects[].action! effects[].contributor effects[].destructive effects[].detail effects[].diskBytes effects[].downloadBytes effects[].memoryBytes effects[].server effects[].source effects[].target! effects[].type!
 POST /v1/ops/ReleaseInstallTarget in ?Racksail-Owner ?check

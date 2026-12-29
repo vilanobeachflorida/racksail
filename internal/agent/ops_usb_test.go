@@ -41,6 +41,19 @@ func makePool(t *testing.T, c *Local) PoolMountInput {
 	return in
 }
 
+// restartsWhenIdle checks that something that restarts the server is refused
+// while packages change, which a restart would leave half done.
+func restartsWhenIdle(t *testing.T, m *sim.Machine, do func(check bool) error) {
+	t.Helper()
+	m.SetPackagesChanging(true)
+	defer m.SetPackagesChanging(false)
+	for _, check := range []bool{true, false} {
+		if err := do(check); !ErrPackagesChanging.Is(err) {
+			t.Errorf("while packages change (check %v): %v", check, err)
+		}
+	}
+}
+
 func moveTo(pool string) MoveServerDataInput {
 	return MoveServerDataInput{ServerDataInput: ServerDataInput{Pool: pool}}
 }
@@ -80,6 +93,10 @@ func TestMoveServerData(t *testing.T) {
 	if st := must(t, StickStatus, c, Empty{}); st.Phase != usb.PhaseNew || st.Admin != "sam" || !st.Present || st.Pool != nil {
 		t.Errorf("before the move the stick is %+v", st)
 	}
+	restartsWhenIdle(t, m, func(check bool) error {
+		_, err := MoveServerData.Call(t.Context(), c, move, CallOptions{Check: check})
+		return err
+	})
 	if res := must(t, MoveServerData, c, move); !res.Changed {
 		t.Fatal("nothing changed")
 	}
@@ -724,6 +741,10 @@ func TestBringServerBack(t *testing.T) {
 	refused("99.0.0 last")
 
 	write(data+"/versions.json", []byte(`{"database": "1.0.0"}`))
+	restartsWhenIdle(t, m, func(check bool) error {
+		_, err := BringServerBack.Call(t.Context(), c, in, CallOptions{Check: check})
+		return err
+	})
 	if res := must(t, BringServerBack, c, in); !res.Changed {
 		t.Error("nothing changed")
 	}

@@ -260,6 +260,7 @@ func TestAnImageProvesItself(t *testing.T) {
 	}
 	p.Machine.PullStick(false)
 	p.turn(time.Minute)
+	p.stops("restart", struct{}{})
 	if cs, err := p.act("restart", struct{}{}); err != nil || cs.State != changeset.StateApplied {
 		t.Fatalf("restarting: %+v, %v", cs, err)
 	}
@@ -289,6 +290,7 @@ func TestAnImageProvesItself(t *testing.T) {
 		t.Errorf("after a restart the server is %+v", st)
 	}
 
+	p.stops("go_back", struct{}{})
 	if cs, err := p.act("go_back", struct{}{}); err != nil || cs.State != changeset.StateApplied {
 		t.Fatalf("going back: %+v, %v", cs, err)
 	}

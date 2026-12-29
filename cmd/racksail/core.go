@@ -363,16 +363,20 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 		return nil, err
 	}
 	// A server that runs from a USB stick has that to look after, too.
+	var machine *power.Service
 	sticks := stick.New(stick.Options{
 		OnStick: onStick, Store: st, Agent: agentClient, Facts: facts, Capabilities: svc.Capabilities, Events: timeline, Audit: timeline, StateDir: cfg.Paths.State,
 		Submit: pipeline.Submit, HashPassword: installer.HashPassword, Logger: log,
 		Images: updater, Healthy: imageWorks(healthy, facts, cfg.Paths.State),
+		Interrupts: func(ctx context.Context, rd store.Reader) ([]system.Effect, error) {
+			return machine.Interrupts(ctx, rd)
+		},
 	})
 	if err := recs.Register(sticks.Reconciler()); err != nil {
 		return nil, err
 	}
 	svc.Stick = sticks
-	machine := power.New(power.Options{
+	machine = power.New(power.Options{
 		Store: st, Agent: agentClient, Facts: facts, Jobs: queue, Capabilities: svc.Capabilities, CanStart: sticks.CanStart, Submit: pipeline.Submit, Logger: log,
 	})
 	if err := recs.Register(machine.Reconciler()); err != nil {

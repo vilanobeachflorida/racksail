@@ -732,6 +732,15 @@ func (m *Machine) SetPackagesChanging(changing bool) {
 	m.changing = changing
 }
 
+// InstalledBefore puts a file on the server that was there before it started,
+// such as a kernel it doesn't run all the same.
+func (m *Machine) InstalledBefore(p string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.files[p] = &node{mode: 0o644, modTime: m.facts.BootTime.Add(-time.Hour), data: []byte("simulated " + path.Base(p))}
+	m.changed()
+}
+
 // Reboot restarts the simulated server: the newest installed kernel runs,
 // processes are gone, and units enabled at boot start again.
 func (m *Machine) Reboot() {
@@ -747,6 +756,7 @@ func (m *Machine) rebootLocked() {
 		m.stopUnit(name)
 	}
 	clear(m.transient)
+	clear(m.timers)
 	// Encrypted volumes stay closed until someone opens them again.
 	for name := range m.crypts {
 		m.mounts = slices.DeleteFunc(m.mounts, func(mt system.Mount) bool { return mt.Source == m.crypts[name].Volume.Path })

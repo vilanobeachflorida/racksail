@@ -69,8 +69,7 @@ func (r reconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest)
 		case !st.Present:
 			return reconcile.ActionPlan{}, ErrAway.New()
 		}
-		step := agent.RestartServer.Titled("Restart the server", agent.Empty{})
-		return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: []agent.Step{step}}}, nil
+		return r.restarts(ctx, req, agent.RestartServer.Titled("Restart the server", agent.Empty{}))
 	case "go_back":
 		st, err := statusOf(req)
 		switch {
@@ -83,8 +82,7 @@ func (r reconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest)
 		case !st.Present:
 			return reconcile.ActionPlan{}, ErrAway.New()
 		}
-		step := agent.GoBackToImage.Titled("Start the image "+st.Previous+" again and restart", agent.Empty{})
-		return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: []agent.Step{step}}}, nil
+		return r.restarts(ctx, req, agent.GoBackToImage.Titled("Start the image "+st.Previous+" again and restart", agent.Empty{}))
 	case "keep_image":
 		st, err := statusOf(req)
 		switch {
@@ -99,6 +97,18 @@ func (r reconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest)
 		return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: []agent.Step{step}}}, nil
 	}
 	return reconcile.ActionPlan{}, errNoAction
+}
+
+// restarts plans a step that restarts the server. What the server refuses,
+// as while its packages change, is refused before anyone confirms it, and
+// the preview names what the restart breaks into.
+func (r reconciler) restarts(ctx context.Context, req reconcile.ActionRequest, step agent.Step) (reconcile.ActionPlan, error) {
+	steps := []agent.Step{step}
+	if _, err := agent.Execute(ctx, r.s.opts.Agent, steps, agent.CallOptions{Check: true, Owner: req.Resource.ID}, nil); err != nil {
+		return reconcile.ActionPlan{}, err
+	}
+	effects, err := r.s.opts.Interrupts(ctx, req.Read)
+	return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: steps, Effects: effects}}, err
 }
 
 func statusOf(req reconcile.ActionRequest) (USBStickStatus, error) {
@@ -150,8 +160,7 @@ func (r reconciler) planBringBack(ctx context.Context, req reconcile.ActionReque
 	case found.Newer:
 		return reconcile.ActionPlan{}, ErrOlder.New("server", found.Name, "version", found.Racksail)
 	}
-	step := agent.BringServerBack.Titled("Bring the server "+found.Name+" back and restart", agent.ServerDataInput{Pool: pool.Name, Mount: pool.Place})
-	return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: []agent.Step{step}}}, nil
+	return r.restarts(ctx, req, agent.BringServerBack.Titled("Bring the server "+found.Name+" back and restart", agent.ServerDataInput{Pool: pool.Name, Mount: pool.Place}))
 }
 
 func (r reconciler) planUsePool(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
@@ -166,8 +175,8 @@ func (r reconciler) planUsePool(ctx context.Context, req reconcile.ActionRequest
 	if found != nil && !in.Instead {
 		return reconcile.ActionPlan{}, ErrOther.New("pool", pool.Name)
 	}
-	step := agent.MoveServerData.Titled("Move the server's own data to "+pool.Name+" and restart", agent.MoveServerDataInput{ServerDataInput: agent.ServerDataInput{Pool: pool.Name, Mount: pool.Place}, Instead: in.Instead})
-	return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: []agent.Step{step}}}, nil
+	return r.restarts(ctx, req, agent.MoveServerData.Titled("Move the server's own data to "+pool.Name+" and restart",
+		agent.MoveServerDataInput{ServerDataInput: agent.ServerDataInput{Pool: pool.Name, Mount: pool.Place}, Instead: in.Instead}))
 }
 
 // wantedImage is the image an install_image asks for, as the last look

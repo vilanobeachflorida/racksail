@@ -19,7 +19,9 @@ import (
 // scheduled updates are on, after snapshots of the system so a bad one can
 // be rolled back. Held packages, such as database majors waiting for a
 // tested upgrade, stay as they are. An update that needs a reboot gets one
-// at the reboot time when the settings allow it.
+// at the reboot time when the settings allow it, whatever installed it:
+// unattended-upgrades never reboots the server itself, since it knows
+// nothing of what Racksail has under way then.
 
 // ErrPackagesFailed is an upgrade of packages that didn't finish.
 var ErrPackagesFailed = i18n.Define("updates.packages_failed", http.StatusBadGateway, "The packages couldn't be upgraded: {reason}.")
@@ -32,7 +34,7 @@ const packagesEvery = 20 * time.Hour
 // unattended is the unattended-upgrades configuration the settings ask
 // for.
 func unattended(p PackageUpdates) agent.ConfigureUpdatesInput {
-	return agent.ConfigureUpdatesInput{Updates: system.UnattendedUpgrades{Enabled: p.Security, AutoReboot: p.Reboot, RebootTime: p.RebootTime}}
+	return agent.ConfigureUpdatesInput{Updates: system.UnattendedUpgrades{Enabled: p.Security}}
 }
 
 // planPackages is what upgrading the packages does, for the preview: the
@@ -87,7 +89,7 @@ func (u *Updater) UpgradePackages(ctx context.Context) (PackagesStatus, error) {
 			out.Upgraded++
 		}
 	}
-	os := u.afterUpgrade(ctx, s, now)
+	os := u.afterUpgrade(ctx, s, u.opts.Now().UTC())
 	u.setStatus(ctx, func(st *SettingsStatus) {
 		st.Packages = &out
 		if os != nil {
@@ -100,7 +102,7 @@ func (u *Updater) UpgradePackages(ctx context.Context) (PackagesStatus, error) {
 	return out, nil
 }
 
-// afterUpgrade schedules the reboot an upgrade needs, at the reboot time,
+// afterUpgrade schedules the reboot an update needs, at the reboot time,
 // when the settings allow one, and cancels one they no longer allow; it
 // returns the server's state for the status, nil when the agent couldn't
 // say.
@@ -126,7 +128,8 @@ func (u *Updater) afterUpgrade(ctx context.Context, s *store.Object[SettingsSpec
 		os.RebootAt = nil
 		return &os
 	}
-	if !reboot.Required || !p.Reboot || reboot.Scheduled != nil && atClock(*reboot.Scheduled, p.RebootTime) {
+	// One that wouldn't help would come every night.
+	if !reboot.Helps || !p.Reboot || reboot.Scheduled != nil && atClock(*reboot.Scheduled, p.RebootTime) {
 		return &os
 	}
 	// Scheduling again moves a reboot that is at another time.
@@ -143,7 +146,7 @@ func (u *Updater) afterUpgrade(ctx context.Context, s *store.Object[SettingsSpec
 // rebootStep keeps a reboot an update scheduled in line with the settings:
 // it is cancelled when the server may no longer reboot by itself, which is
 // also the case once the settings are deleted, and moved when the reboot
-// time changes. Only upgrades schedule reboots.
+// time changes. Only updates schedule reboots.
 func rebootStep(p PackageUpdates, scheduled *time.Time, now time.Time) (agent.Step, bool) {
 	switch {
 	case scheduled == nil:

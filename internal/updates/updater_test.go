@@ -449,10 +449,35 @@ func TestUpdateConfirmAndRollBack(t *testing.T) {
 		t.Errorf("the guard is armed and the services restart: %s", journal)
 	}
 
+	// Until it has proved itself the server stays on, with the guard that
+	// puts the release before back. A guard that never came keeps nothing up.
+	stop := func() error {
+		_, err := agent.RestartServer.Call(ctx, s.agent, agent.Empty{}, agent.CallOptions{Check: true})
+		return err
+	}
+	if err := stop(); !ErrProving.Is(err) || !strings.Contains(err.Error(), "1.3.0") {
+		t.Errorf("restarting the server on a release that has yet to prove itself: %v", err)
+	}
+	files, installed := s.machine.Backend().Files, st.InstalledAt
+	st.InstalledAt = installed.Add(-time.Hour)
+	if err := writeState(ctx, files, &st); err != nil {
+		t.Fatal(err)
+	}
+	if err := stop(); err != nil {
+		t.Errorf("restarting the server long after an update: %v", err)
+	}
+	st.InstalledAt = installed
+	if err := writeState(ctx, files, &st); err != nil {
+		t.Fatal(err)
+	}
+
 	// The panel restarts onto 1.3.0, reports healthy and confirms.
 	restarted := s.restartAs(t, g, "1.3.0", nil)
 	if err := restarted.updater.Confirm(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if err := stop(); err != nil {
+		t.Errorf("restarting the server on a release that works: %v", err)
 	}
 	json.Unmarshal([]byte(s.read(t, StateFile)), &st)
 	if st.State != StateConfirmed {

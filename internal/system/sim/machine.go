@@ -64,6 +64,7 @@ type Machine struct {
 	groups    map[string]*system.Group
 	units     map[string]*unitRuntime
 	transient map[string]TransientUnit // those a systemd-run waits for
+	timers    map[string]time.Time     // those a systemd-run set, with when they go off
 	enabled   map[string]bool
 	builtin   map[string]bool
 	reloads   int
@@ -191,6 +192,7 @@ func New(opts Options) *Machine {
 		groups:    map[string]*system.Group{},
 		units:     map[string]*unitRuntime{},
 		transient: map[string]TransientUnit{},
+		timers:    map[string]time.Time{},
 		enabled:   map[string]bool{},
 		builtin:   map[string]bool{},
 		packages:  map[string]system.Package{},

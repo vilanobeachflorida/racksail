@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -81,6 +82,17 @@ type Updater struct {
 	// queued is when Run last asked for a scheduled upgrade of the
 	// packages, which may still be waiting for its turn.
 	queued time.Time
+	// asked is the release Run asked for last, until Install is through
+	// with it: it waits while the packages are upgraded, which can take
+	// longer than Run takes to look again.
+	asked atomic.Pointer[askedRelease]
+}
+
+// askedRelease is a release that is to install itself, and when it was
+// asked for.
+type askedRelease struct {
+	version string
+	at      time.Time
 }
 
 // restartGrace is how long after installing a release nothing else starts.
@@ -340,6 +352,7 @@ type UpdateHookData struct {
 // Install backs up the panel's database and has the agent install the
 // release the last check found.
 func (u *Updater) Install(ctx context.Context, want string) (UpdateOutput, error) {
+	defer u.asked.Store(nil)
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if err := u.busy(); err != nil {
@@ -555,20 +568,27 @@ func (u *Updater) automatic(ctx context.Context) {
 	if err != nil || s == nil || !s.Spec.Automatic || s.Status.Available == nil || u.opts.Submit == nil || u.packaged() {
 		return
 	}
-	if !s.Spec.Window.Open(u.opts.Now()) {
+	now := u.opts.Now()
+	if !s.Spec.Window.Open(now) {
 		return
 	}
 	// A release the server went back from waits for an admin, or for the one
 	// after it, rather than being tried again every night.
-	if v := s.Status.Available.Version; v == rolledBack(s.Status.Last) || u.leftWithImage(ctx, v) {
+	v := s.Status.Available.Version
+	if v == rolledBack(s.Status.Last) || u.leftWithImage(ctx, v) {
 		return
 	}
-	input, _ := json.Marshal(UpdateInput{Version: s.Status.Available.Version})
+	if a := u.asked.Load(); a != nil && a.version == v && now.Sub(a.at) < packagesEvery {
+		return
+	}
+	u.asked.Store(&askedRelease{version: v, at: now})
+	input, _ := json.Marshal(UpdateInput{Version: v})
 	_, err = u.opts.Submit(ctx, changeset.Request{
-		Actor: systemActor, Title: "Update Racksail to " + s.Status.Available.Version,
+		Actor: systemActor, Title: "Update Racksail to " + v,
 		Changes: []changeset.Change{{Op: changeset.OpAction, Kind: Kind.Name(), ID: s.ID, Action: "install", Input: input}},
 	})
 	if err != nil {
+		u.asked.Store(nil)
 		u.opts.Logger.Warn("installing an update by itself", "error", err)
 	}
 }

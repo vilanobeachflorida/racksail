@@ -205,16 +205,28 @@ func (u *Updater) osStatus(ctx context.Context) (*OSStatus, error) {
 }
 
 // RefreshOS records the server's Debian release, whether it needs a
-// reboot and when one is scheduled.
+// reboot and when one is scheduled, having scheduled the one that a
+// security update needs, when the settings allow it.
 func (u *Updater) RefreshOS(ctx context.Context) error {
 	os, err := u.osStatus(ctx)
 	if err != nil {
 		return err
 	}
+	s, err := u.Settings(ctx)
+	if err != nil || s == nil {
+		return err
+	}
+	// What is being installed now sees to its own reboot.
+	if os.RebootRequired && os.RebootAt == nil && s.Spec.packages().Reboot && u.mu.TryLock() {
+		if after := u.afterUpgrade(ctx, s, u.opts.Now().UTC()); after != nil {
+			os.RebootAt = after.RebootAt
+		}
+		u.mu.Unlock()
+	}
 	// The status is only written when something changed, since this runs
 	// every hour.
-	if s, err := u.Settings(ctx); err != nil || s == nil || reflect.DeepEqual(s.Status.OS, os) {
-		return err
+	if reflect.DeepEqual(s.Status.OS, os) {
+		return nil
 	}
 	return u.setStatus(ctx, func(st *SettingsStatus) { st.OS = os })
 }

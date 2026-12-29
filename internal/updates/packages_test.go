@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -57,12 +58,13 @@ func TestSecurityUpdatesFromTheSettings(t *testing.T) {
 		t.Errorf("only security updates, without reboots: %s", conf)
 	}
 
+	// Racksail restarts the server itself for them, once nothing is under
+	// way that a restart would break into.
 	s.update(t, func(spec *SettingsSpec) {
 		spec.Packages = &PackageUpdates{Security: true, Reboot: true, RebootTime: "02:30"}
 	})
-	conf = s.read(t, system.UnattendedConfigFile)
-	if !strings.Contains(conf, `Automatic-Reboot "true"`) || !strings.Contains(conf, `Automatic-Reboot-Time "02:30"`) {
-		t.Errorf("reboots at the reboot time: %s", conf)
+	if conf = s.read(t, system.UnattendedConfigFile); !strings.Contains(conf, `Automatic-Reboot "false"`) {
+		t.Errorf("unattended-upgrades reboots the server: %s", conf)
 	}
 	s.update(t, func(spec *SettingsSpec) { spec.Packages = &PackageUpdates{} })
 	if got := s.read(t, system.AutoUpgradesFile); !strings.Contains(got, `APT::Periodic::Unattended-Upgrade "0";`) {
@@ -225,13 +227,76 @@ func TestScheduledPackageUpgrades(t *testing.T) {
 	waitFor(t, "the next day's upgrade ran", func() bool { return ran().At.After(first) })
 }
 
+// A security update that installed itself gets the reboot it needs, when the
+// settings allow one, and only while a reboot would help.
+func TestRebootForSecurityUpdates(t *testing.T) {
+	ctx := context.Background()
+	s := newServer(t, newGitHub(t), "1.2.0", nil)
+	files := s.machine.Backend().Files
+	write := func(p string) {
+		t.Helper()
+		if err := files.WriteFile(ctx, p, nil, 0o644, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	look := func() *OSStatus {
+		t.Helper()
+		if err := s.updater.RefreshOS(ctx); err != nil {
+			t.Fatal(err)
+		}
+		set, _ := s.updater.Settings(ctx)
+		return set.Status.OS
+	}
+	if err := mkdirAll(ctx, files, "/run"); err != nil {
+		t.Fatal(err)
+	}
+	write("/run/reboot-required")
+	if os := look(); !os.RebootRequired || os.RebootAt != nil {
+		t.Errorf("a reboot nobody allowed: %+v", os)
+	}
+	s.update(t, func(spec *SettingsSpec) {
+		spec.Packages = &PackageUpdates{Security: true, Reboot: true, RebootTime: "04:00"}
+	})
+	// What is being installed sees to it itself.
+	s.updater.mu.Lock()
+	if os := look(); os.RebootAt != nil {
+		t.Errorf("a reboot scheduled during an upgrade: %+v", os)
+	}
+	s.updater.mu.Unlock()
+	for range 2 {
+		if os := look(); os.RebootAt == nil || !atClock(*os.RebootAt, "04:00") {
+			t.Errorf("the reboot a security update needs: %+v", os)
+		}
+	}
+	if n := len(slices.DeleteFunc(s.eventTypes(), func(e string) bool { return e != EventRebootScheduled.Name })); n != 1 {
+		t.Errorf("the reboot was announced %d times", n)
+	}
+
+	// After it the server starts an older kernel all the same, as its boot
+	// menu says, and isn't restarted for that night after night.
+	if _, err := agent.CancelReboot.Call(ctx, s.agent, agent.Empty{}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Remove(ctx, "/run/reboot-required"); err != nil {
+		t.Fatal(err)
+	}
+	s.machine.InstalledBefore("/boot/vmlinuz-6.12.99+deb13-amd64")
+	if os := look(); !os.RebootRequired || os.RebootAt != nil {
+		t.Errorf("a reboot that wouldn't help: %+v", os)
+	}
+}
+
 // A night with both a release and packages to install does both: the
 // packages go first, since the release restarts the panel, which turns away
-// what comes after it.
+// what comes after it. They may take so long that the updater looks again
+// meanwhile, and the release is asked for once all the same.
 func TestPackagesAndAReleaseTheSameNight(t *testing.T) {
 	ctx := context.Background()
-	now := time.Date(2026, 10, 16, 3, 10, 0, 0, time.UTC)
-	s := newServer(t, newGitHub(t, release{"v1.3.0", []byte("racksail 1.3.0")}), "1.2.0", func(o *Options) { o.Now = func() time.Time { return now } })
+	var late atomic.Int64
+	now := func() time.Time {
+		return time.Date(2026, 10, 16, 3, 10, 0, 0, time.UTC).Add(time.Duration(late.Load()))
+	}
+	s := newServer(t, newGitHub(t, release{"v1.3.0", []byte("racksail 1.3.0")}), "1.2.0", func(o *Options) { o.Now = now })
 	if err := s.machine.Backend().Packages.Install(ctx, system.PackageRequest{Name: "openssh-server"}); err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +309,11 @@ func TestPackagesAndAReleaseTheSameNight(t *testing.T) {
 	if _, err := s.updater.Check(ctx); err != nil {
 		t.Fatal(err)
 	}
+	s.updater.mu.Lock()
 	s.updater.nightly(ctx)
+	late.Store(int64(time.Hour))
+	s.updater.nightly(ctx)
+	s.updater.mu.Unlock()
 	waitFor(t, "the release is installed", func() bool { return s.read(t, binaryPath) == "racksail 1.3.0" })
 	waitFor(t, "the change sets are done", func() bool {
 		list, _, err := s.jobs.List(ctx, jobs.Filter{})
@@ -254,13 +323,98 @@ func TestPackagesAndAReleaseTheSameNight(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var asked int
 	for _, j := range list {
 		if j.State != jobs.StateSucceeded {
 			t.Errorf("%s: %s, %v", j.Title, j.State, j.Error)
 		}
+		if j.Title == "Update Racksail to 1.3.0" {
+			asked++
+		}
+	}
+	if asked != 1 {
+		t.Errorf("the release was asked for %d times", asked)
 	}
 	if st, err := s.updater.Settings(ctx); err != nil || st.Status.Packages == nil || st.Status.Packages.Upgraded != 1 {
 		t.Errorf("the packages weren't upgraded: %+v, %v", st.Status.Packages, err)
+	}
+}
+
+// A release that couldn't be installed is tried again the next time the
+// updater looks.
+func TestAReleaseThatFailedIsTriedAgain(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 10, 16, 3, 10, 0, 0, time.UTC)
+	broken := errors.New("the disk is full")
+	s := newServer(t, newGitHub(t, release{"v1.3.0", []byte("racksail 1.3.0")}), "1.2.0", func(o *Options) {
+		o.Now = func() time.Time { return now }
+		backup := o.Backup
+		o.Backup = func(ctx context.Context, dest string) error {
+			if broken != nil {
+				return broken
+			}
+			return backup(ctx, dest)
+		}
+	})
+	s.update(t, func(spec *SettingsSpec) {
+		spec.Automatic = true
+		spec.Window = &Window{Start: "03:00", End: "05:00"}
+	})
+	if _, err := s.updater.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	idle := func() {
+		t.Helper()
+		waitFor(t, "the change sets are done", func() bool {
+			done, err := s.jobs.Idle(ctx)
+			return err == nil && done
+		})
+	}
+	s.updater.nightly(ctx)
+	idle()
+	if got := s.read(t, binaryPath); got != "racksail 1.2.0" {
+		t.Fatalf("the server runs %s", got)
+	}
+	broken = nil
+	s.updater.nightly(ctx)
+	idle()
+	if got := s.read(t, binaryPath); got != "racksail 1.3.0" {
+		t.Errorf("the server runs %s", got)
+	}
+}
+
+// An upgrade that ends after the reboot time leaves the reboot to the next
+// day, rather than asking for one that has passed.
+func TestAnUpgradePastTheRebootTime(t *testing.T) {
+	ctx := context.Background()
+	began := nextAt(time.Now().UTC(), "03:50")
+	var looks atomic.Int64
+	s := newServer(t, newGitHub(t), "1.2.0", func(o *Options) {
+		// The upgrade takes twenty minutes: the clock moves on once it began.
+		o.Now = func() time.Time {
+			if looks.Add(1) == 1 {
+				return began
+			}
+			return began.Add(20 * time.Minute)
+		}
+	})
+	s.update(t, func(spec *SettingsSpec) {
+		spec.Packages = &PackageUpdates{Security: true, Reboot: true, RebootTime: "04:00"}
+	})
+	files := s.machine.Backend().Files
+	if err := mkdirAll(ctx, files, "/run"); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.WriteFile(ctx, "/run/reboot-required", nil, 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	looks.Store(0)
+	if _, err := s.updater.UpgradePackages(ctx); err != nil {
+		t.Fatal(err)
+	}
+	info, err := agent.RebootStatus.Call(ctx, s.agent, agent.Empty{}, agent.CallOptions{})
+	if want := began.Add(24*time.Hour + 10*time.Minute); err != nil || info.Scheduled == nil || !info.Scheduled.Equal(want) {
+		t.Errorf("the reboot is at %v, not %s (%v)", info.Scheduled, want, err)
 	}
 }
 

@@ -224,6 +224,11 @@ func TestInstallImage(t *testing.T) {
 	if st = s.stick(t); st.Image != "1.1.0+20261222" || st.Trial || st.WentBack != nil {
 		t.Errorf("after proving itself the server is %+v", st)
 	}
+	s.machine.SetPackagesChanging(true)
+	if _, err := agent.GoBackToImage.Call(t.Context(), s.agent, agent.Empty{}, agent.CallOptions{}); !agent.ErrPackagesChanging.Is(err) {
+		t.Errorf("going back while packages change: %v", err)
+	}
+	s.machine.SetPackagesChanging(false)
 	if _, err := agent.GoBackToImage.Call(t.Context(), s.agent, agent.Empty{}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -485,6 +490,11 @@ func TestGoingBackToAnImageKeepsItsRacksail(t *testing.T) {
 	if _, err := agent.ConfirmImage.Call(t.Context(), s.agent, agent.ConfirmImageInput{}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
+	s.machine.SetPackagesChanging(true)
+	if _, err := agent.GoBackToImage.Call(t.Context(), s.agent, agent.Empty{}, agent.CallOptions{}); !agent.ErrPackagesChanging.Is(err) {
+		t.Errorf("going back while packages change: %v", err)
+	}
+	s.machine.SetPackagesChanging(false)
 	if _, err := agent.GoBackToImage.Call(t.Context(), s.agent, agent.Empty{}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}

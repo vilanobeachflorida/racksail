@@ -439,7 +439,8 @@ var ConfigureTimeSync = Register(Def[TimeSyncInput, Result]{
 	},
 })
 
-// Reboot units: a timer that starts a service that reboots.
+// Reboot units: a timer that starts a service that reboots, once nothing on
+// the server would be left half done.
 const (
 	rebootTimer   = "racksail-reboot.timer"
 	rebootService = "racksail-reboot.service"
@@ -450,6 +451,9 @@ const (
 type RebootInfo struct {
 	Required bool     `json:"required"`
 	Reasons  []string `json:"reasons,omitempty"`
+	// Helps is false for a server that was restarted since and starts an
+	// older kernel all the same, as one whose boot menu is set to it does.
+	Helps bool `json:"helps,omitempty" doc:"Whether a restart would do it, since the server hasn't had one since it was needed"`
 	// Running is the kernel running now and Newest the newest installed.
 	Running   string     `json:"running"`
 	Newest    string     `json:"newest,omitempty"`
@@ -481,9 +485,17 @@ var RebootStatus = Register(Def[Empty, RebootInfo]{
 		if info.Newest != "" && info.Newest != info.Running {
 			info.Required = true
 			info.Reasons = append(info.Reasons, "kernel "+info.Newest+" is installed")
+			// A package's own files are as old as the package, and what is
+			// made from them as they are installed is new.
+			for _, e := range entries {
+				switch path.Base(e.Path) {
+				case "vmlinuz-" + info.Newest, "initrd.img-" + info.Newest:
+					info.Helps = info.Helps || e.ModTime.After(facts.BootTime)
+				}
+			}
 		}
 		if _, err := env.System.Files.Stat(ctx, rebootFlag); err == nil {
-			info.Required = true
+			info.Required, info.Helps = true, true
 			info.Reasons = append(info.Reasons, "an update asked for a reboot")
 		}
 		next, needed, err := usb.Next(ctx, env.System.Files)
@@ -491,10 +503,10 @@ var RebootStatus = Register(Def[Empty, RebootInfo]{
 			return info, err
 		}
 		if needed {
-			info.Required = true
+			info.Required, info.Helps = true, true
 			info.Reasons = append(info.Reasons, "the image "+next+" is on the USB stick")
 		}
-		if st, err := env.System.Units.Status(ctx, rebootTimer); err == nil && st.Active() {
+		if st, err := env.System.Units.Status(ctx, rebootTimer); err == nil && underWay(st) {
 			if content, err := env.System.Units.ReadUnit(ctx, rebootTimer); err == nil {
 				if at, ok := scheduledTime(content); ok {
 					info.Scheduled = &at
@@ -551,6 +563,8 @@ func (in ScheduleRebootInput) Validate() error {
 var ScheduleReboot = Register(Def[ScheduleRebootInput, Result]{
 	Name:    "ScheduleReboot",
 	Summary: "Schedule a reboot",
+	Description: "Restarts the server at a time. While apt or dpkg changes packages then, or a new Racksail has yet to prove that it works, the restart waits until " +
+		"that is done, for two hours at most. Scheduling again moves the restart.",
 	Effects: func(in ScheduleRebootInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectService, Action: "schedule-reboot", Target: rebootTimer, Detail: in.At.UTC().Format(time.RFC3339)}}
 	},
@@ -567,20 +581,31 @@ var ScheduleReboot = Register(Def[ScheduleRebootInput, Result]{
 		}
 		var svc system.UnitFile
 		svc.Section("Unit").Add("Description", "Racksail scheduled reboot")
-		svc.Section("Service").Add("Type", "oneshot").Add("ExecStart", "/usr/bin/systemctl reboot")
+		reboot := progSystemctl + " reboot"
+		if racksail := system.FindRacksail(ctx, env.System.Files); racksail != "" {
+			reboot = racksail + " update reboot"
+		}
+		svc.Section("Service").Add("Type", "oneshot").Add("ExecStart", reboot)
 		service, err := svc.Render()
 		if err != nil {
 			return Result{}, err
 		}
 		effect := system.Effect{Type: system.EffectService, Action: "schedule-reboot", Target: rebootTimer, Detail: in.At.UTC().Format(time.RFC3339)}
 		current, err := units.ReadUnit(ctx, rebootTimer)
-		if err == nil && bytes.Equal(current, timer) {
-			if st, err := units.Status(ctx, rebootTimer); err == nil && st.Active() {
+		runs, serviceErr := units.ReadUnit(ctx, rebootService)
+		if err == nil && serviceErr == nil && bytes.Equal(current, timer) && bytes.Equal(runs, service) {
+			if st, err := units.Status(ctx, rebootTimer); err == nil && underWay(st) {
 				return Unchanged(), nil
 			}
 		}
 		if env.Check {
 			return Changed(effect), nil
+		}
+		// One that waits for something to be done would go on by the old time.
+		if st, err := units.Status(ctx, rebootService); err == nil && underWay(st) {
+			if err := units.Stop(ctx, rebootService); err != nil {
+				return Result{}, err
+			}
 		}
 		if err := units.WriteUnit(ctx, rebootService, service); err != nil {
 			return Result{}, err
@@ -613,9 +638,12 @@ var CancelReboot = Register(Def[Empty, Result]{
 		if env.Check {
 			return Changed(effect), nil
 		}
-		if st, err := units.Status(ctx, rebootTimer); err == nil && st.Active() {
-			if err := units.Stop(ctx, rebootTimer); err != nil {
-				return Result{}, err
+		// The service runs while the reboot waits for something to be done.
+		for _, u := range []string{rebootTimer, rebootService} {
+			if st, err := units.Status(ctx, u); err == nil && (st.Active() || underWay(st)) {
+				if err := units.Stop(ctx, u); err != nil {
+					return Result{}, err
+				}
 			}
 		}
 		for _, u := range []string{rebootTimer, rebootService} {

@@ -43,6 +43,29 @@ type panel struct {
 	now    time.Time
 	// asked counts how often the service asked what the server is.
 	asked atomic.Int32
+	// under is what a restart breaks into.
+	under []system.Effect
+}
+
+// stops checks that something that restarts the server names what that
+// breaks into, and is refused before anyone confirms it while the server's
+// packages change.
+func (p *panel) stops(action string, input any) {
+	p.t.Helper()
+	p.under = []system.Effect{{Type: system.EffectProcess, Action: "interrupt", Target: "Build the parity of the pool media"}}
+	defer func() { p.under = nil }()
+	preview := changeset.Request{DryRun: true, Changes: []changeset.Change{{
+		Op: changeset.OpAction, Kind: stick.Kind.Name(), ID: p.sticks()[0].ID, Action: action, Input: modulestest.JSON(p.t, input),
+	}}}
+	cs, err := p.Submit(p.t, preview)
+	if err != nil || !slices.ContainsFunc(cs.Effects, func(e system.Effect) bool { return e.Action == "interrupt" && e.Target == p.under[0].Target }) {
+		p.t.Errorf("the preview of %s: %+v (%v)", action, cs, err)
+	}
+	p.Machine.SetPackagesChanging(true)
+	defer p.Machine.SetPackagesChanging(false)
+	if cs, err := p.Submit(p.t, preview); !agent.ErrPackagesChanging.Is(err) {
+		p.t.Errorf("%s while packages change: %+v (%v)", action, cs, err)
+	}
 }
 
 func newPanel(t *testing.T, server sim.Options) *panel {
@@ -63,6 +86,7 @@ func newPanel(t *testing.T, server sim.Options) *panel {
 				},
 				HashPassword: installer.HashPassword, Images: p.images, Healthy: func(context.Context) error { return p.broken },
 				StateDir: p.state, Now: func() time.Time { return p.now },
+				Interrupts: func(context.Context, store.Reader) ([]system.Effect, error) { return p.under, nil },
 			})
 			return []reconcile.Reconciler{p.service.Reconciler()}
 		},
@@ -174,6 +198,7 @@ func TestUsePool(t *testing.T) {
 	p.MustApply(t, changeset.Request{Title: "Delete array", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: storage.Pool.Name(), ID: array, Confirm: "array"}}})
 
 	tank := p.makePool(storage.PoolSpec{Name: "tank", Type: storage.TypeBtrfs, Layout: "raid1", Disks: []storage.PoolDisk{{Serial: "H0001"}, {Serial: "H0002"}}})
+	p.stops("use_pool", stick.UsePoolInput{Pool: tank})
 	cs, err := p.usePool(tank)
 	if err != nil || cs.State != changeset.StateApplied {
 		t.Fatalf("moving to tank: %+v (%v)", cs, err)
@@ -261,6 +286,9 @@ func TestBringBack(t *testing.T) {
 				t.Errorf("taking the place of another server: %v", err)
 			}
 
+			if tt.refused == "" {
+				p.stops("bring_back", stick.BringBackInput{Pool: tank})
+			}
 			cs, err := bring()
 			if tt.refused != "" {
 				if e := i18n.From(err); err == nil || e.Code != tt.refused {

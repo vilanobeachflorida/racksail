@@ -40,6 +40,9 @@ type Options struct {
 	HashPassword func(password string) (string, error)
 	// Images finds and installs new system images.
 	Images Images
+	// Interrupts lists the work under way that a restart of the server
+	// breaks into.
+	Interrupts func(ctx context.Context, rd store.Reader) ([]system.Effect, error)
 	// Healthy says what still speaks against an image the server tries.
 	Healthy func(ctx context.Context) error
 	Logger  *slog.Logger

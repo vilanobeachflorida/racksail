@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -146,6 +147,25 @@ func (m *Machine) waitFor(ctx context.Context, cmd system.Command, p Program) (s
 	return out, err
 }
 
+// setTimer notes a timer that goes off a while from now, which is there
+// until then, and reports whether there was none of its name.
+func (m *Machine) setTimer(name string, when []string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	if at, ok := m.timers[name]; ok && now.Before(at) {
+		return false
+	}
+	for _, w := range when {
+		if after, ok := strings.CutPrefix(w, "--on-active="); ok {
+			if d, err := time.ParseDuration(after); err == nil {
+				m.timers[name] = now.Add(d)
+			}
+		}
+	}
+	return true
+}
+
 // state is the unit's while it runs.
 func (u TransientUnit) state() system.UnitState {
 	st := system.UnitState{Name: u.Unit, Description: u.Description, LoadState: "loaded", ActiveState: "active", SubState: "running", Slice: u.Slice}
@@ -278,6 +298,9 @@ func systemdRun(ctx context.Context, m *Machine, cmd system.Command) (system.Out
 	quiet := slices.Contains(cmd.Args, "--quiet") || slices.Contains(cmd.Args, "-q")
 	if len(u.Timer) > 0 {
 		timer := strings.TrimSuffix(u.Unit, ".service") + ".timer"
+		if !m.setTimer(timer, u.Timer) {
+			return exitWith(1, "Failed to start transient timer unit: Unit %s was already loaded or has a fragment file.", timer)
+		}
 		m.Log(timer, system.PriorityInfo, "Scheduled "+strings.Join(u.Command, " ")+" "+strings.Join(u.Timer, " "))
 		if isolates(u.Command) {
 			if err := m.isolateLater(ctx); err != nil {

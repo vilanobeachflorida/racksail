@@ -108,9 +108,7 @@ func (p *session) signedIn(ctx context.Context) error {
 	return nil
 }
 
-// stopServer has the panel restart the server or turn it off. The panel
-// refuses that while the server's packages change, as they may for a while
-// after a start, and is asked again then.
+// stopServer has the panel restart the server or turn it off.
 func (p *session) stopServer(ctx context.Context, action string, every time.Duration) error {
 	var servers struct{ Items []struct{ ID string } }
 	if err := p.call(ctx, http.MethodGet, "/core/server", nil, &servers); err != nil {
@@ -119,14 +117,24 @@ func (p *session) stopServer(ctx context.Context, action string, every time.Dura
 	if len(servers.Items) != 1 {
 		return fmt.Errorf("the panel has %d servers, not the one it is on", len(servers.Items))
 	}
+	return p.stops(ctx, "/core/server/"+servers.Items[0].ID+"/actions/"+action, nil, every)
+}
+
+// notNow are the codes with which the panel refuses to stop the server for
+// a while: its packages change, as they may after a start, or a release it
+// just got has yet to prove itself.
+var notNow = []string{"agent.packages_changing", "updates.proving"}
+
+// stops sends the panel a change that restarts the server or turns it off,
+// as soon as the panel does that.
+func (p *session) stops(ctx context.Context, path string, in any, every time.Duration) error {
 	var set changeSet
 	for {
-		err := p.call(ctx, http.MethodPost, "/core/server/"+servers.Items[0].ID+"/actions/"+action, nil, &set)
+		err := p.call(ctx, http.MethodPost, path, in, &set)
 		if err == nil {
 			break
 		}
-		var r *refusal
-		if !errors.As(err, &r) || r.code != "agent.packages_changing" {
+		if r := (*refusal)(nil); !errors.As(err, &r) || !slices.Contains(notNow, r.code) {
 			return err
 		}
 		select {

@@ -171,7 +171,7 @@ func (u *USBRun) newStick(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := admin.change(ctx, "/core/usb-stick/"+stick.ID+"/actions/bring_back", map[string]string{"pool": pools.Pools[0].ID}, time.Second); err != nil {
+	if err := admin.stops(ctx, "/core/usb-stick/"+stick.ID+"/actions/bring_back", map[string]string{"pool": pools.Pools[0].ID}, time.Second); err != nil {
 		return err
 	}
 	if err := u.ssh.startsAgain(ctx, before); err != nil {

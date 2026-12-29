@@ -162,24 +162,23 @@ func (r reconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest)
 	if _, err := op.Call(ctx, r.s.opts.Agent, agent.Empty{}, agent.CallOptions{Check: true}); err != nil {
 		return reconcile.ActionPlan{}, err
 	}
-	effects, err := r.s.breaksInto(ctx, req)
+	effects, err := r.s.Interrupts(ctx, req.Read)
 	if err != nil {
 		return reconcile.ActionPlan{}, err
+	}
+	if st := req.Facts.Stick; st != nil && st.Phase == system.StickNew {
+		effects = append([]system.Effect{{
+			Type: system.EffectStorage, Action: "forget", Target: "everything set up on this server so far", Destructive: true,
+			Detail: "the server keeps it in its memory until its own data has a pool",
+		}}, effects...)
 	}
 	return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: []agent.Step{op.Titled(title, agent.Empty{})}, Effects: effects}}, nil
 }
 
-// breaksInto lists what stopping the server breaks into, with what becomes
-// of each.
-func (s *Service) breaksInto(ctx context.Context, req reconcile.ActionRequest) ([]system.Effect, error) {
-	var out []system.Effect
-	if st := req.Facts.Stick; st != nil && st.Phase == system.StickNew {
-		out = append(out, system.Effect{
-			Type: system.EffectStorage, Action: "forget", Target: "everything set up on this server so far", Destructive: true,
-			Detail: "the server keeps it in its memory until its own data has a pool",
-		})
-	}
-	work, err := capabilities.AllUnderWay(ctx, s.opts.Capabilities, req.Read)
+// Interrupts lists the work under way that stopping the server breaks into,
+// with what becomes of each, for the preview of whatever stops it.
+func (s *Service) Interrupts(ctx context.Context, rd store.Reader) ([]system.Effect, error) {
+	work, err := capabilities.AllUnderWay(ctx, s.opts.Capabilities, rd)
 	if err != nil {
 		return nil, err
 	}
@@ -197,6 +196,7 @@ func (s *Service) breaksInto(ctx context.Context, req reconcile.ActionRequest) (
 		}
 		work = append(work, w)
 	}
+	var out []system.Effect
 	for _, w := range work {
 		out = append(out, system.Effect{Type: system.EffectProcess, Action: "interrupt", Target: w.Title, Detail: w.After})
 	}

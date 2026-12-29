@@ -101,8 +101,13 @@ func TestUpgradesSnapshotFirstAndSkipHeldPackages(t *testing.T) {
 		t.Error("scheduling the same reboot again changes nothing")
 	}
 	status, _ = RebootStatus.Call(ctx, c, Empty{}, CallOptions{})
-	if status.Scheduled == nil || !status.Scheduled.Equal(at) {
-		t.Errorf("scheduled = %v, want %v", status.Scheduled, at)
+	if status.Scheduled == nil || !status.Scheduled.Equal(at) || !status.Helps {
+		t.Errorf("scheduled = %v, want %v; helps %v", status.Scheduled, at, status.Helps)
+	}
+	// Racksail restarts the server itself then, since something may be under
+	// way that a restart would break into.
+	if unit, err := b.Units.ReadUnit(ctx, rebootService); err != nil || !strings.Contains(string(unit), "ExecStart="+system.PackagedRacksail+" update reboot\n") {
+		t.Errorf("the reboot runs %s (%v)", unit, err)
 	}
 	if _, err := ScheduleReboot.Call(ctx, c, ScheduleRebootInput{At: time.Now().Add(-time.Minute)}, CallOptions{}); !errors.Is(err, ErrInvalidInput) {
 		t.Errorf("a time in the past: %v", err)
@@ -119,8 +124,38 @@ func TestUpgradesSnapshotFirstAndSkipHeldPackages(t *testing.T) {
 
 	// After the reboot the new kernel runs.
 	m.Reboot()
-	if status, _ = RebootStatus.Call(ctx, c, Empty{}, CallOptions{}); status.Required {
+	if status, _ = RebootStatus.Call(ctx, c, Empty{}, CallOptions{}); status.Required || status.Helps {
 		t.Errorf("after rebooting: %+v", status)
+	}
+}
+
+// A kernel that is there since before the server started, and doesn't run,
+// won't after another restart either, as where the boot menu is set to an
+// older one.
+func TestRebootThatWouldNotHelp(t *testing.T) {
+	now := time.Now()
+	m := sim.New(sim.Options{Clock: func() time.Time { return now }})
+	c, b := NewLocal(m.Backend(), nil), m.Backend()
+	facts, err := b.Facts.Facts(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	install := func(release string, at time.Time) {
+		t.Helper()
+		started := now
+		now = at
+		if err := b.Files.WriteFile(t.Context(), "/boot/vmlinuz-"+release+"+deb13-"+facts.Arch, []byte("a kernel"), 0o644, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+		now = started
+	}
+	install("6.12.98", facts.BootTime.Add(-time.Hour))
+	if got := must(t, RebootStatus, c, Empty{}); !got.Required || got.Helps {
+		t.Errorf("a kernel that was there as the server started: %+v", got)
+	}
+	install("6.12.99", facts.BootTime.Add(time.Hour))
+	if got := must(t, RebootStatus, c, Empty{}); !got.Required || !got.Helps {
+		t.Errorf("a kernel that came since: %+v", got)
 	}
 }
 

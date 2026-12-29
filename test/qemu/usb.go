@@ -352,7 +352,7 @@ func (u *USBRun) restarts(ctx context.Context, action string, input any) error {
 	if err != nil {
 		return err
 	}
-	if err := u.admin.change(ctx, "/core/usb-stick/"+stick.ID+"/actions/"+action, input, time.Second); err != nil {
+	if err := u.admin.stops(ctx, "/core/usb-stick/"+stick.ID+"/actions/"+action, input, time.Second); err != nil {
 		return err
 	}
 	return u.ssh.startsAgain(ctx, before)

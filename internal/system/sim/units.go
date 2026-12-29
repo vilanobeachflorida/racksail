@@ -94,6 +94,9 @@ func (m *Machine) unitState(name string) system.UnitState {
 	if u, ok := m.transient[name]; ok {
 		return u.state()
 	}
+	if at, ok := m.timers[name]; ok && m.now().Before(at) {
+		return system.UnitState{Name: name, LoadState: "loaded", ActiveState: "active", SubState: "waiting"}
+	}
 	st := system.UnitState{Name: name, LoadState: "not-found", ActiveState: "inactive", SubState: "dead"}
 	if !m.unitExists(name) {
 		return st
@@ -546,6 +549,10 @@ func (u simUnits) Stop(ctx context.Context, name string) error {
 		delete(m.transient, name)
 		return nil
 	}
+	if at, ok := m.timers[name]; ok && m.now().Before(at) {
+		delete(m.timers, name)
+		return nil
+	}
 	if !m.unitExists(name) {
 		return notFound("unit " + name)
 	}
@@ -673,6 +680,11 @@ func (u simUnits) List(ctx context.Context, patterns ...string) ([]system.UnitSt
 	}
 	for n := range m.transient {
 		names[n] = true
+	}
+	for n, at := range m.timers {
+		if m.now().Before(at) {
+			names[n] = true
+		}
 	}
 	for p, n := range m.files {
 		if path.Dir(p) == system.UnitDir && !n.mode.IsDir() && !strings.Contains(path.Base(p), "@.") {

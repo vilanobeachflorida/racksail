@@ -446,6 +446,9 @@ var MoveServerData = Register(Def[MoveServerDataInput, Result]{
 		if space.FreeBytes < need {
 			return refuse(fmt.Sprintf("the pool %s has %d MB free, and the server's data needs %d MB", in.Pool, space.FreeBytes>>20, need>>20))
 		}
+		if err := MayStop(ctx, sys); err != nil {
+			return Result{}, err
+		}
 		effect := system.Effect{Type: system.EffectStorage, Action: "move-server-data", Target: in.Pool, Detail: "the server restarts"}
 		if env.Check {
 			return Changed(effect), nil
@@ -453,7 +456,7 @@ var MoveServerData = Register(Def[MoveServerDataInput, Result]{
 		if err := usb.WritePlan(ctx, sys.Files, usb.Plan{Pool: pool, Instead: in.Instead}); err != nil {
 			return Result{}, err
 		}
-		return Changed(effect), soon(ctx, sys, "racksail-usb-move-soon", "--no-block", "isolate", "--", usb.MoveTarget)
+		return Changed(effect), soon(ctx, sys, "--no-block", "isolate", "--", usb.MoveTarget)
 	},
 })
 
@@ -522,6 +525,9 @@ var BringServerBack = Register(Def[ServerDataInput, Result]{
 		case found.Newer:
 			return refuse("the server used Racksail " + found.Racksail + " last, and this stick has " + usb.RacksailVersion(st.Image))
 		}
+		if err := MayStop(ctx, sys); err != nil {
+			return Result{}, err
+		}
 		effect := system.Effect{Type: system.EffectStorage, Action: "bring-server-back", Target: in.Pool, Detail: "the server restarts"}
 		if env.Check {
 			return Changed(effect), nil
@@ -532,7 +538,7 @@ var BringServerBack = Register(Def[ServerDataInput, Result]{
 		case err != nil:
 			return Result{}, err
 		}
-		return Changed(effect), soon(ctx, sys, "racksail-usb-bring-back", "reboot")
+		return Changed(effect), soon(ctx, sys, "reboot")
 	},
 })
 
@@ -674,6 +680,9 @@ var GoBackToImage = Register(Def[Empty, Result]{
 		case st.Previous == "":
 			return refuse("the stick has no image before " + st.Image)
 		}
+		if err := MayStop(ctx, env.System); err != nil {
+			return Result{}, err
+		}
 		effect := system.Effect{Type: system.EffectStorage, Action: "start-image", Target: st.Previous, Detail: "the server restarts"}
 		if env.Check {
 			return Changed(effect), nil
@@ -683,7 +692,7 @@ var GoBackToImage = Register(Def[Empty, Result]{
 		} else if err != nil {
 			return Result{}, err
 		}
-		return Changed(effect), soon(ctx, env.System, "racksail-usb-go-back", "reboot")
+		return Changed(effect), soon(ctx, env.System, "reboot")
 	},
 })
 

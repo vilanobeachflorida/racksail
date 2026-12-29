@@ -16,6 +16,7 @@ Sites, apps, shares and virtual machines stop in order, so what they write is sa
 ## When it's refused
 
 - **While packages are being installed or updated.** Stopping then could leave the system half updated. Try again when it's done, usually a few minutes later.
+- **Right after Racksail was updated.** The server stays on until the new release has shown that it works, or the one before is back, which takes a few minutes.
 - **When the USB stick isn't plugged in**, on a server that [runs from one](../usb-stick/). It couldn't start again without it. Such a server can still be shut down.
 
 ## Turning it on again
@@ -33,4 +34,4 @@ Restarting needs the permission `core.server.restart` and shutting down `core.se
 - [The console](../console/), on the server's own screen, has **Restart** and **Shut down** in its menu, for when the panel doesn't answer.
 - The `racksail` command has `racksail server restart` and `racksail server shut-down`, which take the server's ID from `racksail server list`. Add `--dry-run` to see what it would break into.
 - An [automation](../../modules/automations/) can restart the server on a schedule or shut it down when something happens.
-- Updates restart the server by themselves only when [the update settings](../updates/) allow it, and only in the maintenance window.
+- Updates restart the server by themselves only when [the update settings](../updates/) allow it, at the reboot time set there. It's in UTC.

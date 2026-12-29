@@ -243,6 +243,7 @@ var (
 	ErrOSUpgrade        = i18n.Define("updates.os_upgrade", http.StatusConflict, "Debian can't be upgraded from {from} to {to}: {reason}.")
 	ErrUpdateFailed     = i18n.Define("updates.failed", http.StatusBadGateway, "The update couldn't be installed: {reason}.")
 	ErrRestarting       = i18n.Define("updates.restarting", http.StatusConflict, "Racksail is restarting onto a new release. Try again in a few minutes.")
+	ErrProving          = i18n.Define("updates.proving", http.StatusConflict, "Racksail was just updated to {version}, and the server has to stay on until that has proved to work. Try again in a few minutes.")
 )
 
 // Kind is core.update_settings.
