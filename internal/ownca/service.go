@@ -503,7 +503,7 @@ func (s *Service) ref(ctx context.Context) (secrets.Ref, error) {
 // hosts are the names and addresses the panel's certificate is for: those
 // that always mean this machine, the names it goes by, and its addresses.
 func (s *Service) hosts(addresses []netip.Addr) []string {
-	out := append([]string{"localhost", "127.0.0.1", "::1"}, s.Names()...)
+	out := append([]string{"localhost", "127.0.0.1", "::1"}, s.ownNames()...)
 	for _, a := range addresses {
 		if a = a.Unmap(); !a.IsGlobalUnicast() {
 			continue
@@ -515,10 +515,10 @@ func (s *Service) hosts(addresses []netip.Addr) []string {
 	return out
 }
 
-// Names are the names people reach the panel at that the server knows of:
+// ownNames are the names people reach the panel at that the server knows of:
 // the panel's own host name, and the server's name by itself and in the
 // domains of its network. A router may well give it others.
-func (s *Service) Names() []string {
+func (s *Service) ownNames() []string {
 	var out []string
 	add := func(name string) {
 		h, ok := hostName(name)
@@ -537,6 +537,27 @@ func (s *Service) Names() []string {
 		}
 	}
 	return out
+}
+
+// GoesBy reports whether people may reach the panel at a name, or at one a
+// wildcard covers, as far as the server can tell: at one of ownNames, or at
+// the server's name in any domain that is only for private networks, since a
+// router gives it one of those without a word, such as nas.fritz.box.
+func (s *Service) GoesBy(name string) bool {
+	label, domain, _ := strings.Cut(strings.TrimSuffix(strings.ToLower(name), "."), ".")
+	if host, err := s.opts.Host(); err == nil {
+		short, _, _ := strings.Cut(strings.ToLower(host), ".")
+		switch {
+		case short == "":
+		case label == short && (domain == "" || inDomains(privateDomains, domain)),
+			label == "*" && slices.Contains(privateDomains, domain):
+			return true
+		}
+	}
+	return slices.ContainsFunc(s.ownNames(), func(own string) bool {
+		first, rest, _ := strings.Cut(own, ".")
+		return rest == domain && (first == label || label == "*")
+	})
 }
 
 var hostNamePattern = lazyregexp.New(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)

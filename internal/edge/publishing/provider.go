@@ -200,7 +200,7 @@ func (s *Service) edgeRoutes(ctx context.Context, c *claimant) ([]edge.Route, er
 func (s *Service) claim(ctx context.Context, rd store.Reader, c *claimant, host string) error {
 	server := c.owner.Scope.Level == store.ScopeServer
 	if s.reserved(host) && (!server || host == s.opts.Hostname && !c.certificate) ||
-		!server && s.opts.Names != nil && slices.Contains(s.opts.Names(), host) && !slices.Contains(c.has, host) {
+		!server && s.opts.GoesBy != nil && s.opts.GoesBy(host) && !slices.Contains(c.has, host) {
 		return capabilities.ErrHostReserved.New("host", host, "what", c.what)
 	}
 	taken := capabilities.ErrHostTaken.New("host", host, "what", c.what)

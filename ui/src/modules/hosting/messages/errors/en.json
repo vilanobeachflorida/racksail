@@ -12,7 +12,7 @@
   "error.hosting.not_seller": "Only the account's reseller or the server's admins change its hosting.",
   "error.hosting.notice_reaches_nobody": "No account of yours matches who the notice is for, so nobody would get it.",
   "error.hosting.outside_allocation": "{reseller} may sell up to {what, select, cpu {{limit}% of a CPU} memory {{limit, number} {limitSymbol} of memory} processes {{limit, plural, one {# process} other {# processes}}} other {{unit, select, bytes {{limit, number} {limitSymbol}} per_hour {{limit, number}/h} other {{limit, number}}} of {meter, select, hosting_disk {disk space} hosting_bandwidth {bandwidth} hosting_domains {domains} web_sites {sites} databases_databases {databases} mail_mailboxes {mailboxes} mail_storage {mail storage} mail_sent {sending rate} ai_tokens {assistant budget} other {{title}}}}}, and this asks for {asked, select, none {no limit} other {{what, select, cpu {{asked}% of a CPU} memory {{asked, number} {askedSymbol}} processes {{asked, plural, one {# process} other {# processes}}} other {{unit, select, bytes {{asked, number} {askedSymbol}} per_hour {{asked, number}/h} other {{asked, number}}}}}}}.",
-  "error.hosting.panel_host_own": "{host} is the panel's own host name, or a name under it, so no reseller can have it.",
+  "error.hosting.panel_host_own": "{host} is one of the server's own names, or a name under the panel's, so no reseller can have it.",
   "error.hosting.panel_host_taken": "{host} is already served on this server for someone else.",
   "error.hosting.plan_code_taken": "{value} is already the code of another plan.",
   "error.hosting.plan_in_use": "{plan} is the plan of {count, plural, one {# account} other {# accounts}}. Move them to another plan first.",

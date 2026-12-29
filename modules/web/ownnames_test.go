@@ -97,12 +97,16 @@ func TestSitesKeepToTheirOwnNames(t *testing.T) {
 		"www.nas.local":                                 ErrDomainHome,
 		"nas.home.example":                              ErrDomainHome,
 		"*.home.example":                                ErrDomainHome,
+		// Routers give the server one of these without telling it.
+		"nas.fritz.box": ErrDomainHome,
+		"www.nas.lan":   ErrDomainHome,
+		"*.fritz.box":   ErrDomainHome,
 	} {
 		if got := refusal(owner, name); got != want.Code {
 			t.Errorf("%s as another account's site = %q, want %s", name, got, want.Code)
 		}
 	}
-	for _, name := range []string{"bob.example", "bob.example.org", "*.bob.example", "photos.nas.local", "bob.home.example"} {
+	for _, name := range []string{"bob.example", "bob.example.org", "*.bob.example", "photos.nas.local", "bob.home.example", "photos.lan"} {
 		if got := refusal(owner, name); got != "" {
 			t.Errorf("%s, a name of Bob's own, = %s", name, got)
 		}

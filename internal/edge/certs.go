@@ -287,6 +287,11 @@ func certifiable(subject string, ownCA bool) bool {
 	if ownCA || certmagic.SubjectIsIP(subject) {
 		return true
 	}
+	// A bare name may well be what a domain on the internet ends in, such
+	// as media or cloud.
+	if !strings.Contains(subject, ".") {
+		return false
+	}
 	subject = strings.ToLower(subject)
 	suffix, registry := publicsuffix.PublicSuffix(subject)
 	// The list answers with a name's last label when it doesn't know it.

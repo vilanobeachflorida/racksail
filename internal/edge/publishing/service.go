@@ -48,10 +48,10 @@ type Options struct {
 	// temporary hosts are under. Without a full one, what is published
 	// without a host gets a port of the server.
 	Hostname string
-	// Names returns the names the server goes by at home, where people
-	// reach the panel on its own port. Only what is the server's own is
-	// published under them.
-	Names func() []string
+	// GoesBy reports whether the server goes by a name at home, where
+	// people reach the panel on its own port. Only what is the server's own
+	// is published under those.
+	GoesBy func(host string) bool
 	// UsedPorts returns the TCP ports of the server modules' resources
 	// take, and PortFree reports whether nothing listens on one now. No
 	// publication is given a port that is taken; either may be nil, as

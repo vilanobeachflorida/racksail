@@ -227,10 +227,7 @@ func (m *Module) homeCheck(ctx context.Context, actor *auth.Actor) func(name str
 		return actor != nil && svc.Authorizer != nil &&
 			svc.Authorizer.Authorize(ctx, actor, auth.KindPermission(Site.Name(), "create"), auth.Target{Scope: store.ServerScope()}) == nil
 	})
-	names := svc.OwnCA.Names()
-	return func(name string) bool {
-		return slices.ContainsFunc(names, func(h string) bool { return nameCovers(name, h) }) && !may()
-	}
+	return func(name string) bool { return svc.OwnCA.GoesBy(name) && !may() }
 }
 
 // nameCheck holds what deciding on a site's names reads once: the

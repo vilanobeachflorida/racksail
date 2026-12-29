@@ -10,6 +10,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/ownca"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -31,6 +32,7 @@ func TestResellerPanelHostClaims(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t)
 	e.Services.Config.Panel.Hostname = "server.example.net"
+	e.Services.OwnCA = ownca.New(ownca.Options{Host: func() (string, error) { return "nas", nil }, Search: func() []string { return nil }})
 	victim := e.account(t, "victim", "")
 	e.site(t, victim, "shop.victim.example", "*.wild.example")
 	reseller, them := newReseller(t, e, ResellerSpec{Name: "Brightweb", Allocation: Allocation{Accounts: 5}})
@@ -53,6 +55,8 @@ func TestResellerPanelHostClaims(t *testing.T) {
 	}{
 		{"server.example.net", ErrPanelHostOwn},
 		{"admin.server.example.net", ErrPanelHostOwn},
+		{"nas.local", ErrPanelHostOwn},
+		{"nas.fritz.box", ErrPanelHostOwn},
 		{"shop.victim.example", ErrPanelHostTaken},
 		{"a.wild.example", ErrPanelHostTaken},
 	} {

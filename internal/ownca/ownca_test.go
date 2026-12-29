@@ -215,8 +215,29 @@ func TestTheNamesAServerGoesBy(t *testing.T) {
 		{host: "bad name", want: nil},
 	} {
 		s := New(Options{Hostname: c.hostname, Host: func() (string, error) { return c.host, nil }, Search: func() []string { return c.search }})
-		if got := s.Names(); !slices.Equal(got, c.want) {
+		if got := s.ownNames(); !slices.Equal(got, c.want) {
 			t.Errorf("%q, with the panel at %q, goes by %v, want %v", c.host, c.hostname, got, c.want)
+		}
+	}
+	for _, c := range []struct {
+		hostname, host string
+		at, not        []string
+	}{
+		// Nobody tells the server what the router calls it.
+		{
+			hostname: "", host: "NAS",
+			at:  []string{"nas", "nas.local", "nas.lan", "Nas.Fritz.Box", "nas.home.arpa.", "nas.home.lan", "*.lan", "*.fritz.box", "*.example.net", "nas.example.net"},
+			not: []string{"photos.nas.local", "*.nas.local", "*.alice.test", "nas2.lan", "lan", "nas.example.com", "nas.example.org", "*.example.com", "nas.box", "x.example.net"},
+		},
+		{hostname: "panel.example.com", host: "media", at: []string{"media", "media.lan", "panel.example.com", "*.example.com"}, not: []string{"media.example.com", "example.com", "panel.lan"}},
+	} {
+		s := New(Options{Hostname: c.hostname, Host: func() (string, error) { return c.host, nil }, Search: func() []string { return []string{"example.net"} }})
+		for want, names := range map[bool][]string{true: c.at, false: c.not} {
+			for _, name := range names {
+				if got := s.GoesBy(name); got != want {
+					t.Errorf("%q, with the panel at %q, goes by %s: %v", c.host, c.hostname, name, got)
+				}
+			}
 		}
 	}
 }

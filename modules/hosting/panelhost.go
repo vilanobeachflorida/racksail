@@ -17,7 +17,7 @@ import (
 
 // Errors of resellers' host names for the panel.
 var (
-	ErrPanelHostOwn   = i18n.Define("hosting.panel_host_own", http.StatusConflict, "{host} is the panel's own host name, or a name under it, so no reseller can have it.")
+	ErrPanelHostOwn   = i18n.Define("hosting.panel_host_own", http.StatusConflict, "{host} is one of the server's own names, or a name under the panel's, so no reseller can have it.")
 	ErrPanelHostTaken = i18n.Define("hosting.panel_host_taken", http.StatusConflict, "{host} is already served on this server for someone else.")
 	ErrZoneNotSeller  = i18n.Define("hosting.zone_not_seller", http.StatusForbidden, "{name} is in a DNS zone on this server that is neither the reseller's nor one of its customers', so only the server's admins can give it to the reseller.")
 )
@@ -41,11 +41,11 @@ func (m *Module) ownPanelHost() string {
 }
 
 // panelHostProblem says why owner can't serve the panel at host: the
-// panel's own name and the names under it are the server's, and a name
-// the edge serves for anyone else, a site, an app or another reseller, is
-// theirs. Edge routes of the same priority go by their owners' IDs, so a
-// name served twice would go to whichever sorts first; this keeps that
-// from happening.
+// panel's own name, the names under it and those the server goes by at
+// home are the server's, and a name the edge serves for anyone else, a
+// site, an app or another reseller, is theirs. Edge routes of the same
+// priority go by their owners' IDs, so a name served twice would go to
+// whichever sorts first; this keeps that from happening.
 func (m *Module) panelHostProblem(ctx context.Context, owner store.ID, host string) error {
 	host = strings.TrimSuffix(strings.ToLower(host), ".")
 	if host == "" {
@@ -55,6 +55,9 @@ func (m *Module) panelHostProblem(ctx context.Context, owner store.ID, host stri
 		return ErrPanelHostOwn.New("host", host)
 	}
 	svc := m.services()
+	if svc != nil && svc.OwnCA != nil && svc.OwnCA.GoesBy(host) {
+		return ErrPanelHostOwn.New("host", host)
+	}
 	if svc == nil || svc.Edge == nil {
 		return nil
 	}

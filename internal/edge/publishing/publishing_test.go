@@ -1000,7 +1000,7 @@ func TestPublishingWhatWasPublished(t *testing.T) {
 	theirs := web("home", capabilities.EdgePublic)
 	theirs.Host = "nas.lan"
 	early := te.newApp(t, te.Account(t), appSpec{Publications: []capabilities.EdgePublication{theirs}})
-	te.service.opts.Names = func() []string { return []string{"nas", "nas.local", "nas.lan"} }
+	te.service.opts.GoesBy = func(host string) bool { return slices.Contains([]string{"nas", "nas.local", "nas.lan"}, host) }
 	theirs.Access = capabilities.EdgePanel
 	if _, err := te.changeApp(t, early, appSpec{Publications: []capabilities.EdgePublication{theirs}}); err != nil {
 		t.Errorf("changing what was published at a name the server got since = %v", err)

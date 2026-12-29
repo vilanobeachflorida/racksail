@@ -1317,7 +1317,7 @@ func TestNamesUnderMadeUpDomainsGetLocalCertificates(t *testing.T) {
 	for name, public := range map[string]bool{
 		"shop.example.com": true, "example.com": true, "SHOP.Example.COM": true, "*.example.com": true, "shop.example.co.uk": true,
 		"home.duckdns.org": true, "jo.github.io": true, "xn--bcher-kva.example.de": true, "203.0.113.9": true, "2001:4860::8888": true,
-		"nas.lan": false, "NAS.LAN": false, "*.nas.lan": false, "nas": false, "cloud.example.test": false, "wiki.corp": false, "tv.home": false,
+		"nas.lan": false, "NAS.LAN": false, "*.nas.lan": false, "nas": false, "media": false, "cloud": false, "cloud.example.test": false, "wiki.corp": false, "tv.home": false,
 		// Somebody registered fritz.box, but at home it is the router's.
 		"nas.fritz.box": false, "fritz.box": false, "*.nas.Fritz.Box": false, "notfritz.box": true,
 		"localhost": false, "printer.home.arpa": false, "10.0.0.5": false, "fd00::5": false,
