@@ -516,9 +516,8 @@ type certKeeper struct {
 	superseded map[string]bool
 	purge      bool
 	// visited are the private names somebody opened that the keeper
-	// doesn't keep, each with the number of changes to who certifies them
-	// when their certificate was last looked at.
-	visited map[string]int
+	// doesn't keep, and changes counts those to who certifies them.
+	visited map[string]visit
 	changes int
 	woken   chan struct{}
 	now     func() time.Time
@@ -526,6 +525,13 @@ type certKeeper struct {
 	// forgetting is held while an outdated certificate is looked for and
 	// removed from storage, so that nobody removes the one made after it.
 	forgetting sync.Mutex
+}
+
+// visit is when somebody opened a name that had no certificate, and the
+// number of changes when the one it got was last looked at.
+type visit struct {
+	at      time.Time
+	changes int
 }
 
 // keptSubject is a subject the keeper works on; its context ends when the
@@ -541,7 +547,7 @@ type keptSubject struct {
 func newKeeper(e *Edge) *certKeeper {
 	return &certKeeper{
 		e: e, kept: map[string]*keptSubject{}, states: map[string]subjectState{}, bundles: map[string]*bundle{},
-		superseded: map[string]bool{}, visited: map[string]int{}, woken: make(chan struct{}, 1), now: time.Now,
+		superseded: map[string]bool{}, visited: map[string]visit{}, woken: make(chan struct{}, 1), now: time.Now,
 	}
 }
 

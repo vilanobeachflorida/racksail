@@ -179,11 +179,13 @@ type Edge struct {
 	public func(string) bool
 
 	// purgeDelay is how long the edge waits, gathering changes, before it
-	// reloads to drop the certificates of names no longer served, and
+	// reloads to drop the certificates of names no longer served,
 	// startRetry how long before it tries again to start, or to listen on
-	// its own ports. Tests shorten them.
+	// its own ports, and signWithin how long the panel has to sign a
+	// certificate. Tests shorten them.
 	purgeDelay time.Duration
 	startRetry time.Duration
+	signWithin time.Duration
 
 	// adminBusy counts admin requests in progress and lastUse is when the
 	// edge last served or was asked something, in Unix nanoseconds, for
@@ -240,7 +242,7 @@ func New(opts Options) (*Edge, error) {
 	e.keeper = newKeeper(e)
 	e.questions.heard = e.keeper.changed
 	e.ports = newOwnPorts(e)
-	e.purgeDelay, e.startRetry = 2*time.Minute, 10*time.Second
+	e.purgeDelay, e.startRetry, e.signWithin = 2*time.Minute, 10*time.Second, 20*time.Second
 	e.traffic = newTraffic(time.Now())
 	e.used()
 	opts.Table.checkWith(e.checkRoute)

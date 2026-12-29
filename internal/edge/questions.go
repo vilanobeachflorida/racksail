@@ -138,9 +138,12 @@ type questionBroker struct {
 	queue    []string
 	wake     chan struct{}
 	lastPoll time.Time
-	now      func() time.Time
-	// heard, unless nil, is called when the panel polls again after it
-	// didn't for a while.
+	// left is whether the panel's last poll broke off, as it does when the
+	// panel stops.
+	left bool
+	now  func() time.Time
+	// heard, unless nil, is called when the panel polls again after it left
+	// or didn't poll for a while.
 	heard func()
 }
 
@@ -194,8 +197,8 @@ func (b *questionBroker) poll(ctx context.Context, wait time.Duration) []Questio
 	deadline := time.NewTimer(wait)
 	defer deadline.Stop()
 	b.mu.Lock()
-	back := !b.listening()
-	b.lastPoll = b.now()
+	back := b.left || !b.listening()
+	b.left, b.lastPoll = false, b.now()
 	b.mu.Unlock()
 	if back && b.heard != nil {
 		b.heard()
@@ -225,6 +228,9 @@ func (b *questionBroker) poll(ctx context.Context, wait time.Duration) []Questio
 			b.mu.Unlock()
 			return nil
 		case <-ctx.Done():
+			b.mu.Lock()
+			b.left = true
+			b.mu.Unlock()
 			return nil
 		}
 	}

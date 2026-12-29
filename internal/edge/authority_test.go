@@ -16,6 +16,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -90,6 +91,19 @@ func (te *testEdge) opens(roots *x509.CertPool, name string) error {
 		return err
 	}
 	return conn.Close()
+}
+
+// looked waits until the edge looked for outdated certificates.
+func (te *testEdge) looked(t *testing.T) {
+	t.Helper()
+	eventually(t, "the edge's look at its certificates", func() error {
+		te.keeper.mu.Lock()
+		defer te.keeper.mu.Unlock()
+		if te.keeper.unfollowed {
+			return errors.New("it is still to come")
+		}
+		return nil
+	})
 }
 
 // eventually waits until check has nothing to say any more.
@@ -444,14 +458,7 @@ func testAuthorityReplacedWhileItSigns(t *testing.T, route Route) {
 		if err := link.SetPanelTLS(ctx, panelWith(t, ca)); err != nil {
 			t.Fatal(err)
 		}
-		eventually(t, "the edge's look at its certificates", func() error {
-			te.keeper.mu.Lock()
-			defer te.keeper.mu.Unlock()
-			if te.keeper.unfollowed {
-				return errors.New("it is still to come")
-			}
-			return nil
-		})
+		te.looked(t)
 		close(slow.may)
 		device := trusts(t, ca)
 		eventually(t, "replaced while it is "+when, func() error { return te.opens(device, "nas.lan") })
@@ -530,6 +537,95 @@ func TestTheLocalCAStandsInForThePanel(t *testing.T) {
 		if err := te.opens(device, name); err != nil {
 			t.Errorf("%s while the panel is away: %v", name, err)
 		}
+	}
+}
+
+// A panel that restarts may miss that somebody opens a name. The local CA
+// certifies that then, and the server's own authority once the panel is back.
+func TestTheLocalCAStandsInWhileThePanelRestarts(t *testing.T) {
+	ctx := t.Context()
+	te := startEdge(t, Options{}, func(e *Edge) { e.purgeDelay, e.signWithin = 20*time.Millisecond, 500*time.Millisecond })
+	ca := ownAuthority(t)
+	device := trusts(t, ca)
+	if err := te.admin.SetPanelTLS(ctx, panelWith(t, ca)); err != nil {
+		t.Fatal(err)
+	}
+	if err := te.admin.SetRoutes(ctx, store.NewID("site"), []Route{respond("temporary", TLS{Mode: TLSOnDemand}, "shop.temporary.lan", "blog.temporary.lan")}); err != nil {
+		t.Fatal(err)
+	}
+	te.waitRunning(t, true)
+	answers := &Answers{}
+	answers.SetSigner(ca)
+	starts := func() (stops func()) {
+		panel, stop := context.WithCancel(ctx)
+		stopped := make(chan struct{})
+		go func() {
+			defer close(stopped)
+			AnswerQuestions(panel, te.admin, answers, slog.New(slog.DiscardHandler))
+		}()
+		return func() { stop(); <-stopped }
+	}
+	stops := starts()
+	eventually(t, "a name while the panel answers", func() error { return te.opens(device, "shop.temporary.lan") })
+	stops()
+	eventually(t, "a name while it restarts", func() error { return te.opens(te.localRoots(t), "blog.temporary.lan") })
+	defer starts()()
+	eventually(t, "that name once it is back", func() error { return te.opens(device, "blog.temporary.lan") })
+}
+
+// lateSigner refuses the first request once it may, and signs the others.
+type lateSigner struct {
+	Signer
+	first      *atomic.Bool
+	asked, may chan struct{}
+}
+
+func (s lateSigner) SignCertificate(request []byte) ([]byte, error) {
+	if s.first.CompareAndSwap(false, true) {
+		close(s.asked)
+		<-s.may
+		return nil, errors.New("too late")
+	}
+	return s.Signer.SignCertificate(request)
+}
+
+// A certificate that was still being made when the edge looked for outdated
+// ones is looked at once it is there.
+func TestCertificatesStillBeingMadeAreLookedAtLater(t *testing.T) {
+	ctx := t.Context()
+	te := startEdge(t, Options{}, func(e *Edge) { e.purgeDelay, e.signWithin = 20*time.Millisecond, time.Second })
+	ca := ownAuthority(t)
+	late := lateSigner{Signer: ca, first: &atomic.Bool{}, asked: make(chan struct{}), may: make(chan struct{})}
+	answers := &Answers{}
+	answers.SetSigner(late)
+	link := NewLink(ctx, LinkOptions{Client: te.admin, Responder: answers, Signs: true, Log: slog.New(slog.DiscardHandler)})
+	defer link.Close()
+	if err := link.SetPanelTLS(ctx, panelWith(t, ca)); err != nil {
+		t.Fatal(err)
+	}
+	if err := link.SetRoutes(ctx, store.NewID("site"), []Route{respond("temporary", TLS{Mode: TLSOnDemand}, "shop.temporary.lan")}); err != nil {
+		t.Fatal(err)
+	}
+	te.waitRunning(t, true)
+	opened := make(chan struct{})
+	go func() {
+		defer close(opened)
+		te.opens(x509.NewCertPool(), "shop.temporary.lan")
+	}()
+	<-late.asked
+	te.keeper.changed()
+	te.looked(t)
+	close(late.may)
+	<-opened
+	device := trusts(t, ca)
+	eventually(t, "the certificate made after that", func() error { return te.opens(device, "shop.temporary.lan") })
+
+	// One that got none isn't waited for forever.
+	te.keeper.mu.Lock()
+	te.keeper.visited["lost.lan"] = visit{at: time.Now().Add(-time.Minute)}
+	te.keeper.mu.Unlock()
+	if te.keeper.lookAt("lost.lan") {
+		t.Error("a certificate that was never made is still waited for")
 	}
 }
 

@@ -23,9 +23,6 @@ import (
 // device trusts, stands in for it while the panel doesn't answer, and for
 // names the authority may not certify.
 
-// signTimeout is how long the panel has to sign a certificate.
-const signTimeout = 20 * time.Second
-
 // authority is the server's own certificate authority by its certificate,
 // nil while the panel hasn't named one.
 func (e *Edge) authority() *x509.Certificate {
@@ -68,7 +65,7 @@ func (e *Edge) sign(ctx context.Context, csr *x509.CertificateRequest) (string, 
 	if ca == nil || len(names) == 0 || !permitted(ca, names) {
 		return "", nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, signTimeout)
+	ctx, cancel := context.WithTimeout(ctx, e.signWithin)
 	defer cancel()
 	request := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: csr.Raw})
 	chain, err := e.ask(ctx, Question{Kind: AskSign, Name: names[0], Request: string(request)})
@@ -264,7 +261,7 @@ func (k *certKeeper) visit(ctx context.Context, name string) {
 	k.mu.Lock()
 	kept := k.kept[name] != nil
 	if !kept {
-		k.visited[name] = k.changes
+		k.visited[name] = visit{at: k.now(), changes: k.changes}
 	}
 	k.mu.Unlock()
 	if kept {
@@ -289,25 +286,30 @@ func (k *certKeeper) visit(ctx context.Context, name string) {
 
 // followVisited looks at the certificates of the names somebody opened, each
 // once after every change, so that names the panel doesn't sign for even so
-// aren't dropped over and over.
+// aren't dropped over and over. Those that are still being made have their
+// turn once they should be there.
 func (k *certKeeper) followVisited() {
 	k.mu.Lock()
 	var names []string
-	for n, at := range k.visited {
-		if at != k.changes {
+	for n, v := range k.visited {
+		if v.changes != k.changes {
 			names = append(names, n)
 		}
 	}
 	k.mu.Unlock()
+	making := false
 	for _, n := range names {
-		k.lookAt(n)
+		making = k.lookAt(n) || making
+	}
+	if making {
+		time.AfterFunc(k.e.signWithin, k.followLater)
 	}
 }
 
 // lookAt has Caddy drop the certificate of a name somebody opened if it is
-// outdated. The next one who opens it has another made. One that is only
-// being made has its turn the next time.
-func (k *certKeeper) lookAt(name string) {
+// outdated. The next one who opens it has another made. It reports whether
+// the name has none yet because that is still being made.
+func (k *certKeeper) lookAt(name string) (making bool) {
 	k.mu.Lock()
 	changes := k.changes
 	k.mu.Unlock()
@@ -315,16 +317,21 @@ func (k *certKeeper) lookAt(name string) {
 	outdated := slices.ContainsFunc(leaves, func(leaf *x509.Certificate) bool { return !now.After(leaf.NotAfter) && k.outdated(leaf, name) })
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	v := k.visited[name]
 	switch {
 	case k.kept[name] != nil:
 		delete(k.visited, name)
-	case len(leaves) > 0:
-		k.visited[name] = changes
+	case len(leaves) == 0:
+		return now.Sub(v.at) < 2*k.e.signWithin
+	default:
+		v.changes = changes
+		k.visited[name] = v
 		if outdated {
 			k.superseded[name], k.purge = true, true
 			k.wake()
 		}
 	}
+	return false
 }
 
 // supersededSubjects are the subjects whose certificates Caddy is to drop
