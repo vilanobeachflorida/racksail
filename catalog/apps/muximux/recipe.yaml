@@ -3,7 +3,7 @@ kind: app
 id: muximux
 name: Muximux
 # renovate: datasource=docker depName=ghcr.io/mescon/muximux
-version: "3.7.6"
+version: "3.7.7"
 summary: "One page for all your apps: each opens inside it, so you stop hunting for tabs and addresses."
 description: >-
   Muximux puts your apps on one page: a bar along the side or the top, with each app opening in the page
@@ -46,8 +46,8 @@ resources:
       name: muximux
       description: Muximux page for your apps
       # renovate: datasource=docker depName=ghcr.io/mescon/muximux
-      image: ghcr.io/mescon/muximux:3.7.6
-      digest: sha256:e4f2ebf750896e1b4246fe29a232ff04ccac05053b5881ea45744249e95efca8
+      image: ghcr.io/mescon/muximux:3.7.7
+      digest: sha256:5d9ab60e847594bd00b97b857f366e47d52f9840ffe0432885e28703d68f2d96
       updates: {policy: manual}
       volumes:
         - {name: data, path: /app/data}
