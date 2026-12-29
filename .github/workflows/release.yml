@@ -41,6 +41,7 @@ jobs:
       channel: ${{ steps.version.outputs.channel }}
       tag: ${{ steps.version.outputs.tag }}
       skip: ${{ steps.version.outputs.skip }}
+      previous: ${{ steps.version.outputs.previous }}
       upgrade_from: ${{ steps.version.outputs.upgrade_from }}
       sticks: ${{ steps.version.outputs.sticks }}
     steps:
@@ -92,6 +93,7 @@ jobs:
             echo "channel=$channel"
             echo "tag=v$version"
             echo "skip=false"
+            echo "previous=$from_channel"
             echo "upgrade_from=$upgrade_from"
             echo "sticks=$sticks"
           } >>"$GITHUB_OUTPUT"
@@ -412,6 +414,7 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       CHANNEL: ${{ needs.version.outputs.channel }}
       TAG: ${{ needs.version.outputs.tag }}
+      PREVIOUS: ${{ needs.version.outputs.previous }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -432,6 +435,12 @@ jobs:
           # for what and how to check it; GitHub's list of changes follows.
           go run ./packaging/release notes -dir dist -tag "$TAG" >"$RUNNER_TEMP/notes.md"
           flags=(--title "Racksail $VERSION" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes --target "$GITHUB_SHA")
+          # That list starts at the release before this one on its channel.
+          # GitHub would start it at the last nightly build, whose tag is
+          # deleted after two weeks, and the link to all changes with it.
+          if [ -n "$PREVIOUS" ]; then
+            flags+=(--notes-start-tag "$PREVIOUS")
+          fi
           # GitHub's latest release is what releases/latest/download/install.sh
           # serves, so it is the newest stable release, never a patch to an
           # older release line published after a newer one.
