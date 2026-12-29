@@ -3,7 +3,7 @@ title: "Monitoring and analytics"
 description: "Metrics, logs, the event timeline, alerts, site analytics, bot controls, security events and update tracking."
 ---
 
-The monitoring module shows how the server and everything on it are doing. It records metrics for the server, every account, site, app, VM and service, keeps logs you can search and follow, checks that what should answer does, warns you before a disk fills up, counts your sites' visitors without a tracking script, and tells you about security updates and known vulnerabilities. Open **Monitoring** in the rail: the overview puts what needs your attention first, an alert that fires before a warning.
+The monitoring module shows how the server and everything on it are doing. It records metrics for the server, every account, site, app, VM and service, keeps logs you can search and follow, checks that what should answer does, warns you before a disk fills up, counts your sites' visitors without a tracking script, and tells you about security updates and known vulnerabilities. Open **Monitoring** in the sidebar: the overview puts what needs your attention first, an alert that fires before a warning.
 
 Monitoring runs inside the panel and installs no software. While it is on it reads the server every minute; it downloads the regional internet registries' address lists once a week for visitors' countries, and asks [osv.dev](https://osv.dev) about the runtimes your sites use once a day. While it is off it makes no network calls at all.
 

@@ -1,4 +1,4 @@
-import { Database, KeyRound, LayoutDashboard, Server } from "lucide-react";
+import { Database, KeyRound, Server } from "lucide-react";
 import { messageIds } from "@/lib/messages";
 import { defineModule } from "../types";
 import type messages from "./messages/en.json";
@@ -9,15 +9,8 @@ export default defineModule({
   id: "databases",
   name: m("databases.name"),
   nav: [
-    // The rail keeps an entry lit while any screen below it shows, so the
-    // first one is named for the whole module.
-    {
-      id: "overview",
-      label: m("databases.nav.overview"),
-      icon: LayoutDashboard,
-      to: "/",
-      order: 1,
-    },
+    // The first entry names the module's row in the sidebar.
+    { id: "overview", label: m("databases.nav.overview"), icon: Database, to: "/", order: 1 },
     {
       id: "servers",
       label: m("databases.nav.servers"),

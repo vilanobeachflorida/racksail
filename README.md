@@ -27,7 +27,7 @@ It's an open source alternative to hosting panels such as cPanel, Plesk, DirectA
   <a href="https://vilanobeachflorida.github.io/racksail/getting-started/panel-tour/"><strong>A tour of the panel</strong></a>
 </p>
 
-![The panel's home screen: the icon rail on the left, the command bar at the top, a suggestion in the attention inbox, the panel's status, quick actions and recent activity](docs/site/src/assets/screenshots/home.png)
+![The panel's home screen: the sidebar on the left, the command bar at the top, a suggestion in the attention inbox, the panel's status, quick actions and recent activity](docs/site/src/assets/screenshots/home.png)
 
 ## What it manages
 

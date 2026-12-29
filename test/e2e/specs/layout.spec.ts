@@ -6,7 +6,7 @@ import { type Screen, screens } from "../screens";
 // escaped it, such as absolutely positioned text for screen readers placed
 // against the page rather than the scroller, would make the page itself
 // taller than the window, so the wheel, the End key or scrolling over the
-// rail would move the whole shell away and leave a blank page. An installed
+// sidebar would move the whole shell away and leave a blank page. An installed
 // server shows the suites the page that makes its first admin or signs
 // people in instead, which may scroll as any page does.
 test.skip(!process.env.RACKSAIL_E2E_DEV, "the shell needs a signed-in session, and only racksail dev signs everyone in");
@@ -50,14 +50,19 @@ test("scrolling to the end of a long screen keeps the shell in place", async ({ 
   expect(await content.evaluate((main) => main.scrollTop)).toBeGreaterThan(0);
 });
 
-// The rail is wide enough for each word of its labels, which wrap only
+// The sidebar is wide enough for each word of its labels, which wrap only
 // between words; a word broken across lines would read as two.
-test("the rail keeps each word of its labels on one line", async ({ page }, info) => {
-  test.skip(info.project.name !== "desktop", "the rail shows on wide screens");
+test("the sidebar keeps each word of its labels on one line", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "the sidebar shows on wide screens");
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await page.waitForLoadState("networkidle");
   await page.evaluate(() => document.fonts.ready);
+  // The pages of every row too, which have less room.
+  const folded = page.locator("#navigation").getByRole("button", { name: /^Pages of /, expanded: false });
+  while ((await folded.count()) > 0) {
+    await folded.first().click();
+  }
   const broken = await page.locator("#navigation").evaluate((nav) => {
     const found: string[] = [];
     for (const label of nav.querySelectorAll("a > span")) {

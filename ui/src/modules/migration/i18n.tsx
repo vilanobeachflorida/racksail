@@ -9,7 +9,7 @@ import { isPseudoLocale } from "@/lib/pseudo-locales";
 /*
  * The words of the module's screens are a catalog of their own, which
  * loads the first time one of its screens or its card shows: the shell
- * loads the words of what it shows itself, the module's name, rail, route
+ * loads the words of what it shows itself, the module's name, entry, route
  * titles and card title, from messages/en.json before it renders, and its
  * description, commands, hints and kind's words from messages/rest/en.json
  * after; the screens' words are in screens/messages/en.json.

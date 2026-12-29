@@ -1,4 +1,4 @@
-import { Gauge, OctagonAlert, Plus, Settings, Users } from "lucide-react";
+import { Briefcase, Gauge, OctagonAlert, Plus, Settings } from "lucide-react";
 import { messageIds } from "@/lib/messages";
 import { defineRest } from "../types";
 import { accountTab, parts } from "./loaders";
@@ -16,7 +16,7 @@ function screen<K extends keyof Screens>(name: K): () => Promise<{ default: Scre
 
 export default defineRest({
   description: m("hosting.description"),
-  icon: Users,
+  icon: Briefcase,
   settings: [
     {
       id: "general",

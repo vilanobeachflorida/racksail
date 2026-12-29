@@ -30,10 +30,10 @@ import {
 } from "./modules";
 import { ModuleOverlays } from "./overlays";
 import { PageTitleProvider, routeTitle, usePageTitles } from "./page-title";
-import { Rail, railWidth } from "./rail";
 import { ScreenMessages } from "./screens/catalog";
 import { useShell } from "./shell-state";
 import { type Binding, useShortcuts } from "./shortcuts";
+import { Sidebar, sidebarQuery, sidebarWidth } from "./sidebar";
 import { TopBar } from "./topbar";
 
 // The command bar, the jobs drawer, the shortcuts' help, the documentation's
@@ -88,9 +88,9 @@ function useDocumentTitle() {
 function SkipLinks() {
   const intl = useIntl();
   const shell = useShell();
-  // On phones the navigation lives in the menu sheet, so the link goes to
-  // the button that opens it.
-  const wide = useMediaQuery("(min-width: 48rem)");
+  // Where the navigation isn't on the page, the link goes to the button
+  // that shows it.
+  const beside = useMediaQuery(sidebarQuery) && !shell.navHidden;
   const link =
     "sr-only focus:not-sr-only focus:absolute focus:start-2 focus:top-2 focus:z-50 focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:shadow-md focus:focus-ring";
   return (
@@ -98,7 +98,7 @@ function SkipLinks() {
       <a href="#content" className={link}>
         {intl.formatMessage(messages.skipToContent)}
       </a>
-      <a href={wide ? "#navigation" : "#menu-button"} className={link}>
+      <a href={beside ? "#navigation" : "#menu-button"} className={link}>
         {intl.formatMessage(messages.skipToNav)}
       </a>
       {shell.assistant && shell.docked && shell.assistantOpen ? (
@@ -111,7 +111,7 @@ function SkipLinks() {
 }
 
 /**
- * The frame around every screen: skip links, the top bar, the icon rail,
+ * The frame around every screen: skip links, the top bar, the sidebar,
  * the content, the assistant dock and the command bar, jobs drawer and
  * shortcut help they open, what modules show in front of every screen,
  * with the titles screens give their pages and the tracker that follows
@@ -139,7 +139,7 @@ function WithRests({ children }: { children: ReactNode }) {
 /**
  * Reads the session again when a module is turned on, off or removed, by
  * anyone and from anywhere, a profile included: the session says which
- * modules are on, and with them what the rail, routes, cards and screens
+ * modules are on, and with them what the sidebar, routes, cards and screens
  * offer. The timeline reports it once the change has applied, when the
  * session has the module's new state, which a read right after asking for
  * the change would miss. It listens on the stream the jobs follow already.
@@ -218,7 +218,7 @@ function Frame() {
       ) : null}
       <TopBar runningJobs={running} />
       <div className="flex min-h-0 flex-1">
-        <Rail />
+        <Sidebar />
         <main
           ref={content}
           id="content"
@@ -304,13 +304,13 @@ export function ShellSkeleton() {
       <div className="flex min-h-0 flex-1">
         <div
           className={cn(
-            "hidden flex-col items-center gap-3 border-border border-e bg-card p-2 pt-4 md:flex",
-            railWidth,
+            "hidden shrink-0 flex-col gap-3 border-border border-e bg-card p-4 lg:flex",
+            sidebarWidth,
           )}
         >
-          <Skeleton className="size-8" />
-          <Skeleton className="size-8" />
-          <Skeleton className="size-8" />
+          <Skeleton className="h-5 w-24" />
+          <Skeleton className="h-5 w-36" />
+          <Skeleton className="h-5 w-28" />
         </div>
         <div className="flex flex-1 flex-col gap-4 p-6">
           <Skeleton className="h-8 w-48" />

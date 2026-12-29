@@ -7,7 +7,11 @@ import type { ModuleId } from "./registry";
 /** A component loaded the first time it's shown. */
 export type LazyComponent<Props = object> = () => Promise<{ default: ComponentType<Props> }>;
 
-/** An entry in the icon rail. */
+/**
+ * A page of the module's in the sidebar, which lists them under a row for
+ * the module. The row has the label and icon of the entry at "/", and
+ * ui/src/app/nav.ts says under which heading it is.
+ */
 export interface NavEntry {
   /** Unique within the module. */
   readonly id: string;
@@ -16,8 +20,7 @@ export interface NavEntry {
   /** A path under the module's base path, such as "/" or "/sites". */
   readonly to: string;
   /**
-   * A module's entries are sorted by order, then by label, and stay
-   * together in the rail, where modules keep the panel's order.
+   * A module's entries are sorted by order, then by label.
    */
   readonly order?: number;
   /** A permission the user needs to see the entry. */
@@ -284,10 +287,10 @@ export interface AssistantContribution {
 
 /**
  * What the shell needs of a module to show the first screen: its name, its
- * rail entries, its screens, so the router can open any of them from a
- * link, and its home cards. Everything else it adds is in its rest, which
- * loads once the first screen has shown, or as soon as something needs it,
- * such as the command bar opening. The module's entry file,
+ * entries in the sidebar, its screens, so the router can open any of them
+ * from a link, and its home cards. Everything else it adds is in its rest,
+ * which loads once the first screen has shown, or as soon as something
+ * needs it, such as the command bar opening. The module's entry file,
  * ui/src/modules/<id>/index.ts, declares this; its rest is in rest.ts
  * beside it.
  */

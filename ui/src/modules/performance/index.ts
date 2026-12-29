@@ -9,8 +9,7 @@ export default defineModule({
   id: "performance",
   name: m("performance.name"),
   nav: [
-    // The rail keeps an entry lit while any screen below it shows, so the
-    // first one is named for the whole module.
+    // The first entry names the module's row in the sidebar.
     {
       id: "overview",
       label: m("performance.nav.overview"),

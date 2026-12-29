@@ -188,7 +188,7 @@ describe("what add-ons add to the panel", () => {
     const stream = sources.find((s) => s.url === "/api/v1/addons/entries/stream");
     expect(stream).toBeDefined();
     act(() => stream?.open());
-    // Turned off elsewhere, the add-on leaves the rail and the home screen.
+    // Turned off elsewhere, the add-on leaves the sidebar and the home screen.
     act(() => stream?.emit("entries", { entries: entries.filter((e) => e.point === "ui.tab") }));
     await waitFor(() =>
       expect(within(nav).queryByRole("link", { name: "Site guard" })).not.toBeInTheDocument(),

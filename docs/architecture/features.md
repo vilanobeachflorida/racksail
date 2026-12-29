@@ -74,7 +74,7 @@ The complete feature list for Racksail 1.0. Everything here ships in 1.0; there 
 
 ## 6. UI shell and design system
 
-- Shell: icon rail, top bar, content area, assistant dock (right third, resizable, collapsible, bottom sheet on phones)
+- Shell: sidebar with the modules under headings, top bar, content area, assistant dock (right third, resizable, collapsible, bottom sheet on phones)
 - Command bar (⌘K) merged with the assistant input: navigate, run actions, ask questions, `/` commands
 - Home: the attention inbox (things that need you), quick actions, recent activity
 - Design system: tokens, roughly 30 components on shadcn/ui and Radix, Lucide icons, Inter and JetBrains Mono bundled

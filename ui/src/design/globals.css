@@ -171,7 +171,7 @@
 }
 
 /*
- * A list that scrolls up and down without drawing a scroll bar, as the rail
+ * A list that scrolls up and down without drawing a scroll bar, as the sidebar
  * does, where one would crowd its labels: an edge with more beyond it fades,
  * as data-more says. A mask's colors only say how much of the list shows.
  */

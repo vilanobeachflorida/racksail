@@ -8,7 +8,7 @@ import { isPseudoLocale } from "@/lib/pseudo-locales";
 
 // Most of the module's words are its screens', so they have a catalog of
 // their own that loads with the first screen rather than with the shell,
-// which keeps only what the rail, the home screen, the command bar and the
+// which keeps only what the sidebar, the home screen, the command bar and the
 // inbox show, the words of the module's kinds and its errors.
 const catalogs = import.meta.glob<Messages>("./screens/messages/*.json", { import: "default" });
 

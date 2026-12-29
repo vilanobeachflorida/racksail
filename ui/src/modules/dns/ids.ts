@@ -5,7 +5,7 @@ import type screens from "./messages/screens/en.json";
 /**
  * The module's message ids. Its entry catalog, messages/en.json, loads
  * with the shell before it renders, so it holds only what the entry names:
- * the module's name, the rail, the routes' titles and the home card's
+ * the module's name, the sidebar, the routes' titles and the home card's
  * title. Its commands, the inbox's actions and the assistant's hints are in
  * messages/rest/, which loads with the rest of the module after the first
  * screen. The screens' words and the home card's are in messages/screens/,

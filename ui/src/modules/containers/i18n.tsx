@@ -8,7 +8,7 @@ import { isPseudoLocale } from "@/lib/pseudo-locales";
 
 // The shell loads the module's entry catalog, messages/en.json, before the
 // first screen, so it holds only what that screen shows: the module's name,
-// its rail entry, its routes' titles and the home card's title. The words
+// its entry in the sidebar, its routes' titles and the home card's title. The words
 // of its rest, such as its commands, hints, inbox actions and kinds' names,
 // are in messages/rest/, which the shell loads after the first screen. The
 // screens' words are in messages/screens/, which load with the first of

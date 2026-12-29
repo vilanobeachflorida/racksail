@@ -3,7 +3,7 @@ title: "Performance"
 description: "Measured defaults, recommendations, app presets, before-and-after comparisons and capacity tests."
 ---
 
-The Performance module measures every site and database server on the machine every few minutes, says what slows them down and what to change, and measures every change it makes before and after, rolling back the ones that make things worse. Find it under **Performance** in the rail: the overview shows what to change now, the latest changes and the defaults measured for the server; **Suggestions**, **Before and after**, **App presets** and **Capacity tests** have screens of their own. Every site and every database server also gets a **Performance** tab.
+The Performance module measures every site and database server on the machine every few minutes, says what slows them down and what to change, and measures every change it makes before and after, rolling back the ones that make things worse. Find it under **Performance** in the sidebar: the overview shows what to change now, the latest changes and the defaults measured for the server; **Suggestions**, **Before and after**, **App presets** and **Capacity tests** have screens of their own. Every site and every database server also gets a **Performance** tab.
 
 It needs web hosting or databases, and works with what's on: sites are measured when web hosting is on, database servers when databases is. With hosting on, what it changes for an account's site stays within the account's plan; with backups on, a change that rewrites files is preceded by a snapshot.
 

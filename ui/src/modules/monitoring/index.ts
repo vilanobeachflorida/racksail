@@ -1,5 +1,5 @@
 // The entry is part of what the shell loads before it renders, so it holds
-// only what the first screen shows of the module: its rail, its routes and
+// only what the first screen shows of the module: its entries, its routes and
 // its home card, whose screens load through lazy.ts. Everything else is in
 // rest.ts.
 import { Activity, Bell, HeartPulse, History, ScrollText, ShieldAlert } from "lucide-react";
@@ -19,8 +19,7 @@ export default defineModule({
   id: "monitoring",
   name: m("monitoring.name"),
   nav: [
-    // The rail keeps an entry lit while any screen below it shows, so the
-    // first one is named for the whole module.
+    // The first entry names the module's row in the sidebar.
     { id: "overview", label: m("monitoring.nav.overview"), icon: Activity, to: "/", order: 1 },
     {
       id: "services",

@@ -7,7 +7,7 @@ import type { Messages } from "@/lib/messages";
 import { isPseudoLocale } from "@/lib/pseudo-locales";
 
 // The step editor and run history have many words, so they load with the
-// first screen rather than with the shell, which keeps only what the rail,
+// first screen rather than with the shell, which keeps only what the sidebar,
 // the command bar and the assistant's hints show, and the module's errors.
 const catalogs = import.meta.glob<Messages>("./screens/messages/*.json", { import: "default" });
 

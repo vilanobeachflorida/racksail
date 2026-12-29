@@ -6,7 +6,7 @@ import { defaultLocale, useShownLocale } from "@/lib/i18n";
 import type { Messages } from "@/lib/messages";
 import { isPseudoLocale } from "@/lib/pseudo-locales";
 
-// The shell loads what the rail and the home screen show of the module
+// The shell loads what the sidebar and the home screen show of the module
 // before it renders, and what the command bar, the inbox and the assistant
 // show, with its kinds' words, once it has. The screens' words are in a
 // catalog of their own that loads with the first of them, and the messages

@@ -9,7 +9,7 @@ Racksail's icons come from [Lucide](https://lucide.dev), an open-source set unde
 
 Icons help people find their way and recognize things they've seen before. They don't replace words.
 
-- **Navigation:** every entry in the icon rail has one, with its label beside or under it.
+- **Navigation:** every row of the sidebar has one, with its label beside it. The pages a row unfolds to have none.
 - **Actions in toolbars and rows:** short, common actions such as copy, refresh, more options and close.
 - **Status:** a check, a warning triangle or a cross next to the words that say the status.
 - **Empty states and alerts:** one icon that sets the tone, never several.
@@ -23,8 +23,8 @@ Icons follow the text beside them, in theme tokens, so they grow with the text-s
 | Size | Pixels at the default text size | Used for |
 |---|---|---|
 | `size-3` | 12 | Inside badges |
-| `size-4` | 16 | Buttons, menus, table rows, alerts, form fields: the default |
-| `size-5` | 20 | The icon rail, the top bar's buttons, the theme preview's rail |
+| `size-4` | 16 | The sidebar, buttons, menus, table rows, alerts, form fields: the default |
+| `size-5` | 20 | The top bar's buttons |
 | `size-6` | 24 | Empty states, inside a 48-pixel circle |
 
 Keep Lucide's 2-pixel stroke at every size; don't thicken or thin it to make an icon stand out. Don't fill outline icons, add shadows or recolor parts of an icon.

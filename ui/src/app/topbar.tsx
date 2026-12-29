@@ -18,6 +18,7 @@ import { DeferredMenu } from "@/design/components/ui/deferred-menu";
 import { Tooltip } from "@/design/components/ui/tooltip";
 import type { Preferences } from "@/design/theme/prefs";
 import { useTheme } from "@/design/theme/provider";
+import { useMediaQuery } from "@/lib/media";
 import { cn } from "@/lib/utils";
 import { BrandLogo, useBrandName } from "./brand";
 import { UserMenu } from "./identity/user-menu";
@@ -27,6 +28,7 @@ import { routeTitle, usePageTitles } from "./page-title";
 import { PowerMenu } from "./power/menu";
 import { useShell } from "./shell-state";
 import { ariaKeyShortcuts, ShortcutKeys } from "./shortcuts";
+import { sidebarQuery } from "./sidebar";
 
 /** The documentation site; the panel links to it but never loads anything from it. */
 export const docsURL = "https://vilanobeachflorida.github.io/racksail/";
@@ -199,9 +201,36 @@ function HelpMenu() {
 }
 
 /**
- * The bar above every screen: the menu on phones, where the page is, the
- * command bar, jobs, the assistant, the appearance settings, help, the
- * server's power button and the person's own menu.
+ * Shows the navigation: over the page in narrow windows, and in wide ones
+ * beside it, which the button also hides to give the page the room.
+ */
+function MenuButton() {
+  const intl = useIntl();
+  const shell = useShell();
+  const beside = useMediaQuery(sidebarQuery);
+  const label = intl.formatMessage(
+    beside ? (shell.navHidden ? messages.navShow : messages.navHide) : messages.navOpen,
+  );
+  return (
+    <Tooltip content={label}>
+      <Button
+        id="menu-button"
+        variant="ghost"
+        size="icon"
+        aria-label={label}
+        aria-expanded={beside ? !shell.navHidden : shell.navOpen}
+        onClick={() => (beside ? shell.setNavHidden(!shell.navHidden) : shell.setNavOpen(true))}
+      >
+        <Menu aria-hidden="true" />
+      </Button>
+    </Tooltip>
+  );
+}
+
+/**
+ * The bar above every screen: the button for the navigation, where the page
+ * is, the command bar, jobs, the assistant, the appearance settings, help,
+ * the server's power button and the person's own menu.
  */
 export function TopBar({ runningJobs }: { runningJobs: number }) {
   const intl = useIntl();
@@ -212,17 +241,7 @@ export function TopBar({ runningJobs }: { runningJobs: number }) {
     // the narrowest screens the buttons that don't fit go to the end of the
     // next row, under the others.
     <header className="flex shrink-0 flex-wrap items-center justify-end gap-x-1 gap-y-1 border-border border-b bg-card px-3 py-2.5 sm:h-14 sm:flex-nowrap sm:gap-x-2 sm:px-4 sm:py-0">
-      <Button
-        id="menu-button"
-        variant="ghost"
-        size="icon"
-        className="md:hidden"
-        aria-label={intl.formatMessage(messages.navOpen)}
-        aria-expanded={shell.navOpen}
-        onClick={() => shell.setNavOpen(true)}
-      >
-        <Menu aria-hidden="true" />
-      </Button>
+      <MenuButton />
       <Link
         to="/"
         className="flex shrink-0 items-center gap-2 rounded-md font-semibold text-lg focus-visible:focus-ring"

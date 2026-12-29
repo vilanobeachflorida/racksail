@@ -2,11 +2,11 @@ import { type APIRequestContext, expect, type Page, test } from "@playwright/tes
 
 // The DNS module's main flows, against a racksail dev of their own at
 // RACKSAIL_E2E_MODULES_URL, where suites turn modules on: on the panel the
-// other suites share, a module's rail entry and home card would change the
-// screens their visual baselines hold. The simulated server serves zones as
-// Knot DNS does, so a zone made here is published and signed. Nothing here
-// asks servers outside this one: propagation checks wait for a click, which
-// the suite leaves alone.
+// other suites share, a module's row in the sidebar and its home card would
+// change the screens their visual baselines hold. The simulated server
+// serves zones as Knot DNS does, so a zone made here is published and
+// signed. Nothing here asks servers outside this one: propagation checks
+// wait for a click, which the suite leaves alone.
 const panel = process.env.RACKSAIL_E2E_MODULES_URL;
 
 test.skip(!panel, "needs the modules' racksail dev, which playwright.config.ts and local.sh start");

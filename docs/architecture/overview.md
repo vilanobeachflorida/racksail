@@ -127,7 +127,7 @@ SQLite in WAL mode with migrations embedded per module. With the cluster module,
 ## UI
 
 - A React and TypeScript single-page app embedded in the binary.
-- Shell: icon rail, top bar with the command bar (⌘K), content area, and the assistant dock on the right third (resizable, collapsible, a bottom sheet on phones, absent when the assistant module is off).
+- Shell: a sidebar that groups the modules under headings, top bar with the command bar (⌘K), content area, and the assistant dock on the right third (resizable, collapsible, a bottom sheet on phones, absent when the assistant module is off).
 - Modules register navigation entries, routes, home cards, settings pages and command-bar actions through a typed registry. Screens are lazy-loaded.
 - The API client is generated from `spec/openapi.json`. Live data arrives over Server-Sent Events.
 - Forms are generated from JSON Schema plus UI hints, so every kind has a usable screen before it has a custom one.

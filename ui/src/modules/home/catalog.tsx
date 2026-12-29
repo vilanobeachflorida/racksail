@@ -10,7 +10,7 @@ import { isPseudoLocale } from "@/lib/pseudo-locales";
 /*
  * The module's catalogs in messages/ and messages/rest/ load with the
  * shell, so they hold only what the shell shows before any of the module's
- * screens: its name, its entries in the rail, the command bar and the
+ * screens: its name, its entries in the sidebar, the command bar and the
  * inbox, its home card's title, the assistant's hint and its kinds' words.
  * What the screens and the home card say is in messages/screens/, one file
  * per language like the others, which loads with the first of them.

@@ -1,7 +1,7 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { applyPreview, choose, moduleOn } from "./flows";
 import { expect, test } from "./panel";
-import { railEntries, railEntry } from "./rail";
+import { sidebarLink, sidebarRow, sidebarRows } from "./sidebar";
 
 // The first boot: the setup wizard a new server opens on, with each
 // profile, and every step after the profile with the one that turns on the
@@ -57,13 +57,13 @@ for (const id of ids) {
     for (const module of profile.modules) {
       expect(await moduleOn(page.request, module), `${module} is on`).toBe(true);
     }
-    // The rail follows without a reload: what the profile turned on is
+    // The sidebar follows without a reload: what the profile turned on is
     // there, and what it didn't isn't.
-    for (const [module] of Object.entries(railEntries)) {
+    for (const [module] of Object.entries(sidebarRows)) {
       if (profile.modules.includes(module)) {
-        await expect(railEntry(page, module), `the rail offers ${module}`).toBeVisible();
+        await expect(sidebarRow(page, module), `the sidebar offers ${module}`).toBeVisible();
       } else if (!(await moduleOn(page.request, module))) {
-        await expect(railEntry(page, module), `the rail leaves ${module} out`).toHaveCount(0);
+        await expect(sidebarRow(page, module), `the sidebar leaves ${module} out`).toHaveCount(0);
       }
     }
     // A server for DNS asks for its name servers too.
@@ -135,7 +135,7 @@ test("walks a new server through every step of the setup wizard", async ({ page,
     }
     // The assistant's own journey connects a provider instead, so the step
     // is left for later.
-    await expect(railEntryFor(page, "/ai")).toBeVisible();
+    await expect(sidebarLink(page, "/ai")).toBeVisible();
     await page.getByRole("button", { name: "Skip this step" }).click();
     await expect(page.getByRole("button", { name: "Assistant skipped" })).toBeVisible();
   });
@@ -194,10 +194,6 @@ test("walks a new server through every step of the setup wizard", async ({ page,
     await expect(page.getByRole("region", { name: "Finish setting up" })).toHaveCount(0);
   });
 });
-
-function railEntryFor(page: Page, to: string) {
-  return page.getByRole("navigation", { name: "Main" }).locator(`a[href="${to}"]`).first();
-}
 
 /** A catalog as the panel lists it, as far as the journey reads one. */
 interface Catalog {

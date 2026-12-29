@@ -1,4 +1,4 @@
-import { Database, FolderOpen, Gauge, HardDrive, Zap } from "lucide-react";
+import { Database, FolderOpen, HardDrive, Zap } from "lucide-react";
 import { defineModule } from "../types";
 import { m } from "./ids";
 
@@ -15,9 +15,8 @@ export default defineModule({
   id: "storage",
   name: m("storage.name"),
   nav: [
-    // The rail keeps an entry lit while any screen below it shows, so the
-    // first one is named for the whole module.
-    { id: "overview", label: m("storage.name"), icon: Gauge, to: "/", order: 1 },
+    // The first entry names the module's row in the sidebar.
+    { id: "overview", label: m("storage.name"), icon: HardDrive, to: "/", order: 1 },
     {
       id: "disks",
       label: m("storage.nav.disks"),
@@ -51,7 +50,7 @@ export default defineModule({
       permission: "storage.volume.read",
     },
   ],
-  // Titles are the rail's and the kinds' words, which the shell has already.
+  // Titles are the sidebar's and the kinds' words, which the shell has already.
   routes: [
     { path: "/", title: m("storage.name"), screen: screen("Overview") },
     { path: "/disks", title: m("storage.nav.disks"), screen: screen("Disks") },

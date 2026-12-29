@@ -205,6 +205,9 @@ export function useModuleStates(): ModulesValue["states"] {
   return useContext(ModulesContext).states;
 }
 
+/** The modules as the shell has them. */
+export type ShellModules = readonly ShellModule[];
+
 /** The modules whose entries the shell loaded, whatever their state. */
 export function useModules(): readonly ShellModule[] {
   return useContext(ModulesContext).modules;
@@ -257,10 +260,11 @@ export interface NavGroup {
 }
 
 /**
- * The icon-rail entries of all modules, by module: each module's together,
+ * The navigation entries of all modules, by module: each module's together,
  * sorted by order, then label, and the modules in the order they come,
  * which is the panel's. Orders only compare within a module, so one
- * module's numbering never scatters another's entries.
+ * module's numbering never scatters another's entries. The sidebar lists
+ * them under headings of its own (nav.ts).
  */
 export function navGroups(
   modules: readonly ShellModule[],
@@ -276,7 +280,7 @@ export function navGroups(
   });
 }
 
-/** The icon-rail entries of all modules, in the rail's order. */
+/** The navigation entries of all modules, in the panel's order. */
 export function navEntries(
   modules: readonly ShellModule[],
   intl: IntlShape,

@@ -3,7 +3,7 @@ title: "Backups"
 description: "Snapshot schedules, restic repositories, policies, restores, the key ceremony, restore tests and portable archives."
 ---
 
-The backups module keeps copies of everything on the server and brings back whatever you lose: one file, a site, a database, a whole account or the whole server. It takes read-only Btrfs snapshots for quick restores, and backs up with [restic](https://restic.net/) to places away from the server, encrypted before anything leaves it. Open **Backups** in the rail: the overview says what is backed up, when the last backups ran and how they went, and puts whatever needs attention first.
+The backups module keeps copies of everything on the server and brings back whatever you lose: one file, a site, a database, a whole account or the whole server. It takes read-only Btrfs snapshots for quick restores, and backs up with [restic](https://restic.net/) to places away from the server, encrypted before anything leaves it. Open **Backups** in the sidebar: the overview says what is backed up, when the last backups ran and how they went, and puts whatever needs attention first.
 
 Nothing is backed up until you set it up. The overview walks you through it in three steps:
 

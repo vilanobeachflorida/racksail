@@ -15,7 +15,7 @@ export default defineModule({
   id: "backups",
   name: m("backups.name"),
   nav: [
-    // The rail keeps an entry lit while any screen below it shows.
+    // The first entry names the module's row in the sidebar.
     { id: "overview", label: m("backups.name"), icon: ArchiveRestore, to: "/", order: 1 },
     {
       id: "restore",
@@ -26,7 +26,7 @@ export default defineModule({
       permission: "backups.point.read",
     },
   ],
-  // Titles are the rail's words, which the shell has already; each screen
+  // Titles are the sidebar's words, which the shell has already; each screen
   // names itself in the breadcrumb once its words load.
   routes: [
     { path: "/", title: m("backups.name"), screen: screen("Overview") },

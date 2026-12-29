@@ -415,16 +415,16 @@ describe("customer notices", () => {
     const user = userEvent.setup();
     renderShell({ modules: [hosting], messages: allMessages, path: "/hosting", api: api() });
     const nav = await screen.findByRole("navigation", { name: "Main" });
+    await user.click(within(nav).getByRole("button", { name: "Pages of Hosting business" }));
     const list = within(nav).getByRole("list", { name: "Hosting business" });
     const link = within(list).getByRole("link", { name: "Notices" });
     expect(link).toHaveAttribute("href", "/hosting/notices");
-    // The kind's own icon, not the envelope of the Mail module's entry.
-    expect(link.querySelector("svg")).toHaveClass("lucide-megaphone");
     await user.click(link);
     expect(await screen.findByText("Planned maintenance on Sunday night")).toBeInTheDocument();
   });
 
   it("stay out of the navigation of those who may not", async () => {
+    const user = userEvent.setup();
     renderShell({
       modules: [hosting],
       messages: allMessages,
@@ -433,6 +433,7 @@ describe("customer notices", () => {
       can: (permission) => permission !== "hosting.notice.read",
     });
     const nav = await screen.findByRole("navigation", { name: "Main" });
+    await user.click(within(nav).getByRole("button", { name: "Pages of Hosting business" }));
     const list = within(nav).getByRole("list", { name: "Hosting business" });
     expect(within(list).getByRole("link", { name: "Customers" })).toBeInTheDocument();
     expect(within(list).queryByRole("link", { name: "Notices" })).not.toBeInTheDocument();

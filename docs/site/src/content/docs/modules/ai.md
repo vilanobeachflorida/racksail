@@ -13,7 +13,7 @@ The assistant needs at least one model: a provider's, a local one, or both. Unti
 
 ### Providers
 
-Open **Assistant** in the rail, then **Providers**, and choose **Add a provider**:
+Open **Assistant** in the sidebar, then **Providers**, and choose **Add a provider**:
 
 | Type | For | Address when left out |
 |---|---|---|

@@ -8,7 +8,7 @@ import { isPseudoLocale } from "@/lib/pseudo-locales";
 
 // Most of the builder's words are its screens', so they have a catalog of
 // their own that loads with the first of them rather than with the shell,
-// which keeps only what the rail, the home card, the command bar, the
+// which keeps only what the sidebar, the home card, the command bar, the
 // assistant and the settings index show, and the words of its kinds.
 const catalogs = import.meta.glob<Messages>("./screens/messages/*.json", { import: "default" });
 

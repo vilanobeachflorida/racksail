@@ -1,15 +1,22 @@
 ---
 title: "A tour of the panel"
-description: "The icon rail, the command bar, the home screen, resources, change previews, undo, jobs and events."
+description: "The sidebar, the command bar, the home screen, resources, change previews, undo, jobs and events."
 ---
 
 The panel is one page with the same frame around every screen.
 
-![The home screen: the icon rail on the left, the search box of the command bar at the top, a suggestion in the attention inbox, the panel's status, quick actions and the latest backups in the recent activity](../../../assets/screenshots/home.png)
+![The home screen: the sidebar on the left, the search box of the command bar at the top, a suggestion in the attention inbox, the panel's status, quick actions and the latest backups in the recent activity](../../../assets/screenshots/home.png)
 
 ## The frame
 
-- **The icon rail** on the left has the screens of each module that's on: sites, mail, DNS, apps, storage and the rest. A module's screens stay together, set apart from the next module's when it has more than one, and the modules come in the order the modules page lists them, with the accounts, users and audit log after them. Modules that are off don't appear.
+- **The sidebar** on the left has a row for each module that's on, under headings:
+  - **Storage and files:** storage, shares, files and backups
+  - **Apps:** the marketplace, containers and virtual machines
+  - **Web hosting:** sites, databases, DNS, mail, builds and the hosting business
+  - **System:** monitoring, the network, the terminal, automations, the assistant and the rest
+  - **People:** accounts, users and the audit log
+
+  Open a row and its other screens show under it, as disks, pools and volumes do under **Storage**. The arrow beside a row shows them without leaving the page you're on. Press a heading to fold it away: the panel remembers that in this browser. Modules that are off don't appear. The button at the left of the top bar hides the sidebar to give a screen more room, and on a phone opens it.
 - **The top bar** holds the command bar, the jobs that are running, the appearance menu, help, the power button that [restarts the server or turns it off](../../install/restart/), for who may, and your own menu, and a breadcrumb of where you are. Help lists the keyboard shortcuts, links to this documentation, and searches it from inside the panel with **Search the documentation**: each section it finds opens here. It is the search the assistant uses, there whether the assistant is on or not.
 - **The content area** shows the screen you're on.
 - **The assistant dock** takes the right third of the window when the assistant module is on. You can resize it, collapse it, or on a phone pull it up from the bottom.

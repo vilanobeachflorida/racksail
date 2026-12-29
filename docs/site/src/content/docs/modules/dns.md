@@ -9,7 +9,7 @@ Turning the module on installs nothing yet. Knot DNS and Unbound are installed t
 
 ## Zones
 
-A zone holds a domain's records: `example.com` and the names below it, such as `www.example.com` and `mail.example.com`. Open **DNS** in the rail to see your zones, each with its records, whether it's signed and its state.
+A zone holds a domain's records: `example.com` and the names below it, such as `www.example.com` and `mail.example.com`. Open **DNS** in the sidebar to see your zones, each with its records, whether it's signed and its state.
 
 To add one, choose **Add a zone**, type the domain and choose who it belongs to: an account, or the server itself for the server's own names. The preview shows the zone and the records it starts with, which come from the default records in the DNS settings:
 

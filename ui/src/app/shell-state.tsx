@@ -8,9 +8,13 @@ import { OnScreenProvider } from "./on-screen";
 /** The dock's width as a share of the window, which people can drag. */
 export const dockLimits = { min: 0.2, max: 0.5, initial: 1 / 3 };
 const dockKey = "racksail.shell.dock";
+const sidebarKey = "racksail.shell.sidebar";
 
-/** Screens at least this wide show the assistant beside the content; narrower ones in a sheet. */
-export const dockQuery = "(min-width: 64rem)";
+/**
+ * Screens at least this wide show the assistant beside the content, which
+ * keeps enough room next to the sidebar; narrower ones show it in a sheet.
+ */
+export const dockQuery = "(min-width: 75rem)";
 
 interface DockState {
   open: boolean;
@@ -28,6 +32,14 @@ function loadDock(): DockState {
     };
   } catch {
     return { open: true, width: dockLimits.initial };
+  }
+}
+
+function loadHidden(): boolean {
+  try {
+    return safeStorage()?.getItem(sidebarKey) === "hidden";
+  } catch {
+    return false;
   }
 }
 
@@ -67,8 +79,12 @@ export interface ShellState {
    * closes, such as the button of the menu it was opened from.
    */
   searchDocs: (query?: string, returnTo?: HTMLElement | null) => void;
+  /** Whether the navigation shows over the page, in windows too narrow for the sidebar. */
   navOpen: boolean;
   setNavOpen: (open: boolean) => void;
+  /** Whether someone hid the sidebar, which their browser keeps. */
+  navHidden: boolean;
+  setNavHidden: (hidden: boolean) => void;
   /** The assistant module's contribution, while the module is on. */
   assistant: AssistantContribution | null;
   /** Whether the assistant shows beside the content rather than in a sheet. */
@@ -122,6 +138,15 @@ export function ShellStateProvider({
     returnTo: null,
   });
   const [navOpen, setNavOpen] = useState(false);
+  const [navHidden, setNavHiddenState] = useState(loadHidden);
+  const setNavHidden = useCallback((hidden: boolean) => {
+    setNavHiddenState(hidden);
+    try {
+      safeStorage()?.setItem(sidebarKey, hidden ? "hidden" : "shown");
+    } catch {
+      // It stays that way for this visit.
+    }
+  }, []);
   const [dock, setDock] = useState<DockState>(loadDock);
   // The sheet covers most of a phone's screen, so it opens only when asked
   // for and isn't remembered; the dock stays as it was left.
@@ -161,6 +186,8 @@ export function ShellStateProvider({
       searchDocs: (query = "", returnTo = null) => setDocs({ open: true, query, returnTo }),
       navOpen,
       setNavOpen,
+      navHidden,
+      setNavHidden,
       assistant: available,
       docked,
       assistantOpen: available !== null && (docked ? dock.open : sheetOpen),
@@ -188,6 +215,8 @@ export function ShellStateProvider({
     shortcutsOpen,
     docs,
     navOpen,
+    navHidden,
+    setNavHidden,
     available,
     docked,
     dock,

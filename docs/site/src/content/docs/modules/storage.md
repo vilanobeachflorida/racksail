@@ -3,7 +3,7 @@ title: "Storage"
 description: "Disks and their health, pools of Btrfs, mdadm, ZFS or parity disks, a cache in front of them, and replacing a disk that fails."
 ---
 
-The storage module looks after the server's disks and the pools you keep your data on. It reads every disk's health, tests new disks before they hold anything, joins disks into pools with the redundancy you choose, and walks you through replacing a disk when one fails. Open **Storage** in the rail: the overview puts whatever needs attention first, a failing disk before a pool filling up.
+The storage module looks after the server's disks and the pools you keep your data on. It reads every disk's health, tests new disks before they hold anything, joins disks into pools with the redundancy you choose, and walks you through replacing a disk when one fails. Open **Storage** in the sidebar: the overview puts whatever needs attention first, a failing disk before a pool filling up.
 
 Nothing here changes a disk without a preview first. A change that destroys data lists what it destroys in red, and asks you to type the disk's serial number or the pool's name before it applies. Taking existing disks in never formats them.
 

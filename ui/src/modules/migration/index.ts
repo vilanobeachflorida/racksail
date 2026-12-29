@@ -15,7 +15,7 @@ export default defineModule({
       permission: "migration.migration.read",
     },
   ],
-  // Titles are the rail's, a command's and the kind's words, which the
+  // Titles are the sidebar's, a command's and the kind's words, which the
   // shell has already; the rest of the module's words load after the first
   // screen.
   routes: [

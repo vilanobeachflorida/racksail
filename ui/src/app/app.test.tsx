@@ -161,7 +161,7 @@ describe("module contributions", () => {
   };
   const api = panel(() => json({ status: "ok", checks: [] }));
 
-  it("puts navigation entries in the rail and cards on the home screen", async () => {
+  it("puts navigation entries in the sidebar and cards on the home screen", async () => {
     renderShell({ modules: [web], messages, api });
     const nav = await screen.findByRole("navigation", { name: "Main" });
     expect(within(nav).getByRole("link", { name: "Sites" })).toHaveAttribute("href", "/web/sites");

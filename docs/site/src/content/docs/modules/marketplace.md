@@ -3,7 +3,7 @@ title: "Marketplace"
 description: "Catalogs, browsing and installing recipes, third-party catalogs and add-ons, and themes from catalogs."
 ---
 
-The Marketplace module is where you find and install apps, runtimes, services, stacks, DNS templates, automations, tuning presets, models for the assistant, themes and add-ons. Everything it offers comes from catalogs: Racksail's own, and any catalog you add with the key that signs it. Find it under **Marketplace** in the rail.
+The Marketplace module is where you find and install apps, runtimes, services, stacks, DNS templates, automations, tuning presets, models for the assistant, themes and add-ons. Everything it offers comes from catalogs: Racksail's own, and any catalog you add with the key that signs it. Find it under **Marketplace** in the sidebar.
 
 Turning the marketplace on installs nothing. While it is on, the panel fetches each catalog's signed index once a day; while it is off, the panel contacts no catalog at all. What you install is checked against this server first and shown as one change you preview before anything happens, and it can be undone.
 

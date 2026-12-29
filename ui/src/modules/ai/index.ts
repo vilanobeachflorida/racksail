@@ -23,7 +23,7 @@ export default defineModule({
   id: "ai",
   name: m("ai.name"),
   nav: [
-    // The rail keeps an entry lit while any screen below it shows.
+    // The first entry names the module's row in the sidebar.
     { id: "overview", label: m("ai.name"), icon: Sparkles, to: "/", order: 1, permission: chat },
     {
       id: "models",

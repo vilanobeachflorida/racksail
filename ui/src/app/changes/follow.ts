@@ -29,7 +29,7 @@ export const changedQueries: readonly QueryKey[] = [["resources"], ["changesets"
 /**
  * The queries a change set that ended makes out of date: those of every
  * change, and for one that installs, changes or removes an add-on, the
- * kinds it adds and what it adds to the panel, its rail entries, cards,
+ * kinds it adds and what it adds to the panel, its entries, cards,
  * commands, settings pages, tabs and columns.
  */
 export function queriesChangedBy(cs: Pick<ChangeSet, "changes">): QueryKey[] {

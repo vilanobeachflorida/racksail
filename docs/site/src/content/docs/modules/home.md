@@ -3,7 +3,7 @@ title: "Home extras"
 description: "UPS monitoring, WireGuard VPN, Headscale, Wake-on-LAN, dynamic DNS, hardware sensors and single sign-on for apps."
 ---
 
-The Home extras module gathers what a server at home needs beyond its services: a UPS that shuts it down cleanly in a power cut, a WireGuard VPN and a Headscale mesh network to reach home from anywhere, Wake-on-LAN for the other machines, dynamic DNS for a connection whose address changes, the hardware sensors, and sign-in for the apps you run. Find it under **Home extras** in the rail: the overview shows each feature at a glance, with what to set up next.
+The Home extras module gathers what a server at home needs beyond its services: a UPS that shuts it down cleanly in a power cut, a WireGuard VPN and a Headscale mesh network to reach home from anywhere, Wake-on-LAN for the other machines, dynamic DNS for a connection whose address changes, the hardware sensors, and sign-in for the apps you run. **Home extras** in the sidebar shows each feature at a glance, with what to set up next. Their own screens are where you'd look for them: the VPN, the mesh network, dynamic DNS and Wake-on-LAN under **Network**, the UPS and the sensors under **Monitoring**, and app sign-in under **Marketplace**, or all of them under **Home extras** while those modules are off.
 
 Nothing is installed until a feature is set up. The first UPS installs Network UPS Tools, the first VPN WireGuard's tools, the mesh network Headscale and the sensors lm-sensors. Removing the last UPS, VPN or the mesh network stops what it ran and takes its configuration away; removing the module uninstalls what it installed.
 
@@ -76,13 +76,13 @@ A connection behind the carrier's own NAT, which shares one address among the pr
 
 ## Hardware sensors
 
-Setting the sensors up installs lm-sensors and reads the chips every minute, or as often as you choose. **Sensors** in the rail shows every temperature, fan, voltage, current and power reading by chip, with the limits the chips report. Alerts of your own raise an inbox item and an event when a reading goes above or below a value you set, such as a CPU above 80 °C or a fan below 300 RPM, and clear when it's back. Virtual machines rarely have chips to read.
+Setting the sensors up installs lm-sensors and reads the chips every minute, or as often as you choose. **Monitoring → Sensors** shows every temperature, fan, voltage, current and power reading by chip, with the limits the chips report. Alerts of your own raise an inbox item and an event when a reading goes above or below a value you set, such as a CPU above 80 °C or a fan below 300 RPM, and clear when it's back. Virtual machines rarely have chips to read.
 
 **Settings → Hardware sensors** sets the sensors up, how often they're read and your alerts: choose one of the sensors read now, give a limit above, below or both, and save, after a preview of the change.
 
 ## Apps behind sign-in
 
-**App sign-in** in the rail lists the apps you sign in to both ways: those behind the panel's sign-in and those that sign in with Racksail, each with what sets a new one up.
+**Marketplace → App sign-in** lists the apps you sign in to both ways: those behind the panel's sign-in and those that sign in with Racksail, each with what sets a new one up.
 
 An app on this server or your network, such as Home Assistant at `192.168.1.20:8123`, can be published through the edge with the panel's sign-in in front, at a host name of yours or, without one, at the temporary name or [port of the server](../containers/#without-a-host-name) it gets. Only the people it's given to get through: everyone whose role reaches the whole server, and those given the app with a grant on it that has the permission `home.sso_app.use`. An app's **Who may use it** tab lists them, and **Give access** or **Take away** there changes someone's user to match, after a preview of the change, asking you to confirm it's you as changes of users do. Paths you list skip the sign-in, such as `/api` for an app whose phone app signs in with tokens of its own.
 

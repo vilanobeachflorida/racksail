@@ -3,7 +3,7 @@ title: "Security scanning"
 description: "Malware and web-shell scanning, and system file integrity."
 ---
 
-The security scanning module looks for what an attacker leaves behind. Scans read accounts' files for PHP web shells with Racksail's own rules and, once you allow it, for malware with [ClamAV](https://www.clamav.net/). A site's new files that hold a known web shell are kept from going live, whether they come from a deploy, a push, a rollback or a catalog app's install or upgrade. Integrity monitoring watches the server's system files, such as those in `/etc` and `/usr/bin`, and tells you when they change. Open **Security scanning** in the rail: the overview counts what needs a look, lists the latest runs and shows what scans look with.
+The security scanning module looks for what an attacker leaves behind. Scans read accounts' files for PHP web shells with Racksail's own rules and, once you allow it, for malware with [ClamAV](https://www.clamav.net/). A site's new files that hold a known web shell are kept from going live, whether they come from a deploy, a push, a rollback or a catalog app's install or upgrade. Integrity monitoring watches the server's system files, such as those in `/etc` and `/usr/bin`, and tells you when they change. Open **Security scanning** in the sidebar: the overview counts what needs a look, lists the latest runs and shows what scans look with.
 
 Scans read files through **Files and terminal**, so turn that module on first; without it scans wait and say so.
 

@@ -12,9 +12,17 @@ import { Input } from "@/design/components/ui/input";
 import { StatTile, StatusDot } from "@/design/components/ui/states";
 import { renderScopedCSS } from "@/design/theme/css";
 import type { Theme } from "@/design/theme/types";
-import { withKeys } from "@/lib/utils";
+import { cn, withKeys } from "@/lib/utils";
 import { messages } from "../messages";
 import { themeMessages as tm } from "../screens/messages";
+
+// The start of a sidebar, with the entry of the page lit.
+const entries = [
+  { label: messages.navHome, icon: House },
+  { label: messages.navHosting, icon: Globe },
+  { label: messages.navSystem, icon: Server },
+  { label: messages.navSettings, icon: Settings },
+];
 
 const series = [3, 5, 4, 6, 8, 7, 9, 12, 10, 13, 12, 15];
 
@@ -64,12 +72,23 @@ export function ThemePreview({
           <span className="ms-auto text-muted-foreground text-xs">{t(tm.themePreviewSample)}</span>
         </div>
         <div className="flex">
-          <div className="flex w-14 flex-col items-center gap-2 border-border border-e bg-card py-3 text-muted-foreground">
-            <House className="size-5 text-foreground" aria-hidden="true" />
-            <Globe className="size-5" aria-hidden="true" />
-            <Server className="size-5" aria-hidden="true" />
-            <Settings className="size-5" aria-hidden="true" />
-          </div>
+          <ul className="hidden w-32 shrink-0 flex-col gap-px border-border border-e bg-card p-2 text-xs sm:flex">
+            {entries.map(({ label, icon: Icon }, i) => (
+              <li
+                key={label.id}
+                className={cn(
+                  "flex items-center gap-2 rounded-md px-2 py-1.5",
+                  i === 0 && "bg-primary-subtle font-medium",
+                )}
+              >
+                <Icon
+                  className={cn("size-4 shrink-0", i > 0 && "text-muted-foreground")}
+                  aria-hidden="true"
+                />
+                {t(label)}
+              </li>
+            ))}
+          </ul>
           <div className="flex min-w-0 flex-1 flex-col gap-4 p-4">
             <div className="flex flex-col gap-1">
               <p className="font-semibold text-xl">{t(tm.themePreviewHeading)}</p>

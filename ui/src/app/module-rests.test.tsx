@@ -208,7 +208,7 @@ describe("a module's rest", () => {
   it("loads after the first screen, which shows without it", async () => {
     const files = filesModule();
     renderShell({ modules: [files.entry], rests: files.rests, messages: start });
-    // The rail and the home screen show with the module's start alone.
+    // The sidebar and the home screen show with the module's start alone.
     expect(await screen.findByRole("link", { name: "Browse files" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Quick actions" })).toBeInTheDocument();
     expect(screen.queryByText("Three files changed today")).not.toBeInTheDocument();

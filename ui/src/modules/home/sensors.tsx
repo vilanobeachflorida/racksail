@@ -180,7 +180,7 @@ function SensorsHeader() {
   );
 }
 
-/** The sensors screen, from the module's rail. */
+/** The sensors screen. */
 export default function SensorsScreen() {
   return (
     <HomeMessages>

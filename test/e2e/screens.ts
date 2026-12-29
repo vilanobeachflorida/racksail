@@ -64,9 +64,10 @@ export function screenList(linked: string[], user?: string): Screen[] {
 
 /**
  * The screens the browser suites check on the panel under test, whose
- * navigation includes each module's screens that are on. On a phone the
- * navigation is in the sheet the top bar's menu opens, as the rail is
- * hidden there, so the sheet is opened to read it and closed again.
+ * navigation includes each module's screens that are on, those it has
+ * folded away too. On a phone the navigation is in the sheet the top bar's
+ * menu opens, as the sidebar is hidden there, so the sheet is opened to read
+ * it and closed again.
  */
 export async function screens(page: Page): Promise<Screen[]> {
   await page.goto("/");
@@ -82,7 +83,8 @@ export async function screens(page: Page): Promise<Screen[]> {
   }
   const user = ((await session.json()) as { user: { id: string } }).user.id;
   const menu = page.locator("#menu-button");
-  const phone = await menu.isVisible();
+  await menu.waitFor();
+  const phone = !(await page.locator("#navigation").isVisible());
   if (phone) {
     await menu.click();
   }

@@ -2,7 +2,7 @@
 // only what the first screen shows of the module and stays small: its icons
 // but the app sign-in's are ones the shell or other modules load already;
 // its screens and home card load through lazy.ts, which it names once; and
-// its rail is made by the small function below. Everything else is in
+// its entries are made by the small function below. Everything else is in
 // rest.ts.
 import {
   AppWindow,
@@ -36,7 +36,7 @@ type Under<Prefix extends string> = keyof typeof messages extends infer Id
     : never
   : never;
 
-/** An entry in the icon rail, in the order they are made. */
+/** An entry of the navigation, in the order they are made. */
 function nav(id: Under<"home.nav">, icon: LucideIcon, to: string, permission?: string) {
   return { id, label: m(`home.nav.${id}`), icon, to, permission } satisfies Omit<NavEntry, "order">;
 }
@@ -45,8 +45,7 @@ export default defineModule({
   id: "home",
   name: m("home.name"),
   nav: [
-    // The rail keeps an entry lit while any screen below it shows, so the
-    // first one is named for the whole module.
+    // The first entry names the module's row in the sidebar.
     { id: "overview", label: m("home.name"), icon: LayoutDashboard, to: "/" },
     nav("ups", Zap, "/ups", "home.ups.read"),
     nav("vpns", ShieldCheck, "/vpns", "home.vpn.read"),

@@ -7,10 +7,10 @@ Every screen in the panel is built from the same parts, so something learned onc
 
 ## The frame
 
-- **Icon rail** on the start side: Home, each module's entries and Settings. A module's entries stay together, in the panel's order of modules, and a module with several is a list named for it between rules; every label is unique and wraps between its words rather than being cut off, the rail being wide enough for each of them. On phones it moves into a menu sheet opened from the top bar, which shows those names.
-- **Top bar:** where you are as a breadcrumb, the command bar, jobs with a count of running ones, the assistant, appearance and help. On phones, which have no room beside the buttons, the page's name takes a row of its own under them.
+- **Sidebar** on the start side: Home, then a row for each module that's on, under headings that say what people come for, and Settings at the bottom, which stays in place while the rest scrolls. A row unfolds to its module's other pages while someone is on one of them, or when they press its arrow, which leaves the page as it is. Only the page someone is on is lit. Every label is unique and wraps between its words rather than being cut off. Headings fold away, and the browser remembers what someone folded and unfolded. In windows narrower than 64rem it opens over the page instead, from the button at the start of the top bar, which in wider ones hides it.
+- **Top bar:** the button for the sidebar, where you are as a breadcrumb, the command bar, jobs with a count of running ones, the assistant, appearance and help. On phones, which have no room beside the buttons, the page's name takes a row of its own under them.
 - **Content** in the middle, with one page title (`h1`) per screen.
-- **Assistant dock** on the end side when the assistant module is on: a third of the window by default, resizable from a fifth to a half by dragging or with the arrow keys, and closable. On phones it opens as a sheet from the bottom, only when asked for.
+- **Assistant dock** on the end side when the assistant module is on: a third of the window by default, resizable from a fifth to a half by dragging or with the arrow keys, and closable. In windows narrower than 75rem it opens as a sheet, from the bottom on phones, only when asked for.
 
 Skip links lead to the content, the navigation and the assistant. After moving to another page, focus goes to the new page's title and screen readers hear its name.
 
