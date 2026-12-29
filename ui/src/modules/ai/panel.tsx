@@ -7,7 +7,7 @@ import { type OnScreen, useOnScreen } from "@/app/contributions";
 import { useSession } from "@/app/identity/session";
 import { useStepUp } from "@/app/identity/step-up";
 import { formatRelative } from "@/app/identity/util";
-import { useModuleLoading, usePermission } from "@/app/modules";
+import { useModuleLoading } from "@/app/modules";
 import { kindTitle, resourceTitle, useKinds } from "@/app/screens/resources/kinds";
 import { Button } from "@/design/components/ui/button";
 import { ConfirmDialog } from "@/design/components/ui/confirm-dialog";
@@ -60,7 +60,7 @@ import { Composer, commands, mentionsOf } from "./composer";
 import { DownloadBar } from "./download";
 import { m } from "./ids";
 import { Markdown } from "./markdown";
-import { formatTokens } from "./parts";
+import { formatTokens, NoModel } from "./parts";
 import { keepSide, onShowTerminal, type Side, storedSide } from "./show-terminal";
 import { TerminalView } from "./terminal-view";
 
@@ -565,7 +565,6 @@ function Panel({ question, questionId, job, excerpt, onClose, hints }: Assistant
   const noModel = status.isSuccess && models.length === 0;
   const first: Side = noModel && !preparing ? "terminal" : "chat";
   const terminal = own !== undefined && (side ?? first) === "terminal";
-  const allowed = usePermission();
   const show = (next: Side) => {
     keepSide(next);
     setSide(next);
@@ -952,23 +951,7 @@ function Panel({ question, questionId, job, excerpt, onClose, hints }: Assistant
               {noModel && preparing ? (
                 <Preparing id={preparing.id} title={preparing.title} failed={preparing.failed} />
               ) : noModel ? (
-                <Alert tone="warning" title={intl.formatMessage(m("ai.noModel.title"))}>
-                  {intl.formatMessage(m("ai.noModel"))}{" "}
-                  <Link to="/ai/providers" className="underline">
-                    {intl.formatMessage(m("ai.noModel.providers"))}
-                  </Link>{" "}
-                  <Link to="/ai/models" className="underline">
-                    {intl.formatMessage(m("ai.noModel.models"))}
-                  </Link>
-                  {!own && allowed("ai.terminal.open") ? (
-                    <>
-                      {" "}
-                      <Link to="/ai/terminal" className="underline">
-                        {intl.formatMessage(m("ai.noModel.terminal"))}
-                      </Link>
-                    </>
-                  ) : null}
-                </Alert>
+                <NoModel terminal={!own} />
               ) : null}
               {status.isError ? (
                 <Alert tone="danger">{errorMessage(intl, status.error)}</Alert>

@@ -1102,6 +1102,23 @@ describe("an assistant without a model", () => {
     expect(within(shown).queryByText("No model yet")).toBeNull();
   });
 
+  it("offers each person the ways they may set up, on its pages and in the dock", async () => {
+    renderShell({
+      modules: [ai],
+      messages,
+      path: "/ai",
+      can: (permission) => permission !== "ai.provider.create",
+      api: api({ "GET /api/v1/ai/status": () => json(unset) }),
+    });
+    await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(2));
+    for (const notice of screen.getAllByRole("alert")) {
+      expect(within(notice).getAllByRole("link")).toEqual([
+        within(notice).getByRole("link", { name: "Download a model" }),
+        within(notice).getByRole("link", { name: /Claude Code/ }),
+      ]);
+    }
+  });
+
   it("follows the download of the local model it will answer with, rather than lacking one", async () => {
     const user = userEvent.setup();
     const { live, sources } = fakeLive();

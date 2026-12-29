@@ -12,6 +12,7 @@ import type { ChangeOptions } from "@/app/screens/resources/api";
 import { useKindLabels } from "@/app/screens/resources/labels";
 import { ModuleOff } from "@/app/screens/resources/layout";
 import { resourcesKey } from "@/app/screens/resources/queries";
+import { Button } from "@/design/components/ui/button";
 import { Alert } from "@/design/components/ui/display";
 import { ErrorState, type Status } from "@/design/components/ui/states";
 import type { ChangeSet } from "@/lib/changes";
@@ -138,38 +139,35 @@ export function Section({
  * Says the assistant has no model yet, as its status does while no
  * provider is on and no local model is set up: a state, not a failure.
  * The note says what waits for one; the links offer what the person may
- * set up.
+ * set up, and a terminal unless they have theirs.
  */
-export function NoModel({ note }: { note?: ReactNode }) {
+export function NoModel({ note, terminal = true }: { note?: ReactNode; terminal?: boolean }) {
   const intl = useIntl();
   const allowed = usePermission();
+  const ways = [
+    { to: "/ai/providers", label: m("ai.noModel.providers"), may: allowed("ai.provider.create") },
+    { to: "/ai/models", label: m("ai.noModel.models"), may: allowed("ai.model.create") },
+    {
+      to: "/ai/terminal",
+      label: m("ai.noModel.terminal"),
+      may: terminal && allowed("ai.terminal.open"),
+    },
+  ].filter((way) => way.may);
   return (
-    <Alert tone="warning" title={intl.formatMessage(m("ai.noModel.title"))}>
+    <Alert
+      tone="warning"
+      title={intl.formatMessage(m("ai.noModel.title"))}
+      actions={
+        ways.length > 0
+          ? ways.map((way) => (
+              <Button key={way.to} variant="outline" size="sm" asChild>
+                <Link to={way.to}>{intl.formatMessage(way.label)}</Link>
+              </Button>
+            ))
+          : undefined
+      }
+    >
       {note ?? intl.formatMessage(m("ai.noModel"))}
-      {allowed("ai.provider.create") ? (
-        <>
-          {" "}
-          <Link to="/ai/providers" className="underline">
-            {intl.formatMessage(m("ai.noModel.providers"))}
-          </Link>
-        </>
-      ) : null}
-      {allowed("ai.model.create") ? (
-        <>
-          {" "}
-          <Link to="/ai/models" className="underline">
-            {intl.formatMessage(m("ai.noModel.models"))}
-          </Link>
-        </>
-      ) : null}
-      {allowed("ai.terminal.open") ? (
-        <>
-          {" "}
-          <Link to="/ai/terminal" className="underline">
-            {intl.formatMessage(m("ai.noModel.terminal"))}
-          </Link>
-        </>
-      ) : null}
     </Alert>
   );
 }
