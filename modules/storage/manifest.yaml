@@ -130,4 +130,4 @@ hooks:
       Patches when a cache's mover moves its files onto the pool's disks, before the mover's timer is
       written.
 capabilities:
-  provides: [storage.pools, storage.disks, storage.snapshots, monitoring.targets]
+  provides: [storage.pools, storage.disks, storage.snapshots, monitoring.targets, core.under-way]

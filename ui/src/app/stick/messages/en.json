@@ -121,7 +121,6 @@
   "stick.waitRestartHelp": "It takes a minute or two. This page goes on by itself once the server is back.",
   "stick.waitLate": "It takes longer than usual. The server's screen says what it is doing, and which address it has.",
   "stick.waitFailed": "The server doesn't restart",
-  "stick.waitAgain": "Try again",
 
   "stick.state": "The stick",
   "stick.presentHelp": "The stick is plugged in. The server runs from memory and only writes to the stick when its settings or its image change.",

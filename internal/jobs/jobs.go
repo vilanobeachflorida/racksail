@@ -308,6 +308,9 @@ type Queue interface {
 	// need their own dependencies, such as the change pipeline. It must be
 	// called before jobs of the type are queued.
 	Handle(t Type) error
+	// Resumes reports whether jobs of a type run again when the panel starts
+	// after it stopped under them.
+	Resumes(typ string) bool
 	// Enqueue queues a job. Within a transaction of the panel database
 	// (store.DB.Atomic), the job is queued with the transaction's other
 	// writes and starts once it commits.

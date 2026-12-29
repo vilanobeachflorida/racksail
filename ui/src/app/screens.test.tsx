@@ -14,6 +14,7 @@ const paths = [
   "/settings/notifications",
   "/settings/updates",
   "/settings/usb-stick",
+  "/settings/power",
   "/settings/profile",
   "/settings/security",
   "/settings/sessions",

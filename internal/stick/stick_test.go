@@ -325,6 +325,10 @@ func TestAStickThatIsPulledOut(t *testing.T) {
 	if got := p.inbox(); !slices.Contains(got, "usb_stick_missing") {
 		t.Errorf("the inbox: %v", got)
 	}
+	// The server wouldn't start again without it.
+	if err := p.service.CanStart(t.Context()); !stick.ErrAway.Is(err) {
+		t.Errorf("starting again without the stick: %v", err)
+	}
 	// What changes meanwhile waits for it.
 	if err := p.service.SetLogin(t.Context(), p.Admin, stick.ServerLogin{Username: "anna", Password: "correct horse battery"}, false); err != nil {
 		t.Fatal(err)
@@ -333,6 +337,9 @@ func TestAStickThatIsPulledOut(t *testing.T) {
 	p.look()
 	if st := p.sticks()[0].Status; !st.Present {
 		t.Errorf("the stick is plugged in, and the panel has %+v", st)
+	}
+	if err := p.service.CanStart(t.Context()); err != nil {
+		t.Errorf("starting again with the stick: %v", err)
 	}
 	p.look()
 	got := p.said()
@@ -413,6 +420,9 @@ func TestAnInstalledServer(t *testing.T) {
 	}
 	if got := p.inbox(); len(got) != 0 {
 		t.Errorf("the inbox has %v", got)
+	}
+	if err := p.service.CanStart(t.Context()); err != nil {
+		t.Errorf("starting again, for which it needs no stick: %v", err)
 	}
 
 	if err := p.Store.Write(t.Context(), store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {

@@ -41,6 +41,7 @@ func TestFakesProvide(t *testing.T) {
 		capabilities.Servers.Provide(NewCluster(capabilities.ClusterServer{Name: "panel"}, nil)),
 		capabilities.SiteReleases.Provide(NewSiteReleases()), capabilities.ReleaseChecks.Provide(NewReleaseChecks()),
 		capabilities.PanelCopies.Provide(NewPanelCopies("", "")), capabilities.Restores.Provide(NewRestores()),
+		capabilities.UnderWay.Provide(NewWorkUnderWay()),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -984,5 +985,24 @@ func TestPanelCopies(t *testing.T) {
 	c.Err = errors.New("the database is busy")
 	if err := c.Write(ctx, &file); !errors.Is(err, c.Err) {
 		t.Errorf("Write = %v", err)
+	}
+}
+
+// What is under way is what it was told, of every module that says so.
+func TestWorkUnderWay(t *testing.T) {
+	r := capabilities.NewRegistry(capabilities.Options{})
+	build := capabilities.Work{Title: "Build the parity of the pool media", After: capabilities.WorkGoesOn}
+	scan := capabilities.Work{Title: "Scan the sites", After: capabilities.WorkWaits}
+	pools, scans := NewWorkUnderWay(build), NewWorkUnderWay()
+	if err := errors.Join(r.Add("storage", capabilities.UnderWay.Provide(pools)), r.Add("security", capabilities.UnderWay.Provide(scans))); err != nil {
+		t.Fatal(err)
+	}
+	scans.Set(scan)
+	if got, err := capabilities.AllUnderWay(ctx, r, nil); err != nil || len(got) != 2 || !slices.Contains(got, build) || !slices.Contains(got, scan) {
+		t.Errorf("under way: %+v (%v)", got, err)
+	}
+	pools.Err = errors.New("the pools can't be read")
+	if _, err := capabilities.AllUnderWay(ctx, r, nil); !errors.Is(err, pools.Err) {
+		t.Errorf("a module that fails: %v", err)
 	}
 }

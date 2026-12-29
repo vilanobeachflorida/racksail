@@ -202,6 +202,34 @@ func (r *Restores) Awaiting(ctx context.Context, rd store.Reader) (map[store.ID]
 	return maps.Clone(r.waiting), r.Err
 }
 
+// WorkUnderWay is a fake of core.under-way, with the work it was given.
+type WorkUnderWay struct {
+	// Err, when set, is what UnderWay answers.
+	Err error
+
+	mu   sync.Mutex
+	work []capabilities.Work
+}
+
+var _ capabilities.WorkUnderWay = (*WorkUnderWay)(nil)
+
+// NewWorkUnderWay returns a fake with the work given under way.
+func NewWorkUnderWay(work ...capabilities.Work) *WorkUnderWay { return &WorkUnderWay{work: work} }
+
+// Set has only the work given under way from now on.
+func (w *WorkUnderWay) Set(work ...capabilities.Work) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.work = work
+}
+
+// UnderWay implements capabilities.WorkUnderWay.
+func (w *WorkUnderWay) UnderWay(ctx context.Context, rd store.Reader) ([]capabilities.Work, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(w.work), w.Err
+}
+
 // Snapshots is a fake of backups.snapshots. Before answers with the steps
 // Steps returns, none without it, and lists the snapshot as taken: one per
 // resource, generation and reason, as the provider names them, so a

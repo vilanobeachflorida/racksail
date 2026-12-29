@@ -7,7 +7,9 @@ import { toast } from "@/design/components/ui/toaster";
 import { unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { errorMessage } from "@/lib/errors";
+import { useMediaQuery } from "@/lib/media";
 import { messages } from "../messages";
+import { usePowerEntries } from "../power/menu";
 import { page } from "./page";
 import { useSession } from "./session";
 
@@ -23,12 +25,15 @@ export function initials(name: string): string {
 
 /**
  * The signed-in person's menu: who they are, their account and security
- * settings, and signing out.
+ * settings, and signing out. On phones, whose top bar has no room for a
+ * power button, it restarts the server and turns it off too.
  */
 export function UserMenu() {
   const intl = useIntl();
   const api = useApi();
   const { session } = useSession();
+  const powerEntries = usePowerEntries();
+  const wide = useMediaQuery("(min-width: 40rem)");
   if (!session) {
     return null;
   }
@@ -103,6 +108,9 @@ export function UserMenu() {
       ),
     },
   ];
+  if (!wide && powerEntries.length > 0) {
+    entries.push({ kind: "separator", key: "power-above" }, ...powerEntries);
+  }
   if (canSignOut) {
     entries.push(
       { kind: "separator", key: "sign-out-above" },

@@ -22,13 +22,14 @@ import (
 )
 
 // Capabilities implements modules.CapabilityProvider: storage.pools, which
-// makes volumes and takes in pools of disks moved in, and
-// monitoring.targets.
+// makes volumes and takes in pools of disks moved in, monitoring.targets, and
+// core.under-way, which says what goes on in the pools.
 func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
 	m.bind(svc)
 	return []capabilities.Provision{
 		capabilities.Storage.Provide(&allocation{m: m}),
 		capabilities.Monitoring.Provide(&targets{m: m}),
+		capabilities.UnderWay.Provide(underWay{m: m}),
 	}
 }
 

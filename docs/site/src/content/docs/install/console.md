@@ -29,7 +29,7 @@ Press <kbd>Enter</kbd> on the status screen to open the menu. It asks for the Li
 | Reset a panel password | Makes a sign-in link with which a panel user chooses a new password, with a QR code of it when the screen has room. It lifts a lockout, can remove the user's second sign-in steps too, and works once, for a limited time |
 | Shell | A shell as the admin who signed in, not as root: `sudo` gives root |
 | Safe mode | Stops every add-on within seconds, after asking, for an add-on that keeps the panel from working. The menu shows when it's on |
-| Restart | Restarts the server, after asking |
+| Restart | Restarts the server, after asking. [The panel does too](../restart/), and says first what that breaks into |
 | Shut down | Turns the server off, after asking |
 | Sign out | Closes the menu and shows the status screen |
 

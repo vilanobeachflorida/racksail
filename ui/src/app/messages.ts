@@ -131,6 +131,9 @@ export const messages = {
   updatesTitle: m("app.updates.title"),
   certificatesTitle: m("app.certificates.title"),
   usbStickTitle: m("app.usbStick.title"),
+  powerTitle: m("app.power.title"),
+  powerRestart: m("app.power.restart"),
+  powerShutDown: m("app.power.shutDown"),
   addonsFrom: m("app.addons.from"),
   addonsPage: m("app.addons.page"),
 };

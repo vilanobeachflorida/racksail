@@ -55,6 +55,7 @@ The complete feature list for Racksail 1.0. Everything here ships in 1.0; there 
 - Time sync, UTC
 - OS updates: unattended security updates; scheduled full upgrades with a snapshot first; reboot scheduling for kernel updates
 - Drift reporting back to the panel
+- Restarting the server and shutting it down from the panel, the API, the command line and automations, with the work under way that this breaks into in the preview; refused while packages are being installed
 
 ## 5. Edge and certificates
 

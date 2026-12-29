@@ -38,6 +38,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/notify"
+	"github.com/vilanobeachflorida/racksail/internal/power"
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
@@ -367,6 +368,12 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 		return nil, err
 	}
 	svc.Stick = sticks
+	machine := power.New(power.Options{
+		Store: st, Agent: agentClient, Facts: facts, Jobs: queue, Capabilities: svc.Capabilities, CanStart: sticks.CanStart, Submit: pipeline.Submit, Logger: log,
+	})
+	if err := recs.Register(machine.Reconciler()); err != nil {
+		return nil, err
+	}
 	themeFiles, err := themes.NewSQLFiles(ctx, db)
 	if err != nil {
 		return nil, err
@@ -376,7 +383,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	edgeLooks := newEdgeLook(looks, st, router, log)
 	// The labels Racksail sets itself are kept from what isn't the panel's
 	// own code, whatever the kind.
-	for _, h := range slices.Concat(manager.Hooks(), addonRuntime.Hooks(), notifier.Hooks(), recipeEngine.Hooks(), looks.Hooks(), edgeLooks.Hooks(), hooks.ReservedLabelHooks(), publishing.ManagedHooks()) {
+	for _, h := range slices.Concat(manager.Hooks(), addonRuntime.Hooks(), notifier.Hooks(), recipeEngine.Hooks(), looks.Hooks(), edgeLooks.Hooks(), hooks.ReservedLabelHooks(), publishing.ManagedHooks(), power.Hooks()) {
 		if err := hookReg.Register(h); err != nil {
 			return nil, err
 		}
@@ -551,6 +558,10 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 		log.Warn("looking for the USB stick the server runs from", "error", err)
 	}
 	c.work.Go(func() { sticks.Run(ctx) })
+	if err := machine.Boot(ctx); err != nil {
+		log.Warn("noting when the server started; trying again until it works", "error", err)
+		c.work.Go(func() { machine.Retry(ctx, time.Minute) })
+	}
 	// The official catalog is there from the first start; catalogs are
 	// fetched daily while the marketplace is on, and what was installed
 	// from them is checked every few minutes.

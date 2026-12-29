@@ -196,6 +196,7 @@
   "error.notify.unreachable": "{host} couldn't be reached: {reason}. Check the address in {where, select, relay {the mail relay's settings} other {the channel's settings}}, and that this server can reach it.",
   "error.notify.unresolved": "{host} doesn't resolve to an address. Check the address in {where, select, relay {the mail relay's settings} other {the channel's settings}}.",
   "error.notify.untrusted": "{host}'s certificate can't be trusted, so nothing was sent there. Check the address in {where, select, relay {the mail relay's settings} other {the channel's settings}}, and that the service there has a valid certificate.",
+  "error.power.keep": "This is the server itself, which can't be deleted.",
   "error.recipes.bad_input": "{input} isn't valid: {reason}.",
   "error.recipes.broken": "{name} is marked broken in its catalog: {reason}.",
   "error.recipes.catalog_disabled": "The {catalog} catalog is turned off.",

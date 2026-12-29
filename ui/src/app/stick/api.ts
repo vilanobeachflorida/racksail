@@ -1,9 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
 import { type ApiClient, type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
-import type { Job } from "@/lib/changes";
-import { page } from "../identity/page";
 import { useResourceUpdates } from "../settings/live";
 
 export type Stick = Schemas["CoreUsbStick"];
@@ -86,80 +83,4 @@ export async function uploadCopy(api: ApiClient, file: File): Promise<void> {
       headers: { "Content-Type": "application/octet-stream" },
     }),
   );
-}
-
-// How often a page that waits for the server asks whether it's there, and
-// when it says that something may be wrong, in milliseconds.
-const askEvery = 1500;
-const lateAfter = 10 * 60_000;
-
-/**
- * Asks the panel for the job that restarts the server, or for anything when
- * there is none. Answering means the panel does, or the page that says
- * which disks are missing. Other answers come from what stands in front of
- * them, or nothing does.
- */
-async function answer(
-  api: ApiClient,
-  job: string | undefined,
-): Promise<{ answers: boolean; signedOut?: boolean; failed?: Job["error"] }> {
-  try {
-    const signal = AbortSignal.timeout(5000);
-    const { data, error, response } = job
-      ? await api.GET("/api/v1/jobs/{id}", { params: { path: { id: job } }, signal })
-      : await api.GET("/api/v1/core/usb-stick", { signal });
-    const waits = (error as { code?: string } | undefined)?.code === "stick.waiting";
-    const asked = job ? (data as Job | undefined) : undefined;
-    return {
-      answers: response.status < 500 || waits,
-      signedOut: response.status === 401,
-      ...(asked?.state === "failed" ? { failed: asked.error } : {}),
-    };
-  } catch {
-    return { answers: false };
-  }
-}
-
-/**
- * Waits for the panel to go away and come back, as it does while the
- * server restarts, then loads a path afresh, since the server may be
- * another one by then. It says whether that takes unusually long, and why
- * there is nothing to wait for when the job that restarts it fails.
- */
-export function useComeback(
-  to: string,
-  job?: string,
-): { late: boolean; failed: { error: Job["error"] } | null } {
-  const api = useApi();
-  const [late, setLate] = useState(false);
-  const [failed, setFailed] = useState<{ error: Job["error"] } | null>(null);
-  useEffect(() => {
-    let stopped = false;
-    let away = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const ask = async () => {
-      const now = await answer(api, job);
-      if (stopped) {
-        return;
-      }
-      if (now.signedOut || (now.answers && away)) {
-        page.load(to);
-        return;
-      }
-      if ("failed" in now) {
-        setFailed({ error: now.failed });
-        return;
-      }
-      away ||= !now.answers;
-      timer = setTimeout(() => void ask(), askEvery);
-    };
-    timer = setTimeout(() => void ask(), askEvery);
-    const slow = setTimeout(() => setLate(true), lateAfter);
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-      clearTimeout(slow);
-    };
-  }, [api, to, job]);
-  return { late, failed };
 }

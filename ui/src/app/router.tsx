@@ -232,6 +232,12 @@ export function createAppRouter(
       component: screen(() => import("./stick/settings")),
       staticData: { title: messages.usbStickTitle },
     }),
+    createRoute({
+      getParentRoute: () => settings,
+      path: "power",
+      component: screen(() => import("./power/page")),
+      staticData: { title: messages.powerTitle },
+    }),
     // Modules' settings pages, which their rests declare.
     createRoute({
       getParentRoute: () => settings,

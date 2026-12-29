@@ -5,6 +5,7 @@ import {
   type LucideIcon,
   Paintbrush,
   Palette,
+  Power,
   RefreshCw,
   ScrollText,
   SlidersHorizontal,
@@ -13,6 +14,7 @@ import {
 import type { MessageDescriptor } from "react-intl";
 import type { PanelSession } from "@/lib/api/session";
 import { messages } from "../messages";
+import { powerPath } from "../power/commands";
 import { generalMessages, panelMessages } from "../screens/messages";
 
 /** One of the panel's own settings pages. */
@@ -115,6 +117,15 @@ export const ownSettingsPages: readonly OwnSettingsPage[] = [
     permission: "core.usb_stick.read",
     onStick: true,
     keywords: ["flash drive", "boot", "data pool", "login"],
+  },
+  {
+    to: powerPath,
+    title: messages.powerTitle,
+    teaser: panelMessages.powerTeaser,
+    icon: Power,
+    group: "server",
+    permission: "core.server.read",
+    keywords: ["reboot", "power off", "turn off", "uptime"],
   },
 ];
 

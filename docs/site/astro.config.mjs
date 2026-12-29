@@ -29,6 +29,7 @@ const sidebar = [
       "install/cloud-images",
       "install/usb-stick",
       "install/console",
+      "install/restart",
       "install/updates",
       "install/settings",
     ],

@@ -144,6 +144,16 @@ func (s *Service) Data(ctx context.Context) (string, error) {
 	return obj.Status.Data, nil
 }
 
+// CanStart says what keeps the server from starting again: that the stick it
+// starts from isn't plugged in. A server with a system disk needs none.
+func (s *Service) CanStart(ctx context.Context) error {
+	obj, err := s.get(ctx)
+	if err != nil || obj == nil || obj.Status.Present {
+		return err
+	}
+	return ErrAway.New()
+}
+
 func (s *Service) turn(ctx context.Context) {
 	if err := s.Refresh(ctx); err != nil && ctx.Err() == nil {
 		s.opts.Logger.Warn("looking at the USB stick", "error", err)

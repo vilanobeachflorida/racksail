@@ -15075,6 +15075,169 @@
       }
     },
     {
+      "name": "core.server",
+      "module": "core",
+      "title": "Server",
+      "plural": "server",
+      "description": "The server itself: since when it runs, and restarting it or turning it off.",
+      "prefix": "server",
+      "scope": "server",
+      "path": "/api/v1/core/server",
+      "singleton": true,
+      "risks": {
+        "create": "low",
+        "update": "low",
+        "delete": "low"
+      },
+      "actions": [
+        {
+          "name": "restart",
+          "title": "Restart the server",
+          "summary": "Restart the server",
+          "description": "Restarts the server, which takes a few minutes. Everything it runs stops until then: sites, apps, shares, virtual machines and the panel. The preview names the work under way that this breaks into, and what becomes of it. While packages are installed or updated the server isn't restarted.",
+          "risk": "high",
+          "event": "core.server.restarting"
+        },
+        {
+          "name": "shut_down",
+          "title": "Shut down the server",
+          "summary": "Turn the server off",
+          "description": "Stops everything the server runs and turns it off. It stays off until someone turns it on again, with its power button or, for a virtual server, at its provider. The preview names the work under way that this breaks into, and what becomes of it. While packages are installed or updated the server isn't shut down.",
+          "risk": "high",
+          "event": "core.server.shutting_down"
+        }
+      ],
+      "indexes": [],
+      "events": [
+        "core.server.created",
+        "core.server.updated",
+        "core.server.deleted",
+        "core.server.failed",
+        "core.server.drifted",
+        "core.server.restarting",
+        "core.server.shutting_down"
+      ],
+      "ui": {
+        "icon": "power",
+        "hidden": true
+      },
+      "backup": {
+        "covered": false,
+        "reason": "It says since when this server runs, which is nothing to bring back."
+      },
+      "spec": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "The settings: what should exist, which Racksail puts in place",
+        "type": "object"
+      },
+      "status": {
+        "$defs": {
+          "Condition": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "description": "The error code that translates the message, when it has one",
+                "type": "string"
+              },
+              "lastTransitionTime": {
+                "description": "When the condition last turned from holding to not, or back",
+                "format": "date-time",
+                "type": "string"
+              },
+              "message": {
+                "description": "English explanation",
+                "type": "string"
+              },
+              "observedGeneration": {
+                "description": "The generation of the settings the condition was found for",
+                "format": "int64",
+                "type": "integer"
+              },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
+              "reason": {
+                "description": "Machine-readable reason in CamelCase",
+                "type": "string"
+              },
+              "status": {
+                "description": "Whether the condition holds, doesn't, or isn't known yet",
+                "enum": [
+                  "true",
+                  "false",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              "type": {
+                "description": "What the condition is about, in CamelCase",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "status",
+              "lastTransitionTime"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "The error code that translates the message, when it has one",
+            "type": "string"
+          },
+          "conditions": {
+            "description": "What the reconciler found about each aspect of the resource, such as whether it is Ready",
+            "items": {
+              "$ref": "#/$defs/Condition"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "description": "English summary of the current state",
+            "type": "string"
+          },
+          "observedGeneration": {
+            "description": "The generation the reconciler last acted on",
+            "format": "int64",
+            "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
+          "phase": {
+            "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
+            "enum": [
+              "pending",
+              "applying",
+              "ready",
+              "degraded",
+              "failed",
+              "deleting"
+            ],
+            "type": "string"
+          },
+          "startedAt": {
+            "description": "When the server started last",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    {
       "name": "core.server_installation",
       "module": "core",
       "title": "Installed item",

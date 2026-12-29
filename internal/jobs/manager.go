@@ -273,6 +273,13 @@ func (m *Manager) typeFor(name string) (Type, bool) {
 	return t, ok
 }
 
+// Resumes reports whether jobs of a type run again when the panel starts after
+// it stopped under them.
+func (m *Manager) Resumes(typ string) bool {
+	t, ok := m.typeFor(typ)
+	return ok && t.Resume
+}
+
 // Start picks up the jobs a previous run of the panel left behind and starts
 // running jobs. Call it once every component has registered its job types.
 // Jobs queued before then wait for it: a type nobody handles yet would fail

@@ -316,6 +316,8 @@ var _ jobs.Queue = (*queue)(nil)
 
 func (q *queue) Handle(t jobs.Type) error { return q.now.Load().Handle(t) }
 
+func (q *queue) Resumes(typ string) bool { return q.now.Load().Resumes(typ) }
+
 func (q *queue) Enqueue(ctx context.Context, typ string, args any, opts jobs.Options) (*jobs.Job, error) {
 	return q.now.Load().Enqueue(ctx, typ, args, opts)
 }

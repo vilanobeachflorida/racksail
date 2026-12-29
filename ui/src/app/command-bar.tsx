@@ -60,6 +60,7 @@ import {
   useModules,
   usePermission,
 } from "./modules";
+import { type PowerAction, powerCommands, powerPath } from "./power/commands";
 import { commandMessages as cm, panelMessages } from "./screens/messages";
 import { loadRecent } from "./screens/recent";
 import {
@@ -80,6 +81,12 @@ import { minSearch, useResourceSearch, useSettledText } from "./screens/search/a
 import { ownPagesFor } from "./settings/own-pages";
 import { useShell } from "./shell-state";
 import { ariaKeyShortcuts, ShortcutKeys } from "./shortcuts";
+
+/** Words people may type for restarting the server and turning it off. */
+const powerKeywords: Record<PowerAction, string[]> = {
+  restart: ["reboot"],
+  shut_down: ["power off", "turn off", "poweroff", "halt"],
+};
 
 /** Who may see the event timeline, as internal/api checks it. */
 const eventReadPermission = "core.event.read";
@@ -448,6 +455,18 @@ export default function CommandBar() {
           icon: <p.icon aria-hidden="true" />,
           onSelect: () => go(p.to),
         })),
+        ...powerCommands
+          .filter((c) => allowed(c.permission))
+          .map((c) => ({
+            key: `power.${c.action}`,
+            label: intl.formatMessage(c.label),
+            keywords: powerKeywords[c.action],
+            icon: <c.icon aria-hidden="true" />,
+            onSelect: () => {
+              close();
+              void navigate({ to: powerPath, search: { action: c.action } });
+            },
+          })),
         ...settingsPages.map((p) => ({
           key: `settings.${p.key}`,
           label: intl.formatMessage(p.title),

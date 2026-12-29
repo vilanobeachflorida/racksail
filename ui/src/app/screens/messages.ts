@@ -878,6 +878,7 @@ export const panelMessages = {
   updatesTeaser: m("app.updates.teaser"),
   certificatesTeaser: m("app.certificates.teaser"),
   usbStickTeaser: m("app.usbStick.teaser"),
+  powerTeaser: m("app.power.teaser"),
   settingsServer: m("app.settings.server"),
   shortcutsDescription: m("app.shortcuts.description"),
   shortcutCommandBar: m("app.shortcuts.commandBar"),
@@ -888,4 +889,25 @@ export const panelMessages = {
   shortcutSettings: m("app.shortcuts.settings"),
   shortcutEscape: m("app.shortcuts.escape"),
   shortcutsLettersOff: m("app.shortcuts.lettersOff"),
+};
+
+/** The page that restarts the server and turns it off. */
+export const powerMessages = {
+  powerFailed: m("app.power.failed"),
+  powerNone: m("app.power.none"),
+  powerStarted: m("app.power.started"),
+  powerReadOnly: m("app.power.readOnly"),
+  powerRestartButton: m("app.power.restartButton"),
+  powerRestartHelp: m("app.power.restartHelp"),
+  powerRestarting: m("app.power.restarting"),
+  powerRestartingHelp: m("app.power.restartingHelp"),
+  powerNoRestart: m("app.power.noRestart"),
+  powerShutDownButton: m("app.power.shutDownButton"),
+  powerShutDownHelp: m("app.power.shutDownHelp"),
+  powerStopping: m("app.power.stopping"),
+  powerStoppingHelp: m("app.power.stoppingHelp"),
+  powerStaysOn: m("app.power.staysOn"),
+  powerOff: m("app.power.off"),
+  powerOffHelp: m("app.power.offHelp"),
+  powerLate: m("app.power.late"),
 };

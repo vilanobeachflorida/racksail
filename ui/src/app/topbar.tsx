@@ -24,6 +24,7 @@ import { UserMenu } from "./identity/user-menu";
 import { messages } from "./messages";
 import { useModules } from "./modules";
 import { routeTitle, usePageTitles } from "./page-title";
+import { PowerMenu } from "./power/menu";
 import { useShell } from "./shell-state";
 import { ariaKeyShortcuts, ShortcutKeys } from "./shortcuts";
 
@@ -199,7 +200,8 @@ function HelpMenu() {
 
 /**
  * The bar above every screen: the menu on phones, where the page is, the
- * command bar, jobs, the assistant and the appearance settings.
+ * command bar, jobs, the assistant, the appearance settings, help, the
+ * server's power button and the person's own menu.
  */
 export function TopBar({ runningJobs }: { runningJobs: number }) {
   const intl = useIntl();
@@ -298,6 +300,7 @@ export function TopBar({ runningJobs }: { runningJobs: number }) {
       ) : null}
       <AppearanceMenu />
       <HelpMenu />
+      <PowerMenu />
       <UserMenu />
     </header>
   );
