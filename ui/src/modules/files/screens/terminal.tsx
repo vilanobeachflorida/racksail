@@ -6,7 +6,7 @@ import { useIntl } from "react-intl";
 import { useStepUp } from "@/app/identity/step-up";
 import { usePermission } from "@/app/modules";
 import { usePageTitle } from "@/app/page-title";
-import { Terminal } from "@/design/components/terminal";
+import { Terminal, ticketTransport } from "@/design/components/terminal";
 import { Button } from "@/design/components/ui/button";
 import { Alert } from "@/design/components/ui/display";
 import { EmptyState, ErrorState } from "@/design/components/ui/states";
@@ -18,7 +18,6 @@ import { AccountSelect } from "../account-select";
 import { filesKey, openRoot, openShell, paths, type TerminalTicket } from "../api";
 import { NoAccounts } from "../no-accounts";
 import { FilesPage, FilesScreen, ListSkeleton, m, useAccountChoice } from "../parts";
-import { ticketTransport } from "../transport";
 
 /** Whether an account has shell access, which its terminal needs. */
 export function useShellOf(account: string) {

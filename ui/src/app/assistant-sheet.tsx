@@ -23,6 +23,12 @@ export default function AssistantSheet({
         hideClose
         className="h-[85dvh] gap-1 p-0 pt-3"
         aria-describedby={undefined}
+        // In a terminal the key belongs to its program.
+        onEscapeKeyDown={(event) => {
+          if (document.activeElement?.closest('[data-slot="terminal"]')) {
+            event.preventDefault();
+          }
+        }}
       >
         <SheetTitle className="sr-only">{intl.formatMessage(messages.assistantLabel)}</SheetTitle>
         <div id="assistant" className="min-h-0 flex-1 overflow-hidden">

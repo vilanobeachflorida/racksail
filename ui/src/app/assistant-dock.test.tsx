@@ -1,4 +1,4 @@
-import { act, screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Sparkles } from "lucide-react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -42,6 +42,9 @@ function Panel({ onClose }: AssistantPanelProps) {
       <button type="button" onClick={onClose}>
         Done
       </button>
+      <div data-slot="terminal">
+        <textarea aria-label="Terminal" />
+      </div>
     </div>
   );
 }
@@ -95,5 +98,12 @@ describe("the assistant's panel", () => {
       await within(sheet).findByRole("heading", { name: "How can I help?" }),
     ).toBeInTheDocument();
     expect(panel).toHaveBeenCalledTimes(1);
+    // Escape closes it, but in a terminal the key is the program's.
+    await user.click(within(sheet).getByRole("textbox", { name: "Terminal" }));
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "Assistant" })).toBeInTheDocument();
+    within(sheet).getByRole("button", { name: "Done" }).focus();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Assistant" })).toBeNull());
   });
 });

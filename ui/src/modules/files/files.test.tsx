@@ -9,7 +9,6 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Kind, Resource } from "@/app/screens/resources/kinds";
-import { ApiError } from "@/lib/api/client";
 import { shellMessages } from "@/lib/i18n";
 import { pseudoMessage } from "@/lib/pseudo";
 import { untranslatedText } from "@/test/pseudo";
@@ -25,7 +24,6 @@ import filesRest from "./rest";
 import { DiffView } from "./screens/compare";
 import screens from "./screens/messages/en.json";
 import { keysFromText, keysToText } from "./screens/sftp-users";
-import { ticketTransport } from "./transport";
 
 const messages = { ...shellMessages, ...entryWords, ...restWords };
 
@@ -904,62 +902,6 @@ describe("the terminal", () => {
     expect(new URL(FakeWebSocket.sockets[0]?.url ?? "").pathname).toBe(
       "/api/v1/files/terminals/root/r1",
     );
-  });
-});
-
-describe("a terminal's ticket transport", () => {
-  it("sends what was typed before the ticket came once the WebSocket opens", async () => {
-    vi.stubGlobal("WebSocket", FakeWebSocket);
-    let give: (t: TerminalTicket) => void = () => {};
-    const transport = ticketTransport(
-      () => new Promise((resolve) => (give = resolve)),
-      () => "",
-      "https://panel.example.com/files/terminal",
-    );
-    transport.resize(100, 30);
-    transport.send("ls\r");
-    give({ ticket: "t", url: "/api/v1/files/terminals/t", expires: "", kind: "account" });
-    await waitFor(() => expect(FakeWebSocket.sockets).toHaveLength(1));
-    const socket = FakeWebSocket.sockets[0] as FakeWebSocket;
-    expect(socket.url).toBe("wss://panel.example.com/api/v1/files/terminals/t");
-    socket.open();
-    expect(socket.sent).toEqual([
-      '{"type":"resize","cols":100,"rows":30}',
-      '{"type":"input","data":"ls\\r"}',
-    ]);
-  });
-
-  it("closes with what went wrong when no ticket comes", async () => {
-    const ended: string[] = [];
-    const transport = ticketTransport(
-      () =>
-        Promise.reject(
-          new ApiError(403, {
-            type: "about:blank",
-            status: 403,
-            code: "files.no_shell",
-            title: "Forbidden",
-            detail: "no shell",
-          }),
-        ),
-      (error) => (error instanceof ApiError ? error.code : "?"),
-    );
-    transport.onClose((reason) => ended.push(reason));
-    await waitFor(() => expect(ended).toEqual(["files.no_shell"]));
-  });
-
-  it("opens nothing when closed before its ticket comes", async () => {
-    vi.stubGlobal("WebSocket", FakeWebSocket);
-    let give: (t: TerminalTicket) => void = () => {};
-    const transport = ticketTransport(
-      () => new Promise((resolve) => (give = resolve)),
-      () => "",
-    );
-    transport.close();
-    give({ ticket: "t", url: "/t", expires: "", kind: "account" });
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(FakeWebSocket.sockets).toHaveLength(0);
   });
 });
 

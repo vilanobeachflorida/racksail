@@ -2,8 +2,9 @@ import { lazy, Suspense } from "react";
 import { Skeleton } from "../ui/skeleton";
 import type { TerminalProps } from "./terminal";
 
+export { endKeptTerminal, endKeptTerminals, keptTerminal } from "./kept";
 export type { TerminalProps } from "./terminal";
-export { type TerminalTransport, webSocketTransport } from "./transport";
+export { type TerminalTransport, ticketTransport, webSocketTransport } from "./transport";
 
 const XTermTerminal = lazy(() => import("./terminal"));
 

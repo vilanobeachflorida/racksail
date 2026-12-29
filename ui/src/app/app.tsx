@@ -19,6 +19,7 @@ import {
   useState,
 } from "react";
 import { type IntlConfig, useIntl } from "react-intl";
+import { endKeptTerminals } from "@/design/components/terminal/kept";
 import { toast } from "@/design/components/ui/toaster";
 import { TooltipProvider } from "@/design/components/ui/tooltip";
 import type { ThemeFileURL } from "@/design/theme/files";
@@ -204,6 +205,11 @@ function SessionPanel({
     }
   }, [session]);
   useSignOutWatch(queryClient, onSignedOut);
+  // Terminals that go on while no screen shows them are their person's
+  // alone: they end once someone else is signed in, or nobody.
+  const person = session?.user.id;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another person is what ends them
+  useEffect(() => endKeptTerminals, [person]);
   // Before anyone signs in, the panel wears the theme of the address it
   // was opened at, a reseller's under its own host name; the sign-in
   // screens read the same answer.

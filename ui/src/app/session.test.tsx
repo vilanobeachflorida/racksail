@@ -3,12 +3,13 @@ import userEvent from "@testing-library/user-event";
 import { Globe, Plus, Signpost, Sparkles } from "lucide-react";
 import { describe, expect, it, vi } from "vitest";
 import { horizontalLogo } from "@/design/brand";
+import { keepTerminal, keptTerminal } from "@/design/components/terminal/kept";
 import { builtinTheme } from "@/design/theme/spec";
 import type { PanelSession } from "@/lib/api/session";
 import { permits, sessionModuleStates, themeFileURL } from "@/lib/api/session";
 import { pseudoMessage } from "@/lib/pseudo";
 import type { ModuleUI } from "@/modules/types";
-import { fakeApi, fakeLive, json, renderApp } from "@/test/render";
+import { fakeApi, fakeLive, json, renderApp, testQueryClient } from "@/test/render";
 import { defaultGeneral, generalKey } from "./general";
 
 // The bundled modules don't add navigation yet, so these stand in for
@@ -248,6 +249,39 @@ describe("the session", () => {
     expect(logos).toHaveLength(1);
     expect(logos[0]).not.toHaveClass("hidden");
     expect(screen.queryByText("Racksail")).not.toBeInTheDocument();
+  });
+
+  it("ends the terminals its person left running, but no sooner", async () => {
+    const out = () => json({ type: "about:blank", status: 401, code: "core.unauthenticated" }, 401);
+    let answer = () => json(session);
+    const queryClient = testQueryClient();
+    renderApp(
+      panel({
+        session: () => answer(),
+        signInOptions: () => json({ setupRequired: false, passkeys: false, providers: [] }),
+      }),
+      "/",
+      { queryClient },
+    );
+    const read = () =>
+      act(() => queryClient.refetchQueries({ queryKey: ["session"], exact: true }));
+    const close = vi.fn();
+    await screen.findByRole("navigation", { name: "Main" });
+    keepTerminal("a", { close });
+    // The same person's session, read again.
+    answer = () => json({ ...session, permissions: ["*"] });
+    await read();
+    expect(close).not.toHaveBeenCalled();
+    // Someone else, signed in from another tab.
+    answer = () => json({ ...session, user: { id: "user_2", name: "Ben" } });
+    await read();
+    await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+    expect(keptTerminal("a")).toBeUndefined();
+    // Nobody any more.
+    keepTerminal("b", { close });
+    answer = out;
+    await read();
+    await waitFor(() => expect(close).toHaveBeenCalledTimes(2));
   });
 
   it("signs in wearing the theme of the address the panel was opened at", async () => {

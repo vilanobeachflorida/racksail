@@ -1,9 +1,11 @@
-import { act, screen } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/render";
 import { Terminal } from ".";
-import { type TerminalTransport, webSocketTransport } from "./transport";
+import { copiedText } from "./clipboard";
+import { endKeptTerminal, endKeptTerminals, keptTerminal } from "./kept";
+import { type TerminalTransport, ticketTransport, webSocketTransport } from "./transport";
 
 // xterm.js needs a real canvas and layout, so the tests swap in a stand-in
 // that records what the component does with it.
@@ -16,7 +18,15 @@ class FakeXTerm {
   textarea: HTMLTextAreaElement | undefined;
   written: (string | Uint8Array)[] = [];
   disposed = false;
+  focused = false;
   keyHandler: ((event: KeyboardEvent) => boolean) | undefined;
+  /** What the terminal does with escape sequences the component handles, by their numbers. */
+  sequences = new Map<number, (data: string) => boolean>();
+  parser = {
+    registerOscHandler: (code: number, handler: (data: string) => boolean) => {
+      this.sequences.set(code, handler);
+    },
+  };
   private listeners = new Set<(data: string) => void>();
 
   constructor(options: Record<string, unknown>) {
@@ -34,6 +44,16 @@ class FakeXTerm {
   open(parent: HTMLElement) {
     this.textarea = document.createElement("textarea");
     parent.append(this.textarea);
+  }
+  focus() {
+    this.focused = true;
+  }
+  modes = { applicationCursorKeysMode: false };
+  input(data: string) {
+    this.type(data);
+  }
+  paste(text: string) {
+    this.type(text);
   }
   write(data: string | Uint8Array) {
     this.written.push(data);
@@ -164,6 +184,193 @@ describe("the terminal", () => {
   });
 });
 
+/** A program's escape sequence that copies a text. */
+const copying = (text: string) =>
+  `c;${btoa(String.fromCharCode(...new TextEncoder().encode(text)))}`;
+
+describe("a kept terminal", () => {
+  afterEach(() => endKeptTerminals());
+
+  it("goes on while no screen shows it, and is there with the next one", async () => {
+    const session = fakeTransport();
+    const connect = vi.fn(() => session.transport);
+    const one = renderWithProviders(<Terminal label="Assistant" keep="own" connect={connect} />);
+    await screen.findByText("Connecting");
+    session.open();
+    one.unmount();
+    const xterm = terminals[0] as FakeXTerm;
+    expect(session.transport.close).not.toHaveBeenCalled();
+    expect(xterm.disposed).toBe(false);
+    session.output("still working");
+    expect(xterm.written).toEqual(["still working"]);
+
+    const two = renderWithProviders(<Terminal label="Assistant" keep="own" connect={connect} />);
+    expect(await screen.findByText("Connected")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Assistant" })).toHaveAccessibleDescription(
+      "Press Esc, then Tab, to move out of the terminal.",
+    );
+    expect(connect).toHaveBeenCalledTimes(1);
+    expect(terminals).toHaveLength(1);
+    two.unmount();
+
+    endKeptTerminal("own");
+    expect(session.transport.close).toHaveBeenCalledTimes(1);
+    expect(xterm.disposed).toBe(true);
+    expect(keptTerminal("own")).toBeUndefined();
+  });
+
+  it("starts anew once it ended and its person reconnects", async () => {
+    const first = fakeTransport();
+    const second = fakeTransport();
+    const connect = vi.fn((before: number) => (before === 0 ? first : second).transport);
+    renderWithProviders(<Terminal label="Assistant" keep="own" connect={connect} />);
+    await screen.findByText("Connecting");
+    first.open();
+    first.end("The program ended.");
+    await userEvent.click(screen.getByRole("button", { name: "Reconnect" }));
+    expect(connect).toHaveBeenLastCalledWith(1);
+    expect(first.transport.close).toHaveBeenCalledTimes(1);
+    second.open();
+    expect(screen.getByText("Connected")).toBeInTheDocument();
+    expect(keptTerminal("own")).toBeDefined();
+  });
+
+  it("ends with its button, and is closed with it once it ended", async () => {
+    const first = fakeTransport();
+    const ended = vi.fn();
+    const { unmount } = renderWithProviders(
+      <Terminal label="Assistant" keep="own" onEnd={ended} connect={() => first.transport} />,
+    );
+    await screen.findByText("Connecting");
+    first.open();
+    await userEvent.click(screen.getByRole("button", { name: "End" }));
+    expect(first.transport.close).toHaveBeenCalledTimes(1);
+    expect(ended).toHaveBeenCalledTimes(1);
+    expect(keptTerminal("own")).toBeUndefined();
+    unmount();
+
+    const second = fakeTransport();
+    renderWithProviders(
+      <Terminal label="Assistant" keep="own" onEnd={ended} connect={() => second.transport} />,
+    );
+    await screen.findByText("Connecting");
+    second.end("The program ended.");
+    expect(screen.getByRole("button", { name: "Reconnect" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(ended).toHaveBeenCalledTimes(2);
+  });
+
+  it("ends with everyone else's when its person signs out", async () => {
+    const session = fakeTransport();
+    const { unmount } = renderWithProviders(
+      <Terminal label="Assistant" keep="own" connect={() => session.transport} />,
+    );
+    await screen.findByText("Connecting");
+    unmount();
+    endKeptTerminals();
+    expect(session.transport.close).toHaveBeenCalled();
+    expect((terminals[0] as FakeXTerm).disposed).toBe(true);
+  });
+});
+
+describe("a terminal on a touch screen", () => {
+  const real = window.matchMedia;
+  afterEach(() => {
+    window.matchMedia = real;
+  });
+
+  it("has the keys its keyboard lacks, and pasting", async () => {
+    window.matchMedia = (query: string) =>
+      ({ ...real(query), matches: query === "(pointer: coarse)" }) as MediaQueryList;
+    const user = userEvent.setup();
+    const session = fakeTransport();
+    renderWithProviders(<Terminal label="Shell" connect={() => session.transport} />);
+    await screen.findByText("Connecting");
+    expect(screen.queryByRole("toolbar", { name: "Keys" })).not.toBeInTheDocument();
+    session.open();
+    const sent = () => session.transport.send.mock.calls.map(([data]) => data);
+    for (const name of ["Esc", "Tab", "Ctrl+C", "Up", "Left"]) {
+      await user.click(screen.getByRole("button", { name }));
+    }
+    expect(sent()).toEqual(["\x1b", "\t", "\x03", "\x1b[A", "\x1b[D"]);
+    (terminals[0] as FakeXTerm).modes.applicationCursorKeysMode = true;
+    await user.click(screen.getByRole("button", { name: "Down" }));
+    expect(sent().at(-1)).toBe("\x1bOB");
+    await navigator.clipboard.writeText("a code");
+    await user.click(screen.getByRole("button", { name: "Paste" }));
+    await waitFor(() => expect(sent().at(-1)).toBe("a code"));
+  });
+});
+
+describe("a terminal's program", () => {
+  const link = "https://login.example.com/authorize?state=1";
+
+  it("shows where a link goes before it opens", async () => {
+    const user = userEvent.setup();
+    const session = fakeTransport();
+    renderWithProviders(<Terminal label="Assistant" connect={() => session.transport} />);
+    await screen.findByText("Connecting");
+    const xterm = terminals[0] as FakeXTerm;
+    const handler = xterm.options.linkHandler as { activate: (e: MouseEvent, uri: string) => void };
+    act(() => handler.activate(new MouseEvent("click"), link));
+    expect(screen.getByText("This link goes to login.example.com.")).toHaveAttribute("title", link);
+    const open = screen.getByRole("link", { name: "Open" });
+    expect(open).toHaveAttribute("href", link);
+    expect(open).toHaveAttribute("rel", "noreferrer noopener");
+    await user.click(screen.getByRole("button", { name: "Copy its address" }));
+    expect(await navigator.clipboard.readText()).toBe(link);
+    expect(screen.queryByRole("link", { name: "Open" })).not.toBeInTheDocument();
+    act(() => handler.activate(new MouseEvent("click"), link));
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText(/This link goes to/)).not.toBeInTheDocument();
+  });
+
+  it("copies while its person is at it, and asks otherwise", async () => {
+    const user = userEvent.setup();
+    const session = fakeTransport();
+    renderWithProviders(<Terminal label="Assistant" copies connect={() => session.transport} />);
+    await screen.findByText("Connecting");
+    const xterm = terminals[0] as FakeXTerm;
+    const copy = xterm.sequences.get(52) as (data: string) => boolean;
+    act(() => void copy(copying("out of nowhere")));
+    expect(screen.getByText("The program has something for you to copy.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Copy" }));
+    expect(await navigator.clipboard.readText()).toBe("out of nowhere");
+
+    await user.type(xterm.textarea as HTMLTextAreaElement, "c");
+    act(() => void copy(copying("grüße")));
+    expect(await screen.findByText("Copied")).toBeInTheDocument();
+    expect(await navigator.clipboard.readText()).toBe("grüße");
+    expect(screen.queryByText(/has something for you/)).not.toBeInTheDocument();
+  });
+
+  it("copies nothing where it may not", async () => {
+    const session = fakeTransport();
+    renderWithProviders(<Terminal label="Shell" connect={() => session.transport} />);
+    await screen.findByText("Connecting");
+    expect((terminals[0] as FakeXTerm).sequences.size).toBe(0);
+    expect(copiedText("c;?")).toBeNull();
+    expect(copiedText("c;")).toBeNull();
+    expect(copiedText("c;not base64!")).toBeNull();
+    expect(copiedText("c;/w==")).toBeNull();
+    expect(copiedText(copying("a line"))).toBe("a line");
+  });
+
+  it("takes Shift and Enter as a new line where it takes several", async () => {
+    const session = fakeTransport();
+    renderWithProviders(
+      <Terminal label="Assistant" shiftEnter={"\n"} focus connect={() => session.transport} />,
+    );
+    await screen.findByText("Connecting");
+    const xterm = terminals[0] as FakeXTerm;
+    expect(xterm.focused).toBe(true);
+    expect(xterm.takes("Enter")).toBe(true);
+    expect(session.transport.send).not.toHaveBeenCalled();
+    expect(xterm.takes("Enter", { shiftKey: true })).toBe(false);
+    expect(session.transport.send).toHaveBeenCalledWith("\n");
+  });
+});
+
 class FakeWebSocket {
   static CONNECTING = 0;
   static OPEN = 1;
@@ -247,5 +454,54 @@ describe("the WebSocket transport", () => {
     expect(ended).toEqual(["idle for 30 minutes"]);
     transport.close();
     expect(socket.closedWith).toBe(1000);
+  });
+});
+
+describe("a terminal's ticket transport", () => {
+  it("sends what was typed before the ticket came once the WebSocket opens", async () => {
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+    FakeWebSocket.sockets.length = 0;
+    let give: (t: { url: string }) => void = () => {};
+    const transport = ticketTransport(
+      () => new Promise((resolve) => (give = resolve)),
+      () => "",
+      "https://panel.example.com/files/terminal",
+    );
+    transport.resize(100, 30);
+    transport.send("ls\r");
+    give({ url: "/api/v1/files/terminals/t" });
+    await waitFor(() => expect(FakeWebSocket.sockets).toHaveLength(1));
+    const socket = FakeWebSocket.sockets[0] as FakeWebSocket;
+    expect(socket.url).toBe("wss://panel.example.com/api/v1/files/terminals/t");
+    socket.open();
+    expect(socket.sent).toEqual([
+      '{"type":"resize","cols":100,"rows":30}',
+      '{"type":"input","data":"ls\\r"}',
+    ]);
+  });
+
+  it("closes with what went wrong when no ticket comes", async () => {
+    const ended: string[] = [];
+    const transport = ticketTransport(
+      () => Promise.reject(new Error("no shell")),
+      (error) => (error instanceof Error ? error.message : "?"),
+    );
+    transport.onClose((reason) => ended.push(reason));
+    await waitFor(() => expect(ended).toEqual(["no shell"]));
+  });
+
+  it("opens nothing when closed before its ticket comes", async () => {
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+    FakeWebSocket.sockets.length = 0;
+    let give: (t: { url: string }) => void = () => {};
+    const transport = ticketTransport(
+      () => new Promise((resolve) => (give = resolve)),
+      () => "",
+    );
+    transport.close();
+    give({ url: "/t" });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(FakeWebSocket.sockets).toHaveLength(0);
   });
 });
