@@ -1029,6 +1029,10 @@ func (f *fakePanel) CleanUpRecord(ctx context.Context, zone string, rec DNSRecor
 	return errors.New("the zone is read-only")
 }
 
+func (f *fakePanel) SignCertificate(ctx context.Context, request string) (string, error) {
+	return "signed " + request, nil
+}
+
 func TestOnDemandPermission(t *testing.T) {
 	ctx := context.Background()
 	e, err := New(Options{StateDir: t.TempDir(), HTTP: "127.0.0.1:0", HTTPS: "127.0.0.1:0", Responder: &fakePanel{allowed: map[string]bool{"customer.example": true}}})
@@ -1088,21 +1092,24 @@ func TestQuestionsOverTheAdminSocket(t *testing.T) {
 	}
 	qctx, qcancel := context.WithTimeout(ctx, 10*time.Second)
 	defer qcancel()
-	if err := te.ask(qctx, Question{Kind: AskCertificate, Name: "customer.example"}); err != nil {
+	if _, err := te.ask(qctx, Question{Kind: AskCertificate, Name: "customer.example"}); err != nil {
 		t.Errorf("an approved name: %v", err)
 	}
-	if err := te.ask(qctx, Question{Kind: AskCertificate, Name: "stranger.example"}); !errors.Is(err, ErrDenied) {
+	if _, err := te.ask(qctx, Question{Kind: AskCertificate, Name: "stranger.example"}); !errors.Is(err, ErrDenied) {
 		t.Errorf("a refused name: %v", err)
 	}
 	rec := DNSRecord{Name: "_acme-challenge", Type: "TXT", Value: "token"}
-	if err := te.ask(qctx, Question{Kind: AskPresentDNS, Zone: "example.com", Record: &rec}); err != nil {
+	if _, err := te.ask(qctx, Question{Kind: AskPresentDNS, Zone: "example.com", Record: &rec}); err != nil {
 		t.Errorf("presenting a record: %v", err)
 	}
 	if got := <-panel.records; got != rec {
 		t.Errorf("record = %+v", got)
 	}
-	if err := te.ask(qctx, Question{Kind: AskCleanUpDNS, Zone: "example.com", Record: &rec}); err == nil || errors.Is(err, ErrDenied) || !strings.Contains(err.Error(), "read-only") {
+	if _, err := te.ask(qctx, Question{Kind: AskCleanUpDNS, Zone: "example.com", Record: &rec}); err == nil || errors.Is(err, ErrDenied) || !strings.Contains(err.Error(), "read-only") {
 		t.Errorf("a failure is passed on as one: %v", err)
+	}
+	if got, err := te.ask(qctx, Question{Kind: AskSign, Name: "nas.lan", Request: "request"}); err != nil || got != "signed request" {
+		t.Errorf("a request to sign: %q, %v", got, err)
 	}
 	cancel()
 	if err := <-answered; err != nil {
@@ -1136,7 +1143,23 @@ func TestAnswersFromModules(t *testing.T) {
 	if err := a.CleanUpRecord(ctx, "example.com", DNSRecord{}); !errors.Is(err, ErrNoDNS) {
 		t.Errorf("after the DNS service stopped: %v", err)
 	}
+	if _, err := a.SignCertificate(ctx, "request"); !errors.Is(err, ErrNoSigner) {
+		t.Errorf("no certificate authority: %v", err)
+	}
+	stop = a.SetSigner(&signer{answer: "certificate"})
+	if got, err := a.SignCertificate(ctx, "request"); err != nil || got != "certificate" {
+		t.Errorf("signing: %q, %v", got, err)
+	}
+	stop()
+	if _, err := a.SignCertificate(ctx, "request"); !errors.Is(err, ErrNoSigner) {
+		t.Errorf("after the panel stopped: %v", err)
+	}
 }
+
+// signer answers every request with the same certificate.
+type signer struct{ answer string }
+
+func (s *signer) SignCertificate([]byte) ([]byte, error) { return []byte(s.answer), nil }
 
 func TestWakeProxy(t *testing.T) {
 	dir := shortTemp(t)

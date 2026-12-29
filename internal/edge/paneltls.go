@@ -35,10 +35,15 @@ type PanelTLS struct {
 	// At is the one of Hosts a connection without a name is for, by the
 	// server's address it arrives at.
 	At map[netip.Addr]string `json:"at,omitempty"`
+	// Authority is the certificate of the server's own certificate
+	// authority, in PEM, which signs those of private names too.
+	Authority string `json:"authority,omitempty"`
 }
 
-// NewPanelTLS is how a panel with a certificate of its own serves itself.
-func NewPanelTLS(own tls.Certificate, hosts []string, at map[netip.Addr]string) (PanelTLS, error) {
+// NewPanelTLS is how a panel with a certificate of its own serves itself, on
+// a server whose own certificate authority has the certificate authority,
+// in PEM.
+func NewPanelTLS(own tls.Certificate, authority []byte, hosts []string, at map[netip.Addr]string) (PanelTLS, error) {
 	var chain strings.Builder
 	for _, der := range own.Certificate {
 		if err := pem.Encode(&chain, &pem.Block{Type: "CERTIFICATE", Bytes: der}); err != nil {
@@ -51,12 +56,12 @@ func NewPanelTLS(own tls.Certificate, hosts []string, at map[netip.Addr]string) 
 	}
 	return PanelTLS{
 		Certificate: chain.String(), Key: string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key})),
-		Hosts: slices.Clone(hosts), At: maps.Clone(at),
+		Hosts: slices.Clone(hosts), At: maps.Clone(at), Authority: string(authority),
 	}, nil
 }
 
 func (t PanelTLS) equal(o PanelTLS) bool {
-	return t.Certificate == o.Certificate && t.Key == o.Key && slices.Equal(t.Hosts, o.Hosts) && maps.Equal(t.At, o.At)
+	return t.Certificate == o.Certificate && t.Key == o.Key && t.Authority == o.Authority && slices.Equal(t.Hosts, o.Hosts) && maps.Equal(t.At, o.At)
 }
 
 // PanelSubject is the name or address a connection to the panel asks for:
@@ -93,10 +98,12 @@ func addressOf(end net.Addr) netip.Addr {
 	return netip.Addr{}
 }
 
-// panelTLS is a PanelTLS with its certificate read.
+// panelTLS is a PanelTLS with its certificates read.
 type panelTLS struct {
 	PanelTLS
 	own tls.Certificate
+	// authority is the server's own, nil when it has none.
+	authority *x509.Certificate
 	// kept says that panelFile holds it.
 	kept bool
 }
@@ -106,7 +113,13 @@ func readPanelTLS(t PanelTLS) (*panelTLS, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the panel's certificate: %w", err)
 	}
-	return &panelTLS{PanelTLS: t, own: own}, nil
+	p := &panelTLS{PanelTLS: t, own: own}
+	if t.Authority != "" {
+		if p.authority, err = leafOf([]byte(t.Authority)); err != nil {
+			return nil, fmt.Errorf("the server's certificate authority: %w", err)
+		}
+	}
+	return p, nil
 }
 
 // SetPanelTLS says how the panel serves itself, for the routes at ports of
@@ -119,12 +132,16 @@ func (e *Edge) SetPanelTLS(_ context.Context, t PanelTLS) error {
 	}
 	e.mu.Lock()
 	same := e.panel != nil && e.panel.kept && e.panel.equal(t)
+	another := e.panel == nil || e.panel.Authority != t.Authority
 	if !same {
 		e.panel = p
 	}
 	e.mu.Unlock()
 	if same {
 		return nil
+	}
+	if another {
+		e.keeper.followLater()
 	}
 	data, err := json.MarshalIndent(t, "", "  ")
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
 	"io/fs"
@@ -70,11 +71,20 @@ func (f *fakePanelEdge) ExportCertificate(_ context.Context, subject string) (ed
 // exported makes a certificate for hosts as the edge hands one out.
 func exported(t *testing.T, hosts ...string) edge.ExportedCertificate {
 	t.Helper()
+	return exportedBy(t, "", hosts...)
+}
+
+// exportedBy makes one whose issuer has a name.
+func exportedBy(t *testing.T, issuer string, hosts ...string) edge.ExportedCertificate {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().AddDate(1, 0, 0)}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: issuer},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().AddDate(1, 0, 0),
+	}
 	for _, h := range hosts {
 		if ip := net.ParseIP(h); ip != nil {
 			tmpl.IPAddresses = append(tmpl.IPAddresses, ip)
@@ -109,6 +119,7 @@ func pairOf(t *testing.T, cert edge.ExportedCertificate) *tls.Certificate {
 // fakeCA gives the panel the certificate a test has for it, and records the
 // addresses it was to be for.
 type fakeCA struct {
+	authority []byte
 	own       *tls.Certificate
 	at        [][]netip.Addr
 	elsewhere []string
@@ -119,6 +130,8 @@ func (f *fakeCA) Refresh(_ context.Context, at []netip.Addr) error {
 	f.at = append(f.at, at)
 	return f.fail
 }
+
+func (f *fakeCA) Authority() []byte { return f.authority }
 
 func (f *fakeCA) Certificate() *tls.Certificate { return f.own }
 
@@ -320,6 +333,57 @@ func TestThePanelIsServedAtTheServersAddresses(t *testing.T) {
 	bare.refresh(ctx)
 	if len(fake.routes) != 3 || fake.routes[2] != nil {
 		t.Errorf("the route of a panel with nothing to be served at stays: %+v", fake.routes[2:])
+	}
+}
+
+// The edge's local CA, which no device trusts, stands in for the server's
+// own authority while the edge can't ask for its certificates. The panel's
+// port keeps the authority's meanwhile, and so do the apps' ports.
+func TestThePanelsNameAtHomeKeepsItsOwnCertificate(t *testing.T) {
+	ctx := context.Background()
+	cfg := config.Default()
+	cfg.Panel.Hostname = "nas.lan"
+	fake := &fakePanelEdge{certs: map[string]edge.ExportedCertificate{
+		"nas.lan":      exportedBy(t, "Racksail Local CA - ECC Intermediate", "nas.lan"),
+		"203.0.113.10": exported(t, "203.0.113.10"),
+	}}
+	ca := &fakeCA{authority: []byte("the authority"), own: pairOf(t, exported(t, "nas.lan"))}
+	p := newPanelHosts(cfg, false, fake, ca, sharedAt("203.0.113.10"), documented, slog.New(slog.DiscardHandler))
+	conf, err := p.tlsConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := func() *x509.Certificate {
+		t.Helper()
+		cert, err := conf.GetCertificate(&tls.ClientHelloInfo{ServerName: "nas.lan", Conn: arrivedAt("192.168.1.10:8443")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cert.Leaf
+	}
+	p.refresh(ctx)
+	if !served().Equal(ca.own.Leaf) {
+		t.Error("the panel's port serves the local CA's certificate")
+	}
+	if want := []string{"203.0.113.10"}; !slices.Equal(fake.tls.Hosts, want) || !slices.Equal(ca.elsewhere, want) || fake.tls.Authority != "the authority" {
+		t.Errorf("the edge was told %v and %q, the authority %v", fake.tls.Hosts, fake.tls.Authority, ca.elsewhere)
+	}
+	// The edge serves the name all the same.
+	if want := []string{"nas.lan", "203.0.113.10"}; len(fake.routes) != 1 || !slices.Equal(fake.routes[0].Hosts, want) {
+		t.Errorf("the panel's routes = %+v", fake.routes)
+	}
+
+	// Once the authority signed the edge's too, either will do.
+	signed := exportedBy(t, "Racksail on harbour", "nas.lan")
+	fake.mu.Lock()
+	fake.certs["nas.lan"] = signed
+	fake.mu.Unlock()
+	p.refresh(ctx)
+	if !served().Equal(pairOf(t, signed).Leaf) {
+		t.Error("the panel's port doesn't serve the edge's certificate")
+	}
+	if want := []string{"nas.lan", "203.0.113.10"}; !slices.Equal(fake.tls.Hosts, want) {
+		t.Errorf("the edge was told %v", fake.tls.Hosts)
 	}
 }
 

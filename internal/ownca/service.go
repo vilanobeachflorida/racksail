@@ -3,9 +3,13 @@ package ownca
 import (
 	"bufio"
 	"context"
+	"crypto/ecdsa"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -303,6 +307,86 @@ func (s *Service) File(ctx context.Context) (name string, data []byte, err error
 		}
 	}
 	return name + ".crt", ca.certPEM(), nil
+}
+
+// Authority is the authority's certificate in PEM, for those who go by it
+// on the server itself, or nil while there is none.
+func (s *Service) Authority() []byte {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.ca == nil {
+		return nil
+	}
+	return s.ca.certPEM()
+}
+
+// maxNames is how many names and addresses one certificate may have.
+const maxNames = 100
+
+// SignCertificate certifies the key of a certificate request in PEM for the
+// names and addresses it asks for, and returns the certificate with the
+// authority's behind it. Nothing else in the request counts, so whoever
+// asks gets the certificate of a server and never more. Which names they
+// may ask for is for the caller to know.
+func (s *Service) SignCertificate(request []byte) ([]byte, error) {
+	s.mu.RLock()
+	ca := s.ca
+	s.mu.RUnlock()
+	if ca == nil {
+		return nil, ErrNone
+	}
+	block, _ := pem.Decode(request)
+	if block == nil || block.Type != "CERTIFICATE REQUEST" {
+		return nil, errors.New("there is no certificate request in it")
+	}
+	req, err := x509.ParseCertificateRequest(block.Bytes)
+	if err == nil {
+		err = req.CheckSignature()
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the certificate request: %w", err)
+	}
+	if _, ok := req.PublicKey.(*ecdsa.PublicKey); !ok {
+		return nil, fmt.Errorf("the certificate request has a %s key, not an elliptic one", req.PublicKeyAlgorithm)
+	}
+	hosts := slices.Clone(req.DNSNames)
+	for i, h := range hosts {
+		name, ok := hostName(strings.TrimPrefix(h, "*."))
+		if !ok {
+			return nil, fmt.Errorf("the certificate request is for %q, which isn't a host name", h)
+		}
+		if strings.HasPrefix(h, "*.") {
+			name = "*." + name
+		}
+		hosts[i] = name
+	}
+	for _, ip := range req.IPAddresses {
+		hosts = append(hosts, ip.String())
+	}
+	if len(hosts) == 0 || len(hosts) > maxNames {
+		return nil, fmt.Errorf("the certificate request is for %d names, not one to %d", len(hosts), maxNames)
+	}
+	for _, h := range hosts {
+		if !ca.permits(h) {
+			return nil, fmt.Errorf("the server's certificate authority can't certify %s", h)
+		}
+	}
+	now := s.opts.Now()
+	tmpl, err := serverCertificate(hosts, now)
+	if err != nil {
+		return nil, err
+	}
+	// People who look at the certificate find the site's name on it, unless
+	// that is longer than a common name may be.
+	if tmpl.Subject.CommonName = hosts[0]; len(hosts[0]) > 64 {
+		tmpl.Subject.CommonName = "Racksail"
+	}
+	tmpl.NotAfter = now.Add(siteValidity)
+	der, err := ca.sign(tmpl, req.PublicKey)
+	if err != nil {
+		return nil, err
+	}
+	return append(certificatePEM(der), ca.certPEM()...), nil
 }
 
 // Replace makes a new authority, which no device trusts until it gets the

@@ -2,6 +2,7 @@ package edge
 
 import (
 	"context"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -16,9 +17,10 @@ type Visit struct {
 	// HTTP and HTTPS are the addresses the edge listens on.
 	HTTP  string `json:"http"`
 	HTTPS string `json:"https"`
-	// LocalRoot is the root certificate of the edge's local CA, in PEM,
-	// which the certificates of private names lead to and nothing else on
-	// the server trusts. It is empty until the edge has made the CA.
+	// LocalRoot is what the certificates of private names lead to and
+	// nothing else on the server trusts, in PEM: the root certificate of
+	// the edge's local CA, once the edge has made it, and the server's own
+	// certificate authority, once the panel named it.
 	LocalRoot string `json:"localRoot,omitempty"`
 }
 
@@ -57,6 +59,9 @@ func (e *Edge) VisitAny() (Visit, error) {
 		return Visit{}, fmt.Errorf("the edge's local CA: %w", err)
 	}
 	v.LocalRoot = string(root)
+	if ca := e.authority(); ca != nil {
+		v.LocalRoot += string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.Raw}))
+	}
 	return v, nil
 }
 

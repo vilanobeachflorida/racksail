@@ -17,8 +17,9 @@ import (
 
 // visitClient is what recipes' HTTP health checks visit sites with. A URL
 // at says is the edge's is asked of the edge itself, under its own name and
-// trusting the edge's local CA besides the system's authorities; for an
-// error that matches fs.ErrNotExist the request goes out as any other does.
+// trusting what the certificates of private names lead to besides the
+// system's authorities; for an error that matches fs.ErrNotExist the request
+// goes out as any other does.
 // Like the checks' own client, it doesn't follow redirects, so a check can
 // expect one.
 func visitClient(at func(ctx context.Context, u *url.URL) (edge.Visit, error)) *http.Client {
@@ -65,7 +66,7 @@ func (at visits) RoundTrip(req *http.Request) (*http.Response, error) {
 // serves, at the ports it listens on. Asking the edge itself for them works
 // before a name's DNS leads to the server, behind a home router that
 // doesn't let the server reach its own public address, and for private
-// names, whose certificates only those who trust the local CA take.
+// names, whose certificates the system's authorities know nothing of.
 func servedHere(v edge.Visitor) func(ctx context.Context, u *url.URL) (edge.Visit, error) {
 	return func(ctx context.Context, u *url.URL) (edge.Visit, error) {
 		at, err := v.Visit(ctx, u.Hostname())

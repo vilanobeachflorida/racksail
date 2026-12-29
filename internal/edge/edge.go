@@ -235,6 +235,7 @@ func New(opts Options) (*Edge, error) {
 		pages:  newPageCache(opts.CacheBytes),
 	}
 	e.keeper = newKeeper(e)
+	e.questions.heard = e.keeper.followLater
 	e.ports = newOwnPorts(e)
 	e.purgeDelay, e.startRetry = 2*time.Minute, 10*time.Second
 	e.traffic = newTraffic(time.Now())
@@ -364,12 +365,23 @@ func (e *Edge) mapPath(p string) string {
 	return e.opts.MapPath(p)
 }
 
-// ask answers a question, in this process or through the panel's poll.
-func (e *Edge) ask(ctx context.Context, q Question) error {
+// ask answers a question, in this process or through the panel's poll. A
+// certificate comes with the answer to the question to sign alone.
+func (e *Edge) ask(ctx context.Context, q Question) (certificate string, err error) {
 	if e.opts.Responder != nil {
 		return ask(ctx, e.opts.Responder, q)
 	}
 	return e.questions.ask(ctx, q)
+}
+
+// answered reports whether the panel answers the edge's questions now.
+func (e *Edge) answered() bool {
+	if e.opts.Responder != nil {
+		return true
+	}
+	e.questions.mu.Lock()
+	defer e.questions.mu.Unlock()
+	return e.questions.listening()
 }
 
 // Files in the state directory.
@@ -639,17 +651,20 @@ func (e *Edge) Run(ctx context.Context, admin net.Listener) error {
 		// The keeper also stops working on certificates while the edge
 		// doesn't serve.
 		if stale := e.keeper.sync(); stale && e.Running() && purgeC == nil {
-			// Certificates of names no longer served linger in Caddy's cache
-			// until a reload drops them; gather a few changes first.
+			// Certificates of names no longer served, or that have another
+			// one now, linger in Caddy's cache until a reload drops them;
+			// gather a few changes first.
 			purge = time.NewTimer(e.purgeDelay)
 			purgeC = purge.C
 		}
+		e.keeper.follow()
 		select {
 		case <-ctx.Done():
 			return nil
 		case err := <-errs:
 			return err
 		case <-changed:
+		case <-e.keeper.woken:
 		case <-persistC:
 			persistC = nil
 			save()
@@ -663,7 +678,7 @@ func (e *Edge) Run(ctx context.Context, admin net.Listener) error {
 			purgeC = nil
 			if e.Running() {
 				if err := e.reloadCaddy(); err != nil {
-					e.log.Error("dropping certificates of names no longer served", "error", err)
+					e.log.Error("dropping certificates that are no longer served", "error", err)
 				}
 			}
 		case <-retryC:
@@ -861,7 +876,8 @@ func (e *Edge) reloadCaddy() error {
 
 // loadCaddy (re)loads Caddy's configuration. The caller holds caddyOwner.
 func (e *Edge) loadCaddy(names bool) error {
-	cfg, err := e.caddyConfig(names)
+	superseded := e.keeper.supersededSubjects()
+	cfg, err := e.caddyConfig(names, superseded)
 	if err != nil {
 		return err
 	}
@@ -871,6 +887,7 @@ func (e *Edge) loadCaddy(names bool) error {
 		e.mu.Unlock()
 		return err
 	}
+	e.keeper.dropped(superseded)
 	e.mu.Lock()
 	e.loads++
 	e.lastErr = nil
@@ -950,13 +967,7 @@ func (e *Edge) Health() Health {
 		h.Status, h.Error = "degraded", failed.Error()
 	}
 	h.Routes, h.Version = e.table.Len(), e.table.Version()
-	if e.opts.Responder != nil {
-		h.Answered = true
-	} else {
-		e.questions.mu.Lock()
-		h.Answered = !e.questions.lastPoll.IsZero() && time.Since(e.questions.lastPoll) < pollGrace
-		e.questions.mu.Unlock()
-	}
+	h.Answered = e.answered()
 	return h
 }
 

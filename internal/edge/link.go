@@ -2,6 +2,9 @@ package edge
 
 import (
 	"context"
+	"crypto/x509"
+	"encoding/pem"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -33,6 +36,9 @@ type Link struct {
 	mu      sync.Mutex
 	active  map[store.ID]bool
 	pending map[store.ID][]Route
+	// hosts are the names and addresses the panel has the edge serve, by
+	// owner, but for the panel's own.
+	hosts map[store.ID][]string
 	// look is the look of the edge's pages the panel last set, lookSet
 	// says it set one and lookSent that the edge has it.
 	look     string
@@ -71,7 +77,7 @@ func NewLink(ctx context.Context, opts LinkOptions) *Link {
 	if opts.Log == nil {
 		opts.Log = slog.Default()
 	}
-	l := &Link{opts: opts, base: ctx, active: map[store.ID]bool{}, pending: map[store.ID][]Route{}}
+	l := &Link{opts: opts, base: ctx, active: map[store.ID]bool{}, pending: map[store.ID][]Route{}, hosts: map[store.ID][]string{}}
 	if opts.Look != nil {
 		if err := checkLook(*opts.Look); err != nil {
 			opts.Log.Warn("the edge's pages keep the look they have", "error", err)
@@ -119,6 +125,10 @@ func (l *Link) SetRoutes(ctx context.Context, owner store.ID, routes []Route) er
 	serves := slices.ContainsFunc(routes, func(r Route) bool { return !r.Passive })
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	delete(l.hosts, owner)
+	for _, r := range routes {
+		l.hosts[owner] = append(l.hosts[owner], r.Hosts...)
+	}
 	wasActive := len(l.active) > 0
 	switch {
 	case serves && !wasActive:
@@ -394,7 +404,7 @@ func (l *Link) activate(ctx context.Context) {
 		l.stop, l.done = cancel, done
 		go func() {
 			defer close(done)
-			AnswerQuestions(qctx, l.opts.Client, l.opts.Responder, l.opts.Log)
+			AnswerQuestions(qctx, l.opts.Client, linkResponder{l.opts.Responder, l}, l.opts.Log)
 		}()
 	}
 	if l.opts.Boot != nil {
@@ -450,4 +460,56 @@ func (l *Link) Traffic(ctx context.Context) (Traffic, error) {
 		return Traffic{Owners: []OwnerTraffic{}}, nil
 	}
 	return l.opts.Client.Traffic(ctx)
+}
+
+// linkResponder answers the questions of a link's edge. An edge is what the
+// internet reaches first, so the server's own authority, which devices at
+// home trust, signs for it only what the panel has it serve.
+type linkResponder struct {
+	Responder
+	l *Link
+}
+
+// SignCertificate implements Responder.
+func (r linkResponder) SignCertificate(ctx context.Context, request string) (string, error) {
+	block, _ := pem.Decode([]byte(request))
+	if block == nil {
+		return "", errors.New("the question has no certificate request")
+	}
+	csr, err := x509.ParseCertificateRequest(block.Bytes)
+	if err != nil {
+		return "", fmt.Errorf("the certificate request: %w", err)
+	}
+	names := slices.Clone(csr.DNSNames)
+	for _, ip := range csr.IPAddresses {
+		names = append(names, ip.String())
+	}
+	for _, n := range names {
+		if r.l.serves(n) {
+			continue
+		}
+		// A module may have its routes take names as they come.
+		if err := r.AllowCertificate(ctx, n); err != nil {
+			return "", fmt.Errorf("the panel has the edge serve nothing at %s: %w", n, err)
+		}
+	}
+	return r.Responder.SignCertificate(ctx, request)
+}
+
+// serves reports whether the panel has the edge serve a name or an address,
+// by itself or by a wildcard.
+func (l *Link) serves(name string) bool {
+	name = NormalizeHost(name)
+	is := func(h string) bool { return h == name || wildcardMatches(h, name) }
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.opts.Panel != nil && slices.ContainsFunc(l.opts.Panel.Hosts, is) {
+		return true
+	}
+	for _, hosts := range l.hosts {
+		if slices.ContainsFunc(hosts, is) {
+			return true
+		}
+	}
+	return false
 }

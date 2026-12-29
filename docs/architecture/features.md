@@ -71,7 +71,7 @@ The complete feature list for Racksail 1.0. Everything here ships in 1.0; there 
 - Temporary URLs and the migration preview proxy (host rewrite plus URL rewriting in responses)
 - Apps without a host name at ports of the server's own address while the panel has no full host name, with the panel's certificate and its sign-in
 - The panel on 443 under its hostname and at the server's shared addresses while the edge serves something at a name, with the edge's certificates on the panel's own port too
-- A certificate authority of the server's own for the panel where no public one certifies it, limited to this server and private networks, whose file is on the sign-in page and in the settings with the steps for each kind of device
+- A certificate authority of the server's own for the panel, and for sites and apps with private names, where no public one certifies them, limited to this server and private networks, whose file is on the sign-in page and in the settings with the steps for each kind of device
 
 ## 6. UI shell and design system
 

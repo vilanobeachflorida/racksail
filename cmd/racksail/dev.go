@@ -303,7 +303,7 @@ func (d *devServer) servePorts(ctx context.Context) error {
 	if err := ca.Refresh(ctx, interfaceIPs(list)); err != nil {
 		return err
 	}
-	t, err := edge.NewPanelTLS(*ca.Certificate(), nil, nil)
+	t, err := edge.NewPanelTLS(*ca.Certificate(), ca.Authority(), nil, nil)
 	if err != nil {
 		return err
 	}

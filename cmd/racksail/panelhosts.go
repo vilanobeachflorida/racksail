@@ -44,6 +44,7 @@ var _ panelEdge = (*edge.Link)(nil)
 // panelCA gives the panel certificates of its own.
 type panelCA interface {
 	Refresh(ctx context.Context, addresses []netip.Addr) error
+	Authority() []byte
 	Certificate() *tls.Certificate
 	For(hello *tls.ClientHelloInfo) *tls.Certificate
 	Elsewhere(hosts []string)
@@ -146,10 +147,14 @@ func (p *panelHosts) refresh(ctx context.Context) {
 		p.tellEdge(ctx, nil, nil)
 		return
 	}
-	p.tellEdge(ctx, hosts, at)
 	certs := map[string]*tls.Certificate{}
+	theirs := make([]string, 0, len(hosts))
 	for _, h := range hosts {
 		cert, err := p.fetch(ctx, h)
+		if err == nil && stopgap(h, cert) {
+			continue
+		}
+		theirs = append(theirs, h)
 		if err == nil {
 			certs[h] = cert
 			continue
@@ -163,10 +168,19 @@ func (p *panelHosts) refresh(ctx context.Context) {
 			certs[h] = old
 		}
 	}
+	p.tellEdge(ctx, theirs, at)
 	p.mu.Lock()
 	p.certs, p.at = certs, at
 	p.mu.Unlock()
 	p.ca.Elsewhere(slices.Collect(maps.Keys(certs)))
+}
+
+// stopgap reports whether the edge's certificate for a name on a private
+// network comes from its local CA, which no device trusts, unlike the
+// server's own authority the panel's certificate comes from.
+func stopgap(host string, cert *tls.Certificate) bool {
+	_, err := netip.ParseAddr(host)
+	return err != nil && edge.IssuedByLocalCA(cert.Leaf.Issuer.CommonName)
 }
 
 // refreshOwn has the server's authority certify the panel for the names and
@@ -193,7 +207,9 @@ func (p *panelHosts) serveOwn(own *tls.Certificate) {
 }
 
 // tellEdge tells the edge how the panel serves itself: its own certificate,
-// and the hosts and addresses it serves the edge's at instead.
+// and the hosts and addresses it serves the edge's at instead. The server's
+// own authority goes along, for the names the edge serves on private
+// networks.
 func (p *panelHosts) tellEdge(ctx context.Context, hosts []string, at map[netip.Addr]string) {
 	p.mu.RLock()
 	own := p.own
@@ -201,7 +217,7 @@ func (p *panelHosts) tellEdge(ctx context.Context, hosts []string, at map[netip.
 	if own == nil {
 		return
 	}
-	t, err := edge.NewPanelTLS(*own, hosts, at)
+	t, err := edge.NewPanelTLS(*own, p.ca.Authority(), hosts, at)
 	if err == nil {
 		err = p.edge.SetPanelTLS(ctx, t)
 	}

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/caddyserver/caddy/v2"
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
@@ -66,8 +67,10 @@ const (
 // caddyConfig is the configuration the edge runs Caddy with. Routes
 // aren't in it: Racksail's router module serves them from the table, so
 // changing a route never reloads Caddy. Only when names says so does Caddy
-// listen on the edge's own ports, for the routes with hosts.
-func (e *Edge) caddyConfig(names bool) ([]byte, error) {
+// listen on the edge's own ports, for the routes with hosts. Of the hosts
+// whose certificates it is to load, it leaves out those in without, which
+// has it drop what it had for them; the keeper brings them back.
+func (e *Edge) caddyConfig(names bool, without []string) ([]byte, error) {
 	s := e.Settings()
 	httpAddr, httpsAddr := e.Addrs()
 	httpPort, httpsPort := portOf(httpAddr), portOf(httpsAddr)
@@ -84,6 +87,7 @@ func (e *Edge) caddyConfig(names bool) ([]byte, error) {
 	if names {
 		routes, _ := e.table.Routes(context.Background())
 		automate = append(automate, keptSubjects(routes)...)
+		automate = slices.DeleteFunc(automate, func(s string) bool { return slices.Contains(without, s) })
 	}
 	servers := obj{
 		// What reaches it has TLS already, which the edge speaks at those
@@ -127,8 +131,9 @@ func (e *Edge) caddyConfig(names bool) ([]byte, error) {
 				"events":   []string{"cert_obtaining", "cert_obtained", "cert_failed"},
 				"handlers": []obj{{"handler": "racksail", "instance": e.id}},
 			}}},
-			// The local CA signs development certificates and those of
-			// private names; it never touches the system's trust store.
+			// The local CA signs development certificates, and those of
+			// private names the server's own authority doesn't; it never
+			// touches the system's trust store.
 			"pki": obj{"certificate_authorities": obj{"local": obj{"name": LocalCAName, "install_trust": false}}},
 			"tls": obj{
 				"certificates": obj{"automate": automate},
@@ -157,7 +162,7 @@ func (e *Edge) caddyConfig(names bool) ([]byte, error) {
 // them. Development issues everything locally; on a server, IP addresses
 // get short-lived certificates, wildcards are validated over DNS and other
 // public names over HTTP or TLS-ALPN, and private names come from the
-// local CA.
+// server's own authority or the local CA.
 func (e *Edge) issuers(s Settings, httpPort, httpsPort int) ([]obj, error) {
 	local := obj{"module": "racksail_local", "instance": e.id, "kind": issuePrivate}
 	if e.opts.Dev {

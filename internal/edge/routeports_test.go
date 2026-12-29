@@ -115,7 +115,7 @@ func panelTLSFor(t *testing.T, hosts ...string) (PanelTLS, *x509.CertPool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	own, err := NewPanelTLS(*pair, nil, nil)
+	own, err := NewPanelTLS(*pair, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -139,7 +139,7 @@ func (e *Edge) allowCertificate(ctx context.Context, name string) error {
 		return fmt.Errorf("too many certificate checks are waiting for the panel; %s is refused for now", name)
 	}
 	defer release()
-	err := e.ask(ctx, Question{Kind: AskCertificate, Name: name})
+	_, err := e.ask(ctx, Question{Kind: AskCertificate, Name: name})
 	if errors.Is(err, ErrDenied) {
 		e.asked.refuse(name)
 		return fmt.Errorf("%w: %v", caddytls.ErrPermissionDenied, err)
@@ -333,7 +333,8 @@ func IssuedByLocalCA(cn string) bool {
 }
 
 // caddyLocalIssuer is Caddy's internal issuer, the edge's local CA, for
-// development and for names no public CA certifies.
+// development and for names no public CA certifies. It leaves those to the
+// server's own certificate authority where it can (Issue).
 type caddyLocalIssuer struct {
 	*caddytls.InternalIssuer
 	Instance string `json:"instance"`
@@ -400,7 +401,7 @@ func (d *caddyDNS) each(ctx context.Context, kind, zone string, recs []libdns.Re
 	for _, rec := range recs {
 		rr := rec.RR()
 		q := Question{Kind: kind, Zone: strings.TrimSuffix(zone, "."), Record: &DNSRecord{Name: rr.Name, Type: rr.Type, Value: rr.Data, TTL: rr.TTL}}
-		if err := d.edge.ask(ctx, q); err != nil {
+		if _, err := d.edge.ask(ctx, q); err != nil {
 			return done, err
 		}
 		done = append(done, rec)
@@ -485,7 +486,14 @@ type certKeeper struct {
 	states map[string]subjectState
 	// bundles are the certificates of bundle routes, by route.
 	bundles map[string]*bundle
-	now     func() time.Time
+	// unfollowed says that certificates may be outdated, superseded are the
+	// subjects Caddy has such a one of beside its replacement, and purge
+	// says that one of them is new. woken has the edge see to it.
+	unfollowed bool
+	superseded map[string]bool
+	purge      bool
+	woken      chan struct{}
+	now        func() time.Time
 }
 
 // keptSubject is a subject the keeper works on; its context ends when the
@@ -497,7 +505,10 @@ type keptSubject struct {
 }
 
 func newKeeper(e *Edge) *certKeeper {
-	return &certKeeper{e: e, kept: map[string]*keptSubject{}, states: map[string]subjectState{}, bundles: map[string]*bundle{}, now: time.Now}
+	return &certKeeper{
+		e: e, kept: map[string]*keptSubject{}, states: map[string]subjectState{}, bundles: map[string]*bundle{},
+		superseded: map[string]bool{}, woken: make(chan struct{}, 1), now: time.Now,
+	}
 }
 
 // renewEvery is how often kept certificates are checked for renewal.
@@ -510,9 +521,9 @@ func (k *certKeeper) note(name, status, msg string) {
 }
 
 // sync starts obtaining certificates for subjects that are new, stops
-// working on those no longer served, and tells whether any went away. A
-// new certificate configuration, after Caddy started or reloaded, starts
-// over with it.
+// working on those no longer served, and tells whether Caddy has any to
+// drop. A new certificate configuration, after Caddy started or reloaded,
+// starts over with it.
 func (k *certKeeper) sync() (stale bool) {
 	routes, _ := k.e.table.Routes(context.Background())
 	want := keptSubjects(routes)
@@ -524,8 +535,11 @@ func (k *certKeeper) sync() (stale bool) {
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	stale, k.purge = k.purge, false
 	fresh := magic != k.magic
 	if fresh {
+		// Renewals that were under way ended with the configuration before.
+		k.unfollowed = true
 		for s, ks := range k.kept {
 			ks.cancel()
 			delete(k.kept, s)
@@ -614,6 +628,7 @@ func (k *certKeeper) run(ctx context.Context) {
 		case <-t.C:
 			k.renewAll(false)
 			k.renewBundles(ctx)
+			k.followLater()
 		}
 	}
 }
@@ -648,7 +663,7 @@ func renewalDue(ctx context.Context, magic *certmagic.Config, subject string, no
 	if err != nil {
 		return true
 	}
-	return leaf.NotAfter.Sub(now) < leaf.NotAfter.Sub(leaf.NotBefore)/3
+	return due(leaf, now)
 }
 
 // renew renews a kept certificate in the background, one renewal at a
@@ -681,6 +696,7 @@ func (k *certKeeper) renew(subject string, force bool) bool {
 			return
 		}
 		k.load(ks.ctx, magic, subject)
+		k.supersede(subject)
 	}()
 	return true
 }

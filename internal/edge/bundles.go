@@ -54,7 +54,7 @@ type bundle struct {
 // bundleMeta is what the edge keeps beside a bundle's certificate.
 type bundleMeta struct {
 	Hosts []string `json:"hosts"`
-	// Local says the edge's local CA issued it.
+	// Local says the edge's local CA issued it, or the server's own.
 	Local bool `json:"local,omitempty"`
 }
 
@@ -263,11 +263,11 @@ func (k *certKeeper) loadBundle(ctx context.Context, magic *certmagic.Config, b 
 	if !covers {
 		return false
 	}
-	due := leaf.NotAfter.Sub(now) < leaf.NotAfter.Sub(leaf.NotBefore)/3
+	replace := due(leaf, now) || meta.Local && k.outdated(leaf, b.hosts...)
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	b.cert, b.certPEM, b.keyPEM, b.local = &cert, certPEM, keyPEM, meta.Local
-	if fresh || !due {
+	if fresh || !replace {
 		b.status, b.err = CertValid, ""
 		return true
 	}

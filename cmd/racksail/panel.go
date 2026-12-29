@@ -88,6 +88,9 @@ func runPanel(ctx context.Context, cfg config.Config, errOut io.Writer, log *slo
 	if err := c.bootstrap(ctx, errOut); err != nil {
 		return err
 	}
+	// The server's own certificate authority certifies the edge's private
+	// names too.
+	defer edge.DefaultAnswers.SetSigner(c.services.OwnCA)()
 	// The edge serves the panel at the server's addresses too, and
 	// the certificates it keeps for them reach the panel's port.
 	hosts := newPanelHosts(cfg, sockets.edge != nil, link, c.services.OwnCA, c.sharedAddresses, system.PublicAddress, log)

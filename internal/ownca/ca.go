@@ -37,10 +37,12 @@ import (
 
 // How long the authority and its certificates last. Devices trust an
 // authority people add themselves for as long as it says, and take its
-// certificates when they last no more than 825 days.
+// certificates when they last no more than 825 days. Those of sites are
+// renewed by the edge once a third of their time is left.
 const (
 	validity     = 10 * 365 * 24 * time.Hour
 	certValidity = 365 * 24 * time.Hour
+	siteValidity = 90 * 24 * time.Hour
 	renewBefore  = 30 * 24 * time.Hour
 )
 
@@ -157,12 +159,16 @@ func inNetworks(networks []netip.Prefix, addr netip.Addr) bool {
 }
 
 // permits reports whether the authority may certify a name or an address.
-func (a *authority) permits(host string) bool {
+func (a *authority) permits(host string) bool { return Permits(a.cert, host) }
+
+// Permits reports whether an authority made here, by its certificate, may
+// certify a name, the names a wildcard stands for or an address.
+func Permits(ca *x509.Certificate, host string) bool {
 	addr, err := netip.ParseAddr(host)
 	if err != nil {
-		return inDomains(a.cert.PermittedDNSDomains, host)
+		return inDomains(ca.PermittedDNSDomains, host)
 	}
-	return slices.ContainsFunc(a.cert.PermittedIPRanges, func(n *net.IPNet) bool { return n.Contains(addr.AsSlice()) })
+	return slices.ContainsFunc(ca.PermittedIPRanges, func(n *net.IPNet) bool { return n.Contains(addr.AsSlice()) })
 }
 
 // lasts reports whether the authority is valid at a moment, and goes on to
@@ -185,13 +191,7 @@ func (a *authority) issue(hosts []string, now time.Time) (*tls.Certificate, erro
 	if err != nil {
 		return nil, err
 	}
-	if tmpl.NotBefore.Before(a.cert.NotBefore) {
-		tmpl.NotBefore = a.cert.NotBefore
-	}
-	if tmpl.NotAfter.After(a.cert.NotAfter) {
-		tmpl.NotAfter = a.cert.NotAfter
-	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, a.cert, &key.PublicKey, a.key)
+	der, err := a.sign(tmpl, &key.PublicKey)
 	if err != nil {
 		return nil, err
 	}
@@ -202,6 +202,18 @@ func (a *authority) issue(hosts []string, now time.Time) (*tls.Certificate, erro
 	// The authority comes along, so that whoever trusts what the panel's
 	// file holds, as the racksail command does, trusts what follows it too.
 	return &tls.Certificate{Certificate: [][]byte{der, a.cert.Raw}, PrivateKey: key, Leaf: leaf}, nil
+}
+
+// sign certifies a key as a template says, for no longer than the
+// authority itself lasts.
+func (a *authority) sign(tmpl *x509.Certificate, key crypto.PublicKey) ([]byte, error) {
+	if tmpl.NotBefore.Before(a.cert.NotBefore) {
+		tmpl.NotBefore = a.cert.NotBefore
+	}
+	if tmpl.NotAfter.After(a.cert.NotAfter) {
+		tmpl.NotAfter = a.cert.NotAfter
+	}
+	return x509.CreateCertificate(rand.Reader, tmpl, a.cert, key, a.key)
 }
 
 // issued reports whether the authority signed a certificate.

@@ -5,7 +5,7 @@ description: "Why browsers warn about a server on a home network, and the small 
 
 A browser knows who it talks to by a certificate that somebody it trusts has signed. For a name on the internet, such as `panel.example.com`, that's Let's Encrypt, and Racksail [gets one by itself](../settings/#panel). At home there is nobody to ask: every network has a `192.168.1.10`, and no one outside can tell whose server is behind yours. So the browser warns about the panel, and won't save your password for it.
 
-Every server therefore has a certificate authority of its own, which signs the panel's certificate. Give its file to a device once, and that device opens the panel without a warning, whichever of the server's names and addresses you use, and the [apps at the server's ports](../../modules/containers/#without-a-host-name) too.
+Every server therefore has a certificate authority of its own, which signs the panel's certificate. Give its file to a device once, and that device opens the panel without a warning, whichever of the server's names and addresses you use, and the [apps at the server's ports](../../modules/containers/#without-a-host-name) too. The same goes for sites and apps you give a name of your home network's, such as `photos.lan`.
 
 ## Give the file to a device
 
@@ -39,7 +39,7 @@ Its key is kept with the panel's secrets, encrypted, and never leaves the server
 - **The server gets an address or a name on the internet** after you downloaded the file: it can't vouch for that one. **Settings → Certificates** then says where browsers still warn, and **Make a new one** makes an authority that vouches for it too. A name with a certificate from Let's Encrypt doesn't need this.
 - **The key may have got out**, as when someone else had access to the server: make a new one, and delete the old one from your devices. It's called "Racksail on" and the server's name there.
 
-After making a new one, every device needs the new file. Delete the old one from a device too when you stop using the server.
+After making a new one, every device needs the new file. The sites and apps with names of your home network's get their certificates from it within a few minutes. Delete the old one from a device too when you stop using the server.
 
 A panel with [a certificate of its own](../settings/#panel) in `racksail.toml` goes on serving that one.
 

@@ -26,7 +26,7 @@ internal/                the core (not importable from outside the module)
   lazyregexp/            regular expressions compiled the first time they're used
   modules/               module manager, manifests, lifecycle, registry
   notify/                notification channels
-  ownca/                 the server's own certificate authority, for the panel
+  ownca/                 the server's own certificate authority, for private names
   power/                 restarting the server and shutting it down from the panel
   recipes/               recipe engine and catalog client
   reconcile/             reconciler framework

@@ -2,8 +2,15 @@ package ownca
 
 import (
 	"context"
+	"crypto"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/pem"
 	"errors"
 	"log/slog"
@@ -342,6 +349,124 @@ func TestCertificatesForWhatThePanelIsAskedFor(t *testing.T) {
 	}
 	if len(s.others) != 0 {
 		t.Error("certificates of the authority before are still kept")
+	}
+}
+
+// request is a certificate request for names and addresses, with the key it
+// is for.
+func request(t *testing.T, key crypto.Signer, tweak func(*x509.CertificateRequest), hosts ...string) []byte {
+	t.Helper()
+	tmpl := &x509.CertificateRequest{}
+	for _, h := range hosts {
+		if ip := net.ParseIP(h); ip != nil {
+			tmpl.IPAddresses = append(tmpl.IPAddresses, ip)
+		} else {
+			tmpl.DNSNames = append(tmpl.DNSNames, h)
+		}
+	}
+	if tweak != nil {
+		tweak(tmpl)
+	}
+	der, err := x509.CreateCertificateRequest(rand.Reader, tmpl, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der})
+}
+
+func ellipticKey(t *testing.T) *ecdsa.PrivateKey {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return key
+}
+
+func TestSitesOnPrivateNetworks(t *testing.T) {
+	srv := newServer(t, "harbour", "lan")
+	s := srv.start(t, "")
+	key := ellipticKey(t)
+	if _, err := s.SignCertificate(request(t, key, nil, "photos.lan")); !errors.Is(err, ErrNone) || s.Authority() != nil {
+		t.Errorf("before there is an authority: %v", err)
+	}
+	refresh(t, s, "192.168.1.20")
+	d := trusting(t, s)
+	keyPEM, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed := func(req []byte) *tls.Certificate {
+		t.Helper()
+		chain, err := s.SignCertificate(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cert, err := tls.X509KeyPair(chain, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyPEM}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &cert
+	}
+	for _, hosts := range [][]string{
+		{"photos.lan"}, {"Photos.LAN"}, {"*.apps.lan"}, {"mail.harbour.home.arpa", "imap.harbour.home.arpa"}, {"harbour"}, {"192.168.1.20"},
+		{strings.Repeat("a", 63) + ".lan"},
+	} {
+		cert := signed(request(t, key, nil, hosts...))
+		for _, h := range hosts {
+			if err := d.opens(cert, strings.ToLower(strings.Replace(h, "*", "any", 1)), srv.now); err != nil {
+				t.Errorf("%s: %v", h, err)
+			}
+		}
+		if n := len(cert.Leaf.DNSNames) + len(cert.Leaf.IPAddresses); n != len(hosts) || len(cert.Leaf.Subject.CommonName) > 64 {
+			t.Errorf("%v: %d names, called %s", hosts, n, cert.Leaf.Subject.CommonName)
+		}
+		if last := cert.Leaf.NotAfter.Sub(srv.now); last != siteValidity {
+			t.Errorf("%v: valid for %v", hosts, last)
+		}
+	}
+	// Whatever else the request asks for doesn't count.
+	greedy := signed(request(t, key, func(r *x509.CertificateRequest) {
+		r.Subject = pkix.Name{CommonName: "bank.example"}
+		r.EmailAddresses = []string{"admin@photos.lan"}
+		r.ExtraExtensions = []pkix.Extension{{Id: asn1.ObjectIdentifier{2, 5, 29, 19}, Critical: true, Value: []byte{0x30, 0x03, 0x01, 0x01, 0xff}}}
+	}, "photos.lan")).Leaf
+	if greedy.IsCA || greedy.KeyUsage != x509.KeyUsageDigitalSignature || !slices.Equal(greedy.ExtKeyUsage, []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}) || len(greedy.EmailAddresses) != 0 || greedy.Subject.CommonName != "photos.lan" {
+		t.Errorf("a greedy request got a certificate for %s, authority: %v, %v, %v", greedy.Subject, greedy.IsCA, greedy.KeyUsage, greedy.EmailAddresses)
+	}
+
+	_, other, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forged := request(t, key, nil, "photos.lan")
+	block, _ := pem.Decode(forged)
+	block.Bytes[len(block.Bytes)-1] ^= 1
+	many := make([]string, maxNames+1)
+	for i := range many {
+		many[i] = strings.Repeat("a", 1+i%60) + "." + strings.Repeat("b", 1+i/60) + ".lan"
+	}
+	for what, req := range map[string][]byte{
+		"a public name":               request(t, key, nil, "photos.lan", "bank.example"),
+		"a public address":            request(t, key, nil, "8.8.8.8"),
+		"a bare name of another host": request(t, key, nil, "nas"),
+		"no name":                     request(t, key, nil),
+		"too many names":              request(t, key, nil, many...),
+		"no host name":                request(t, key, nil, "photos album.lan"),
+		"another kind of key":         request(t, other, nil, "photos.lan"),
+		"a signature that is off":     pem.EncodeToMemory(block),
+		"a certificate":               s.Authority(),
+		"nothing":                     nil,
+	} {
+		if chain, err := s.SignCertificate(req); err == nil {
+			t.Errorf("%s got %s", what, chain)
+		}
+	}
+
+	// A certificate never outlasts the authority.
+	srv.now = srv.now.Add(validity - 40*24*time.Hour)
+	if cert := signed(request(t, key, nil, "photos.lan")); cert.Leaf.NotAfter.After(s.ca.cert.NotAfter) {
+		t.Errorf("it lasts until %v, the authority until %v", cert.Leaf.NotAfter, s.ca.cert.NotAfter)
 	}
 }
 

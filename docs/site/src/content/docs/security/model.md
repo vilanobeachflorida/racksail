@@ -42,7 +42,7 @@ The panel holds the keys to everything, so it runs with as little as possible:
 
 Its address can be limited to your own networks with `panel.allow_from`; see [Hardening](../hardening/).
 
-Where no public authority certifies the panel, as on a home network, its certificate comes from an authority of the server's own, which [your devices can trust](../../install/trust/). They trust it with little: the authority may only vouch for this server and for private names and addresses, its file says so, and browsers hold it to that. The key is one of the panel's secrets, so it's encrypted at rest and the edge never gets it.
+Where no public authority certifies the panel, as on a home network, its certificate comes from an authority of the server's own, which [your devices can trust](../../install/trust/). They trust it with little: the authority may only vouch for this server and for private names and addresses, its file says so, and browsers hold it to that. The key is one of the panel's secrets, so it's encrypted at rest and the edge never gets it. For sites and apps with private names, such as `photos.lan`, the edge asks the panel to have their certificates signed, and the panel does so only for names it has the edge serve.
 
 ## The edge
 

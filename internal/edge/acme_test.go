@@ -110,6 +110,10 @@ func (p dnsPanel) PresentRecord(ctx context.Context, zone string, rec DNSRecord)
 	return nil
 }
 
+func (p dnsPanel) SignCertificate(ctx context.Context, request string) (string, error) {
+	return "", ErrNoSigner
+}
+
 func (p dnsPanel) CleanUpRecord(ctx context.Context, zone string, rec DNSRecord) error {
 	p.dns.mu.Lock()
 	defer p.dns.mu.Unlock()

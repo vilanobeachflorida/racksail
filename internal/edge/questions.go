@@ -12,18 +12,20 @@ import (
 	"time"
 )
 
-// While it runs, the edge needs the panel's say on two things: whether a
-// name may have an on-demand certificate, and the DNS records of DNS-01
-// challenges, which the panel's DNS module serves. The edge never calls
-// the panel. In one process the edge asks a Responder directly; between
-// processes the panel holds a long poll on the edge's admin socket and
-// answers the questions it gets.
+// While it runs, the edge needs the panel's say on three things: whether a
+// name may have an on-demand certificate, the DNS records of DNS-01
+// challenges, which the panel's DNS module serves, and the certificates of
+// private names, which the server's own certificate authority signs. The
+// edge never calls the panel. In one process the edge asks a Responder
+// directly; between processes the panel holds a long poll on the edge's
+// admin socket and answers the questions it gets.
 
 // Question kinds.
 const (
 	AskCertificate = "certificate"
 	AskPresentDNS  = "dns-present"
 	AskCleanUpDNS  = "dns-cleanup"
+	AskSign        = "sign"
 )
 
 // DNSRecord is a TXT record of a DNS-01 challenge.
@@ -38,9 +40,12 @@ type DNSRecord struct {
 // Question is something the edge asks the panel.
 type Question struct {
 	ID   string `json:"id"`
-	Kind string `json:"kind" enum:"certificate,dns-present,dns-cleanup"`
+	Kind string `json:"kind" enum:"certificate,dns-present,dns-cleanup,sign"`
 	// Name is the name a certificate would be for.
 	Name string `json:"name,omitempty"`
+	// Request is the certificate request, in PEM, that the server's own
+	// authority is to sign.
+	Request string `json:"request,omitempty"`
 	// Zone and Record are a DNS-01 challenge's record.
 	Zone   string     `json:"zone,omitempty"`
 	Record *DNSRecord `json:"record,omitempty"`
@@ -52,6 +57,9 @@ type Answer struct {
 	Error string `json:"error,omitempty"`
 	// Denied tells a refusal from a failure to decide.
 	Denied bool `json:"denied,omitempty"`
+	// Certificate is what the server's own authority signed, in PEM, with
+	// the authority's certificate behind it.
+	Certificate string `json:"certificate,omitempty"`
 }
 
 // Responder answers the edge's questions on the panel's side.
@@ -63,6 +71,9 @@ type Responder interface {
 	PresentRecord(ctx context.Context, zone string, rec DNSRecord) error
 	// CleanUpRecord removes it again.
 	CleanUpRecord(ctx context.Context, zone string, rec DNSRecord) error
+	// SignCertificate has the server's own authority sign a certificate
+	// request, both in PEM.
+	SignCertificate(ctx context.Context, request string) (certificate string, err error)
 }
 
 // Errors of questions.
@@ -73,32 +84,36 @@ var (
 	ErrNoPanel = errors.New("the panel isn't answering the edge's questions")
 	// ErrNoDNS means no DNS module serves challenge records.
 	ErrNoDNS = errors.New("no DNS service publishes challenge records")
+	// ErrNoSigner means the server has no certificate authority of its own.
+	ErrNoSigner = errors.New("the server has no certificate authority of its own")
 )
 
-// ask answers one question with a Responder.
-func ask(ctx context.Context, r Responder, q Question) error {
+// ask answers one question with a Responder. All but the question to sign
+// are answered by the error alone.
+func ask(ctx context.Context, r Responder, q Question) (certificate string, err error) {
 	switch q.Kind {
 	case AskCertificate:
-		return r.AllowCertificate(ctx, q.Name)
+		return "", r.AllowCertificate(ctx, q.Name)
 	case AskPresentDNS, AskCleanUpDNS:
 		if q.Record == nil {
-			return errors.New("the question has no record")
+			return "", errors.New("the question has no record")
 		}
 		if q.Kind == AskPresentDNS {
-			return r.PresentRecord(ctx, q.Zone, *q.Record)
+			return "", r.PresentRecord(ctx, q.Zone, *q.Record)
 		}
-		return r.CleanUpRecord(ctx, q.Zone, *q.Record)
+		return "", r.CleanUpRecord(ctx, q.Zone, *q.Record)
+	case AskSign:
+		return r.SignCertificate(ctx, q.Request)
 	}
-	return fmt.Errorf("unknown question %q", q.Kind)
+	return "", fmt.Errorf("unknown question %q", q.Kind)
 }
 
 // answerFor turns a Responder's result into an Answer.
-func answerFor(id string, err error) Answer {
-	a := Answer{ID: id}
+func answerFor(id, certificate string, err error) Answer {
 	if err != nil {
-		a.Error, a.Denied = err.Error(), errors.Is(err, ErrDenied)
+		return Answer{ID: id, Error: err.Error(), Denied: errors.Is(err, ErrDenied)}
 	}
-	return a
+	return Answer{ID: id, Certificate: certificate}
 }
 
 // errorFor turns an Answer back into an error.
@@ -124,6 +139,9 @@ type questionBroker struct {
 	wake     chan struct{}
 	lastPoll time.Time
 	now      func() time.Time
+	// heard, unless nil, is called when the panel polls again after it
+	// didn't for a while.
+	heard func()
 }
 
 type pendingQuestion struct {
@@ -135,16 +153,22 @@ func newBroker() *questionBroker {
 	return &questionBroker{pending: map[string]*pendingQuestion{}, wake: make(chan struct{}), now: time.Now}
 }
 
+// listening reports whether the panel answers questions now. The caller
+// holds b.mu.
+func (b *questionBroker) listening() bool {
+	return !b.lastPoll.IsZero() && b.now().Sub(b.lastPoll) <= pollGrace
+}
+
 // ask queues a question and waits for its answer until ctx is done.
-func (b *questionBroker) ask(ctx context.Context, q Question) error {
+func (b *questionBroker) ask(ctx context.Context, q Question) (certificate string, err error) {
 	var id [12]byte
 	rand.Read(id[:])
 	q.ID = hex.EncodeToString(id[:])
 	p := &pendingQuestion{q: q, done: make(chan Answer, 1)}
 	b.mu.Lock()
-	if b.lastPoll.IsZero() || b.now().Sub(b.lastPoll) > pollGrace {
+	if !b.listening() {
 		b.mu.Unlock()
-		return ErrNoPanel
+		return "", ErrNoPanel
 	}
 	b.pending[q.ID] = p
 	b.queue = append(b.queue, q.ID)
@@ -158,9 +182,9 @@ func (b *questionBroker) ask(ctx context.Context, q Question) error {
 	}()
 	select {
 	case a := <-p.done:
-		return errorFor(a)
+		return a.Certificate, errorFor(a)
 	case <-ctx.Done():
-		return fmt.Errorf("waiting for the panel's answer: %w", ctx.Err())
+		return "", fmt.Errorf("waiting for the panel's answer: %w", ctx.Err())
 	}
 }
 
@@ -169,6 +193,13 @@ func (b *questionBroker) ask(ctx context.Context, q Question) error {
 func (b *questionBroker) poll(ctx context.Context, wait time.Duration) []Question {
 	deadline := time.NewTimer(wait)
 	defer deadline.Stop()
+	b.mu.Lock()
+	back := !b.listening()
+	b.lastPoll = b.now()
+	b.mu.Unlock()
+	if back && b.heard != nil {
+		b.heard()
+	}
 	for {
 		b.mu.Lock()
 		b.lastPoll = b.now()
@@ -216,12 +247,21 @@ func (b *questionBroker) answer(answers []Answer) {
 
 // Answers is the panel's Responder. Modules plug in what they know: which
 // names may have on-demand certificates, and the DNS service that
-// publishes challenge records.
+// publishes challenge records. The panel plugs in the server's own
+// certificate authority.
 type Answers struct {
 	mu        sync.RWMutex
 	approvers map[int]func(ctx context.Context, name string) (bool, error)
 	next      int
 	dns       DNSChallenger
+	signer    Signer
+}
+
+// Signer is the server's own certificate authority, which signs a
+// certificate request in PEM and returns the certificate with its own
+// behind it.
+type Signer interface {
+	SignCertificate(request []byte) ([]byte, error)
 }
 
 // DNSChallenger publishes the TXT records of DNS-01 challenges in the
@@ -266,6 +306,34 @@ func (a *Answers) SetDNSChallenger(c DNSChallenger) (remove func()) {
 			a.dns = nil
 		}
 	}
+}
+
+// SetSigner sets the server's own certificate authority. Call remove when
+// the panel stops.
+func (a *Answers) SetSigner(s Signer) (remove func()) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.signer = s
+	return func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.signer == s {
+			a.signer = nil
+		}
+	}
+}
+
+// SignCertificate implements Responder. A Link checks before that the
+// request is for names the panel has its edge serve.
+func (a *Answers) SignCertificate(_ context.Context, request string) (string, error) {
+	a.mu.RLock()
+	s := a.signer
+	a.mu.RUnlock()
+	if s == nil {
+		return "", ErrNoSigner
+	}
+	certificate, err := s.SignCertificate([]byte(request))
+	return string(certificate), err
 }
 
 // AllowCertificate implements Responder.
@@ -362,11 +430,11 @@ func AnswerQuestions(ctx context.Context, c *AdminClient, r Responder, log *slog
 				defer func() { <-busy }()
 				qctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 				defer cancel()
-				err := ask(qctx, r, q)
+				certificate, err := ask(qctx, r, q)
 				if err != nil && !errors.Is(err, ErrDenied) {
 					log.Warn("answering the edge", "question", q.Kind, "name", strings.TrimSpace(q.Name+" "+q.Zone), "error", err)
 				}
-				if err := c.Answer(ctx, []Answer{answerFor(q.ID, err)}); err != nil && ctx.Err() == nil {
+				if err := c.Answer(ctx, []Answer{answerFor(q.ID, certificate, err)}); err != nil && ctx.Err() == nil {
 					log.Warn("answering the edge", "error", err)
 				}
 			}()
