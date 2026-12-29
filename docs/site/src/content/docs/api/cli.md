@@ -43,9 +43,9 @@ Every client command takes these flags and environment variables, which win over
 | Flag | Environment | What it does |
 |---|---|---|
 | `--profile` | `RACKSAIL_PROFILE` | Uses another profile than the current one |
-| `--server` | `RACKSAIL_SERVER` | The panel's address. Without either, the profile's, or the panel of the server the command runs on: where `racksail.toml` says it listens, `https://localhost:8443` to start with, trusting the certificate the panel made for itself when you may read it |
+| `--server` | `RACKSAIL_SERVER` | The panel's address. Without either, the profile's, or the panel of the server the command runs on: where `racksail.toml` says it listens, `https://localhost:8443` to start with, trusting the panel's own certificate when you may read it |
 | | `RACKSAIL_TOKEN` | The API token to send. A profile's token is only ever sent to the profile's own panel |
-| `--ca-file` | | A certificate authority to trust, for a panel with its own certificate; `login` keeps it in the profile |
+| `--ca-file` | | A file with a certificate authority to trust, such as [the server's own](../../install/trust/); `login` keeps it in the profile |
 | | `RACKSAIL_CONFIG` | Where profiles are kept, instead of `racksail/cli.json` |
 
 The token is never a flag, so it stays out of your shell's history.

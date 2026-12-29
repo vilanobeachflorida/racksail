@@ -104,7 +104,7 @@ func AddFlags(cmd *cobra.Command, o *Options) {
 	f := cmd.Flags()
 	f.StringVar(&o.Profile, "profile", "", "profile to use instead of the current one; "+ProfileEnv+" sets the default")
 	f.StringVar(&o.Server, "server", "", "panel address, instead of the profile's; "+ServerEnv+" sets the default, and without either the panel on this server, "+DefaultServer+" unless racksail.toml says otherwise")
-	f.StringVar(&o.CAFile, "ca-file", "", "certificate authority to trust for the panel, such as its self-signed certificate")
+	f.StringVar(&o.CAFile, "ca-file", "", "file with a certificate authority to trust for the panel, such as the server's own")
 	f.StringVarP(&o.Output, "output", "o", "table", "output format: table, json or yaml")
 	if IsMutating(cmd) {
 		f.BoolVar(&o.DryRun, "dry-run", false, "show the change set without applying it")

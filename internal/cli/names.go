@@ -126,6 +126,10 @@ var coreCommands = map[string]string{
 	"streamEdgeCertificates": "certificate watch",
 	"renewEdgeCertificate":   "certificate renew",
 
+	"getCertificateAuthority":      "certificate authority",
+	"downloadCertificateAuthority": "certificate download-authority",
+	"replaceCertificateAuthority":  "certificate replace-authority",
+
 	"getSetupWizard":  "setup status",
 	"saveSetupWizard": "setup save",
 	"checkSetup":      "setup check",
@@ -180,7 +184,7 @@ var groupTitles = map[string]string{
 	"notification": "Read the notifications sent, and set your own preferences",
 	"panel-theme":  "Set the themes the panel applies, the server's and resellers', upload their packages and make catalog items of themes",
 	"docs":         "Search the panel's documentation",
-	"certificate":  "List the certificates the edge serves, and renew one",
+	"certificate":  "List the certificates the edge serves, renew one, and see the server's own certificate authority",
 }
 
 // CommandPath is the words of the command for an operation, after

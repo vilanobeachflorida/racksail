@@ -1,6 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, KeyRound, LogIn, ShieldCheck } from "lucide-react";
-import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type FormEvent,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { type IntlConfig, useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
 import { Checkbox } from "@/design/components/ui/choice";
@@ -11,6 +20,7 @@ import { Input } from "@/design/components/ui/input";
 import { ErrorState } from "@/design/components/ui/states";
 import { type ApiClient, ApiError } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
+import { mayWarn } from "../trust/device";
 import {
   beginPasskeySignIn,
   beginSecondStepMfa,
@@ -69,6 +79,32 @@ export function readArrival(location: Pick<Location, "pathname" | "hash">): Arri
 function Problem({ error }: { error: unknown }) {
   const intl = useIntl();
   return error ? <Alert tone="danger">{failureMessage(intl, error)}</Alert> : null;
+}
+
+const TrustDialog = lazy(() => import("../trust/dialog"));
+
+/**
+ * Offers the certificate that has a device trust the server, where browsers
+ * may well warn about the page.
+ */
+export function Warned({ location }: { location?: Pick<Location, "protocol" | "hostname"> }) {
+  const intl = useIntl();
+  const [open, setOpen] = useState(false);
+  if (!mayWarn(location)) {
+    return null;
+  }
+  return (
+    <>
+      <Button variant="link" size="sm" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        {intl.formatMessage(t.signInWarned)}
+      </Button>
+      {open ? (
+        <Suspense fallback={null}>
+          <TrustDialog onOpenChange={setOpen} />
+        </Suspense>
+      ) : null}
+    </>
+  );
 }
 
 const minPasswordLength = 10;
@@ -493,6 +529,7 @@ function SignIn({
     <AuthFrame
       title={intl.formatMessage(t.signInTitle)}
       description={intl.formatMessage(t.signInDescription)}
+      footer={<Warned />}
     >
       <FirstStep options={options} initialError={initialError} onAnswer={onAnswer} />
     </AuthFrame>
@@ -532,6 +569,7 @@ function Setup({ onSignedIn }: { onSignedIn: () => void }) {
     <AuthFrame
       title={intl.formatMessage(t.setupTitle)}
       description={intl.formatMessage(t.setupDescription)}
+      footer={<Warned />}
     >
       <Form onSubmit={submit} className="flex flex-col gap-4">
         <Field
@@ -650,6 +688,7 @@ function Activate({ code, onSignedIn }: { code: string; onSignedIn: () => void }
         username: link.username,
         expires: formatTime(intl, link.expiresAt),
       })}
+      footer={<Warned />}
     >
       <Form onSubmit={submit} className="flex flex-col gap-4">
         <input

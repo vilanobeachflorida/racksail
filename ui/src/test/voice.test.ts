@@ -24,6 +24,7 @@ const words: { not: RegExp; write: string }[] = [
 /** Messages that keep one of those words because another system calls a thing that, with why. */
 const theirWords: Record<string, string> = {
   "error.migration.unraid_emulated_disk": "Unraid calls a disk it emulates from parity disabled",
+  "trust.firefox.trust": "Firefox asks whether to trust the authority to identify websites",
 };
 
 /**

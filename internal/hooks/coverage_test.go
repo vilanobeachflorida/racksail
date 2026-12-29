@@ -53,6 +53,8 @@ var outsidePipeline = map[string]string{
 	"renewEdgeCertificate": "has the edge renew a certificate it obtains and renews on its own anyway, ahead of its schedule; nothing Racksail manages changes, and the audit log records it",
 	"saveSetupWizard":      "marks the setup wizard's steps, which only say how far the wizard got; each step's settings go through the pipeline, and the audit log records each save",
 
+	"replaceCertificateAuthority": "makes the authority that signs the server's own certificates anew, as the panel does by itself until a device has its file; no resource changes, and the audit log records it",
+
 	// The web module: a site's files arrive before the deploy that uses
 	// them, and a Git host's push asks for changes the webhook submits.
 	"uploadWebSiteArchive":  "keeps an archive of a site's files; the site changes when its deploy action does, through the pipeline",

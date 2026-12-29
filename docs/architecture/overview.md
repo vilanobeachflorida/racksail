@@ -98,7 +98,7 @@ Modules are compiled into the binary and are dormant until turned on. Each decla
 - HTTP/1.1, HTTP/2 and HTTP/3, compression, static files, FastCGI, reverse proxy to Unix sockets or ports, load balancing across instances.
 - Wakes sleeping sites on the first request (systemd socket activation).
 - The edge only starts when an enabled module first registers a route.
-- The panel listens on its own port (8443 by default) so it stays reachable when the edge is off. While the edge serves something at a name, the panel is also reachable on 443 under its own hostname and at the server's shared addresses, and its own port serves the certificates the edge keeps for them, short-lived ones for the addresses.
+- The panel listens on its own port (8443 by default) so it stays reachable when the edge is off. While the edge serves something at a name, the panel is also reachable on 443 under its own hostname and at the server's shared addresses, and its own port serves the certificates the edge keeps for them, short-lived ones for the addresses. Where the edge has none, the panel's certificate comes from the server's own certificate authority, which devices can be told to trust and which may only vouch for this server and private networks.
 
 ## Accounts and isolation
 

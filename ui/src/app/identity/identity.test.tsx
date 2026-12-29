@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import type { PanelSession } from "@/lib/api/session";
+import { shellMessages } from "@/lib/i18n";
 import { pseudoMessage } from "@/lib/pseudo";
 import { untranslatedText } from "@/test/pseudo";
 import { fakeApi, json, renderApp, renderWithProviders } from "@/test/render";
@@ -16,7 +17,7 @@ import identityEnglish from "./messages/en.json";
 import { page } from "./page";
 import { auditQuery } from "./people/audit";
 import { SessionProvider } from "./session";
-import { readArrival } from "./sign-in";
+import { readArrival, Warned } from "./sign-in";
 import { readStepUpReturn, StepUpProvider, useStepUp } from "./step-up";
 import { initials } from "./user-menu";
 import { parseSize, sizeText } from "./util";
@@ -182,6 +183,27 @@ describe("signing in", () => {
     expect(code).toHaveFocus();
     expect(code).toHaveAccessibleDescription(/Fill in this field\./);
     expect(asked).toBe(false);
+  });
+
+  it("offers the server's certificate where the browser may warn", async () => {
+    const user = userEvent.setup();
+    const messages = { ...shellMessages, ...identityEnglish };
+    const at = (hostname: string) => <Warned location={{ protocol: "https:", hostname }} />;
+    const { unmount } = renderWithProviders(at("panel.example.com"), { messages });
+    expect(screen.queryByRole("button")).toBeNull();
+    unmount();
+    renderWithProviders(at("192.168.1.20"), { messages });
+    await user.click(
+      screen.getByRole("button", { name: "Does your browser warn about this page?" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Open the panel without a warning" });
+    expect(within(dialog).getByRole("link", { name: "Download the certificate" })).toHaveAttribute(
+      "href",
+      "/api/v1/edge/authority/file",
+    );
+    expect(within(dialog).getAllByRole("listitem").length).toBeGreaterThan(1);
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("chooses a password with a sign-in link", async () => {

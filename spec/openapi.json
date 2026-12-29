@@ -10320,6 +10320,64 @@
         },
         "type": "object"
       },
+      "CertificateAuthority": {
+        "additionalProperties": false,
+        "properties": {
+          "fingerprint": {
+            "description": "The SHA-256 of its certificate, as devices show it",
+            "type": "string"
+          },
+          "firstDownload": {
+            "description": "When its file was first downloaded; from then on it stays until someone replaces it",
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "description": "What it is called among a device's certificates",
+            "examples": [
+              "Racksail on harbour"
+            ],
+            "type": "string"
+          },
+          "names": {
+            "description": "The server's names and addresses it vouches for",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "notAfter": {
+            "description": "When it expires",
+            "format": "date-time",
+            "type": "string"
+          },
+          "panel": {
+            "description": "Whether the panel's own port uses its certificate where no public authority certifies the panel, as it does unless the panel's settings name a certificate",
+            "type": "boolean"
+          },
+          "uncovered": {
+            "description": "The server's names and addresses it may not vouch for, since the server had none of them when it was made; a new one would",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "fingerprint",
+          "notAfter",
+          "names",
+          "panel"
+        ],
+        "type": "object"
+      },
       "CertificateItem": {
         "additionalProperties": false,
         "properties": {
@@ -123209,6 +123267,147 @@
         ],
         "x-racksail-operation": "search-docs",
         "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/edge/authority": {
+      "get": {
+        "description": "No public authority certifies an address or a name on a private network, so the server has an authority of its own that does. Browsers warn about its certificates until the device trusts its file, which downloadCertificateAuthority answers with. It can vouch for the server's own names and addresses and for private networks, and for nothing else.",
+        "operationId": "getCertificateAuthority",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CertificateAuthority"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "See the server's own certificate authority",
+        "tags": [
+          "Edge"
+        ],
+        "x-racksail-permission": "core.certificate.read",
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/edge/authority/file": {
+      "get": {
+        "description": "Answers with the certificate of the server's own authority, in PEM. A device that trusts it opens the panel without a warning, also once the panel's certificate is renewed or the server's address changes. It holds no key, and works without signing in: a device needs it to sign in safely, and every connection to the panel shows it anyway.",
+        "operationId": "downloadCertificateAuthority",
+        "responses": {
+          "200": {
+            "content": {
+              "application/x-x509-ca-cert": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The certificate, in PEM"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Download the file that has a device trust the server",
+        "tags": [
+          "Edge"
+        ],
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/edge/authority/replace": {
+      "post": {
+        "description": "Gives the server a new authority with a new key, for every name and address it has now, and the panel a certificate from it. Browsers warn about the panel again on every device until the device trusts the new file. It's for when the old one doesn't vouch for a name the server got since, or its key may have got out. The audit log records it as core.certificate.replace. A dry run only checks that there is one to replace.",
+        "operationId": "replaceCertificateAuthority",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CertificateAuthority"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Make the server's own certificate authority anew",
+        "tags": [
+          "Edge"
+        ],
+        "x-racksail-permission": "core.certificate.replace",
+        "x-racksail-risk": "medium"
       }
     },
     "/api/v1/edge/certificates": {

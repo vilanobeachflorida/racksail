@@ -42,6 +42,8 @@ The panel holds the keys to everything, so it runs with as little as possible:
 
 Its address can be limited to your own networks with `panel.allow_from`; see [Hardening](../hardening/).
 
+Where no public authority certifies the panel, as on a home network, its certificate comes from an authority of the server's own, which [your devices can trust](../../install/trust/). They trust it with little: the authority may only vouch for this server and for private names and addresses, its file says so, and browsers hold it to that. The key is one of the panel's secrets, so it's encrypted at rest and the edge never gets it.
+
 ## The edge
 
 The edge is what the internet talks to, so it can do the least: it runs as its own user, whose one privilege is to bind the ports websites use, and has the same read-only, unprivileged sandbox as the panel. It reaches the panel only through the panel's socket for the edge, `/run/racksail/panel.sock`, which belongs to the edge's group: to pass on requests for the panel's own address, to ask whether a visitor may reach a site or app that only signed-in people may, and to bring the browser back from signing in to one. For the apps at ports of the server, the panel gives it the certificate of its own port, with the key. Nothing else the edge does goes to the panel: what it wants to know about certificates, it asks on its own admin socket, `/run/racksail/edge.sock`, where the panel picks the questions up and answers them. That socket belongs to the `racksail` group, so the panel reaches it without the edge being in that group, which would let it reach the agent too.

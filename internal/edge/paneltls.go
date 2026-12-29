@@ -65,18 +65,32 @@ func (t PanelTLS) equal(o PanelTLS) bool {
 func PanelSubject(hello *tls.ClientHelloInfo, at map[netip.Addr]string) string {
 	name := strings.TrimSuffix(strings.ToLower(hello.ServerName), ".")
 	if name == "" {
-		if hello.Conn != nil {
-			if local, ok := hello.Conn.LocalAddr().(*net.TCPAddr); ok {
-				return at[local.AddrPort().Addr().Unmap()]
-			}
+		if hello.Conn == nil {
+			return ""
 		}
-		return ""
+		// Someone on a private network reached the private address itself.
+		// Whoever comes from elsewhere came through the NAT in front of it,
+		// at the public one.
+		reached := addressOf(hello.Conn.LocalAddr())
+		if reached.IsPrivate() && addressOf(hello.Conn.RemoteAddr()).IsPrivate() {
+			return reached.String()
+		}
+		return at[reached]
 	}
 	// Some clients send the address they reached as a name.
 	if addr, err := netip.ParseAddr(name); err == nil {
-		return at[addr.Unmap()]
+		return addr.Unmap().String()
 	}
 	return name
+}
+
+// addressOf is the address of one end of a TCP connection, without its
+// port.
+func addressOf(end net.Addr) netip.Addr {
+	if tcp, ok := end.(*net.TCPAddr); ok {
+		return tcp.AddrPort().Addr().Unmap()
+	}
+	return netip.Addr{}
 }
 
 // panelTLS is a PanelTLS with its certificate read.

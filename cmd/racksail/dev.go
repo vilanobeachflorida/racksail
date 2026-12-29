@@ -223,13 +223,9 @@ func newDevServerOn(ctx context.Context, cfg config.Config, dataDir string, on d
 		machine.Close()
 		return nil, err
 	}
-	// Apps at ports of the server have the certificate the panel would.
-	if err := d.servePorts(ctx, cfg); err != nil {
-		log.Warn("apps at ports of the server have no certificate", "error", err)
-	}
 	// Nothing reaches outside the simulated server: recipes' downloads come
 	// from its own, and their health checks visit sites on the edge here.
-	reach := outside{downloads: simulatedUpstream(backend), visits: edgeVisitor(d.edge)}
+	reach := outside{downloads: simulatedUpstream(backend), visits: edgeVisitor(d.edge), domains: func() []string { return nil }}
 	// What the world's DNS answers, which deliverability and propagation
 	// checks ask, is what the simulated server's name server serves.
 	world := dns.SimulatedWorld(machine)
@@ -250,6 +246,10 @@ func newDevServerOn(ctx context.Context, cfg config.Config, dataDir string, on d
 		d.upstreams.Close()
 		machine.Close()
 		return nil, err
+	}
+	// Apps at ports of the server have the certificate the panel would.
+	if err := d.servePorts(ctx); err != nil {
+		log.Warn("apps at ports of the server have no certificate", "error", err)
 	}
 	if route, err := edge.PanelRoute(cfg.Panel.Hostname, cfg.Panel.Listen, "", false); err == nil {
 		if err := table.SetRoutes(ctx, edge.PanelOwner, []edge.Route{route}); err != nil {
@@ -294,12 +294,16 @@ func newDevServerOn(ctx context.Context, cfg config.Config, dataDir string, on d
 // servePorts gives the edge the certificate a panel on a server has of its
 // own, for the apps at ports of the server. The panel in development
 // speaks plain HTTP.
-func (d *devServer) servePorts(ctx context.Context, cfg config.Config) error {
-	cert, err := panelCertificate(cfg.Panel.TLSCert, cfg.Panel.TLSKey, filepath.Join(cfg.Paths.State, "tls"), cfg.Panel.Hostname)
+func (d *devServer) servePorts(ctx context.Context) error {
+	list, err := d.core.sharedAddresses(ctx)
 	if err != nil {
 		return err
 	}
-	t, err := edge.NewPanelTLS(cert, nil, nil)
+	ca := d.core.services.OwnCA
+	if err := ca.Refresh(ctx, interfaceIPs(list)); err != nil {
+		return err
+	}
+	t, err := edge.NewPanelTLS(*ca.Certificate(), nil, nil)
 	if err != nil {
 		return err
 	}

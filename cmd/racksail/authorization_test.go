@@ -297,6 +297,10 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"streamEdgeCertificates": {},
 		"renewEdgeCertificate":   {path: map[string]string{"subject": "shop.example.com"}},
 
+		// The server's own authority, whose file is for everyone.
+		"getCertificateAuthority":     {},
+		"replaceCertificateAuthority": {},
+
 		// The module manager.
 		"listModules":        {},
 		"getModule":          {path: map[string]string{"id": "web"}},

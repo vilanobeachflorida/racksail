@@ -38,6 +38,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/notify"
+	"github.com/vilanobeachflorida/racksail/internal/ownca"
 	"github.com/vilanobeachflorida/racksail/internal/power"
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
@@ -100,6 +101,9 @@ type outside struct {
 	downloads *http.Client
 	// visits makes the requests of their HTTP health checks.
 	visits *http.Client
+	// domains are those the server's network looks names up in, the
+	// machine's when nil.
+	domains func() []string
 }
 
 // newCore wires the panel's services around an agent client and an edge
@@ -374,6 +378,16 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	if err := recs.Register(machine.Reconciler()); err != nil {
 		return nil, err
 	}
+	svc.OwnCA = ownca.New(ownca.Options{
+		Secrets: vault, Owner: machine.ID, Dir: filepath.Join(cfg.Paths.State, "tls"), Hostname: cfg.Panel.Hostname, Search: reach.domains, Log: log,
+		Configured: cfg.Panel.TLSCert != "",
+		Host: func() (string, error) {
+			if f, err := facts(ctx); err == nil && f.Hostname != "" {
+				return f.Hostname, nil
+			}
+			return os.Hostname()
+		},
+	})
 	themeFiles, err := themes.NewSQLFiles(ctx, db)
 	if err != nil {
 		return nil, err

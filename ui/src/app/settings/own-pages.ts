@@ -106,7 +106,7 @@ export const ownSettingsPages: readonly OwnSettingsPage[] = [
     icon: FileKey,
     group: "server",
     permission: "core.certificate.read",
-    keywords: ["tls", "ssl", "https", "acme", "renew"],
+    keywords: ["tls", "ssl", "https", "acme", "renew", "warning", "not secure", "trust"],
   },
   {
     to: "/settings/usb-stick",

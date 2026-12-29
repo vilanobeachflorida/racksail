@@ -1,0 +1,430 @@
+package ownca
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
+	"errors"
+	"log/slog"
+	"net"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/secrets"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+// server is a server whose name, network and clock a test sets.
+type server struct {
+	host   string
+	search []string
+	now    time.Time
+	vault  secrets.Store
+	dir    string
+}
+
+func newServer(t *testing.T, host string, search ...string) *server {
+	t.Helper()
+	key, err := secrets.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	box, err := secrets.NewBox(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &server{
+		host: host, search: search, now: time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC),
+		vault: secrets.NewMemory(box), dir: filepath.Join(t.TempDir(), "tls"),
+	}
+}
+
+var serverID = store.NewID("server")
+
+// start is a panel that starts on the server.
+func (s *server) start(t *testing.T, hostname string) *Service {
+	t.Helper()
+	return New(Options{
+		Secrets: s.vault, Owner: func(context.Context) (store.ID, error) { return serverID, nil }, Dir: s.dir, Hostname: hostname,
+		Host: func() (string, error) { return s.host, nil }, Search: func() []string { return s.search },
+		Now: func() time.Time { return s.now }, Log: slog.New(slog.DiscardHandler),
+	})
+}
+
+func refresh(t *testing.T, s *Service, addresses ...string) {
+	t.Helper()
+	var addrs []netip.Addr
+	for _, a := range addresses {
+		addrs = append(addrs, netip.MustParseAddr(a))
+	}
+	if err := s.Refresh(t.Context(), addrs); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// device is a device that trusts the file it was given.
+type device struct{ roots *x509.CertPool }
+
+func trusting(t *testing.T, s *Service) device {
+	t.Helper()
+	_, file, err := s.File(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(file) {
+		t.Fatalf("no certificate in %q", file)
+	}
+	return device{roots}
+}
+
+// opens says why a device's browser would warn about a certificate at a
+// name or an address, and nil when it wouldn't.
+func (d device) opens(cert *tls.Certificate, host string, now time.Time) error {
+	between := x509.NewCertPool()
+	for _, der := range cert.Certificate[1:] {
+		if c, err := x509.ParseCertificate(der); err == nil {
+			between.AddCert(c)
+		}
+	}
+	_, err := cert.Leaf.Verify(x509.VerifyOptions{DNSName: host, Roots: d.roots, Intermediates: between, CurrentTime: now})
+	return err
+}
+
+func TestADeviceKeepsTrustingTheServer(t *testing.T) {
+	srv := newServer(t, "Harbour", "lan", ".")
+	s := srv.start(t, "panel.example.com")
+	refresh(t, s, "192.168.1.20", "fe80::1", "2001:db8:1:2::20")
+	d := trusting(t, s)
+	for _, host := range []string{"localhost", "127.0.0.1", "::1", "harbour", "harbour.local", "harbour.lan", "panel.example.com", "192.168.1.20", "2001:db8:1:2::20"} {
+		if err := d.opens(s.Certificate(), host, srv.now); err != nil {
+			t.Errorf("at %s: %v", host, err)
+		}
+	}
+	first := s.Certificate()
+	refresh(t, s, "192.168.1.20", "2001:db8:1:2::20")
+	refresh(t, s, "192.168.1.20")
+	if s.Certificate() != first {
+		t.Error("a new certificate although nothing is missing from the last")
+	}
+
+	// The server moves to another network, and an address changes within
+	// the one it had.
+	srv.search = []string{"home.arpa"}
+	refresh(t, s, "10.4.0.9", "2001:db8:1:2:aaaa::1")
+	for _, host := range []string{"harbour.home.arpa", "10.4.0.9", "2001:db8:1:2:aaaa::1", "panel.example.com"} {
+		if err := d.opens(s.Certificate(), host, srv.now); err != nil {
+			t.Errorf("after the move, at %s: %v", host, err)
+		}
+	}
+
+	// The panel starts again, with the certificate it had.
+	again := srv.start(t, "panel.example.com")
+	refresh(t, again, "10.4.0.9")
+	if !slices.EqualFunc(again.Certificate().Certificate, s.Certificate().Certificate, slices.Equal) {
+		t.Error("another certificate after a restart")
+	}
+
+	// A year on, the certificate is renewed ahead of its end.
+	srv.now = srv.now.Add(340 * 24 * time.Hour)
+	refresh(t, again, "10.4.0.9")
+	if left := again.Certificate().Leaf.NotAfter.Sub(srv.now); left < 300*24*time.Hour {
+		t.Errorf("the certificate lasts another %s", left)
+	}
+	if err := d.opens(again.Certificate(), "10.4.0.9", srv.now); err != nil {
+		t.Errorf("after the renewal: %v", err)
+	}
+
+	// Without its files, or with half of them, there is a new one.
+	if err := os.Remove(filepath.Join(srv.dir, "panel.key")); err != nil {
+		t.Fatal(err)
+	}
+	once := srv.start(t, "panel.example.com")
+	refresh(t, once, "10.4.0.9")
+	if err := d.opens(once.Certificate(), "10.4.0.9", srv.now); err != nil {
+		t.Errorf("without its key's file: %v", err)
+	}
+	pair, err := tls.LoadX509KeyPair(filepath.Join(srv.dir, "panel.crt"), filepath.Join(srv.dir, "panel.key"))
+	if err != nil || len(pair.Certificate) != 2 {
+		t.Errorf("the files hold %d certificates (%v)", len(pair.Certificate), err)
+	}
+	if fi, err := os.Stat(filepath.Join(srv.dir, "panel.key")); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("the key's file: %v %v", fi, err)
+	}
+}
+
+func TestTheAuthorityIsHeldToTheServer(t *testing.T) {
+	srv := newServer(t, "harbour", "lan")
+	s := srv.start(t, "panel.example.com")
+	refresh(t, s, "192.168.1.20", "203.0.113.7", "2001:db8:1:2::20")
+	d := trusting(t, s)
+	st, _ := s.Status()
+	if st.Name != "Racksail on harbour" || len(st.Uncovered) != 0 || !strings.Contains(strings.Join(st.Covers, " "), "203.0.113.7") {
+		t.Errorf("status %+v", st)
+	}
+	// Whoever had its key could sign anything with it.
+	for host, ok := range map[string]bool{
+		"192.168.1.1": true, "router.lan": true, "nas.local": true, "harbour": true, "203.0.113.7": true, "x.panel.example.com": true,
+		"example.com": false, "bank.example": false, "harbour.example": false, "lan.example": false, "elan": false, "8.8.8.8": false, "203.0.113.8": false,
+		"2001:db8:1:3::1": false,
+	} {
+		cert, err := s.ca.issue([]string{host}, srv.now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := d.opens(cert, host, srv.now); (err == nil) != ok {
+			t.Errorf("a certificate for %s: %v", host, err)
+		}
+		if s.ca.permits(host) != ok {
+			t.Errorf("permits(%s) = %v", host, !ok)
+		}
+	}
+	// It vouches for servers only, and for no other authority's own.
+	leaf := s.Certificate().Leaf
+	if _, err := leaf.Verify(x509.VerifyOptions{Roots: d.roots, CurrentTime: srv.now, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageCodeSigning}}); err == nil {
+		t.Error("it signs programs")
+	}
+	if ca := s.ca.cert; !ca.PermittedDNSDomainsCritical || ca.MaxPathLen != 0 || !ca.MaxPathLenZero || ca.KeyUsage != x509.KeyUsageCertSign|x509.KeyUsageCRLSign {
+		t.Errorf("critical %v, path length %d, usage %b", ca.PermittedDNSDomainsCritical, ca.MaxPathLen, ca.KeyUsage)
+	}
+}
+
+// A server may be called something people register names under.
+func TestAServerNamedLikeADomain(t *testing.T) {
+	for _, host := range []string{"media", "cloud", "com"} {
+		s := newServer(t, host, "lan").start(t, "")
+		refresh(t, s, "192.168.1.20")
+		if s.ca.permits(host) || s.ca.permits("bank."+host) {
+			t.Errorf("the authority of %s certifies every name in it", host)
+		}
+		st, _ := s.Status()
+		if len(st.Uncovered) != 0 || !slices.Contains(st.Covers, host+".lan") || slices.Contains(st.Covers, host) {
+			t.Errorf("%s: %+v", host, st)
+		}
+	}
+}
+
+func TestTheAuthorityStaysOnceADeviceHasIt(t *testing.T) {
+	srv := newServer(t, "harbour")
+	s := srv.start(t, "")
+	// The network isn't up yet when a new server starts.
+	refresh(t, s)
+	before, _ := s.Status()
+	refresh(t, s, "192.168.1.20")
+	if now, _ := s.Status(); now.Fingerprint != before.Fingerprint {
+		t.Error("a new authority for a private address")
+	}
+	srv.search = []string{"office.example.com"}
+	refresh(t, s, "192.168.1.20", "203.0.113.7")
+	now, _ := s.Status()
+	if now.Fingerprint == before.Fingerprint || len(now.Uncovered) != 0 || !slices.Contains(now.Covers, "harbour.office.example.com") {
+		t.Errorf("before anyone had it, it went on without a name: %+v", now)
+	}
+
+	d := trusting(t, s)
+	name, _, err := s.File(t.Context())
+	if err != nil || name != "racksail-harbour.crt" {
+		t.Errorf("file %s, %v", name, err)
+	}
+	srv.search = []string{"other.example.com"}
+	refresh(t, s, "192.168.1.20", "203.0.113.9")
+	kept, _ := s.Status()
+	if kept.Fingerprint != now.Fingerprint || !kept.Given.Equal(srv.now) || !slices.Equal(kept.Uncovered, []string{"harbour.other.example.com", "203.0.113.9"}) {
+		t.Errorf("after someone had it: %+v", kept)
+	}
+	if err := d.opens(s.Certificate(), "192.168.1.20", srv.now); err != nil {
+		t.Errorf("a name it can't certify took the others along: %v", err)
+	}
+	// Browsers don't warn where the panel has a public authority's.
+	s.Elsewhere([]string{"harbour.other.example.com", "panel.example.com"})
+	if st, _ := s.Status(); !slices.Equal(st.Uncovered, []string{"203.0.113.9"}) {
+		t.Errorf("uncovered, with a public certificate for one: %v", st.Uncovered)
+	}
+	// The same after the panel started again.
+	again := srv.start(t, "")
+	refresh(t, again, "192.168.1.20", "203.0.113.9")
+	if st, _ := again.Status(); st.Fingerprint != kept.Fingerprint || !st.Given.Equal(kept.Given) || len(st.Uncovered) != 2 {
+		t.Errorf("after a restart: %+v", st)
+	}
+
+	again.Elsewhere([]string{"harbour.other.example.com"})
+	if err := again.Replace(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	again.Elsewhere(nil)
+	fresh, _ := again.Status()
+	if fresh.Fingerprint == kept.Fingerprint || !fresh.Given.IsZero() || len(fresh.Uncovered) != 0 {
+		t.Errorf("replaced: %+v", fresh)
+	}
+	if err := d.opens(again.Certificate(), "192.168.1.20", srv.now); err == nil {
+		t.Error("a device trusts the new authority without its file")
+	}
+	if err := trusting(t, again).opens(again.Certificate(), "203.0.113.9", srv.now); err != nil {
+		t.Errorf("with the new file: %v", err)
+	}
+
+	// One that has run out is of no use to anyone.
+	srv.now = srv.now.Add(validity)
+	refresh(t, again, "192.168.1.20")
+	if st, _ := again.Status(); st.Fingerprint == fresh.Fingerprint || !st.Given.IsZero() {
+		t.Errorf("ten years on: %+v", st)
+	}
+	// The clock was wrong when it was made.
+	srv.now = srv.now.Add(-5 * 365 * 24 * time.Hour)
+	refresh(t, again, "192.168.1.20")
+	if err := trusting(t, again).opens(again.Certificate(), "192.168.1.20", srv.now); err != nil {
+		t.Errorf("once the clock was right: %v", err)
+	}
+}
+
+// arrived is a connection that reached an address.
+type arrived struct {
+	net.Conn
+	at string
+}
+
+func (a arrived) LocalAddr() net.Addr { return net.TCPAddrFromAddrPort(netip.MustParseAddrPort(a.at)) }
+
+func TestCertificatesForWhatThePanelIsAskedFor(t *testing.T) {
+	srv := newServer(t, "harbour", "lan")
+	s := srv.start(t, "")
+	if cert := s.For(&tls.ClientHelloInfo{ServerName: "harbour.lan"}); cert != nil {
+		t.Error("a certificate before there is an authority")
+	}
+	refresh(t, s, "192.168.1.20")
+	d := trusting(t, s)
+	for _, c := range []struct {
+		name, at, host string
+		own            bool
+	}{
+		{"harbour.lan", "192.168.1.20:8443", "harbour.lan", true},
+		{"HARBOUR.LAN.", "192.168.1.20:8443", "harbour.lan", true},
+		{"", "192.168.1.20:8443", "192.168.1.20", true},
+		{"192.168.1.20", "192.168.1.20:8443", "192.168.1.20", true},
+		// An address the panel hasn't heard of yet, and what a router
+		// calls the server.
+		{"", "10.8.0.1:8443", "10.8.0.1", false},
+		{"", "[::ffff:10.8.0.1]:8443", "10.8.0.1", false},
+		{"", "[fe80::7%eth0]:8443", "fe80::7", false},
+		{"nas.fritz.box", "192.168.1.20:8443", "nas.fritz.box", false},
+		{"nas", "192.168.1.20:8443", "", true},
+		{"bank.example", "192.168.1.20:8443", "", true},
+		{"*.lan", "192.168.1.20:8443", "", true},
+	} {
+		hello := &tls.ClientHelloInfo{ServerName: c.name, Conn: arrived{at: c.at}}
+		cert := s.For(hello)
+		if (cert == s.Certificate()) != c.own {
+			t.Errorf("%q at %s: the panel's own: %v", c.name, c.at, !c.own)
+		}
+		if c.host != "" {
+			if err := d.opens(cert, c.host, srv.now); err != nil {
+				t.Errorf("%q at %s: %v", c.name, c.at, err)
+			}
+		}
+		if s.For(hello) != cert {
+			t.Errorf("%q at %s: another one the second time", c.name, c.at)
+		}
+	}
+	for i := range 3 * maxOthers {
+		s.For(&tls.ClientHelloInfo{ServerName: strings.Repeat("a", 1+i%50) + "." + strings.Repeat("b", 1+i/50) + ".lan"})
+	}
+	if n := len(s.others); n == 0 || n > maxOthers {
+		t.Errorf("%d other certificates kept", n)
+	}
+	if err := s.Replace(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.others) != 0 {
+		t.Error("certificates of the authority before are still kept")
+	}
+}
+
+// brokenVault can't be read or written.
+type brokenVault struct{ secrets.Store }
+
+var errBroken = errors.New("the vault is broken")
+
+func (brokenVault) Get(context.Context, secrets.Ref) ([]byte, error) { return nil, errBroken }
+func (brokenVault) Put(context.Context, secrets.Ref, []byte) error   { return errBroken }
+
+func TestWithoutItsKey(t *testing.T) {
+	srv := newServer(t, "harbour")
+	s := srv.start(t, "")
+	refresh(t, s, "192.168.1.20")
+	had := s.Certificate()
+	good := srv.vault
+	srv.vault = brokenVault{}
+	broken := srv.start(t, "")
+	if err := broken.Refresh(t.Context(), nil); !errors.Is(err, errBroken) {
+		t.Errorf("refresh = %v", err)
+	}
+	if _, ok := broken.Status(); ok || broken.Certificate() != nil {
+		t.Error("it has an authority all the same")
+	}
+	if _, _, err := broken.File(t.Context()); !errors.Is(err, ErrNone) {
+		t.Errorf("file = %v", err)
+	}
+	if err := broken.Replace(t.Context()); !errors.Is(err, ErrNone) {
+		t.Errorf("replace = %v", err)
+	}
+	// The panel goes on with the certificate it had, and gets one of its
+	// own when that is gone too.
+	cert, err := Stored(srv.dir, []string{"harbour"}, srv.now)
+	if err != nil || !slices.EqualFunc(cert.Certificate, had.Certificate, slices.Equal) {
+		t.Errorf("stored: %v", err)
+	}
+	if cert, err = Stored(srv.dir, []string{"harbour"}, srv.now.Add(2*certValidity)); err != nil || len(cert.Certificate) != 1 || !names(cert, "harbour") || !names(cert, "127.0.0.1") {
+		t.Errorf("once it ran out: %v", err)
+	}
+	// Devices trust the authority's again once it is back.
+	srv.vault = good
+	back := srv.start(t, "")
+	refresh(t, back, "192.168.1.20")
+	if err := trusting(t, s).opens(back.Certificate(), "192.168.1.20", srv.now); err != nil {
+		t.Errorf("once the vault works again: %v", err)
+	}
+	if err := srv.vault.Put(t.Context(), secrets.NewRef(serverID, secretName), []byte(`{"certificate":"x","key":"y"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.start(t, "").Refresh(t.Context(), nil); err == nil {
+		t.Error("an authority that can't be read was replaced without a word")
+	}
+}
+
+func TestReadSearch(t *testing.T) {
+	for in, want := range map[string]string{
+		"nameserver 192.168.1.1\nsearch lan home.arpa\n":   "lan home.arpa",
+		"# search example.com\ndomain fritz.box\n":         "fritz.box",
+		"search .\nnameserver 127.0.0.53\noptions edns0\n": ".",
+		"domain example.com\nsearch  lan\n":                "lan",
+		"nameserver 192.168.1.1\nsearch\n":                 "",
+		"":                                                 "",
+	} {
+		if got := strings.Join(readSearch(strings.NewReader(in)), " "); got != want {
+			t.Errorf("%q: %q, not %q", in, got, want)
+		}
+	}
+}
+
+// The file is one certificate and no key.
+func TestTheFile(t *testing.T) {
+	s := newServer(t, "racksail").start(t, "")
+	refresh(t, s)
+	name, data, err := s.File(t.Context())
+	if err != nil || name != "racksail.crt" {
+		t.Fatalf("%s, %v", name, err)
+	}
+	block, rest := pem.Decode(data)
+	if block == nil || block.Type != "CERTIFICATE" || len(rest) != 0 {
+		t.Fatalf("the file: %q", data)
+	}
+	if st, _ := s.Status(); len(st.Fingerprint) != 95 || st.Fingerprint != s.ca.fingerprint() {
+		t.Errorf("fingerprint %s", st.Fingerprint)
+	}
+}

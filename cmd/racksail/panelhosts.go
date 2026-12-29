@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/netip"
 	"slices"
 	"strings"
@@ -15,16 +16,17 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/config"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/ownca"
 )
 
 // The edge serves the panel at the server's shared public addresses as
 // well as under its hostname, which has it keep a short-lived certificate
 // from Let's Encrypt for each address. The panel's own port serves the
-// certificates the edge keeps for it in place of the one the panel made
-// itself. The edge only runs while it serves sites, so until it does, and
-// at addresses that aren't public, the panel's own certificate stays. The
-// edge is told all this in turn, since it serves the apps at ports of the
-// server the way the panel serves itself.
+// certificates the edge keeps for it in place of the one it has from the
+// server's own certificate authority. The edge only runs while it serves
+// sites, so until it does, and at addresses that aren't public, the panel's
+// own certificate stays. The edge is told all this in turn, since it serves
+// the apps at ports of the server the way the panel serves itself.
 
 // panelRefresh is how often the panel looks again at the addresses it is
 // reached at, and fetches the certificates the edge renewed.
@@ -39,6 +41,16 @@ type panelEdge interface {
 
 var _ panelEdge = (*edge.Link)(nil)
 
+// panelCA gives the panel certificates of its own.
+type panelCA interface {
+	Refresh(ctx context.Context, addresses []netip.Addr) error
+	Certificate() *tls.Certificate
+	For(hello *tls.ClientHelloInfo) *tls.Certificate
+	Elsewhere(hosts []string)
+}
+
+var _ panelCA = (*ownca.Service)(nil)
+
 // panelHosts keeps the panel's route on the edge at its hostname and the
 // server's shared public addresses, and the certificates the edge keeps for
 // them, which the panel's port serves.
@@ -46,6 +58,7 @@ type panelHosts struct {
 	cfg    config.Config
 	socket bool
 	edge   panelEdge
+	ca     panelCA
 	// addresses lists the server's shared addresses.
 	addresses func(ctx context.Context) ([]capabilities.NetworkAddress, error)
 	// public says which addresses a public CA certifies.
@@ -60,7 +73,8 @@ type panelHosts struct {
 	sent []string
 
 	mu sync.RWMutex
-	// own is the panel's own certificate, served when the edge has none.
+	// own is the panel's own certificate, served when the edge has none:
+	// the configured one, or the one from the server's authority.
 	own *tls.Certificate
 	// certs are the edge's certificates by subject, and at the subject a
 	// connection that arrives at each of the server's addresses is for.
@@ -70,9 +84,9 @@ type panelHosts struct {
 
 // newPanelHosts starts from the route edgeLink gave the link, under the
 // panel's hostname alone; the addresses come with the first refresh.
-func newPanelHosts(cfg config.Config, socket bool, e panelEdge, addresses func(context.Context) ([]capabilities.NetworkAddress, error), public func(netip.Addr) bool, log *slog.Logger) *panelHosts {
+func newPanelHosts(cfg config.Config, socket bool, e panelEdge, ca panelCA, addresses func(context.Context) ([]capabilities.NetworkAddress, error), public func(netip.Addr) bool, log *slog.Logger) *panelHosts {
 	return &panelHosts{
-		cfg: cfg, socket: socket, edge: e, addresses: addresses, public: public,
+		cfg: cfg, socket: socket, edge: e, ca: ca, addresses: addresses, public: public,
 		serve: !cfg.Panel.Insecure && cfg.Panel.TLSCert == "", log: log, now: time.Now,
 		sent: hostnameOf(cfg), certs: map[string]*tls.Certificate{}, at: map[netip.Addr]string{},
 	}
@@ -102,8 +116,9 @@ func (p *panelHosts) run(ctx context.Context, every time.Duration) {
 	}
 }
 
-// refresh sends the edge the panel's route when the addresses changed, and
-// fetches the certificates the edge has for its hosts.
+// refresh sees to the panel's own certificate, sends the edge the panel's
+// route when the addresses changed, and fetches the certificates the edge
+// has for its hosts.
 func (p *panelHosts) refresh(ctx context.Context) {
 	list, err := p.addresses(ctx)
 	if err != nil {
@@ -111,6 +126,9 @@ func (p *panelHosts) refresh(ctx context.Context) {
 			p.log.Warn("reading the server's addresses the panel is reached at", "error", err)
 		}
 		return
+	}
+	if err := p.refreshOwn(ctx, list); err != nil && ctx.Err() == nil {
+		p.log.Warn("the server's certificate authority can't be used, so browsers may warn about the panel", "error", err)
 	}
 	hosts, at := p.hostsOf(list)
 	if !slices.Equal(hosts, p.sent) {
@@ -148,6 +166,30 @@ func (p *panelHosts) refresh(ctx context.Context) {
 	p.mu.Lock()
 	p.certs, p.at = certs, at
 	p.mu.Unlock()
+	p.ca.Elsewhere(slices.Collect(maps.Keys(certs)))
+}
+
+// refreshOwn has the server's authority certify the panel for the names and
+// addresses the server has now.
+func (p *panelHosts) refreshOwn(ctx context.Context, list []capabilities.NetworkAddress) error {
+	at := interfaceIPs(list)
+	if len(at) == 0 {
+		// The network module is off, or doesn't know them yet.
+		at = interfaceAddresses()
+	}
+	if err := p.ca.Refresh(ctx, at); err != nil {
+		return err
+	}
+	if p.cfg.Panel.TLSCert == "" {
+		p.serveOwn(p.ca.Certificate())
+	}
+	return nil
+}
+
+func (p *panelHosts) serveOwn(own *tls.Certificate) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.own = own
 }
 
 // tellEdge tells the edge how the panel serves itself: its own certificate,
@@ -214,25 +256,42 @@ func (p *panelHosts) cert(subject string) *tls.Certificate {
 // tlsConfig is the panel's port's TLS: the configured certificate alone,
 // or else the edge's certificate for the name the client asked for or
 // the address it reached, and the panel's own when the edge has none.
-func (p *panelHosts) tlsConfig(own tls.Certificate) *tls.Config {
-	p.mu.Lock()
-	p.own = &own
-	p.mu.Unlock()
-	if !p.serve {
-		return &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{own}}
+func (p *panelHosts) tlsConfig(ctx context.Context) (*tls.Config, error) {
+	own, err := configuredCertificate(p.cfg)
+	if err != nil {
+		return nil, err
+	}
+	if own != nil {
+		p.serveOwn(own)
+		return &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{*own}}, nil
+	}
+	list, err := p.addresses(ctx)
+	if err == nil {
+		err = p.refreshOwn(ctx, list)
+	}
+	if err != nil {
+		p.log.Warn("the server's certificate authority can't be used yet, so browsers may warn about the panel", "error", err)
+		if own, err = storedCertificate(p.cfg); err != nil {
+			return nil, err
+		}
+		p.serveOwn(own)
 	}
 	// Without Certificates, crypto/tls asks GetCertificate about clients
 	// that send no name too, as clients reaching an address do.
-	return &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: p.certificate}
+	return &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: p.certificate}, nil
 }
 
 // certificate implements tls.Config.GetCertificate.
 func (p *panelHosts) certificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	// A name the edge has no certificate for gets the panel's own, which
-	// names the hostname and which the racksail command trusts.
+	// A name the edge has no certificate for gets one from the server's
+	// authority, which the racksail command trusts, as do the devices that
+	// were told to.
 	if cert := p.certs[edge.PanelSubject(hello, p.at)]; cert != nil && p.now().Before(cert.Leaf.NotAfter) {
+		return cert, nil
+	}
+	if cert := p.ca.For(hello); cert != nil {
 		return cert, nil
 	}
 	if p.own == nil {

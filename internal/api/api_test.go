@@ -1,9 +1,7 @@
 package api
 
 import (
-	"bytes"
 	"context"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,8 +9,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -250,33 +246,6 @@ func TestOpenAPIDocument(t *testing.T) {
 	resp, body := do(t, s.Handler(), "GET", "/api/v1/openapi.json", nil)
 	if resp.StatusCode != 200 || !strings.Contains(body, `"openapi": "3.1.0"`) {
 		t.Errorf("served document = %d", resp.StatusCode)
-	}
-}
-
-func TestPanelCertificate(t *testing.T) {
-	dir := t.TempDir()
-	now := time.Now()
-	cert, err := PanelCertificate(dir, []string{"panel.example.test", "203.0.113.10"}, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	leaf, err := x509.ParseCertificate(cert.Certificate[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if leaf.DNSNames[0] != "panel.example.test" || len(leaf.IPAddresses) != 1 {
-		t.Errorf("names = %v %v", leaf.DNSNames, leaf.IPAddresses)
-	}
-	again, err := PanelCertificate(dir, []string{"panel.example.test"}, now)
-	if err != nil || !bytes.Equal(again.Certificate[0], cert.Certificate[0]) {
-		t.Error("an existing certificate should be reused")
-	}
-	renewed, err := PanelCertificate(dir, []string{"panel.example.test"}, now.Add(364*24*time.Hour))
-	if err != nil || bytes.Equal(renewed.Certificate[0], cert.Certificate[0]) {
-		t.Error("a certificate close to expiry should be replaced")
-	}
-	if fi, _ := os.Stat(filepath.Join(dir, "panel.key")); fi.Mode().Perm() != 0o600 {
-		t.Errorf("key mode = %v", fi.Mode().Perm())
 	}
 }
 

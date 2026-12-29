@@ -22,6 +22,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/inbox"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/notify"
+	"github.com/vilanobeachflorida/racksail/internal/ownca"
 	"github.com/vilanobeachflorida/racksail/internal/recipes"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
@@ -78,6 +79,9 @@ type Services struct {
 	// Publishing is what the panel does with the edge for modules, which
 	// it provides as capabilities.Edge and capabilities.Certificates.
 	Publishing Publishing
+	// OwnCA is the server's own certificate authority, which signs what no
+	// public one certifies.
+	OwnCA *ownca.Service
 	// Stick looks after the USB stick of a server that runs from one.
 	Stick *stick.Service
 	// SetUp is closed once the server has what the panel's settings

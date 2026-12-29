@@ -66,17 +66,20 @@ func serveWaiting(ctx context.Context, cfg config.Config, st usb.State, client a
 	if err != nil {
 		return err
 	}
-	own := filepath.Join(cfg.Paths.State, "tls")
-	cert, err := panelCertificate(cfg.Panel.TLSCert, cfg.Panel.TLSKey, own, cfg.Panel.Hostname)
+	cert, err := configuredCertificate(cfg)
 	if err != nil {
 		// A certificate of the server's own is on the pool that is missing.
 		log.Warn("the page serves the panel's own certificate", "error", err)
-		if cert, err = panelCertificate("", "", own, cfg.Panel.Hostname); err != nil {
+	}
+	if cert == nil {
+		// The stick keeps the one the panel had last. What signed it is on
+		// that pool.
+		if cert, err = storedCertificate(cfg); err != nil {
 			return err
 		}
 	}
 	srv := &http.Server{
-		Addr: cfg.Panel.Listen, Handler: page.Handler(), TLSConfig: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12},
+		Addr: cfg.Panel.Listen, Handler: page.Handler(), TLSConfig: &tls.Config{Certificates: []tls.Certificate{*cert}, MinVersion: tls.VersionTLS12},
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: time.Minute, IdleTimeout: 2 * time.Minute,
 		ErrorLog: slog.NewLogLogger(quietHandshakes{log.Handler()}, slog.LevelWarn),
 	}

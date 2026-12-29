@@ -3,6 +3,7 @@ package power
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"slices"
 	"time"
@@ -56,6 +57,18 @@ func (s *Service) get(ctx context.Context) (*store.Object[ServerSpec, ServerStat
 		return nil, err
 	}
 	return page[0], nil
+}
+
+// ID names the resource, which what the server has of its own belongs to.
+func (s *Service) ID(ctx context.Context) (store.ID, error) {
+	obj, err := s.get(ctx)
+	if err != nil {
+		return "", err
+	}
+	if obj == nil {
+		return "", errors.New("the server has no resource yet")
+	}
+	return obj.ID, nil
 }
 
 // Boot makes the resource the first time the panel starts, and notes when

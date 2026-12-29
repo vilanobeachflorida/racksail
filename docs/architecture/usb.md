@@ -56,7 +56,7 @@ One FAT32 partition named `RACKSAILUSB`, so that any computer can read it, and a
 The settings are what the server has to know before its data is there, or without it:
 
 - its name and machine ID, network, time zone, keyboard and language,
-- its SSH keys and the SSH server's settings, the firewall's rules, the panel's certificate and `racksail.toml`,
+- its SSH keys and the SSH server's settings, the firewall's rules, the panel's certificate and `racksail.toml` (the authority that signed the certificate stays with the data, among the panel's secrets),
 - its administrator's login, with the SSH keys that may use it,
 - which pool holds the data, with the numbers that identify it and its disks.
 

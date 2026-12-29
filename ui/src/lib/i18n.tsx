@@ -56,16 +56,25 @@ const screenCatalogs = import.meta.glob<Messages>(
     "../app/onboarding/messages/*.json",
     "../app/onboarding/messages/wizard/*.json",
     "../app/stick/messages/*.json",
+    "../app/trust/messages/*.json",
   ],
   { import: "default" },
 );
 
 /**
  * The catalogs of the shell's screens: their words, the inbox's, the core's
- * kinds', the setup card's, the setup wizard's and those only a server that
- * runs from a USB stick shows.
+ * kinds', the setup card's, the setup wizard's, those only a server that
+ * runs from a USB stick shows, and those about trusting the server's
+ * certificate, which the sign-in screen has too.
  */
-export type ScreenCatalog = "screens" | "inbox" | "kinds" | "onboarding" | "wizard" | "stick";
+export type ScreenCatalog =
+  | "screens"
+  | "inbox"
+  | "kinds"
+  | "onboarding"
+  | "wizard"
+  | "stick"
+  | "trust";
 
 // The screens name the core's kinds too, so their catalog brings those words.
 const screenCatalogDirs: Record<ScreenCatalog, string[]> = {
@@ -75,6 +84,7 @@ const screenCatalogDirs: Record<ScreenCatalog, string[]> = {
   onboarding: ["../app/onboarding/messages"],
   wizard: ["../app/onboarding/messages/wizard"],
   stick: ["../app/stick/messages"],
+  trust: ["../app/trust/messages"],
 };
 
 function localeOf(path: string): string {

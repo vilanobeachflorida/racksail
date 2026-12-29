@@ -123,6 +123,7 @@
   "error.changeset.undoing": "{title} is already being undone.",
   "error.changeset.unknown_action": "{kind} has no action called {action}.",
   "error.edge.managed": "{what} are kept by what they belong to, so they can't be created, changed or deleted on their own. Change what they belong to instead.",
+  "error.edge.no_authority": "The server has no certificate authority of its own yet. The panel makes one as it starts, and tries again every few minutes when it can't.",
   "error.edge.no_certificate": "The edge has no certificate for {subject}.",
   "error.edge.no_edge": "The edge isn't serving anything here yet, so it has no certificates.",
   "error.edge.no_forward_auth": "{host} can't have the panel's sign-in in front, because the edge can't reach the panel to ask about requests. Publish it for everyone if it has a sign-in of its own.",

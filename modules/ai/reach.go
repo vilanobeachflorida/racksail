@@ -289,6 +289,9 @@ var reachRules = []reachRule{
 	// a certificate when the next renewal is due, as it soon is for the
 	// short-lived ones of the panel's addresses.
 	{on: "renewEdgeCertificate", reach: reachAsks},
+	// With a new authority, browsers warn about the panel on every device
+	// again until someone sees to each of them.
+	{on: "replaceCertificateAuthority", reach: reachAsks},
 
 	// Add-ons' kinds and actions, whose fields aren't known until the
 	// add-on is installed, so no rule here can say which reach an address.

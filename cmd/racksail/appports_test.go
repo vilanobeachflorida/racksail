@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -163,12 +164,8 @@ func TestCatalogAppsHavePortsOnAServerWithoutAFullName(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer apiServer.Close()
-	cert, err := panelCertificate("", "", filepath.Join(cfg.Paths.State, "tls"), "")
-	if err != nil {
-		t.Fatal(err)
-	}
 	panel := httptest.NewUnstartedServer(d.core.handler(apiServer))
-	panel.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
+	panel.TLS = &tls.Config{Certificates: []tls.Certificate{*d.core.services.OwnCA.Certificate()}}
 	panel.StartTLS()
 	defer panel.Close()
 	// The edge reaches the panel on a socket of its own.
@@ -230,11 +227,20 @@ func TestCatalogAppsHavePortsOnAServerWithoutAFullName(t *testing.T) {
 		}
 	}
 
-	// The browser reaches the panel and the apps at the same address, and
-	// keeps cookies as browsers do: for the address, whatever the port.
+	// The browser is on a device that got the server's file and trusts
+	// nothing else. It reaches the panel and the apps at the same address,
+	// and keeps cookies as browsers do: for the address, whatever the port.
+	_, file, err := d.core.services.OwnCA.File(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trusted := x509.NewCertPool()
+	if !trusted.AppendCertsFromPEM(file) {
+		t.Fatalf("the server's file holds no certificate: %s", file)
+	}
 	jar, _ := cookiejar.New(nil)
 	stay := false
-	browser := &http.Client{Jar: jar, Timeout: 30 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}},
+	browser := &http.Client{Jar: jar, Timeout: 30 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: trusted}},
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			if stay {
 				return http.ErrUseLastResponse
@@ -367,7 +373,7 @@ func TestCatalogAppsHavePortsOnAServerWithoutAFullName(t *testing.T) {
 	if body != "photos user=developer cookie=" {
 		t.Errorf("the app got %q", body)
 	}
-	if served := resp.TLS.PeerCertificates[0].Raw; !bytes.Equal(served, cert.Certificate[0]) {
+	if served := resp.TLS.PeerCertificates[0]; !served.Equal(d.core.services.OwnCA.Certificate().Leaf) {
 		t.Error("the app isn't served with the panel's certificate")
 	}
 

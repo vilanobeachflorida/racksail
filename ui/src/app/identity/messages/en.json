@@ -414,6 +414,7 @@
   "identity.signInTitle": "Sign in",
   "identity.signInUnavailable": "The sign-in screen couldn't load",
   "identity.signInWithPasskey": "Sign in with a passkey",
+  "identity.signInWarned": "Does your browser warn about this page?",
   "identity.signInWithProvider": "Sign in with {provider}",
   "identity.signOut": "Sign out",
   "identity.sshKeyAdd": "Add a key",

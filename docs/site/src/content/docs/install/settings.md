@@ -43,7 +43,7 @@ Racksail refuses a file it can't follow rather than guess: a setting it doesn't 
 sudo journalctl -u racksail-panel -n 20
 ```
 
-The `racksail` command reads the file too, when it runs on the server: without `--server` or a profile, it reaches the panel where `panel.listen` says, and trusts the certificate the panel made for itself when it may read it. See [The racksail command](../../api/cli/).
+The `racksail` command reads the file too, when it runs on the server: without `--server` or a profile, it reaches the panel where `panel.listen` says, and trusts the panel's own certificate when it may read it. See [The racksail command](../../api/cli/).
 
 ## `[panel]`
 
@@ -51,11 +51,11 @@ The `racksail` command reads the file too, when it runs on the server: without `
 |---|---|---|
 | `listen` | `"[::]:8443"` | The address and port the panel serves HTTPS on. The firewall keeps this port open, and the `racksail` command on the server connects to it |
 | `hostname` | none | The name people reach the panel at, such as `panel.example.com` |
-| `tls_cert` | none | A certificate file for the panel's own port, instead of the one the panel makes for itself and those the web server gets for it |
+| `tls_cert` | none | A certificate file for the panel's own port, instead of the panel's own and those the web server gets for it |
 | `tls_key` | none | The certificate's private key. `tls_cert` and `tls_key` go together, and both must be readable by the `racksail` user |
 | `allow_from` | none | The only addresses and networks that may reach the panel, such as `"198.51.100.0/24"`. Empty lets everyone reach the sign-in page |
 
-The panel starts out with a certificate it made for itself, which browsers warn about. Once the server serves a site or an app at a name, the web server serves the panel at the server's shared addresses on port 443 too, and gets a short-lived certificate from Let's Encrypt for each public one, which it renews every few days. The panel's own port serves those certificates as well, so `https://203.0.113.10:8443` no longer brings a warning. A shared address behind NAT gets a certificate for the [public address](../../modules/network/#ip-addresses) it is mapped to. Private addresses and names other than `hostname` keep the panel's own certificate, and so does every address until the server serves something at a name: the web server doesn't listen on ports 80 and 443 before then, and Let's Encrypt only checks an address there.
+The panel starts out with a certificate from the server's own authority, which browsers warn about until the device [is told to trust it](../trust/). It names the server and every address it has, and follows them when they change. Once the server serves a site or an app at a name, the web server serves the panel at the server's shared addresses on port 443 too, and gets a short-lived certificate from Let's Encrypt for each public one, which it renews every few days. The panel's own port serves those certificates as well, so `https://203.0.113.10:8443` no longer brings a warning. A shared address behind NAT gets a certificate for the [public address](../../modules/network/#ip-addresses) it is mapped to. Private addresses and names other than `hostname` keep the panel's own certificate, and so do people who come from a private network to the private address such a public one is mapped to, and every address until the server serves something at a name: the web server doesn't listen on ports 80 and 443 before then, and Let's Encrypt only checks an address there.
 
 Without `hostname`, the panel answers at its addresses only. Give it one, pointed at the server in DNS, and:
 

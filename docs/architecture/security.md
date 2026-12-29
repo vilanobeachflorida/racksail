@@ -13,6 +13,7 @@ Racksail runs as root on machines connected to the internet and is trusted with 
 | A malicious or careless add-on, recipe or theme | Declared permissions enforced at runtime, sandboxed processes, no network unless declared, preview and audit of every change, safe mode, signed catalogs, no code in themes, no custom CSS from catalogs |
 | Prompt injection through logs, emails, files or DNS records reaching the assistant | Untrusted content marked as data; the assistant has the user's permissions only; every change goes through preview and approval; no free-form command, HTTP or email tools; secrets never reach the model |
 | Supply chain | Pinned upstream sources, signature and checksum verification, a delay before new upstream releases reach the catalog, signed Racksail releases with SBOMs, dependency scanning, license allowlist |
+| Someone gets the key of the server's own certificate authority, which people's devices trust | It is encrypted with the panel's other secrets, and nothing but the panel has it; name constraints, marked critical, keep what it signs to this server and private networks, so it can't imitate a site on the internet |
 | Someone at the console | The console menu requires the admin password for anything beyond showing status; safe mode and password reset are logged |
 
 ## Rules for code

@@ -115,7 +115,7 @@ A temporary name goes under the panel's own, the [`hostname`](../../install/sett
 
 - It opens at whatever name or address you reach the server by, such as `https://nas:62000` or `https://192.168.1.10:62000`. The app's page links to it at the one you opened the panel with.
 - It keeps that port until you give it a host name or remove the app, even if the panel gets a full host name in the meantime. The firewall opens the port along with it, and closes it when it goes.
-- It has the certificate the panel's own port has. If your browser had to be told to accept that one, it may ask again at the app's port.
+- It has the certificate the panel's own port has, so a device that [trusts the server](../../install/trust/) opens it without a warning too. If you told your browser to accept that certificate instead, it may ask again at the app's port.
 - The panel's sign-in works there as it does at a host name. Signing in to one app doesn't open another, though whoever is signed in to the panel gets through to each app they may use without typing anything.
 
 Browsers share cookies among all the ports of an address, so apps at the server's ports can read and set each other's. The edge keeps the panel's cookies from them. Among your own apps at home that does no harm, but give an app a host name of its own when it belongs to someone else, such as a customer.

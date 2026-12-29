@@ -1,7 +1,8 @@
 // Package publishingapi adds to the API what the panel does with the edge
 // itself: the route where the browser comes to sign in to a web interface
 // published with the panel's sign-in in front, and the operations that
-// list the certificates the edge serves, follow them and renew one.
+// list the certificates the edge serves, follow them and renew one, and
+// those that hand out the server's own certificate authority.
 //
 // The sign-in answers the browser with redirects and short pages rather
 // than JSON, so it is a route of its own rather than an operation, signed
@@ -210,6 +211,8 @@ func followCertificates(ctx context.Context, svc *modules.Services, every time.D
 }
 
 func register(a huma.API, svc *modules.Services) {
+	registerAuthority(a, svc)
+
 	op := huma.Operation{
 		OperationID: "listEdgeCertificates", Method: http.MethodGet, Path: api.Prefix + "/edge/certificates", Tags: tags, Security: api.Protected,
 		Summary: "List the edge's certificates",

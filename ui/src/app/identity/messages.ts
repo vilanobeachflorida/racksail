@@ -420,6 +420,7 @@ export const t = {
   signInTitle: m("identity.signInTitle"),
   signInUnavailable: m("identity.signInUnavailable"),
   signInWithPasskey: m("identity.signInWithPasskey"),
+  signInWarned: m("identity.signInWarned"),
   signInWithProvider: m("identity.signInWithProvider"),
   signOut: m("identity.signOut"),
   sshKeyAdd: m("identity.sshKeyAdd"),

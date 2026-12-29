@@ -571,6 +571,8 @@ export const notifySettingsMessages = {
 
 /** The edge's certificates. */
 export const certificateMessages = {
+  pageDescription: m("app.certificates.pageDescription"),
+  listTitle: m("app.certificates.listTitle"),
   description: m("app.certificates.description"),
   loadFailed: m("app.certificates.loadFailed"),
   none: m("app.certificates.none"),

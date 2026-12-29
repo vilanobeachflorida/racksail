@@ -24,6 +24,7 @@ import { certificateMessages as m } from "../screens/messages";
 import { resourcePath, resourceTitle } from "../screens/resources/kinds";
 import { type ResourceNames, useResourceNames } from "../screens/resources/names";
 import { When } from "../screens/resources/values";
+import { TrustCard } from "../trust/card";
 
 type Certificate = Schemas["EdgeCertificate"];
 type Certificates = Schemas["CertificateListBody"];
@@ -243,7 +244,12 @@ export default function CertificateSettings() {
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <div className="flex flex-col gap-1">
         <h1 className="font-semibold text-2xl">{intl.formatMessage(messages.certificatesTitle)}</h1>
-        <p className="text-muted-foreground">{intl.formatMessage(m.description)}</p>
+        <p className="text-muted-foreground">{intl.formatMessage(m.pageDescription)}</p>
+      </div>
+      <TrustCard />
+      <div className="flex flex-col gap-1">
+        <h2 className="font-semibold text-lg">{intl.formatMessage(m.listTitle)}</h2>
+        <p className="text-muted-foreground text-sm">{intl.formatMessage(m.description)}</p>
       </div>
       {list.isPending ? (
         <Skeleton className="h-48" aria-busy="true" />

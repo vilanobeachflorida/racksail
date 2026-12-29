@@ -8164,6 +8164,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/edge/authority": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * See the server's own certificate authority
+         * @description No public authority certifies an address or a name on a private network, so the server has an authority of its own that does. Browsers warn about its certificates until the device trusts its file, which downloadCertificateAuthority answers with. It can vouch for the server's own names and addresses and for private networks, and for nothing else.
+         */
+        get: operations["getCertificateAuthority"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/edge/authority/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download the file that has a device trust the server
+         * @description Answers with the certificate of the server's own authority, in PEM. A device that trusts it opens the panel without a warning, also once the panel's certificate is renewed or the server's address changes. It holds no key, and works without signing in: a device needs it to sign in safely, and every connection to the panel shows it anyway.
+         */
+        get: operations["downloadCertificateAuthority"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/edge/authority/replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make the server's own certificate authority anew
+         * @description Gives the server a new authority with a new key, for every name and address it has now, and the panel a certificate from it. Browsers warn about the panel again on every device until the device trusts the new file. It's for when the old one doesn't vouch for a name the server got since, or its key may have got out. The audit log records it as core.certificate.replace. A dry run only checks that there is one to replace.
+         */
+        post: operations["replaceCertificateAuthority"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/edge/certificates": {
         parameters: {
             query?: never;
@@ -24259,6 +24319,31 @@ export interface components {
              * @description When the index was last fetched
              */
             syncedAt?: string;
+        };
+        CertificateAuthority: {
+            /** @description The SHA-256 of its certificate, as devices show it */
+            fingerprint: string;
+            /**
+             * Format: date-time
+             * @description When its file was first downloaded; from then on it stays until someone replaces it
+             */
+            firstDownload?: string;
+            /**
+             * @description What it is called among a device's certificates
+             * @example Racksail on harbour
+             */
+            name: string;
+            /** @description The server's names and addresses it vouches for */
+            names: string[] | null;
+            /**
+             * Format: date-time
+             * @description When it expires
+             */
+            notAfter: string;
+            /** @description Whether the panel's own port uses its certificate where no public authority certifies the panel, as it does unless the panel's settings name a certificate */
+            panel: boolean;
+            /** @description The server's names and addresses it may not vouch for, since the server had none of them when it was made; a new one would */
+            uncovered?: string[] | null;
         };
         CertificateItem: {
             /** @description The names it is for */
@@ -79459,6 +79544,99 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocSearchOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getCertificateAuthority: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CertificateAuthority"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    downloadCertificateAuthority: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The certificate, in PEM */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-x509-ca-cert": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    replaceCertificateAuthority: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CertificateAuthority"];
                 };
             };
             /** @description Error */

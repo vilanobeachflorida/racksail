@@ -9,17 +9,21 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/coreos/go-systemd/v22/activation"
 	"github.com/spf13/cobra"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
-	"github.com/vilanobeachflorida/racksail/internal/api"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/config"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/ownca"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/usb"
 )
@@ -84,20 +88,17 @@ func runPanel(ctx context.Context, cfg config.Config, errOut io.Writer, log *slo
 	if err := c.bootstrap(ctx, errOut); err != nil {
 		return err
 	}
-	// The panel's own certificate serves the apps at ports of the server
-	// too, which speak HTTPS even when the panel itself doesn't.
-	cert, err := panelCertificate(cfg.Panel.TLSCert, cfg.Panel.TLSKey, filepath.Join(cfg.Paths.State, "tls"), cfg.Panel.Hostname)
-	if err != nil && !cfg.Panel.Insecure {
-		return err
-	}
 	// The edge serves the panel at the server's addresses too, and
 	// the certificates it keeps for them reach the panel's port.
-	hosts := newPanelHosts(cfg, sockets.edge != nil, link, c.sharedAddresses, system.PublicAddress, log)
-	var panelTLS *tls.Config
+	hosts := newPanelHosts(cfg, sockets.edge != nil, link, c.services.OwnCA, c.sharedAddresses, system.PublicAddress, log)
+	// The panel's own certificate serves the apps at ports of the server
+	// too, which speak HTTPS even when the panel itself doesn't.
+	panelTLS, err := hosts.tlsConfig(ctx)
 	if err != nil {
+		if !cfg.Panel.Insecure {
+			return err
+		}
 		log.Warn("apps at ports of the server have no certificate", "error", err)
-	} else {
-		panelTLS = hosts.tlsConfig(cert)
 	}
 	c.background(func(ctx context.Context) { hosts.run(ctx, panelRefresh) })
 	c.serveConsoleRequests(ctx)
@@ -247,28 +248,74 @@ func panelRoute(cfg config.Config, socket bool, hosts []string) (*edge.Route, er
 	return &route, nil
 }
 
-// panelCertificate loads the configured certificate, or the panel's own
-// self-signed one, which the panel serves where the edge has no
-// certificate for it.
-func panelCertificate(certFile, keyFile, dir, hostname string) (tls.Certificate, error) {
-	if certFile != "" {
-		return tls.LoadX509KeyPair(certFile, keyFile)
+// configuredCertificate is the certificate the panel's settings name, nil
+// when they name none.
+func configuredCertificate(cfg config.Config) (*tls.Certificate, error) {
+	if cfg.Panel.TLSCert == "" {
+		return nil, nil
 	}
-	hosts := []string{"localhost", "127.0.0.1", "::1"}
-	if hostname != "" {
-		hosts = append(hosts, hostname)
+	pair, err := tls.LoadX509KeyPair(cfg.Panel.TLSCert, cfg.Panel.TLSKey)
+	if err != nil {
+		return nil, err
+	}
+	return &pair, nil
+}
+
+// storedCertificate is the certificate the panel had last, or one it makes
+// for this machine by itself, when the server's certificate authority is out
+// of reach.
+func storedCertificate(cfg config.Config) (*tls.Certificate, error) {
+	var hosts []string
+	if cfg.Panel.Hostname != "" {
+		hosts = append(hosts, cfg.Panel.Hostname)
 	}
 	if name, err := os.Hostname(); err == nil {
 		hosts = append(hosts, name)
 	}
-	if addrs, err := net.InterfaceAddrs(); err == nil {
+	for _, a := range interfaceAddresses() {
+		hosts = append(hosts, a.String())
+	}
+	return ownca.Stored(filepath.Join(cfg.Paths.State, "tls"), hosts, time.Now())
+}
+
+// interfaceIPs are the addresses on the server's interfaces of those the
+// network module lists.
+func interfaceIPs(list []capabilities.NetworkAddress) []netip.Addr {
+	out := make([]netip.Addr, len(list))
+	for i, a := range list {
+		out[i] = a.IP
+	}
+	return out
+}
+
+// bridges start the names of the interfaces container and VM software
+// makes, whose addresses only what runs on the server reaches it at.
+var bridges = []string{"docker", "br-", "podman", "cni-", "incusbr", "lxdbr", "virbr", "veth"}
+
+// interfaceAddresses are the addresses others reach the machine at.
+func interfaceAddresses() []netip.Addr {
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	var out []netip.Addr
+	for _, i := range interfaces {
+		if i.Flags&net.FlagUp == 0 || slices.ContainsFunc(bridges, func(b string) bool { return strings.HasPrefix(i.Name, b) }) {
+			continue
+		}
+		addrs, err := i.Addrs()
+		if err != nil {
+			continue
+		}
 		for _, a := range addrs {
-			if ipnet, ok := a.(*net.IPNet); ok && ipnet.IP.IsGlobalUnicast() {
-				hosts = append(hosts, ipnet.IP.String())
+			if n, ok := a.(*net.IPNet); ok && n.IP.IsGlobalUnicast() {
+				if addr, ok := netip.AddrFromSlice(n.IP); ok {
+					out = append(out, addr.Unmap())
+				}
 			}
 		}
 	}
-	return api.PanelCertificate(dir, hosts, time.Now())
+	return out
 }
 
 // serveUntilDone serves until ctx is done, then shuts down gracefully.
