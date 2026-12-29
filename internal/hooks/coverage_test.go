@@ -78,6 +78,7 @@ var outsidePipeline = map[string]string{
 	"stopAiConversation":    "stops the answer being written; what it already did stays done",
 	"runAiShellCommand":     "runs a command an admin approved through the agent, whose audit trail records it, as the conversation does with what it printed",
 	"callAiMcp":             "answers an MCP client, whose tool calls are operations that go through the pipeline as the caller",
+	"openAiTerminal":        "gives the caller a one-time ticket to their own assistant terminal, whose session the audit log records and whose tool calls are operations that go through the pipeline as the caller",
 
 	// The home module: the mesh network's pre-auth keys and devices are
 	// Headscale's own, kept in its database rather than as resources; the

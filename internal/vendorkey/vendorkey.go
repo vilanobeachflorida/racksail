@@ -100,6 +100,18 @@ func (k Key) Outdated(kept []byte) bool {
 	return expires && key.PrimaryKey.KeyExpired(self, k.Until)
 }
 
+// Expired reports whether a kept copy of the key has expired at a time, as
+// a key whose vendor lets it expire does until the copy with a later date
+// is fetched.
+func (k Key) Expired(kept []byte, at time.Time) bool {
+	key, err := read(kept)
+	if err != nil {
+		return true
+	}
+	self, _ := key.PrimarySelfSignature()
+	return self != nil && key.PrimaryKey.KeyExpired(self, at)
+}
+
 // Trusted reports whether a key with this fingerprint is the vendor's
 // pinned one. A simulated server has no network: its vendors publish the
 // simulation's own key, which a simulated server takes in their place, and

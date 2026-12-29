@@ -29,7 +29,7 @@ var opensNoTerminal = map[string]string{
 // runsCommands are the operations that open a terminal or a console, or
 // run a command the call names, none of which is ever a tool.
 var runsCommands = []string{"openFilesTerminal", "connectFilesTerminal", "openFilesRootTerminal", "connectFilesRootTerminal",
-	"openVmsMachineConsole", "execContainersApp", "execContainersStack", "runWebSite", "runAiShellCommand"}
+	"openVmsMachineConsole", "execContainersApp", "execContainersStack", "runWebSite", "runAiShellCommand", "openAiTerminal", "connectAiTerminal"}
 
 // An operation that speaks of terminals, consoles, shells or commands is
 // held back for what it does, as every one that opens a terminal or a

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
@@ -30,16 +31,28 @@ func testModel(e *modulestest.Env) ModelSpec {
 func mustRaw(v any) []byte { return mustJSON(v) }
 
 // lifecycleUse downloads a model and has the local model service answer
-// with it, which installs llama.cpp and its socket-activated units.
+// with it, which installs llama.cpp and its socket-activated units, and
+// sets up the admin's assistant terminal, which installs its program.
 func lifecycleUse() modulestest.Use {
 	var model store.ID
 	return modulestest.Use{
+		Setup: func(t *testing.T, e *modulestest.Env) {
+			if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+				return tx.Create(ctx, &store.Resource{
+					Meta: store.Meta{ID: e.Admin.ID, Kind: identity.UserKind.Name(), Scope: store.ServerScope()},
+					Spec: modulestest.JSON(t, identity.UserSpec{Username: e.Admin.Name, Grants: e.Admin.Grants}),
+				})
+			}); err != nil {
+				t.Fatal(err)
+			}
+		},
 		Changes: func(e *modulestest.Env) []changeset.Change {
 			spec := testModel(e)
 			model = store.NewID(Model.Info().Prefix)
 			return []changeset.Change{
 				{Op: changeset.OpCreate, Kind: Model.Name(), ID: model, Scope: store.ServerScope(), Spec: mustRaw(spec)},
 				{Op: changeset.OpCreate, Kind: Local.Name(), Scope: store.ServerScope(), Spec: mustRaw(LocalSpec{Model: model, MemoryMaxMB: 2048})},
+				{Op: changeset.OpCreate, Kind: Terminal.Name(), Scope: store.ServerScope(), Spec: mustRaw(TerminalSpec{AcceptTerms: true})},
 			}
 		},
 		Check: func(t *testing.T, e *modulestest.Env) {
@@ -59,16 +72,22 @@ func lifecycleUse() modulestest.Use {
 			if installed, err := e.Machine.Backend().Packages.Installed(ctx, openMP); err != nil || len(installed) != 1 {
 				t.Errorf("%s = %+v, %v; want it installed", openMP, installed, err)
 			}
+			terminal, err := terminalOf(ctx, e.Store, e.Admin.ID)
+			if err != nil || terminal == nil || terminal.Status.Phase != store.PhaseReady || terminal.Status.Version == "" {
+				t.Fatalf("the assistant terminal = %+v, %v", terminal, err)
+			}
+			e.RequireUnit(t, system.ProgramSocketUnit(terminalUser(terminal.ID)), "active")
 		},
 	}
 }
 
 // TestLifecycle turns the module on, which installs nothing; downloads a
 // model and turns the local model service on, which installs llama.cpp and
-// the OpenMP runtime; and removes the module: nothing it installed, wrote or
-// started is left but the runtime, which a compiler needs too.
+// the OpenMP runtime, and sets up an assistant terminal, which installs its
+// program; and removes the module: nothing it installed, wrote or started is
+// left but the runtime, which a compiler needs too.
 func TestLifecycle(t *testing.T) {
-	modulestest.Lifecycle(t, New(), lifecycleUse(), standIns(capabilitiestest.NewPlans())...)
+	modulestest.LifecycleWith(t, modulestest.Options{Kinds: []store.Kind{identity.UserKind}}, New(), lifecycleUse(), standIns(capabilitiestest.NewPlans())...)
 }
 
 // A context too short for the assistant's instructions and tools is

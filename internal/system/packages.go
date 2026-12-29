@@ -266,6 +266,10 @@ type AptFiles struct {
 	Prefs       []byte
 }
 
+// KeyPath is where the key a source of this name is signed with is kept,
+// for apt to check the repository against.
+func (s AptSource) KeyPath() string { return path.Join(AptKeyDir, "racksail-"+s.Name+".asc") }
+
 // Render returns the deb822 sources file, the keyring and the pin
 // preferences for the source.
 func (s AptSource) Render() (AptFiles, error) {
@@ -275,7 +279,7 @@ func (s AptSource) Render() (AptFiles, error) {
 	stem := "racksail-" + s.Name
 	f := AptFiles{
 		SourcesPath: path.Join(AptSourceDir, stem+".sources"),
-		KeyPath:     path.Join(AptKeyDir, stem+".asc"),
+		KeyPath:     s.KeyPath(),
 		Key:         s.Key,
 		PrefsPath:   path.Join(AptPrefsDir, stem+".pref"),
 	}

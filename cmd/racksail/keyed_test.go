@@ -61,6 +61,7 @@ var keyless = map[string]string{
 	"beginBackupsKeyCeremony": secretOnce,
 	"openFilesTerminal":       secretOnce,
 	"openFilesRootTerminal":   secretOnce,
+	"openAiTerminal":          secretOnce,
 
 	"testRule":                       noChange,
 	"makeThemeCatalogItem":           noChange,

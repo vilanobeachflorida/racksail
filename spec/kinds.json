@@ -968,6 +968,199 @@
       }
     },
     {
+      "name": "ai.terminal",
+      "module": "ai",
+      "title": "Assistant terminal",
+      "plural": "terminals",
+      "description": "An assistant a vendor makes for the command line, such as Claude Code, in a terminal of the panel for one person, who signs in to it with their own account or subscription there. The unmodified program is installed from its vendor's own package repository and runs in a sandbox of the person's own, where it reaches the server through the panel's tools, with their permissions. Deleting it removes what the program kept, the sign-in included, and with the last one the program.",
+      "prefix": "aiterm",
+      "scope": "server",
+      "path": "/api/v1/ai/terminals",
+      "risks": {
+        "create": "medium",
+        "update": "medium",
+        "delete": "medium"
+      },
+      "actions": [],
+      "indexes": [
+        {
+          "name": "user",
+          "path": "user",
+          "unique": true
+        }
+      ],
+      "events": [
+        "ai.terminal.created",
+        "ai.terminal.updated",
+        "ai.terminal.deleted",
+        "ai.terminal.failed",
+        "ai.terminal.drifted"
+      ],
+      "ui": {
+        "icon": "square-terminal",
+        "titleField": "program",
+        "columns": [
+          {
+            "field": "spec.user"
+          },
+          {
+            "field": "spec.program"
+          },
+          {
+            "field": "status.version"
+          },
+          {
+            "field": "status.phase",
+            "format": "status"
+          }
+        ],
+        "fields": {
+          "program": {
+            "widget": "select",
+            "createOnly": true
+          },
+          "user": {
+            "widget": "resource",
+            "createOnly": true,
+            "kind": "core.user"
+          }
+        }
+      },
+      "backup": {
+        "covered": true
+      },
+      "spec": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "The settings: what should exist, which Racksail puts in place",
+        "properties": {
+          "acceptTerms": {
+            "description": "Accept the terms the program's vendor has for it, as it isn't open source: for Claude Code, Anthropic's Consumer Terms with a Claude subscription, and its Commercial Terms with an API key or a Team or Enterprise plan",
+            "type": "boolean"
+          },
+          "program": {
+            "description": "The program it runs: claude-code, which is Claude Code by Anthropic, installed from Anthropic's own repository; claude-code when left out",
+            "enum": [
+              "claude-code"
+            ],
+            "type": "string"
+          },
+          "user": {
+            "description": "Whose terminal it is: whoever sets it up, which people do for themselves alone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "acceptTerms"
+        ],
+        "type": "object"
+      },
+      "status": {
+        "$defs": {
+          "Condition": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "description": "The error code that translates the message, when it has one",
+                "type": "string"
+              },
+              "lastTransitionTime": {
+                "description": "When the condition last turned from holding to not, or back",
+                "format": "date-time",
+                "type": "string"
+              },
+              "message": {
+                "description": "English explanation",
+                "type": "string"
+              },
+              "observedGeneration": {
+                "description": "The generation of the settings the condition was found for",
+                "format": "int64",
+                "type": "integer"
+              },
+              "params": {
+                "additionalProperties": {},
+                "description": "The values the code's message names",
+                "type": "object"
+              },
+              "reason": {
+                "description": "Machine-readable reason in CamelCase",
+                "type": "string"
+              },
+              "status": {
+                "description": "Whether the condition holds, doesn't, or isn't known yet",
+                "enum": [
+                  "true",
+                  "false",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              "type": {
+                "description": "What the condition is about, in CamelCase",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "status",
+              "lastTransitionTime"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "The error code that translates the message, when it has one",
+            "type": "string"
+          },
+          "conditions": {
+            "description": "What the reconciler found about each aspect of the resource, such as whether it is Ready",
+            "items": {
+              "$ref": "#/$defs/Condition"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "description": "English summary of the current state",
+            "type": "string"
+          },
+          "observedGeneration": {
+            "description": "The generation the reconciler last acted on",
+            "format": "int64",
+            "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
+          "phase": {
+            "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
+            "enum": [
+              "pending",
+              "applying",
+              "ready",
+              "degraded",
+              "failed",
+              "deleting"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "description": "The version of the program on the server",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    {
       "name": "automations.workflow",
       "module": "automations",
       "title": "Automation",

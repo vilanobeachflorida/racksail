@@ -1,7 +1,7 @@
 # Module manifest. See spec/schemas/module.schema.json.
 id: ai
 name: Assistant
-description: "Chat, providers, local models, model downloads, the MCP server and diagnostics."
+description: "Chat, providers, local models, model downloads, assistant terminals, the MCP server and diagnostics."
 version: 0.1.0
 license: AGPL-3.0-or-later
 category: assistant
@@ -24,9 +24,11 @@ cost:
   activeMemoryMB: 30
   diskMB: 0
   notes: >-
-    Without local models. A local model takes its file's size on disk, and while it answers its file's
-    size in memory and what its context needs, about a gigabyte more at the default context; its
-    service is stopped when idle, capped and at the lowest CPU and disk priority.
+    Without local models and assistant terminals. A local model takes its file's size on disk, and
+    while it answers its file's size in memory and what its context needs, about a gigabyte more at
+    the default context; its service is stopped when idle, capped and at the lowest CPU and disk
+    priority. Claude Code takes about 310 MB on disk, and what it needs in memory while a terminal
+    with it is open, at most 4 GB.
 services:
   - unit: racksail-ai-llama.socket
     description: Holds the local model service's socket, which starts it when the assistant asks something.
@@ -36,6 +38,12 @@ services:
     description: >-
       llama.cpp serving the local model chosen in the assistant's settings, within its memory and CPU
       caps, at the lowest CPU and disk priority, on a socket only its proxy reaches and no network port.
+  - unit: racksail-term-*.socket
+    description: Holds the socket of a person's assistant terminal, which starts its program once they open it.
+  - unit: racksail-term-*.service
+    description: >-
+      Runs the program of a person's assistant terminal, such as Claude Code, as a user of its own in a
+      sandbox, while the terminal is open.
 upstream:
   - id: llama-cpp
     name: llama.cpp
@@ -66,6 +74,23 @@ upstream:
     install: >-
       When a model is downloaded, into /var/lib/racksail/ai/models. Downloads run in the
       background, pick up where they stopped and are verified before the model can be used.
+  - id: claude-code
+    name: Claude Code
+    license: NOASSERTION
+    homepage: https://code.claude.com/docs
+    source:
+      type: apt-repository
+      packages: [claude-code]
+      repository: https://downloads.claude.ai/claude-code/apt/stable
+      verification: >-
+        The repository's signing key, pinned in the binary by its fingerprint and fetched from
+        downloads.claude.ai; the repository can only provide Claude Code.
+    install: >-
+      When someone sets up an assistant terminal and accepts Anthropic's terms, as it isn't open source.
+      It is Anthropic's own package, unchanged, and is upgraded with the server's packages; people sign
+      in to it with their own accounts at Anthropic.
+    downloadMB: 157
+    diskMB: 306
 capabilities:
   provides: [ai.chat, ai.mcp, ai.diagnostics, monitoring.targets, hosting.usage]
 settings:
@@ -142,6 +167,8 @@ permissions:
     description: Use the API's tools from outside assistant apps through the MCP server.
   - name: ai.shell.run
     description: Approve the shell commands the assistant proposes, which run as root.
+  - name: ai.terminal.open
+    description: "Open your own assistant terminal, whose program uses the API's tools with your permissions."
 hooks:
   - point: ai.turn.before
     description: >-

@@ -319,17 +319,18 @@ var reachRules = []reachRule{
 	{on: "core.module", fields: []string{"settings"}, reach: reachAsks},
 
 	// What the panel asks the person to accept is theirs to accept: a
-	// license that isn't open source, whether a catalog item's or an
-	// add-on's; the permissions an add-on asks for, which can let it read
-	// secrets, reach hosts or loosen what hooks may do; the risks of an app
-	// or a stack that runs privileged, controls the container engine or
-	// uses the server's own network, any of which can take the server
-	// over; and what a database server's compatibility check warns about
-	// before it switches engines.
+	// license that isn't open source, whether a catalog item's, an add-on's
+	// or that of an assistant terminal's program; the permissions an add-on
+	// asks for, which can let it read secrets, reach hosts or loosen what
+	// hooks may do; the risks of an app or a stack that runs privileged,
+	// controls the container engine or uses the server's own network, any of
+	// which can take the server over; and what a database server's
+	// compatibility check warns about before it switches engines.
 	{on: "installCatalogItem", fields: []string{"acceptLicense"}, reach: reachAsks},
 	{on: "upgradeInstallation", fields: []string{"acceptLicense"}, reach: reachAsks},
 	{on: "installMarketplaceAddon", fields: []string{"acceptLicense"}, reach: reachAsks},
 	{on: "upgradeMarketplaceAddon", fields: []string{"acceptLicense"}, reach: reachAsks},
+	{on: "ai.terminal", fields: []string{"acceptTerms"}, reach: reachAsks},
 	{on: "core.addon", fields: []string{"approved"}, reach: reachAsks},
 	{on: "core.account_addon", fields: []string{"approved"}, reach: reachAsks},
 	{on: "containers.app", fields: []string{"acceptRisks"}, reach: reachAsks},

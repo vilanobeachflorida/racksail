@@ -1,10 +1,16 @@
 package vendorkey
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/ProtonMail/go-crypto/openpgp"
+	"github.com/ProtonMail/go-crypto/openpgp/armor"
+	"github.com/ProtonMail/go-crypto/openpgp/packet"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -34,6 +40,40 @@ func TestTrusted(t *testing.T) {
 	}
 	if _, err := Fingerprint([]byte("-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nnot a key\n-----END PGP PUBLIC KEY BLOCK-----\n")); err == nil {
 		t.Error("garbage read as a key")
+	}
+}
+
+// A kept key is expired once its own date passed, and so is one that can't
+// be read, so either is fetched again.
+func TestExpired(t *testing.T) {
+	made := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	year := &packet.Config{Time: func() time.Time { return made }, KeyLifetimeSecs: 365 * 24 * 3600}
+	e, err := openpgp.NewEntity("Vendor", "", "release@vendor.test", year)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept bytes.Buffer
+	w, err := armor.Encode(&kept, openpgp.PublicKeyType, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(e.Serialize(w), w.Close()); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		kept []byte
+		at   time.Time
+		want bool
+	}{
+		{"a key within its year", kept.Bytes(), made.AddDate(0, 11, 0), false},
+		{"a key past its year", kept.Bytes(), made.AddDate(1, 0, 1), true},
+		{"a key that never expires", Simulated().Armored(), made.AddDate(50, 0, 0), false},
+		{"no key", []byte("not a key"), made, true},
+	} {
+		if got := pinned.Expired(tc.kept, tc.at); got != tc.want {
+			t.Errorf("%s: expired %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
 

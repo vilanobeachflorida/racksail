@@ -27,8 +27,8 @@ import (
 const apiTag = "Assistant"
 
 // RegisterAPI implements modules.APIProvider: conversations and their
-// stream, approvals, usage, diagnostics, documentation search, the tools
-// and the MCP server.
+// stream, approvals, usage, diagnostics, documentation search, the tools,
+// the MCP server and assistant terminals.
 func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 	m.use(svc)
 	if svc != nil && svc.Store != nil {
@@ -45,6 +45,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 	m.registerShell(a, svc, base)
 	m.registerMCP(a, svc, base)
 	m.registerProviderTypes(a, svc, base)
+	m.registerTerminals(a, svc, base)
 }
 
 func answerStatus(dryRun bool) int {
@@ -72,9 +73,21 @@ type Status struct {
 	// downloaded, while it downloads: the assistant waits for it rather
 	// than lacking a model.
 	Preparing *PreparingModel `json:"preparing,omitempty" doc:"The local model being downloaded for the assistant to answer with, while it downloads"`
+	// Terminal is the person's own, whose program answers them there
+	// whether or not the server has a model.
+	Terminal *OwnTerminal `json:"terminal,omitempty" doc:"Your assistant terminal, once you have set one up"`
 	// LocalDown tells a local model that can't answer from one that sleeps
 	// until it is asked, which the assistant's screens show alike.
 	LocalDown bool `json:"localDown,omitempty" doc:"Whether the local model service is down: it was set up, but its socket doesn't listen, or llama.cpp or the proxy in front of it failed. Local models don't answer until it is back, and the service's log says why"`
+}
+
+// OwnTerminal is the assistant terminal of whoever asks.
+type OwnTerminal struct {
+	ID      store.ID `json:"id" doc:"The terminal"`
+	Program string   `json:"program" enum:"claude-code" doc:"The program it runs"`
+	Title   string   `json:"title" doc:"What the program's vendor calls it"`
+	Ready   bool     `json:"ready" doc:"Whether it can be opened: the program is installed"`
+	Failed  bool     `json:"failed,omitempty" doc:"Whether setting it up failed, which its status says more of"`
 }
 
 // PreparingModel is a local model the assistant waits for.
@@ -123,6 +136,9 @@ func (m *Module) registerStatus(a huma.API, svc *modules.Services, base string) 
 		if out.Preparing == nil {
 			out.LocalDown = localDown(ctx, svc)
 		}
+		if out.Terminal, err = ownTerminal(ctx, svc, mustActor(ctx)); err != nil {
+			return nil, err
+		}
 		def, defErr := m.resolveModel(ctx, svc, p, JobChat, "")
 		choices, localOnly, err := m.choices(ctx, svc, p)
 		if err != nil {
@@ -162,6 +178,21 @@ func (m *Module) registerStatus(a huma.API, svc *modules.Services, base string) 
 func mustActor(ctx context.Context) *auth.Actor {
 	a, _ := api.Actor(ctx)
 	return a
+}
+
+// ownTerminal is the person's assistant terminal, for who may open one.
+func ownTerminal(ctx context.Context, svc *modules.Services, person *auth.Actor) (*OwnTerminal, error) {
+	if person == nil || (svc.Authorizer != nil && svc.Authorizer.Authorize(ctx, person, PermTerminal, auth.Target{Scope: store.ServerScope()}) != nil) {
+		return nil, nil
+	}
+	obj, err := terminalOf(ctx, svc.Store, person.Person())
+	if err != nil || obj == nil {
+		return nil, err
+	}
+	return &OwnTerminal{
+		ID: obj.ID, Program: obj.Spec.Program, Title: terminalPrograms[obj.Spec.Program].Title,
+		Ready: terminalReady(obj), Failed: obj.Status.Phase == store.PhaseFailed,
+	}, nil
 }
 
 // preparing is the local service's model while it isn't downloaded yet.

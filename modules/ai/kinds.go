@@ -246,7 +246,7 @@ var Access = store.Define[AccessSpec, AccessStatus](store.KindInfo{
 	return nil
 })
 
-var kinds = []store.Kind{Provider, Model, Local, Access}
+var kinds = []store.Kind{Provider, Model, Local, Access, Terminal}
 
 func validateProvider(s ProviderSpec) error {
 	if s.Type == TypeAddon {

@@ -36,5 +36,16 @@
   "error.ai.provider_type": "{type} isn't an API the assistant speaks.",
   "error.ai.read_only": "The conversation is read-only, so nothing proposed in it runs. Change its mode first.",
   "error.ai.shell_confirm": "Shell commands run from their own approval, which asks you to confirm it's you.",
-  "error.ai.shell_off": "The assistant's shell tool is turned off."
+  "error.ai.shell_off": "The assistant's shell tool is turned off.",
+  "error.ai.terminal_agent": "The server's agent can't open terminals: {reason}.",
+  "error.ai.terminal_closing": "This terminal may no longer use the panel's tools. Open it again from the panel.",
+  "error.ai.terminal_none": "You have no assistant terminal yet. Set it up in the assistant's settings.",
+  "error.ai.terminal_not_ready": "Your assistant terminal isn't ready yet. The assistant's settings say why.",
+  "error.ai.terminal_not_yours": "People set up an assistant terminal for themselves alone.",
+  "error.ai.terminal_person": "The person this terminal belonged to is no longer a user here, so what it kept was removed. Delete it.",
+  "error.ai.terminal_program": "{program} isn't a program assistant terminals run.",
+  "error.ai.terminal_taken": "This person already has an assistant terminal.",
+  "error.ai.terminal_terms": "{program} isn't open source. Accept {vendor}'s terms to set it up.",
+  "error.ai.terminal_ticket": "That terminal is gone: it was opened by someone else, used already or not used within a minute. Open it again.",
+  "error.ai.vendor_key": "The key {key} isn't the one Racksail trusts for {vendor}: its fingerprint is {fingerprint}."
 }

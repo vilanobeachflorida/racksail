@@ -33,8 +33,9 @@ var inCode = map[string]string{
 // vendors are the repositories beside Debian's that modules install from,
 // by host: where each keeps its package lists for the release.
 var vendors = map[string]string{
-	"apt.postgresql.org": "https://apt.postgresql.org/pub/repos/apt/dists/" + debian.Release + "-pgdg/main",
-	"packages.sury.org":  "https://packages.sury.org/php/dists/" + debian.Release + "/main",
+	"apt.postgresql.org":  "https://apt.postgresql.org/pub/repos/apt/dists/" + debian.Release + "-pgdg/main",
+	"downloads.claude.ai": "https://downloads.claude.ai/claude-code/apt/stable/dists/stable/main",
+	"packages.sury.org":   "https://packages.sury.org/php/dists/" + debian.Release + "/main",
 }
 
 // vendorsLack are the packages modules name that their repository beside

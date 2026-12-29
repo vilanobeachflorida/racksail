@@ -138,6 +138,22 @@
         ],
         "type": "object"
       },
+      "AiProgramInput": {
+        "additionalProperties": false,
+        "properties": {
+          "program": {
+            "description": "The program",
+            "enum": [
+              "claude-code"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "program"
+        ],
+        "type": "object"
+      },
       "AiServiceInput": {
         "additionalProperties": false,
         "properties": {
@@ -277,6 +293,19 @@
           "tokensPerSecond",
           "promptPerSecond",
           "threads"
+        ],
+        "type": "object"
+      },
+      "AiTerminalHome": {
+        "additionalProperties": false,
+        "properties": {
+          "user": {
+            "description": "The system user the terminal's program runs as",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user"
         ],
         "type": "object"
       },
@@ -46584,9 +46613,122 @@
         ]
       }
     },
+    "/v1/ops/ai.EnsureProgramRepository": {
+      "post": {
+        "description": "Adds the package repository the vendor of an assistant terminal's program publishes, pinned so it can only provide that program, and signed by the vendor's key, which is downloaded from the vendor's own site and taken only when its fingerprint is the one Racksail pins.",
+        "operationId": "ai.EnsureProgramRepository",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiProgramInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Add a program vendor's package repository",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
     "/v1/ops/ai.EnsureService": {
       "post": {
-        "description": "Installs or updates the local model service's systemd units, then stops the units named, when they run and any unit changed, so the next question starts them with the new model and settings. Nothing happens when every unit is as asked.",
+        "description": "Installs or updates the systemd units of the local model service or of an assistant terminal, then stops the units named, when they run and any unit changed, so they start with what changed the next time they are used. Nothing happens when every unit is as asked.",
         "operationId": "ai.EnsureService",
         "parameters": [
           {
@@ -46691,7 +46833,120 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Install the local model service",
+        "summary": "Install a service of the assistant's",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/v1/ops/ai.EnsureTerminalHome": {
+      "post": {
+        "description": "Makes the directory in which the program of an assistant terminal keeps what it needs, its person's sign-in with its vendor included, for its system user alone. The agent's file operations neither read it nor write to it, and backups leave it out. One that is there already keeps what it holds, which goes to the user when it belonged to another, as after installing the server again.",
+        "operationId": "ai.EnsureTerminalHome",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiTerminalHome"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Make an assistant terminal's directory",
         "tags": [
           "ai"
         ]
@@ -46805,6 +47060,119 @@
           }
         },
         "summary": "Remove a model file",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/v1/ops/ai.RemoveTerminalHome": {
+      "post": {
+        "description": "Removes the directory of an assistant terminal with everything its program kept there, its person's sign-in with its vendor included. Nothing happens when it is gone.",
+        "operationId": "ai.RemoveTerminalHome",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiTerminalHome"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Remove an assistant terminal's directory",
         "tags": [
           "ai"
         ]

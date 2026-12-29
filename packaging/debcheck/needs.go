@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/system/debian"
+	"github.com/vilanobeachflorida/racksail/modules/ai"
 	"github.com/vilanobeachflorida/racksail/modules/databases"
 	"github.com/vilanobeachflorida/racksail/modules/web"
 )
@@ -122,7 +123,7 @@ func letsIn(filter []string, name string) bool {
 // modules that install from there say.
 func filterOf(host string) []string {
 	var out []string
-	for _, s := range slices.Concat(web.AptSources(), databases.AptSources()) {
+	for _, s := range slices.Concat(web.AptSources(), databases.AptSources(), ai.AptSources()) {
 		if slices.ContainsFunc(s.URIs, func(uri string) bool {
 			u, err := url.Parse(uri)
 			return err == nil && u.Hostname() == host

@@ -40,6 +40,8 @@ type Module struct {
 	recFor store.Store
 	// chat runs the assistant's answers.
 	chat *engine
+	// terminals are the assistant terminals people have open.
+	terminals *terminals
 	// docs is the documentation's search index, which the panel's help
 	// shares; tests put one of their own pages in its place.
 	docs *help.Index
@@ -54,7 +56,7 @@ type Module struct {
 
 // New returns the module.
 func New() *Module {
-	m := &Module{Base: modules.NewBase(manifest), now: time.Now}
+	m := &Module{Base: modules.NewBase(manifest), now: time.Now, terminals: newTerminals()}
 	m.chat = newEngine(m)
 	m.docs = help.Docs()
 	return m
@@ -214,6 +216,7 @@ func (m *Module) Reconcilers() []reconcile.Reconciler {
 		reconcile.Typed(Model, &modelReconciler{m: m}),
 		reconcile.Typed(Local, &localReconciler{m: m}),
 		reconcile.Typed(Access, &accessReconciler{m: m}),
+		reconcile.Typed(Terminal, &terminalReconciler{m: m}),
 	}
 }
 
@@ -229,23 +232,38 @@ func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
 }
 
 // The module adds nothing to backups. Everything it keeps besides model
-// files, its resources, conversations, usage and speed tests, is in the
-// panel's database, which backups of the server keep. A model's file is
+// files and what assistant terminals' programs keep, its resources,
+// conversations, usage and speed tests, is in the panel's database, which
+// backups of the server keep. The programs' directories hold people's
+// sign-ins with the programs' vendors, which stay on this server alone:
+// after a restore each person signs in again. A model's file is
 // gigabytes that its reconciler downloads again from the address its
 // resource names, checked against its checksum, once a restore brings
 // the resource back, so copying it into every backup would only take room.
 
 // Event types of the assistant.
 const (
-	EventTurnFinished  = "ai.turn.finished"
-	EventBudgetReached = "ai.budget.reached"
+	EventTurnFinished   = "ai.turn.finished"
+	EventBudgetReached  = "ai.budget.reached"
+	EventTerminalOpened = "ai.terminal.opened"
+	EventTerminalClosed = "ai.terminal.closed"
 )
+
+// TerminalEvent is what the events of an assistant terminal that opened
+// or closed say.
+type TerminalEvent struct {
+	Program string `json:"program" doc:"The program it runs, such as claude-code"`
+	Reason  string `json:"reason,omitempty" doc:"Why it closed"`
+	Seconds int64  `json:"seconds,omitempty" doc:"How long it was open, in seconds"`
+}
 
 // Events implements modules.EventProvider.
 func (m *Module) Events() []events.Type {
 	return []events.Type{
 		{Name: EventTurnFinished, Description: "The assistant answered a message, with the tokens it used and the tools it called."},
 		{Name: EventBudgetReached, Description: "An account used its assistant tokens for the month, so its people can't ask anything more until the next."},
+		{Name: EventTerminalOpened, Description: "Someone opened their assistant terminal in the panel.", Severity: events.SeverityInfo, Data: TerminalEvent{}},
+		{Name: EventTerminalClosed, Description: "An assistant terminal opened in the panel closed.", Severity: events.SeverityInfo, Data: TerminalEvent{}},
 	}
 }
 
@@ -267,14 +285,15 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	return nil
 }
 
-// Stop implements modules.Stopper: answers being written stop, and so
-// does the expiry.
+// Stop implements modules.Stopper: answers being written stop, open
+// assistant terminals close, and the expiry ends.
 func (m *Module) Stop(ctx context.Context) error {
 	m.mu.Lock()
 	cancel, done := m.stop, m.done
 	m.stop, m.done = nil, nil
 	m.mu.Unlock()
 	m.chat.stopAll()
+	m.terminals.stopAll(reasonModuleOff, msgModuleOff)
 	if cancel != nil {
 		cancel()
 		select {

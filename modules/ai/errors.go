@@ -46,4 +46,17 @@ var (
 	ErrShellConfirm       = i18n.Define("ai.shell_confirm", http.StatusConflict, "Shell commands run from their own approval, which asks you to confirm it's you.")
 	ErrMCPRequest         = i18n.Define("ai.mcp_request", http.StatusBadRequest, "That isn't a JSON-RPC message the MCP server takes.")
 	ErrPlanAsks           = i18n.Define("ai.plan_asks", http.StatusConflict, "The change holds {what}, which waits for a person's approval, so nothing was changed.")
+
+	// Assistant terminals.
+	ErrTerminalTaken    = i18n.Define("ai.terminal_taken", http.StatusConflict, "This person already has an assistant terminal.")
+	ErrTerminalProgram  = i18n.Define("ai.terminal_program", http.StatusUnprocessableEntity, "{program} isn't a program assistant terminals run.")
+	ErrTerminalTerms    = i18n.Define("ai.terminal_terms", http.StatusUnprocessableEntity, "{program} isn't open source. Accept {vendor}'s terms to set it up.")
+	ErrTerminalNotYours = i18n.Define("ai.terminal_not_yours", http.StatusForbidden, "People set up an assistant terminal for themselves alone.")
+	ErrTerminalPerson   = i18n.Define("ai.terminal_person", http.StatusConflict, "The person this terminal belonged to is no longer a user here, so what it kept was removed. Delete it.")
+	ErrTerminalNone     = i18n.Define("ai.terminal_none", http.StatusConflict, "You have no assistant terminal yet. Set it up in the assistant's settings.")
+	ErrTerminalNotReady = i18n.Define("ai.terminal_not_ready", http.StatusConflict, "Your assistant terminal isn't ready yet. The assistant's settings say why.")
+	ErrTerminalClosing  = i18n.Define("ai.terminal_closing", http.StatusForbidden, "This terminal may no longer use the panel's tools. Open it again from the panel.")
+	ErrTerminalAgent    = i18n.Define("ai.terminal_agent", http.StatusServiceUnavailable, "The server's agent can't open terminals: {reason}.")
+	ErrTerminalTicket   = i18n.Define("ai.terminal_ticket", http.StatusNotFound, "That terminal is gone: it was opened by someone else, used already or not used within a minute. Open it again.")
+	ErrVendorKey        = i18n.Define("ai.vendor_key", http.StatusBadGateway, "The key {key} isn't the one Racksail trusts for {vendor}: its fingerprint is {fingerprint}.")
 )

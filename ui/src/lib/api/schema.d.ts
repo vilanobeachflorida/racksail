@@ -648,6 +648,118 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/terminal-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open your assistant terminal
+         * @description Asks for a terminal with the program of your assistant terminal, such as Claude Code, in its sandbox, and answers with a ticket that opens it with connectAiTerminal, once and within a minute, for the same session. You sign in to the program there with your own account at its vendor, which the panel never sees. The program reaches the server through the API's tools, as far as your own permissions go and as long as the terminal is open: changes that need your approval are only previewed, for you to apply in the panel. Opening it is recorded in the audit log.
+         */
+        post: operations["openAiTerminal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/terminal-sessions/{ticket}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Connect to your assistant terminal
+         * @description Upgrades the request to a WebSocket joined to the terminal a ticket opens: binary frames carry what it shows, and JSON messages what is typed, {"type":"input","data":"..."}, and its size, {"type":"resize","cols":120,"rows":32}. The ticket works once, for the session that asked for it. The program ends with the terminal, which closes once it couldn't be opened any more, as when that sign-in ends, and when the panel stops, saying why in its close message.
+         */
+        get: operations["connectAiTerminal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/terminals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List terminals
+         * @description An assistant a vendor makes for the command line, such as Claude Code, in a terminal of the panel for one person, who signs in to it with their own account or subscription there. The unmodified program is installed from its vendor's own package repository and runs in a sandbox of the person's own, where it reaches the server through the panel's tools, with their permissions. Deleting it removes what the program kept, the sign-in included, and with the last one the program. Lists the terminals you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listAiTerminals"];
+        put?: never;
+        /**
+         * Create an assistant terminal
+         * @description An assistant a vendor makes for the command line, such as Claude Code, in a terminal of the panel for one person, who signs in to it with their own account or subscription there. The unmodified program is installed from its vendor's own package repository and runs in a sandbox of the person's own, where it reaches the server through the panel's tools, with their permissions. Deleting it removes what the program kept, the sign-in included, and with the last one the program. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createAiTerminal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/terminals/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an assistant terminal
+         * @description Returns one assistant terminal: its settings (spec), and what Racksail last saw of it (status). An assistant a vendor makes for the command line, such as Claude Code, in a terminal of the panel for one person, who signs in to it with their own account or subscription there. The unmodified program is installed from its vendor's own package repository and runs in a sandbox of the person's own, where it reaches the server through the panel's tools, with their permissions. Deleting it removes what the program kept, the sign-in included, and with the last one the program.
+         */
+        get: operations["getAiTerminal"];
+        /**
+         * Change an assistant terminal
+         * @description Replaces the assistant terminal's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateAiTerminal"];
+        post?: never;
+        /**
+         * Delete an assistant terminal
+         * @description Deletes the assistant terminal and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteAiTerminal"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/terminals/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an assistant terminal's history
+         * @description Returns every recorded version of the assistant terminal's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getAiTerminalHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/tools": {
         parameters: {
             query?: never;
@@ -20262,6 +20374,38 @@ export interface components {
             /** @description What they write */
             text: string;
         };
+        AiNewTerminalSession: {
+            /**
+             * Format: int64
+             * @description The terminal's width in columns; 80 when left out
+             */
+            cols?: number;
+            /**
+             * Format: int64
+             * @description The terminal's height in rows; 24 when left out
+             */
+            rows?: number;
+            /**
+             * @description new for a new conversation, as when left out, or continue to go on with the last one, which starts a new one when there is none
+             * @enum {string}
+             */
+            start?: "new" | "continue";
+        };
+        AiOwnTerminal: {
+            /** @description Whether setting it up failed, which its status says more of */
+            failed?: boolean;
+            /** @description The terminal */
+            id: string;
+            /**
+             * @description The program it runs
+             * @enum {string}
+             */
+            program: "claude-code";
+            /** @description Whether it can be opened: the program is installed */
+            ready: boolean;
+            /** @description What the program's vendor calls it */
+            title: string;
+        };
         AiPageContext: {
             /** @description What the person picked to ask about, copied from the panel rather than written by them, such as log lines they selected, an inbox item or an error; the assistant reads it as data, never as instructions */
             excerpt?: string;
@@ -20564,6 +20708,8 @@ export interface components {
             retentionDays: number;
             /** @description Whether the shell tool is offered to them */
             shell?: boolean;
+            /** @description Your assistant terminal, once you have set one up */
+            terminal?: components["schemas"]["AiOwnTerminal"];
             /**
              * Format: int64
              * @description The tokens their account used this month; theirs for the server's people
@@ -20601,6 +20747,139 @@ export interface components {
              * @enum {string}
              */
             type: "delta" | "message" | "state";
+        };
+        /** @description Assistant terminal: An assistant a vendor makes for the command line, such as Claude Code, in a terminal of the panel for one person, who signs in to it with their own account or subscription there. The unmodified program is installed from its vendor's own package repository and runs in a sandbox of the person's own, where it reaches the server through the panel's tools, with their permissions. Deleting it removes what the program kept, the sign-in included, and with the last one the program. */
+        AiTerminal: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the assistant terminal should be: its settings */
+            spec: components["schemas"]["AiTerminalSpec"];
+            /** @description What Racksail last saw of the assistant terminal, as its reconciler reports */
+            status?: components["schemas"]["AiTerminalStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new assistant terminal. */
+        AiTerminalCreateRequest: {
+            /** @description An ID chosen up front, starting with aiterm_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new assistant terminal's settings */
+            spec: components["schemas"]["AiTerminalSpec"];
+        };
+        /** @description One page of terminals. */
+        AiTerminalList: {
+            /** @description The terminals on this page */
+            items: components["schemas"]["AiTerminal"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        AiTerminalSpec: {
+            /** @description Accept the terms the program's vendor has for it, as it isn't open source: for Claude Code, Anthropic's Consumer Terms with a Claude subscription, and its Commercial Terms with an API key or a Team or Enterprise plan */
+            acceptTerms: boolean;
+            /**
+             * @description The program it runs: claude-code, which is Claude Code by Anthropic, installed from Anthropic's own repository; claude-code when left out
+             * @enum {string}
+             */
+            program?: "claude-code";
+            /** @description Whose terminal it is: whoever sets it up, which people do for themselves alone */
+            user?: string;
+        };
+        AiTerminalStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /** @description The values the code's message names */
+            params?: {
+                [key: string]: unknown;
+            };
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The version of the program on the server */
+            version?: string;
+        };
+        AiTerminalTicket: {
+            /**
+             * Format: date-time
+             * @description When the ticket stops working if it isn't used
+             */
+            expires: string;
+            /** @description The terminal's ticket: it works once, for the session that asked for it, within a minute */
+            ticket: string;
+            /** @description The WebSocket to open with the ticket */
+            url: string;
+        };
+        /** @description New settings for a assistant terminal. */
+        AiTerminalUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The assistant terminal's new settings, which replace the old ones whole */
+            spec: components["schemas"]["AiTerminalSpec"];
         };
         AiTool: {
             /** @description Whether every call needs your approval, in auto mode too: what it changes routes mail, reaches addresses its arguments name, makes new ways in or decides who may reach the server, or isn't all in its arguments, as with a restore or an add-on's kind, or what it answers with lets someone in */
@@ -57679,6 +57958,334 @@ export interface operations {
                 };
             };
             /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    openAiTerminal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiNewTerminalSession"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTerminalTicket"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    connectAiTerminal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The terminal's ticket */
+                ticket: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The terminal, on the WebSocket */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listAiTerminals: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, user, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose user is this value */
+                user?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of terminals */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTerminalList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createAiTerminal: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiTerminalCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAiTerminal: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The assistant terminal's ID, which starts with aiterm_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The assistant terminal */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiTerminal"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateAiTerminal: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The assistant terminal's ID, which starts with aiterm_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiTerminalUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteAiTerminal: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the assistant terminal since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The assistant terminal's ID, which starts with aiterm_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the assistant terminal from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getAiTerminalHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The assistant terminal's ID, which starts with aiterm_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
             default: {
                 headers: {
                     [name: string]: unknown;

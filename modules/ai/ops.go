@@ -342,13 +342,14 @@ func hashFile(ctx context.Context, files system.Files, p string) (string, error)
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// removeEmptyDirs removes the models' directory and the module's own once
-// the last model is gone, so removing the module leaves nothing behind.
-func removeEmptyDirs(ctx context.Context, files system.Files, check bool) {
+// removeEmptyDirs removes dir, the models' directory or that of the
+// assistant terminals, and the module's own once the last thing in them is
+// gone, so removing the module leaves nothing behind.
+func removeEmptyDirs(ctx context.Context, files system.Files, check bool, dir string) {
 	if check {
 		return
 	}
-	for _, d := range []string{modelDir, path.Dir(modelDir)} {
+	for _, d := range []string{dir, path.Dir(dir)} {
 		entries, err := files.ReadDir(ctx, d)
 		if err != nil || len(entries) > 0 {
 			return
@@ -388,7 +389,7 @@ var RemoveModel = agent.Register(agent.Def[ModelFile, agent.Result]{
 			}
 		}
 		if len(found) == 0 {
-			removeEmptyDirs(ctx, files, env.Check)
+			removeEmptyDirs(ctx, files, env.Check, modelDir)
 			return agent.Unchanged(), nil
 		}
 		effects := make([]system.Effect, 0, len(found))
@@ -403,7 +404,7 @@ var RemoveModel = agent.Register(agent.Def[ModelFile, agent.Result]{
 				return agent.Result{}, err
 			}
 		}
-		removeEmptyDirs(ctx, files, false)
+		removeEmptyDirs(ctx, files, false, modelDir)
 		return agent.Changed(effects...), nil
 	},
 })
@@ -479,15 +480,16 @@ var SpeedTest = agent.Register(agent.Def[SpeedInput, SpeedResult]{
 	},
 })
 
-// EnsureService installs the local model service's units and stops the
-// running service only when one of them changed: a model or settings
-// switched take over at the next question, and a resync that finds
-// everything as it was leaves an answer being written alone.
+// EnsureService installs the units of the local model service or of an
+// assistant terminal, and stops the running service only when one of them
+// changed: a model or settings switched take over at the next question, and
+// a resync that finds everything as it was leaves an answer being written,
+// or an open terminal, alone.
 var EnsureService = agent.Register(agent.Def[ServiceInput, agent.Result]{
 	Name:    "ai.EnsureService",
-	Summary: "Install the local model service",
-	Description: "Installs or updates the local model service's systemd units, then stops the units named, when they run and any unit " +
-		"changed, so the next question starts them with the new model and settings. Nothing happens when every unit is as asked.",
+	Summary: "Install a service of the assistant's",
+	Description: "Installs or updates the systemd units of the local model service or of an assistant terminal, then stops the units named, when " +
+		"they run and any unit changed, so they start with what changed the next time they are used. Nothing happens when every unit is as asked.",
 	Effects: func(in ServiceInput) []system.Effect {
 		out := make([]system.Effect, 0, len(in.Units))
 		for _, u := range in.Units {

@@ -274,6 +274,9 @@ func (f simFiles) Remove(ctx context.Context, p string) error {
 		}
 	}
 	delete(m.files, p)
+	// An empty subvolume can be removed as any directory.
+	delete(m.subvols, p)
+	delete(m.quotas, p)
 	return nil
 }
 

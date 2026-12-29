@@ -182,7 +182,7 @@ func TestAptSourceGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if files.SourcesPath != "/etc/apt/sources.list.d/racksail-php.sources" || files.KeyPath != "/etc/apt/keyrings/racksail-php.asc" {
+	if files.SourcesPath != "/etc/apt/sources.list.d/racksail-php.sources" || files.KeyPath != "/etc/apt/keyrings/racksail-php.asc" || files.KeyPath != src.KeyPath() {
 		t.Errorf("paths = %+v", files)
 	}
 	golden(t, "racksail-php.sources", files.Sources)

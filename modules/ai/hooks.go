@@ -14,11 +14,12 @@ import (
 )
 
 // Hooks implements modules.HookProvider: the first model downloaded is the
-// one the local service answers with, and the model it answers with stays
-// until the service uses another one, or none.
+// one the local service answers with, the model it answers with stays until
+// the service uses another one, or none, and assistant terminals belong to
+// their people.
 func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 	m.use(svc)
-	return []hooks.Registration{{
+	return append(m.terminalHooks(svc), []hooks.Registration{{
 		Point: hooks.KindPoint(Model.Name(), "create", changeset.StagePlan), Kind: hooks.Modify, Owner: "module:ai",
 		// Without it the model is still downloaded, for the person to use.
 		Failure: hooks.Allow, Deadline: 5 * time.Second, Label: "Assistant",
@@ -27,7 +28,7 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 		Point: hooks.KindPoint(Model.Name(), "delete", changeset.StageValidate), Kind: hooks.Validate, Owner: "module:ai",
 		Failure: hooks.Block, Deadline: 5 * time.Second, Label: "Assistant",
 		OnValidate: m.validateModelDelete,
-	}}
+	}}...)
 }
 
 // useFirstModel has the local model service answer with a model added

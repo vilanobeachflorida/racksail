@@ -26,6 +26,8 @@ var (
 		"Use the API's tools from outside assistant apps through the MCP server.", store.ScopeServer, store.ScopeReseller, store.ScopeAccount)
 	PermShell = auth.RegisterPermission("ai.shell.run",
 		"Approve the shell commands the assistant proposes, which run as root.", store.ScopeServer)
+	PermTerminal = auth.RegisterPermission("ai.terminal.open",
+		"Open your own assistant terminal, whose program uses the API's tools with your permissions.", store.ScopeServer)
 )
 
 // localProvider is the provider name local models go by.

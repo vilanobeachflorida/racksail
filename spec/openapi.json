@@ -1867,6 +1867,69 @@
         ],
         "type": "object"
       },
+      "AiNewTerminalSession": {
+        "additionalProperties": false,
+        "properties": {
+          "cols": {
+            "description": "The terminal's width in columns; 80 when left out",
+            "format": "int64",
+            "maximum": 1000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rows": {
+            "description": "The terminal's height in rows; 24 when left out",
+            "format": "int64",
+            "maximum": 1000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "start": {
+            "description": "new for a new conversation, as when left out, or continue to go on with the last one, which starts a new one when there is none",
+            "enum": [
+              "new",
+              "continue"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AiOwnTerminal": {
+        "additionalProperties": false,
+        "properties": {
+          "failed": {
+            "description": "Whether setting it up failed, which its status says more of",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "The terminal",
+            "type": "string"
+          },
+          "program": {
+            "description": "The program it runs",
+            "enum": [
+              "claude-code"
+            ],
+            "type": "string"
+          },
+          "ready": {
+            "description": "Whether it can be opened: the program is installed",
+            "type": "boolean"
+          },
+          "title": {
+            "description": "What the program's vendor calls it",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "program",
+          "title",
+          "ready"
+        ],
+        "type": "object"
+      },
       "AiPageContext": {
         "additionalProperties": false,
         "properties": {
@@ -2497,6 +2560,10 @@
             "description": "Whether the shell tool is offered to them",
             "type": "boolean"
           },
+          "terminal": {
+            "$ref": "#/components/schemas/AiOwnTerminal",
+            "description": "Your assistant terminal, once you have set one up"
+          },
           "usedTokens": {
             "description": "The tokens their account used this month; theirs for the server's people",
             "format": "int64",
@@ -2582,6 +2649,268 @@
         },
         "required": [
           "type"
+        ],
+        "type": "object"
+      },
+      "AiTerminal": {
+        "additionalProperties": false,
+        "description": "Assistant terminal: An assistant a vendor makes for the command line, such as Claude Code, in a terminal of the panel for one person, who signs in to it with their own account or subscription there. The unmodified program is installed from its vendor's own package repository and runs in a sandbox of the person's own, where it reaches the server through the panel's tools, with their permissions. Deleting it removes what the program kept, the sign-in included, and with the last one the program.",
+        "properties": {
+          "createdAt": {
+            "description": "When the resource was created",
+            "format": "date-time",
+            "type": "string"
+          },
+          "deletedAt": {
+            "description": "Set when the resource has been deleted and its system state is being removed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "generation": {
+            "description": "Increases whenever the desired state changes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Immutable TypeID",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Kind name, \u003cmodule\u003e.\u003cname\u003e",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Free-form labels for grouping and filtering",
+            "type": "object"
+          },
+          "revision": {
+            "description": "Increases on every write except status updates; send it back to detect conflicting edits",
+            "format": "int64",
+            "type": "integer"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "Who the resource belongs to: the server, a reseller or an account"
+          },
+          "server": {
+            "description": "Cluster server the resource is placed on; empty for the panel's own server",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/AiTerminalSpec",
+            "description": "What the assistant terminal should be: its settings"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AiTerminalStatus",
+            "description": "What Racksail last saw of the assistant terminal, as its reconciler reports"
+          },
+          "updatedAt": {
+            "description": "When its settings, labels or placement last changed",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spec",
+          "id",
+          "kind",
+          "scope",
+          "generation",
+          "revision",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "AiTerminalCreateRequest": {
+        "additionalProperties": false,
+        "description": "A new assistant terminal.",
+        "properties": {
+          "id": {
+            "description": "An ID chosen up front, starting with aiterm_; one is made when left out",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels for grouping and filtering",
+            "type": "object"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again",
+            "type": "object"
+          },
+          "server": {
+            "description": "The cluster server to place it on; the panel's own server when left out",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/AiTerminalSpec",
+            "description": "The new assistant terminal's settings"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "type": "object"
+      },
+      "AiTerminalList": {
+        "additionalProperties": false,
+        "description": "One page of terminals.",
+        "properties": {
+          "items": {
+            "description": "The terminals on this page",
+            "items": {
+              "$ref": "#/components/schemas/AiTerminal"
+            },
+            "type": "array"
+          },
+          "next": {
+            "description": "The cursor of the next page; empty on the last one",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "AiTerminalSpec": {
+        "additionalProperties": false,
+        "description": "The settings: what should exist, which Racksail puts in place",
+        "properties": {
+          "acceptTerms": {
+            "description": "Accept the terms the program's vendor has for it, as it isn't open source: for Claude Code, Anthropic's Consumer Terms with a Claude subscription, and its Commercial Terms with an API key or a Team or Enterprise plan",
+            "type": "boolean"
+          },
+          "program": {
+            "description": "The program it runs: claude-code, which is Claude Code by Anthropic, installed from Anthropic's own repository; claude-code when left out",
+            "enum": [
+              "claude-code"
+            ],
+            "type": "string"
+          },
+          "user": {
+            "description": "Whose terminal it is: whoever sets it up, which people do for themselves alone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "acceptTerms"
+        ],
+        "type": "object"
+      },
+      "AiTerminalStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "The error code that translates the message, when it has one",
+            "type": "string"
+          },
+          "conditions": {
+            "description": "What the reconciler found about each aspect of the resource, such as whether it is Ready",
+            "items": {
+              "$ref": "#/components/schemas/Condition"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "description": "English summary of the current state",
+            "type": "string"
+          },
+          "observedGeneration": {
+            "description": "The generation the reconciler last acted on",
+            "format": "int64",
+            "type": "integer"
+          },
+          "params": {
+            "additionalProperties": {},
+            "description": "The values the code's message names",
+            "type": "object"
+          },
+          "phase": {
+            "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
+            "enum": [
+              "pending",
+              "applying",
+              "ready",
+              "degraded",
+              "failed",
+              "deleting"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "description": "The version of the program on the server",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "AiTerminalTicket": {
+        "additionalProperties": false,
+        "properties": {
+          "expires": {
+            "description": "When the ticket stops working if it isn't used",
+            "format": "date-time",
+            "type": "string"
+          },
+          "ticket": {
+            "description": "The terminal's ticket: it works once, for the session that asked for it, within a minute",
+            "type": "string"
+          },
+          "url": {
+            "description": "The WebSocket to open with the ticket",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket",
+          "url",
+          "expires"
+        ],
+        "type": "object"
+      },
+      "AiTerminalUpdateRequest": {
+        "additionalProperties": false,
+        "description": "New settings for a assistant terminal.",
+        "properties": {
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels for grouping and filtering",
+            "type": "object"
+          },
+          "revision": {
+            "description": "The revision the settings were read at; when someone changed them since, the update fails with a conflict",
+            "format": "int64",
+            "type": "integer"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again",
+            "type": "object"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/AiTerminalSpec",
+            "description": "The assistant terminal's new settings, which replace the old ones whole"
+          }
+        },
+        "required": [
+          "spec"
         ],
         "type": "object"
       },
@@ -80806,6 +81135,633 @@
         ],
         "x-racksail-operation": "status",
         "x-racksail-permission": "ai.chat.use",
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/ai/terminal-sessions": {
+      "post": {
+        "description": "Asks for a terminal with the program of your assistant terminal, such as Claude Code, in its sandbox, and answers with a ticket that opens it with connectAiTerminal, once and within a minute, for the same session. You sign in to the program there with your own account at its vendor, which the panel never sees. The program reaches the server through the API's tools, as far as your own permissions go and as long as the terminal is open: changes that need your approval are only previewed, for you to apply in the panel. Opening it is recorded in the audit log.",
+        "operationId": "openAiTerminal",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiNewTerminalSession"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTerminalTicket"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Open your assistant terminal",
+        "tags": [
+          "Assistant"
+        ],
+        "x-racksail-kind": "ai.terminal",
+        "x-racksail-operation": "open",
+        "x-racksail-permission": "ai.terminal.open",
+        "x-racksail-risk": "medium",
+        "x-racksail-session": true
+      }
+    },
+    "/api/v1/ai/terminal-sessions/{ticket}": {
+      "get": {
+        "description": "Upgrades the request to a WebSocket joined to the terminal a ticket opens: binary frames carry what it shows, and JSON messages what is typed, {\"type\":\"input\",\"data\":\"...\"}, and its size, {\"type\":\"resize\",\"cols\":120,\"rows\":32}. The ticket works once, for the session that asked for it. The program ends with the terminal, which closes once it couldn't be opened any more, as when that sign-in ends, and when the panel stops, saying why in its close message.",
+        "operationId": "connectAiTerminal",
+        "parameters": [
+          {
+            "description": "The terminal's ticket",
+            "in": "path",
+            "name": "ticket",
+            "required": true,
+            "schema": {
+              "description": "The terminal's ticket",
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "The terminal, on the WebSocket"
+          },
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Connect to your assistant terminal",
+        "tags": [
+          "Assistant"
+        ],
+        "x-racksail-kind": "ai.terminal",
+        "x-racksail-operation": "connect",
+        "x-racksail-permission": "ai.terminal.open",
+        "x-racksail-risk": "medium",
+        "x-racksail-session": true
+      }
+    },
+    "/api/v1/ai/terminals": {
+      "get": {
+        "description": "An assistant a vendor makes for the command line, such as Claude Code, in a terminal of the panel for one person, who signs in to it with their own account or subscription there. The unmodified program is installed from its vendor's own package repository and runs in a sandbox of the person's own, where it reaches the server through the panel's tools, with their permissions. Deleting it removes what the program kept, the sign-in included, and with the last one the program. Lists the terminals you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "operationId": "listAiTerminals",
+        "parameters": [
+          {
+            "description": "Only those of one owner: server, reseller:\u003cid\u003e or account:\u003cid\u003e",
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those placed on this cluster server",
+            "in": "query",
+            "name": "server",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those with this label, as key=value; repeat it to require several",
+            "explode": true,
+            "in": "query",
+            "name": "label",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only those in one of these phases: pending, applying, ready, degraded, failed or deleting",
+            "explode": true,
+            "in": "query",
+            "name": "phase",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only those whose ID or indexed fields, title or subtitle contain this text",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The order: id, createdAt, updatedAt, generation, phase, user, with - in front for the reverse",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also list those being removed",
+            "in": "query",
+            "name": "includeDeleted",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those whose user is this value",
+            "in": "query",
+            "name": "user",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Continues a list where the page before it ended: the next of that page",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many to return, from 1 to 1000; 50 when left out",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTerminalList"
+                }
+              }
+            },
+            "description": "A page of terminals"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List terminals",
+        "tags": [
+          "Assistant"
+        ],
+        "x-racksail-kind": "ai.terminal",
+        "x-racksail-operation": "list",
+        "x-racksail-permission": "ai.terminal.read",
+        "x-racksail-risk": "read"
+      },
+      "post": {
+        "description": "An assistant a vendor makes for the command line, such as Claude Code, in a terminal of the panel for one person, who signs in to it with their own account or subscription there. The unmodified program is installed from its vendor's own package repository and runs in a sandbox of the person's own, where it reaches the server through the panel's tools, with their permissions. Deleting it removes what the program kept, the sign-in included, and with the last one the program. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "operationId": "createAiTerminal",
+        "parameters": [
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiTerminalCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job carries out the change on the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Create an assistant terminal",
+        "tags": [
+          "Assistant"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "ai.terminal",
+        "x-racksail-operation": "create",
+        "x-racksail-permission": "ai.terminal.create",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/ai/terminals/{id}": {
+      "delete": {
+        "description": "Deletes the assistant terminal and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.",
+        "operationId": "deleteAiTerminal",
+        "parameters": [
+          {
+            "description": "The assistant terminal's ID, which starts with aiterm_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The revision you read; when someone changed the assistant terminal since, the delete fails with a conflict",
+            "in": "query",
+            "name": "revision",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job removes the assistant terminal from the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete an assistant terminal",
+        "tags": [
+          "Assistant"
+        ],
+        "x-racksail-destructive": true,
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "ai.terminal",
+        "x-racksail-operation": "delete",
+        "x-racksail-permission": "ai.terminal.delete",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "medium"
+      },
+      "get": {
+        "description": "Returns one assistant terminal: its settings (spec), and what Racksail last saw of it (status). An assistant a vendor makes for the command line, such as Claude Code, in a terminal of the panel for one person, who signs in to it with their own account or subscription there. The unmodified program is installed from its vendor's own package repository and runs in a sandbox of the person's own, where it reaches the server through the panel's tools, with their permissions. Deleting it removes what the program kept, the sign-in included, and with the last one the program.",
+        "operationId": "getAiTerminal",
+        "parameters": [
+          {
+            "description": "The assistant terminal's ID, which starts with aiterm_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTerminal"
+                }
+              }
+            },
+            "description": "The assistant terminal"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Get an assistant terminal",
+        "tags": [
+          "Assistant"
+        ],
+        "x-racksail-kind": "ai.terminal",
+        "x-racksail-operation": "get",
+        "x-racksail-permission": "ai.terminal.read",
+        "x-racksail-risk": "read"
+      },
+      "put": {
+        "description": "Replaces the assistant terminal's settings with new ones, previewed and applied like any change. The settings aren't merged: a field left out takes its default, as for a new one, rather than keeping what it had, so send every field you read and change the ones you mean to. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "operationId": "updateAiTerminal",
+        "parameters": [
+          {
+            "description": "The assistant terminal's ID, which starts with aiterm_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiTerminalUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job carries out the change on the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Change an assistant terminal",
+        "tags": [
+          "Assistant"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "ai.terminal",
+        "x-racksail-operation": "update",
+        "x-racksail-permission": "ai.terminal.update",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/ai/terminals/{id}/history": {
+      "get": {
+        "description": "Returns every recorded version of the assistant terminal's settings, oldest first, with the change set that wrote it and who made the change.",
+        "operationId": "getAiTerminalHistory",
+        "parameters": [
+          {
+            "description": "The assistant terminal's ID, which starts with aiterm_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryBody"
+                }
+              }
+            },
+            "description": "The versions"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show an assistant terminal's history",
+        "tags": [
+          "Assistant"
+        ],
+        "x-racksail-kind": "ai.terminal",
+        "x-racksail-operation": "history",
+        "x-racksail-permission": "ai.terminal.read",
         "x-racksail-risk": "read"
       }
     },
