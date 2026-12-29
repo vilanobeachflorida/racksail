@@ -21,12 +21,12 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/notify"
+	"github.com/vilanobeachflorida/racksail/internal/shellhost"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/updates"
 
 	_ "github.com/vilanobeachflorida/racksail/modules/all"
-	"github.com/vilanobeachflorida/racksail/modules/files/shellhost"
 	"github.com/vilanobeachflorida/racksail/modules/mail/mailauth"
 )
 

@@ -97,6 +97,28 @@ func TestQuoteExec(t *testing.T) {
 	}
 }
 
+// What a service that its socket starts often may ask for passes the
+// agent's checks as it is rendered, and is left out unless it is asked for.
+func TestServiceStartsAndMemory(t *testing.T) {
+	spec := ServiceSpec{Description: "x", ExecStart: []string{"/usr/bin/racksail", "program"}, StartsPerMinute: 60, OOMPolicy: "continue", Sandbox: blogSandbox()}
+	out, err := spec.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"StartLimitIntervalSec=60s\nStartLimitBurst=60\n", "OOMPolicy=continue\n"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("the service lacks %q:\n%s", want, out)
+		}
+	}
+	if _, err := CheckUnitFile("racksail-site-blog.service", out, testUnitRules()); err != nil {
+		t.Errorf("the agent refuses it: %v", err)
+	}
+	spec.StartsPerMinute, spec.OOMPolicy = 0, ""
+	if out, err := spec.Render(); err != nil || strings.Contains(string(out), "StartLimit") || strings.Contains(string(out), "OOMPolicy") {
+		t.Errorf("without either = %v:\n%s", err, out)
+	}
+}
+
 func TestServiceSpecRefusesBadInput(t *testing.T) {
 	base := ServiceSpec{Description: "x", ExecStart: []string{"/bin/true"}}
 	for _, mutate := range []func(*ServiceSpec){
@@ -125,6 +147,8 @@ func TestServiceSpecRefusesBadInput(t *testing.T) {
 		func(s *ServiceSpec) { s.RuntimeDirectory = "racksail" },
 		func(s *ServiceSpec) { s.RuntimeDirectory = "racksail-agent" },
 		func(s *ServiceSpec) { s.EnvironmentFiles = []string{"/srv/racksail/accounts/blog/.env"} },
+		func(s *ServiceSpec) { s.OOMPolicy = "ignore" },
+		func(s *ServiceSpec) { s.StartsPerMinute = -1 },
 		func(s *ServiceSpec) { s.UMask = "007" },
 		func(s *ServiceSpec) { s.UMask = "0008" },
 	} {

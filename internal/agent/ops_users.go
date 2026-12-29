@@ -428,9 +428,13 @@ func checkCreatableUser(in EnsureUserInput, check bool) error {
 // into a link to anywhere, the accounts' parent, a sibling such as the
 // replica or backups staging, or another account's. Racksail's own service
 // users, which are system users, keep their homes out of the way: none
-// (/nonexistent) or inside the panel's state.
+// (/nonexistent) or inside the panel's state. The user a person's program
+// runs as has the program's own home.
 func checkUserHome(account bool, name, home string) error {
 	if !account {
+		if system.ValidProgramUser(name) && home == system.ProgramHome(name) {
+			return nil
+		}
 		if home != "/nonexistent" && home != system.StateDir && !strings.HasPrefix(home, system.StateDir+"/") {
 			return fmt.Errorf("a system user's home must be /nonexistent or under %s, not %s: %w", system.StateDir, home, system.ErrInvalid)
 		}

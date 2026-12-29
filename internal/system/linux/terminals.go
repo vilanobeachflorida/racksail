@@ -58,24 +58,49 @@ func (t *terminals) Account(ctx context.Context, slug string, opts system.Termin
 	if !system.ValidAccountSlug(slug) {
 		return nil, fmt.Errorf("account %q: %w", slug, system.ErrInvalid)
 	}
-	sock := t.h.path(system.ShellSocket(slug))
+	cols, rows := opts.Size()
+	return t.dial(ctx, system.ShellSocket(slug), "the shell host of "+slug, system.ShellHello{
+		PTY: true, Term: opts.TermType(), Cols: cols, Rows: rows, Dir: opts.Dir, Lang: "C.UTF-8",
+	})
+}
+
+// Program connects to the socket of a person's program host, which systemd
+// starts in the person's sandbox when the first connection comes.
+func (t *terminals) Program(ctx context.Context, user string, start system.ProgramStart, opts system.TerminalOptions) (system.Console, error) {
+	if err := opts.Validate(); err != nil {
+		return nil, err
+	}
+	if !system.ValidProgramUser(user) {
+		return nil, fmt.Errorf("program user %q: %w", user, system.ErrInvalid)
+	}
+	if err := start.Validate(); err != nil {
+		return nil, err
+	}
+	hello := system.ShellHello{Command: start.Command(), Lang: "C.UTF-8"}
+	if start.Mode != system.ProgramTools {
+		hello.PTY, hello.Term = true, opts.TermType()
+		hello.Cols, hello.Rows = opts.Size()
+	}
+	return t.dial(ctx, system.ProgramSocket(user), "the program host of "+user, hello)
+}
+
+// dial starts a session with a host on its socket.
+func (t *terminals) dial(ctx context.Context, socket, what string, hello system.ShellHello) (system.Console, error) {
+	sock := t.h.path(socket)
 	info, err := os.Lstat(sock)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return nil, fmt.Errorf("the shell host of %s: %w", slug, system.ErrNotFound)
+		return nil, fmt.Errorf("%s: %w", what, system.ErrNotFound)
 	case err != nil:
-		return nil, mapErr("stat", system.ShellSocket(slug), err)
+		return nil, mapErr("stat", socket, err)
 	case info.Mode()&fs.ModeSocket == 0:
-		return nil, fmt.Errorf("%s isn't a socket: %w", system.ShellSocket(slug), system.ErrInvalid)
+		return nil, fmt.Errorf("%s isn't a socket: %w", socket, system.ErrInvalid)
 	}
 	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", sock)
 	if err != nil {
-		return nil, fmt.Errorf("reaching the shell host of %s: %w", slug, err)
+		return nil, fmt.Errorf("reaching %s: %w", what, err)
 	}
-	cols, rows := opts.Size()
-	client, err := system.DialShell(conn, system.ShellHello{
-		PTY: true, Term: opts.TermType(), Cols: cols, Rows: rows, Dir: opts.Dir, Lang: "C.UTF-8",
-	})
+	client, err := system.DialShell(conn, hello)
 	if err != nil {
 		conn.Close()
 		return nil, err

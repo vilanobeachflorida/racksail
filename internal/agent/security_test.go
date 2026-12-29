@@ -84,6 +84,28 @@ func TestEnsureUserKeepsAccountHomesInTheAccountsArea(t *testing.T) {
 	}
 }
 
+// The user a person's program runs as has the home its program keeps
+// everything in, and no other user has it or one beside it.
+func TestEnsureUserGivesProgramsTheirOwnHomes(t *testing.T) {
+	ctx := context.Background()
+	_, c := newLocal(t)
+	user, other := system.ProgramUser("0123456789ab"), system.ProgramUser("ba9876543210")
+	for _, in := range []EnsureUserInput{
+		{Name: user, System: true, Home: system.ProgramHome(other)},
+		{Name: user, System: true, Home: system.ProgramHomesDir},
+		{Name: user, System: true, Home: system.ProgramHome(user) + "/workspace"},
+		{Name: "racksail-x", System: true, Home: system.ProgramHome(user)},
+		{Name: "blog", UID: 20002, GID: 20002, Home: system.ProgramHome(user)},
+	} {
+		if _, err := EnsureUser.Call(ctx, c, in, CallOptions{}); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("home %s for %s should be refused: %v", in.Home, in.Name, err)
+		}
+	}
+	if _, err := EnsureUser.Call(ctx, c, EnsureUserInput{Name: user, System: true, Locked: true, Home: system.ProgramHome(user)}, CallOptions{}); err != nil {
+		t.Errorf("a program's user with its own home: %v", err)
+	}
+}
+
 // Dash-prefix drop-in targets reach every unit under the prefix, so a
 // racksail-.service drop-in would adjust the agent, the panel, the edge and
 // the add-on instances at once. They are refused, as are the type-wide forms.

@@ -4,6 +4,7 @@ package shellhost
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -200,4 +201,84 @@ func checkPeerGuarded(conn *net.UnixConn) error {
 		return fmt.Errorf("opening %s: %v", mem, err)
 	}
 	return nil
+}
+
+// A program's session runs that program alone, on a terminal of its own,
+// in the person's directory, and tells it how it reaches the panel's
+// tools. It goes on where it was left only when it left something.
+func TestProgramSessions(t *testing.T) {
+	if _, err := os.Stat("/dev/ptmx"); err != nil {
+		t.Skip("no pseudo-terminals here")
+	}
+	h := startProgram(t, Program{
+		Name: "test", Path: "/bin/sh", Dir: "work", Env: []string{"EXTRA=yes"},
+		Args: func(s ProgramSession) []string {
+			return []string{"-c", `stty size; pwd; echo "$HOME $USER $TERM $EXTRA"; echo "$@"; exit 3`, "program", fmt.Sprint(s.Continue), strings.Join(s.Tools, " ")}
+		},
+		Left: func(home string) bool {
+			_, err := os.Stat(filepath.Join(home, "left"))
+			return err == nil
+		},
+	})
+	run := func(mode string) string {
+		t.Helper()
+		c := h.dial(t, system.ShellHello{Command: mode + " terminal-one", PTY: true, Term: "vt100", Cols: 90, Rows: 30})
+		out, err := io.ReadAll(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code, ended := c.ExitCode(); !ended || code != 3 {
+			t.Errorf("%s ended %v with %d", mode, ended, code)
+		}
+		return strings.ReplaceAll(string(out), "\r\n", "\n")
+	}
+	tools := "/usr/bin/racksail program tools --socket " + h.tools + " --session terminal-one"
+	want := "30 90\n" + h.home + "/work\n" + h.home + " racksail-term-0123456789ab vt100 yes\n"
+	if got := run("new"); got != want+"false "+tools+"\n" {
+		t.Errorf("a new session showed %q", got)
+	}
+	if got := run("continue"); got != want+"false "+tools+"\n" {
+		t.Errorf("going on with nothing left showed %q", got)
+	}
+	if err := os.WriteFile(filepath.Join(h.home, "left"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := run("continue"); got != want+"true "+tools+"\n" {
+		t.Errorf("going on showed %q", got)
+	}
+	if got := run("new"); got != want+"false "+tools+"\n" {
+		t.Errorf("a new session after that showed %q", got)
+	}
+}
+
+// A program that doesn't read what is typed ends with its connection all
+// the same, and its host with it.
+func TestProgramsThatReadNothingEnd(t *testing.T) {
+	if _, err := os.Stat("/dev/ptmx"); err != nil {
+		t.Skip("no pseudo-terminals here")
+	}
+	h := startProgram(t, Program{
+		Name: "test", Path: "/bin/sh",
+		Args: func(ProgramSession) []string { return []string{"-c", "stty raw -echo; echo up; exec sleep 600"} },
+	})
+	c := h.dial(t, system.ShellHello{Command: "new terminal-one", PTY: true, Term: "vt100", Cols: 80, Rows: 24})
+	if line, err := bufio.NewReader(c).ReadString('\n'); err != nil || strings.TrimSpace(line) != "up" {
+		t.Fatalf("the program showed %q, %v", line, err)
+	}
+	// More than a terminal holds for its program.
+	if _, err := c.Write(bytes.Repeat([]byte("x"), 8*system.MaxShellFrame)); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	select {
+	case <-h.ended:
+		t.Fatal("the host ended before its connection")
+	default:
+	}
+	c.Close()
+	select {
+	case <-h.ended:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the program goes on without its connection")
+	}
 }

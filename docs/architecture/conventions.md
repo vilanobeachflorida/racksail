@@ -32,6 +32,7 @@ internal/                the core (not importable from outside the module)
   reconcile/             reconciler framework
   secrets/               secret storage
   semver/                the versions of releases and their order
+  shellhost/             the shells of accounts and people's programs, each in its sandbox
   stick/                 the panel's side of a server that runs from a USB stick
   store/                 resource store, migrations, TypeIDs
   system/                system adapter interfaces
@@ -40,6 +41,8 @@ internal/                the core (not importable from outside the module)
   theme/                 theme validation, contrast checks, layering
   updates/               self-update and release channels
   usb/                   running from a USB stick: the stick, its images and settings, starting
+  vendorkey/             the keys vendors sign with, pinned by their fingerprints
+  webterm/               what the panel's terminals share: tickets and the WebSocket
   webui/                 embedded UI assets
 modules/<id>/            one Go package per module
 modules/all/             imports every module

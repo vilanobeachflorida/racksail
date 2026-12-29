@@ -86,6 +86,8 @@ type Machine struct {
 	ifaces    []system.Interface
 	routes    []system.Route
 	hostname  string
+	// standIn is what the simulated programs of the panel's people share.
+	standIn   programStandIn
 	sysctl    map[string]string
 	procs     map[int]*system.Process
 	nextPID   int

@@ -249,6 +249,15 @@ type ServiceSpec struct {
 	StopTimeout      time.Duration
 	RemainAfterExit  bool
 	StopWhenUnneeded bool
+	// StartsPerMinute is how often the service may start in a minute
+	// before systemd gives up on it, for one that its socket starts and
+	// that stops as soon as it has nothing to do; systemd's own limit, five
+	// times in ten seconds, when 0.
+	StartsPerMinute int
+	// OOMPolicy is what becomes of the service once the kernel ended one of
+	// its processes for lack of memory: stop, as systemd has it when empty,
+	// kill, or continue, for one whose others can do without it.
+	OOMPolicy string
 	// LogNamespace sends the service's logs to a journal namespace of its
 	// own, such as its account's.
 	LogNamespace     string
@@ -270,6 +279,7 @@ type ServiceSpec struct {
 var (
 	serviceTypes    = []string{"simple", "exec", "notify", "oneshot", "forking"}
 	restartValues   = []string{"no", "on-failure", "on-abnormal", "always"}
+	oomPolicies     = []string{"continue", "stop", "kill"}
 	identPattern    = lazyregexp.New(`^[A-Za-z0-9_.-]{1,64}$`)
 	umaskPattern    = lazyregexp.New(`^0[0-7]{3}$`)
 	userNamePattern = lazyregexp.New(`^[a-z_][a-z0-9_-]{0,31}$`)
@@ -294,6 +304,12 @@ func (s ServiceSpec) Unit() (UnitFile, error) {
 	}
 	if s.StopWhenUnneeded {
 		u.Section("Unit").Add("StopWhenUnneeded", "yes")
+	}
+	switch {
+	case s.StartsPerMinute < 0:
+		return u, fmt.Errorf("%d starts a minute: %w", s.StartsPerMinute, ErrInvalid)
+	case s.StartsPerMinute > 0:
+		u.Section("Unit").Add("StartLimitIntervalSec", Seconds(time.Minute)).Add("StartLimitBurst", strconv.Itoa(s.StartsPerMinute))
 	}
 	svc := u.Section("Service")
 	typ := s.Type
@@ -383,6 +399,12 @@ func (s ServiceSpec) Unit() (UnitFile, error) {
 	}
 	if s.RemainAfterExit {
 		svc.Add("RemainAfterExit", "yes")
+	}
+	if s.OOMPolicy != "" {
+		if !slices.Contains(oomPolicies, s.OOMPolicy) {
+			return u, fmt.Errorf("out-of-memory policy %q: %w", s.OOMPolicy, ErrInvalid)
+		}
+		svc.Add("OOMPolicy", s.OOMPolicy)
 	}
 	if s.LogNamespace != "" {
 		if !namespacePattern.MatchString(s.LogNamespace) {

@@ -114,6 +114,12 @@ type simTerminal struct {
 	// password, or done.
 	stage int
 	name  string
+	// program is a person's program, which runs instead of the shell,
+	// busy whether it is answering a line, and ahead the lines typed
+	// meanwhile.
+	program *simProgram
+	busy    bool
+	ahead   []string
 }
 
 const (
@@ -155,6 +161,12 @@ func (sh *simTerminal) prompt() {
 
 // showPrompt shows what the shell waits for; the caller holds sh.mu.
 func (sh *simTerminal) showPrompt() {
+	if sh.program != nil {
+		if !sh.busy {
+			sh.emit(sh.program.prompt())
+		}
+		return
+	}
 	switch sh.stage {
 	case stageName:
 		sh.emit(sh.opts.host + " login: ")
@@ -247,6 +259,10 @@ func (sh *simTerminal) Write(p []byte) (int, error) {
 
 // enter acts on a line; the caller holds sh.mu.
 func (sh *simTerminal) enter(line string) {
+	if sh.program != nil {
+		sh.answer(line)
+		return
+	}
 	switch sh.stage {
 	case stageName:
 		sh.name = strings.TrimSpace(line)
@@ -267,6 +283,42 @@ func (sh *simTerminal) enter(line string) {
 		return
 	}
 	sh.run(strings.Fields(line))
+}
+
+// answer has the person's program answer a line, beside the terminal, as
+// it may wait for the panel, and then those typed meanwhile; the caller
+// holds sh.mu.
+func (sh *simTerminal) answer(line string) {
+	sh.ahead = append(sh.ahead, line)
+	if sh.busy {
+		return
+	}
+	sh.busy = true
+	go func() {
+		sh.mu.Lock()
+		defer sh.mu.Unlock()
+		for len(sh.ahead) > 0 {
+			line := sh.ahead[0]
+			sh.ahead = sh.ahead[1:]
+			sh.mu.Unlock()
+			var said strings.Builder
+			ended := sh.program.run(line, func(format string, a ...any) { fmt.Fprintf(&said, format, a...) })
+			sh.mu.Lock()
+			if sh.closed {
+				return
+			}
+			sh.emit(strings.ReplaceAll(said.String(), "\n", "\r\n"))
+			if ended {
+				sh.finish()
+				return
+			}
+			if len(sh.ahead) > 0 {
+				sh.emit(sh.program.prompt())
+			}
+		}
+		sh.busy = false
+		sh.showPrompt()
+	}()
 }
 
 // files is what the shell reads through: never above its root, and never

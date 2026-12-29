@@ -1,7 +1,9 @@
 package agent
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -155,5 +157,78 @@ func TestLocalTerminal(t *testing.T) {
 	shows(t, con, "agent-test login: ")
 	if _, err := c.Terminal(ctx, TerminalInput{Account: "nobody"}); err == nil {
 		t.Error("a terminal of an account that isn't there opened")
+	}
+}
+
+// A person's program opens over the same stream, in a sandbox of the
+// person's own, with a second one beside it that carries what the program
+// asks of the panel's tools.
+func TestProgramStream(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	m := sim.New(sim.Options{Hostname: "term"})
+	srv := NewServer(m.Backend(), "test", nil)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	hc := NewHTTPClient(ts.URL, ts.Client())
+	b := m.Backend()
+	user, account := system.ProgramUser("0123456789ab"), system.ProgramUser("ba9876543210")
+	const session = "a-terminal-of-the-test"
+
+	if _, err := hc.Terminal(ctx, TerminalInput{Program: user, Start: system.ProgramNew, Session: session}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a program that isn't set up = %v", err)
+	}
+	for name, uid := range map[string]int{user: 871, account: system.AccountUIDMin + 7} {
+		if err := b.Users.CreateUser(ctx, system.User{Name: name, UID: uid, Home: system.ProgramHome(name), Shell: "/usr/sbin/nologin", System: true}); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.Units.WriteUnit(ctx, system.ProgramSocketUnit(name), []byte("[Socket]\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	tools, err := hc.Terminal(ctx, TerminalInput{Program: user, Start: system.ProgramTools, Session: session})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tools.Close()
+	con, err := hc.Terminal(ctx, TerminalInput{Program: user, Start: system.ProgramContinue, Session: session, Cols: 100, Rows: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer con.Close()
+	shows(t, con, "paste the code here: ")
+	if _, err := con.Write([]byte("a-code\ntools\n")); err != nil {
+		t.Fatal(err)
+	}
+	line, err := bufio.NewReader(tools).ReadBytes('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	var msg system.ProgramMessage
+	if err := json.Unmarshal(line, &msg); err != nil || !strings.Contains(string(msg.Message), "tools/list") {
+		t.Fatalf("the program asked %s, %v", line, err)
+	}
+	answer, _ := json.Marshal(system.ProgramMessage{Client: msg.Client, Message: json.RawMessage(`{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"get_disks"}]}}`)})
+	if _, err := tools.Write(append(answer, '\n')); err != nil {
+		t.Fatal(err)
+	}
+	shows(t, con, "The panel offers 1 tools.")
+
+	for name, in := range map[string]TerminalInput{
+		"a program in an account":       {Program: user, Account: "acme", Start: system.ProgramNew, Session: session},
+		"a program with a folder":       {Program: user, Dir: "sites", Start: system.ProgramNew, Session: session},
+		"a user that isn't a program's": {Program: "root", Start: system.ProgramNew, Session: session},
+		"a program that starts oddly":   {Program: user, Start: "sudo", Session: session},
+		"a program without a terminal":  {Program: user, Start: system.ProgramNew},
+		"a shell that starts new":       {Start: system.ProgramNew},
+		"a shell of a program's":        {Account: "acme", Session: session},
+	} {
+		if _, err := hc.Terminal(ctx, in); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("%s = %v", name, err)
+		}
+	}
+	if _, err := hc.Terminal(ctx, TerminalInput{Program: account, Start: system.ProgramNew, Session: session}); !errors.Is(err, ErrFailed) && !errors.Is(err, ErrInvalidInput) {
+		t.Errorf("a program that runs as an account's user = %v", err)
 	}
 }

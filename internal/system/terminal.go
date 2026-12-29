@@ -9,8 +9,9 @@ import (
 )
 
 // Terminals open the shells of the panel's web terminal: the server's own
-// sign-in prompt, for its admins, and a shell in an account's sandbox,
-// which the account's shell host starts.
+// sign-in prompt, for its admins, a shell in an account's sandbox, which
+// the account's shell host starts, and a program of one person of the
+// panel, which its program host starts.
 type Terminals interface {
 	// Root starts the server's sign-in prompt, login(1), on a new
 	// pseudo-terminal. Whoever uses it signs in with a user of the server,
@@ -21,6 +22,12 @@ type Terminals interface {
 	// login shell as the account's user in its sandbox. An account whose
 	// shell host isn't set up is ErrNotFound.
 	Account(ctx context.Context, slug string, opts TerminalOptions) (Console, error)
+	// Program connects to the program host that runs as user, for a
+	// terminal with the person's program or, with ProgramTools, for what
+	// the program asks of the panel's tools, which the console then reads
+	// and answers as lines of ProgramMessage. A user without a program
+	// host is ErrNotFound.
+	Program(ctx context.Context, user string, start ProgramStart, opts TerminalOptions) (Console, error)
 }
 
 // TerminalOptions say how a terminal starts.

@@ -18,7 +18,8 @@ import (
 
 // A terminal stream connects the panel's web terminal to a shell for as
 // long as someone has it open: the server's sign-in prompt, where an admin
-// signs in with a user of the server, or a shell in an account's sandbox.
+// signs in with a user of the server, a shell in an account's sandbox, or
+// a program of one person of the panel in a sandbox of the person's own.
 // It speaks as a console stream does: the agent sends what the terminal
 // shows, and the panel sends frames of what is typed and of the
 // terminal's size.
@@ -45,6 +46,11 @@ type TerminalInput struct {
 	// From is where the person connected from, which the sign-in prompt
 	// records.
 	From string `json:"from,omitempty" doc:"The address the person connected from"`
+	// Program is the system user of a person's program, which opens
+	// instead of a shell, as Start says, for the terminal Session names.
+	Program string `json:"program,omitempty" doc:"The system user of the person's program that opens instead of a shell"`
+	Start   string `json:"start,omitempty" enum:"new,continue,tools" doc:"How a program opens: new, continue where it was left, or tools for what it asks of the panel's tools"`
+	Session string `json:"session,omitempty" doc:"The terminal a program opens for, which its session with the panel's tools names too"`
 }
 
 // Options returns how the terminal starts.
@@ -55,6 +61,18 @@ func (in TerminalInput) Options() system.TerminalOptions {
 // Validate implements Input.
 func (in TerminalInput) Validate() error {
 	switch {
+	case in.Program != "":
+		if in.Account != "" || in.Dir != "" {
+			return fmt.Errorf("a program opens in its own person's sandbox, not an account's")
+		}
+		if !system.ValidProgramUser(in.Program) {
+			return fmt.Errorf("%q isn't a program's user", in.Program)
+		}
+		if err := (system.ProgramStart{Mode: in.Start, Session: in.Session}).Validate(); err != nil {
+			return err
+		}
+	case in.Start != "" || in.Session != "":
+		return fmt.Errorf("only a program starts one way or another")
 	case in.Account != "" && !system.ValidAccountSlug(in.Account):
 		return fmt.Errorf("account %q isn't an account's slug", in.Account)
 	case in.Account == "" && in.Dir != "":
@@ -74,6 +92,18 @@ func openTerminal(ctx context.Context, env *Env, in TerminalInput) (system.Conso
 		return nil, err
 	}
 	con, err := func() (system.Console, error) {
+		if in.Program != "" {
+			// The program runs as a system user of its own, which has no
+			// UID an account could have.
+			u, err := env.System.Users.LookupUser(ctx, in.Program)
+			if err != nil {
+				return nil, err
+			}
+			if u.UID <= 0 || u.UID >= system.AccountUIDMin {
+				return nil, fmt.Errorf("%s isn't a program's user: %w", in.Program, system.ErrInvalid)
+			}
+			return env.System.Terminals.Program(ctx, in.Program, system.ProgramStart{Mode: in.Start, Session: in.Session}, in.Options())
+		}
 		if in.Account == "" {
 			return env.System.Terminals.Root(ctx, in.Options())
 		}
@@ -114,8 +144,8 @@ func (s *Server) registerTerminal() {
 		OperationID: "streamTerminal", Method: http.MethodPost, Path: "/v1/streams/Terminal",
 		Summary: "Open a terminal",
 		Description: "Upgrades the connection, with Upgrade: " + terminalProtocol + ", to a shell in an account's sandbox, which the account's " +
-			"shell host starts as its user, or without an account to the server's sign-in prompt, where an admin signs in with a user of " +
-			"the server. The agent then sends what the terminal shows; the panel sends frames of a type byte, i for what is typed or r for " +
+			"shell host starts as its user, to a person's program in a sandbox of the person's own, or with neither to the server's sign-in " +
+			"prompt, where an admin signs in with a user of the server. The agent then sends what the terminal shows; the panel sends frames of a type byte, i for what is typed or r for " +
 			"the terminal's size as two big-endian 16-bit numbers, columns then rows, after the frame's length as a big-endian 32-bit number.",
 		Tags: []string{"streams"},
 		Parameters: []*huma.Param{
@@ -125,6 +155,9 @@ func (s *Server) registerTerminal() {
 			str("term", "The terminal type, xterm-256color when empty"),
 			str("dir", "Where an account's shell starts, relative to the account's directory"),
 			str("from", "The address the person connected from"),
+			str("program", "The system user of the person's program that opens instead of a shell"),
+			str("start", "How a program opens: new, continue where it was left, or tools for what it asks of the panel's tools, a line of JSON for each message"),
+			str("session", "The terminal a program opens for, which its session with the panel's tools names too"),
 		},
 		Responses: map[string]*huma.Response{
 			"101":     {Description: "The terminal, on the upgraded connection"},
@@ -133,7 +166,10 @@ func (s *Server) registerTerminal() {
 	})
 	s.mux.HandleFunc("POST /v1/streams/Terminal", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		in := TerminalInput{Account: q.Get("account"), Term: q.Get("term"), Dir: q.Get("dir"), From: q.Get("from")}
+		in := TerminalInput{
+			Account: q.Get("account"), Term: q.Get("term"), Dir: q.Get("dir"), From: q.Get("from"),
+			Program: q.Get("program"), Start: q.Get("start"), Session: q.Get("session"),
+		}
 		in.Cols, _ = strconv.Atoi(q.Get("cols"))
 		in.Rows, _ = strconv.Atoi(q.Get("rows"))
 		if !strings.EqualFold(r.Header.Get("Upgrade"), terminalProtocol) {
@@ -170,7 +206,10 @@ func (s *Server) registerTerminal() {
 // request; the terminal stays open until it is closed.
 func (c *HTTPClient) Terminal(ctx context.Context, in TerminalInput) (system.Console, error) {
 	q := url.Values{}
-	for k, v := range map[string]string{"account": in.Account, "term": in.Term, "dir": in.Dir, "from": in.From} {
+	for k, v := range map[string]string{
+		"account": in.Account, "term": in.Term, "dir": in.Dir, "from": in.From,
+		"program": in.Program, "start": in.Start, "session": in.Session,
+	} {
 		if v != "" {
 			q.Set(k, v)
 		}

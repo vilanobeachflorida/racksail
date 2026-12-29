@@ -84479,7 +84479,7 @@
     },
     "/v1/streams/Terminal": {
       "post": {
-        "description": "Upgrades the connection, with Upgrade: racksail-terminal, to a shell in an account's sandbox, which the account's shell host starts as its user, or without an account to the server's sign-in prompt, where an admin signs in with a user of the server. The agent then sends what the terminal shows; the panel sends frames of a type byte, i for what is typed or r for the terminal's size as two big-endian 16-bit numbers, columns then rows, after the frame's length as a big-endian 32-bit number.",
+        "description": "Upgrades the connection, with Upgrade: racksail-terminal, to a shell in an account's sandbox, which the account's shell host starts as its user, to a person's program in a sandbox of the person's own, or with neither to the server's sign-in prompt, where an admin signs in with a user of the server. The agent then sends what the terminal shows; the panel sends frames of a type byte, i for what is typed or r for the terminal's size as two big-endian 16-bit numbers, columns then rows, after the frame's length as a big-endian 32-bit number.",
         "operationId": "streamTerminal",
         "parameters": [
           {
@@ -84526,6 +84526,30 @@
             "description": "The address the person connected from",
             "in": "query",
             "name": "from",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The system user of the person's program that opens instead of a shell",
+            "in": "query",
+            "name": "program",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How a program opens: new, continue where it was left, or tools for what it asks of the panel's tools, a line of JSON for each message",
+            "in": "query",
+            "name": "start",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The terminal a program opens for, which its session with the panel's tools names too",
+            "in": "query",
+            "name": "session",
             "schema": {
               "type": "string"
             }

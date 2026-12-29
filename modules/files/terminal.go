@@ -2,20 +2,13 @@ package files
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"net/url"
 	"sync"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
-	"github.com/gorilla/websocket"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/api"
@@ -26,6 +19,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/webterm"
 )
 
 // The panel's web terminal opens in two steps. A person asks for a
@@ -43,30 +37,20 @@ import (
 // permission, the root terminal was turned off or the account's shell
 // access went. It closes when the panel stops too.
 
-// ticketTTL is how long a ticket waits to be used.
-const ticketTTL = time.Minute
-
-// Limits on tickets waiting, so nobody's many requests crowd out others'.
-const (
-	maxTicketsPerActor = 16
-	maxTickets         = 1000
-)
-
 // Terminal kinds.
 const (
 	terminalRoot    = "root"
 	terminalAccount = "account"
 )
 
+// ticket is the terminal a ticket opens.
 type ticket struct {
-	actor   *auth.Actor
 	kind    string
 	account store.ID
 	slug    string
 	dir     string
 	cols    int
 	rows    int
-	expires time.Time
 }
 
 // liveTerminal is a terminal open now.
@@ -79,8 +63,8 @@ type liveTerminal struct {
 
 // terminals are the tickets waiting and the terminals open.
 type terminals struct {
+	tickets *webterm.Tickets[ticket]
 	mu      sync.Mutex
-	tickets map[string]ticket
 	open    map[string]*liveTerminal
 	// now is the clock open terminals keep time by, idleCheck how often
 	// they look whether someone still types in them and whether they may
@@ -91,68 +75,11 @@ type terminals struct {
 	settle    time.Duration
 }
 
-// idleCheckEvery is how often an open terminal looks whether it is idle
-// and may stay open.
-const idleCheckEvery = 15 * time.Second
-
-// settleAfterChange is how long an open terminal waits after the panel's
-// identity announces a change before it looks whether it may stay open,
-// as live streams wait: changes come in bursts, such as when every user
-// is reconciled.
-const settleAfterChange = time.Second
-
 func newTerminals() *terminals {
-	return &terminals{tickets: map[string]ticket{}, open: map[string]*liveTerminal{}, now: time.Now, idleCheck: idleCheckEvery, settle: settleAfterChange}
-}
-
-// issue keeps a ticket and returns its secret.
-func (t *terminals) issue(tk ticket, now time.Time) string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	mine := 0
-	var oldest string
-	for id, other := range t.tickets {
-		if now.After(other.expires) {
-			delete(t.tickets, id)
-			continue
-		}
-		if sameActor(other.actor, tk.actor) {
-			mine++
-			if oldest == "" || other.expires.Before(t.tickets[oldest].expires) {
-				oldest = id
-			}
-		}
+	return &terminals{
+		tickets: webterm.NewTickets[ticket](), open: map[string]*liveTerminal{},
+		now: time.Now, idleCheck: webterm.CheckEvery, settle: webterm.SettleAfterChange,
 	}
-	if mine >= maxTicketsPerActor && oldest != "" {
-		delete(t.tickets, oldest)
-	}
-	for len(t.tickets) >= maxTickets {
-		for id := range t.tickets {
-			delete(t.tickets, id)
-			break
-		}
-	}
-	id := randomToken()
-	tk.expires = now.Add(ticketTTL)
-	t.tickets[id] = tk
-	return id
-}
-
-// take hands a ticket over once, to the session that asked for it.
-func (t *terminals) take(id string, actor *auth.Actor, now time.Time) (ticket, bool) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	tk, ok := t.tickets[id]
-	if !ok || now.After(tk.expires) || !sameActor(tk.actor, actor) {
-		return ticket{}, false
-	}
-	delete(t.tickets, id)
-	return tk, true
-}
-
-// sameActor reports whether two actors are one person in one session.
-func sameActor(a, b *auth.Actor) bool {
-	return a != nil && b != nil && a.Type == b.Type && a.ID == b.ID && a.SessionID == b.SessionID && a.Impersonator == b.Impersonator
 }
 
 func (t *terminals) add(l *liveTerminal) {
@@ -190,7 +117,7 @@ func (t *terminals) closeAccount(acct store.ID, reason, message string) int {
 
 // closeAll closes every terminal.
 func (t *terminals) closeAll(message string) int {
-	return t.closeWhere(func(*liveTerminal) bool { return true }, reasonStopped, message)
+	return t.closeWhere(func(*liveTerminal) bool { return true }, webterm.ReasonStopped, message)
 }
 
 // count returns how many terminals of each kind are open.
@@ -202,12 +129,6 @@ func (t *terminals) count() map[string]int {
 		out[l.kind]++
 	}
 	return out
-}
-
-func randomToken() string {
-	b := make([]byte, 24)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
 }
 
 // TerminalTicket lets the session that asked for a terminal open it.
@@ -248,14 +169,6 @@ type connectInput struct {
 	Ticket string `path:"ticket" maxLength:"64" doc:"The terminal's ticket"`
 }
 
-// terminalMessage is what the browser's terminal sends.
-type terminalMessage struct {
-	Type string `json:"type"`
-	Data string `json:"data"`
-	Cols int    `json:"cols"`
-	Rows int    `json:"rows"`
-}
-
 func (m *Module) registerTerminals(a huma.API) {
 	open := huma.Operation{
 		OperationID: "openFilesTerminal", Method: http.MethodPost, Path: api.Prefix + "/files/terminals", Tags: []string{tag}, Security: api.Protected,
@@ -285,9 +198,9 @@ func (m *Module) registerTerminals(a huma.API) {
 		if err := m.checkHeld(ctx, svc, acct.ID); err != nil {
 			return nil, err
 		}
-		tk := ticket{actor: actor.Clone(), kind: terminalAccount, account: acct.ID, slug: acct.Spec.Slug, dir: dir, cols: in.Body.Cols, rows: in.Body.Rows}
-		id := m.terminals.issue(tk, time.Now())
-		return &ticketOutput{Body: TerminalTicket{Ticket: id, URL: api.Prefix + "/files/terminals/" + id, Expires: time.Now().Add(ticketTTL), Kind: terminalAccount}}, nil
+		tk := ticket{kind: terminalAccount, account: acct.ID, slug: acct.Spec.Slug, dir: dir, cols: in.Body.Cols, rows: in.Body.Rows}
+		id := m.terminals.tickets.Issue(actor.Clone(), tk, time.Now())
+		return &ticketOutput{Body: TerminalTicket{Ticket: id, URL: api.Prefix + "/files/terminals/" + id, Expires: time.Now().Add(webterm.TicketTTL), Kind: terminalAccount}}, nil
 	})
 
 	root := huma.Operation{
@@ -311,9 +224,9 @@ func (m *Module) registerTerminals(a huma.API) {
 		if !m.settingsOf(ctx).RootTerminal {
 			return nil, ErrRootTerminal.New()
 		}
-		tk := ticket{actor: actor.Clone(), kind: terminalRoot, cols: in.Body.Cols, rows: in.Body.Rows}
-		id := m.terminals.issue(tk, time.Now())
-		return &ticketOutput{Body: TerminalTicket{Ticket: id, URL: api.Prefix + "/files/terminals/root/" + id, Expires: time.Now().Add(ticketTTL), Kind: terminalRoot}}, nil
+		tk := ticket{kind: terminalRoot, cols: in.Body.Cols, rows: in.Body.Rows}
+		id := m.terminals.tickets.Issue(actor.Clone(), tk, time.Now())
+		return &ticketOutput{Body: TerminalTicket{Ticket: id, URL: api.Prefix + "/files/terminals/root/" + id, Expires: time.Now().Add(webterm.TicketTTL), Kind: terminalRoot}}, nil
 	})
 
 	for _, c := range []struct {
@@ -348,7 +261,7 @@ func (m *Module) registerTerminals(a huma.API) {
 			if err := holdsAnywhere(ctx, svc.Authorizer, actor, perm); err != nil {
 				return nil, err
 			}
-			tk, ok := m.terminals.take(in.Ticket, actor, time.Now())
+			tk, ok := m.terminals.tickets.Take(in.Ticket, actor, time.Now())
 			if !ok || tk.kind != kind {
 				return nil, ErrTicket.New()
 			}
@@ -442,67 +355,22 @@ func (m *Module) checkHeld(ctx context.Context, svc *modules.Services, acct stor
 	return ErrSuspended.New("state", held.State)
 }
 
-// hijacker finds the response writer under the panel's that can take the
-// connection over.
-func hijacker(w http.ResponseWriter) http.ResponseWriter {
-	for {
-		if _, ok := w.(http.Hijacker); ok {
-			return w
-		}
-		u, ok := w.(interface{ Unwrap() http.ResponseWriter })
-		if !ok {
-			return w
-		}
-		w = u.Unwrap()
-	}
-}
-
-// sameOrigin lets in WebSockets the panel's own pages open, and clients
-// that aren't browsers, which send no origin. Either way only a person
-// signed in to the panel opens a terminal: the operations refuse tokens.
-func sameOrigin(r *http.Request) bool {
-	switch r.Header.Get("Sec-Fetch-Site") {
-	case "same-origin", "none":
-		return true
-	case "":
-	default:
-		return false
-	}
-	origin := r.Header.Get("Origin")
-	if origin == "" {
-		return true
-	}
-	u, err := url.Parse(origin)
-	return err == nil && u.Host == r.Host
-}
-
-// closeReason fits a message in the 123 bytes a WebSocket's close frame
-// has for it.
-func closeReason(msg string) string {
-	if len(msg) > 120 {
-		msg = msg[:117] + "..."
-	}
-	return msg
-}
-
 // flushEvery is how often what a root terminal showed is kept, at most.
 const flushEvery = 2 * time.Second
 
 func (m *Module) serveTerminal(w http.ResponseWriter, r *http.Request, svc *modules.Services, client agent.Terminals, tk ticket, actor *auth.Actor) {
-	up := websocket.Upgrader{CheckOrigin: sameOrigin, ReadBufferSize: 64 << 10, WriteBufferSize: 64 << 10}
-	ws, err := up.Upgrade(hijacker(w), r, nil)
+	ws, err := webterm.Upgrade(w, r)
 	if err != nil {
 		return
 	}
 	defer ws.Close()
 	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
 	defer cancel()
-	closing := api.Closing(r.Context())
 	con, err := client.Terminal(ctx, agent.TerminalInput{
 		Account: tk.slug, Cols: tk.cols, Rows: tk.rows, Term: "xterm-256color", Dir: tk.dir, From: actor.IP,
 	})
 	if err != nil {
-		_ = ws.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseTryAgainLater, closeReason(i18n.From(err).Message)))
+		webterm.Refuse(ws, err)
 		return
 	}
 	defer con.Close()
@@ -519,23 +387,6 @@ func (m *Module) serveTerminal(w http.ResponseWriter, r *http.Request, svc *modu
 	m.recordOpened(ctx, svc, tk, actor, session)
 	m.counts.opened(tk.kind)
 
-	var mu sync.Mutex
-	// typed is when someone last typed in the terminal.
-	typed := clock()
-	var in, out int64
-	reason, message := "closed", ""
-	end := func(why, msg string) {
-		mu.Lock()
-		if reason == "closed" || why != "closed" {
-			reason, message = why, msg
-		}
-		mu.Unlock()
-		cancel()
-		con.Close()
-	}
-	m.terminals.add(&liveTerminal{id: session.ID, kind: tk.kind, account: tk.account, stop: end})
-	defer m.terminals.remove(session.ID)
-
 	// Every little while, and soon after the panel's identity announces a
 	// change, such as a sign-out or a new sign-in policy, the terminal
 	// looks whether it may stay open. It closes once nobody has typed in
@@ -546,163 +397,39 @@ func (m *Module) serveTerminal(w http.ResponseWriter, r *http.Request, svc *modu
 	// (mayKeep), and when the panel stops. Typing counts as the session's
 	// activity while it may stay open, so someone working in the terminal
 	// alone isn't signed out for being idle.
-	follower, _ := svc.Identity.(auth.SignInFollower)
-	changes := func() <-chan struct{} {
-		if follower == nil {
-			return nil
-		}
-		return follower.Changed()
-	}
-	checked := typed
-	look := func() (reason, message string) {
+	checked := clock()
+	look := func(ctx context.Context, typed time.Time) (reason, message string) {
 		now := clock()
-		mu.Lock()
-		last := typed
-		mu.Unlock()
 		// Settings that can't be read just now say nothing of the idle
 		// time; the next look reads them again.
 		settings, err := m.readSettings(ctx)
 		if err != nil {
 			m.log().Warn("reading the idle time of an open terminal", "error", err)
-		} else if now.Sub(last) >= settings.idleTimeout() {
-			return reasonIdle, fmt.Sprintf("The terminal was idle for %d minutes.", settings.TerminalIdleMinutes)
+		} else if now.Sub(typed) >= settings.idleTimeout() {
+			return webterm.ReasonIdle, fmt.Sprintf("The terminal was idle for %d minutes.", settings.TerminalIdleMinutes)
 		}
 		if why, msg := m.mayKeep(ctx, svc, tk, actor); why != "" {
 			return why, msg
 		}
-		if rec, ok := svc.Identity.(auth.ActivityRecorder); ok && last.After(checked) {
+		if rec, ok := svc.Identity.(auth.ActivityRecorder); ok && typed.After(checked) {
 			rec.RecordActivity(ctx, actor)
 		}
 		checked = now
 		return "", ""
 	}
-	// Taken before the terminal shows anything, so no change announced
-	// once it does is missed.
-	changed := changes()
-	go func() {
-		ticker := time.NewTicker(m.terminals.idleCheck)
-		defer ticker.Stop()
-		var settled <-chan time.Time
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-closing:
-				end(reasonStopped, msgStopping)
-				return
-			case <-changed:
-				changed, settled = nil, time.After(m.terminals.settle)
-				continue
-			case <-settled:
-			case <-ticker.C:
-			}
-			// Taken before looking, so a change while it looks is seen
-			// next.
-			changed, settled = changes(), nil
-			if why, msg := look(); why != "" {
-				end(why, msg)
-				return
-			}
-		}
-	}()
+	live := &webterm.Session{
+		Now: clock, Check: m.terminals.idleCheck, Settle: m.terminals.settle, Closing: api.Closing(r.Context()),
+		Changed: webterm.Changes(svc.Identity), Look: look, Exited: "The shell ended.",
+	}
+	if session.Logged {
+		live.Shown = m.keepShown(ctx, log, session.ID)
+	}
+	m.terminals.add(&liveTerminal{id: session.ID, kind: tk.kind, account: tk.account, stop: live.Stop})
+	defer m.terminals.remove(session.ID)
+	res := live.Serve(ctx, ws, con)
 
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		buf := make([]byte, 32<<10)
-		var pending []byte
-		flushed := time.Now()
-		flush := func() {
-			if len(pending) > 0 {
-				if err := log.Append(context.WithoutCancel(ctx), session.ID, pending); err != nil {
-					m.log().Warn("keeping what a root terminal showed", "error", err)
-				}
-				pending = pending[:0]
-			}
-			flushed = time.Now()
-		}
-		defer flush()
-		for {
-			n, err := con.Read(buf)
-			if n > 0 {
-				mu.Lock()
-				out += int64(n)
-				mu.Unlock()
-				if session.Logged {
-					pending = append(pending, buf[:n]...)
-					if len(pending) >= 64<<10 || time.Since(flushed) > flushEvery {
-						flush()
-					}
-				}
-				if werr := ws.WriteMessage(websocket.BinaryMessage, buf[:n]); werr != nil {
-					return
-				}
-			}
-			// A shell that ends by itself says why; one closed for a reason
-			// of the panel's, such as the idle time, keeps that reason.
-			if err != nil {
-				switch {
-				case ctx.Err() != nil:
-				case errors.Is(err, io.EOF):
-					end("exited", "The shell ended.")
-				default:
-					end("error", i18n.From(err).Message)
-				}
-				return
-			}
-		}
-	}()
-	// typing counts what was typed, which alone keeps the terminal open.
-	typing := func(n int) {
-		mu.Lock()
-		if n > 0 {
-			typed = clock()
-		}
-		in += int64(n)
-		mu.Unlock()
-	}
-	go func() {
-		for {
-			typ, data, err := ws.ReadMessage()
-			if err != nil {
-				end("closed", "")
-				return
-			}
-			if typ == websocket.BinaryMessage {
-				typing(len(data))
-				if _, err := con.Write(data); err != nil {
-					return
-				}
-				continue
-			}
-			var msg terminalMessage
-			if json.Unmarshal(data, &msg) != nil {
-				continue
-			}
-			switch msg.Type {
-			case "input":
-				typing(len(msg.Data))
-				if _, err := con.Write([]byte(msg.Data)); err != nil {
-					return
-				}
-			case "resize":
-				if msg.Cols > 0 && msg.Rows > 0 && msg.Cols <= 1000 && msg.Rows <= 1000 {
-					_ = con.Resize(msg.Cols, msg.Rows)
-				}
-			}
-		}
-	}()
-	<-ctx.Done()
-	con.Close()
-	<-done
-	mu.Lock()
-	why, msg, bytesIn, bytesOut := reason, message, in, out
-	mu.Unlock()
-	if msg != "" {
-		_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, closeReason(msg)), time.Now().Add(time.Second))
-	}
 	ended := clock().UTC()
-	if err := log.End(context.WithoutCancel(ctx), session.ID, ended, why, bytesIn, bytesOut); err != nil {
+	if err := log.End(context.WithoutCancel(ctx), session.ID, ended, res.Reason, res.In, res.Out); err != nil {
 		m.log().Warn("logging a terminal", "error", err)
 	}
 	scope := store.ServerScope()
@@ -712,40 +439,39 @@ func (m *Module) serveTerminal(w http.ResponseWriter, r *http.Request, svc *modu
 	m.publish(context.WithoutCancel(ctx), events.Event{
 		Type: EventTerminalClosed, Severity: events.SeverityInfo, Scope: scope, Actor: actor,
 		Message: "A terminal " + actorName(actor) + " opened closed.",
-	}, TerminalEvent{Session: session.ID, Kind: tk.kind, Account: tk.account, Reason: why, Seconds: int64(ended.Sub(session.Started).Seconds())})
+	}, TerminalEvent{Session: session.ID, Kind: tk.kind, Account: tk.account, Reason: res.Reason, Seconds: int64(ended.Sub(session.Started).Seconds())})
 }
 
-// Why an open terminal closes, besides being closed or the shell ending.
-const (
-	reasonIdle    = "idle"
-	reasonStopped = "stopped"
-	msgStopping   = "The panel is stopping."
-)
+// keepShown keeps what a terminal shows in the log, a while's worth at a
+// time.
+func (m *Module) keepShown(ctx context.Context, log sessionStore, id string) func([]byte) {
+	var pending []byte
+	flushed := time.Now()
+	return func(data []byte) {
+		pending = append(pending, data...)
+		if data != nil && len(pending) < 64<<10 && time.Since(flushed) <= flushEvery {
+			return
+		}
+		if len(pending) > 0 {
+			if err := log.Append(context.WithoutCancel(ctx), id, pending); err != nil {
+				m.log().Warn("keeping what a root terminal showed", "error", err)
+			}
+			pending = pending[:0]
+		}
+		flushed = time.Now()
+	}
+}
 
-// Why an open terminal closes once it couldn't be opened any more.
+// Why an open terminal closes once it couldn't be opened any more, besides
+// what ends every terminal (webterm).
 const (
-	reasonSignedOut   = "signed_out"
-	reasonKeptOut     = "kept_out"
-	reasonDenied      = "denied"
 	reasonRootOff     = "root_off"
 	reasonNoShell     = "no_shell"
 	reasonSuspended   = "suspended"
-	msgSignedOut      = "The sign-in this terminal was opened with ended."
-	msgDenied         = "You may no longer open this terminal."
 	msgRootOff        = "The root terminal was turned off in the settings of Files and terminal."
 	msgNoShell        = "The account's shell access was turned off."
 	msgSuspendedShell = "The account was suspended."
 )
-
-// msgKeptOut says an address rule keeps out the address a terminal was
-// opened from, as the sign-in policy's or its person's allowed addresses
-// do once they leave it out.
-func msgKeptOut(address string) string {
-	if address == "" {
-		return "Signing in from where this terminal was opened isn't allowed any more."
-	}
-	return "Signing in from " + address + " isn't allowed any more."
-}
 
 // mayKeep says why an open terminal can't stay open, and "" while it may:
 // the session it was opened with still works, from the address it was
@@ -756,19 +482,13 @@ func msgKeptOut(address string) string {
 // says nothing of whether they may keep it: the terminal stays open and
 // the next look asks again.
 func (m *Module) mayKeep(ctx context.Context, svc *modules.Services, tk ticket, actor *auth.Actor) (reason, message string) {
-	now, err := current(ctx, svc, actor)
+	now, err := webterm.Current(ctx, svc.Identity, actor)
 	if err != nil {
 		m.log().Warn("checking whether an open terminal may stay open", "error", err)
 		return "", ""
 	}
 	if now == nil {
-		// A sign-in that still works but would no longer sign its person
-		// in from where the terminal was opened is kept out by an address
-		// rule.
-		if checker, ok := svc.Identity.(auth.SignInChecker); ok && checker.SignedIn(ctx, actor) {
-			return reasonKeptOut, msgKeptOut(actor.IP)
-		}
-		return reasonSignedOut, msgSignedOut
+		return webterm.Gone(ctx, svc.Identity, actor)
 	}
 	perm, target := PermRootTerminal, auth.Target{Scope: store.ServerScope()}
 	if tk.kind == terminalAccount {
@@ -777,7 +497,7 @@ func (m *Module) mayKeep(ctx context.Context, svc *modules.Services, tk ticket, 
 	if svc.Authorizer != nil {
 		switch err := svc.Authorizer.Authorize(ctx, now, perm, target); {
 		case i18n.ErrForbidden.Is(err):
-			return reasonDenied, msgDenied
+			return webterm.ReasonDenied, webterm.MsgDenied
 		case err != nil:
 			// Such as what a reseller's grant reaches, when their accounts
 			// can't be read.
@@ -800,22 +520,6 @@ func (m *Module) mayKeep(ctx context.Context, svc *modules.Services, tk ticket, 
 		return reasonSuspended, msgSuspendedShell
 	}
 	return "", ""
-}
-
-// current is the person a terminal was opened for as signing in again with
-// what it was opened with would make them now, which the panel's identity
-// answers as it does for live streams (auth.SignInFollower): nobody once
-// that sign-in ended, they were turned off or removed, or an address rule
-// keeps them out of the panel from where the terminal was opened, and
-// otherwise with the grants they have now. What keeps that from being
-// told just now is the error, so the caller tells it from their being
-// gone. Without the panel's identity to ask, they are as they were.
-func current(ctx context.Context, svc *modules.Services, actor *auth.Actor) (*auth.Actor, error) {
-	follower, ok := svc.Identity.(auth.SignInFollower)
-	if !ok || actor.Person() == "" {
-		return actor, nil
-	}
-	return follower.Current(ctx, actor)
 }
 
 // actorName is the username the logs show.

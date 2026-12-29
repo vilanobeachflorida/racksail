@@ -1059,7 +1059,7 @@ POST /v1/streams/ReceiveSnapshot in ?dir!
 POST /v1/streams/ReceiveSnapshot out
 POST /v1/streams/SendSnapshot in parent snapshot!
 POST /v1/streams/SendSnapshot out
-POST /v1/streams/Terminal in ?account ?cols ?dir ?from ?rows ?term
+POST /v1/streams/Terminal in ?account ?cols ?dir ?from ?program ?rows ?session ?start ?term
 POST /v1/streams/Terminal out
 POST /v1/streams/Upload in ?group ?mode! ?path! ?user
 POST /v1/streams/Upload out

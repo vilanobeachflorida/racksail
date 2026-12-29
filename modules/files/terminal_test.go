@@ -26,6 +26,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/webterm"
 )
 
 // drawingConsole is a shell running a program that keeps drawing, as top
@@ -415,7 +416,7 @@ func TestTerminalsCloseOnceTheyCouldntOpen(t *testing.T) {
 	_, w = open(admin, true)
 	w.until(t, "login: ")
 	dir.set(func(p *people) { p.grants[admin.ID] = nil })
-	if got := w.closedWith(t); got != msgDenied {
+	if got := w.closedWith(t); got != webterm.MsgDenied {
 		t.Errorf("taking the permission away closed the root terminal with %q", got)
 	}
 
@@ -432,7 +433,7 @@ func TestTerminalsCloseOnceTheyCouldntOpen(t *testing.T) {
 		}
 		p.ended[owner.SessionID] = true
 	})
-	if got := w.closedWith(t); got != msgSignedOut {
+	if got := w.closedWith(t); got != webterm.MsgSignedOut {
 		t.Errorf("signing out closed the shell with %q", got)
 	}
 	dir.set(func(p *people) { delete(p.ended, owner.SessionID) })
@@ -444,7 +445,7 @@ func TestTerminalsCloseOnceTheyCouldntOpen(t *testing.T) {
 	_, w = open(from, false)
 	w.open(t, "at first")
 	dir.set(func(p *people) { p.keptOut[from.IP] = true })
-	if got := w.closedWith(t); got != msgKeptOut(from.IP) {
+	if got := w.closedWith(t); got != webterm.KeptOut(from.IP) {
 		t.Errorf("keeping its address out closed the shell with %q", got)
 	}
 	dir.set(func(p *people) { delete(p.keptOut, from.IP) })
@@ -453,7 +454,7 @@ func TestTerminalsCloseOnceTheyCouldntOpen(t *testing.T) {
 	_, w = open(owner, false)
 	w.open(t, "at first")
 	dir.set(func(p *people) { p.grants[owner.ID] = nil })
-	if got := w.closedWith(t); got != msgDenied {
+	if got := w.closedWith(t); got != webterm.MsgDenied {
 		t.Errorf("taking the permission away closed the shell with %q", got)
 	}
 	dir.set(func(p *people) { p.grants[owner.ID] = owner.Grants })
@@ -491,7 +492,7 @@ func TestTerminalsCloseOnceTheyCouldntOpen(t *testing.T) {
 		reasons = append(reasons, s.Reason)
 	}
 	slices.Sort(reasons)
-	if want := []string{reasonDenied, reasonDenied, reasonKeptOut, reasonNoShell, reasonRootOff, reasonSignedOut}; !slices.Equal(reasons, want) {
+	if want := []string{webterm.ReasonDenied, webterm.ReasonDenied, webterm.ReasonKeptOut, reasonNoShell, reasonRootOff, webterm.ReasonSignedOut}; !slices.Equal(reasons, want) {
 		t.Errorf("the log says the terminals closed for %v", reasons)
 	}
 }
@@ -540,7 +541,7 @@ func TestTerminalsWaitForTheirPersonToBeRead(t *testing.T) {
 	})
 	w.open(t, "while the directory couldn't be read")
 	dir.set(func(p *people) { p.failing = nil })
-	if got := w.closedWith(t); got != msgDenied {
+	if got := w.closedWith(t); got != webterm.MsgDenied {
 		t.Errorf("once the directory answered that the permission went, the shell closed with %q", got)
 	}
 
@@ -548,7 +549,7 @@ func TestTerminalsWaitForTheirPersonToBeRead(t *testing.T) {
 	_, w = e.openTerminal(t, srv.URL, false)
 	w.open(t, "at first")
 	dir.set(func(p *people) { p.gone[owner.ID] = true })
-	if got := w.closedWith(t); got != msgSignedOut {
+	if got := w.closedWith(t); got != webterm.MsgSignedOut {
 		t.Errorf("removing the person closed the shell with %q", got)
 	}
 
@@ -569,7 +570,7 @@ func TestTerminalsWaitForTheirPersonToBeRead(t *testing.T) {
 	accounts.set("", errors.New("the store is busy"))
 	w.open(t, "while whose the account is couldn't be read")
 	accounts.set(store.NewID("rsl"), nil)
-	if got := w.closedWith(t); got != msgDenied {
+	if got := w.closedWith(t); got != webterm.MsgDenied {
 		t.Errorf("once the account turned out to be another reseller's, the shell closed with %q", got)
 	}
 }
@@ -671,7 +672,7 @@ func TestTerminalsFollowTheirSignIn(t *testing.T) {
 		answered(conn, w)
 		ids.SetPolicy(keptOut)
 		for name, w := range map[string]*watched{"shell": w, "root terminal": rw} {
-			if got := w.closedWith(t); got != msgKeptOut(from) {
+			if got := w.closedWith(t); got != webterm.KeptOut(from) {
 				t.Errorf("a sign-in policy keeping its address out closed the %s with %q", name, got)
 			}
 		}
@@ -682,7 +683,7 @@ func TestTerminalsFollowTheirSignIn(t *testing.T) {
 		if err := ids.SignOut(ctx, pat); err != nil {
 			t.Fatal(err)
 		}
-		if got := w.closedWith(t); got != msgSignedOut {
+		if got := w.closedWith(t); got != webterm.MsgSignedOut {
 			t.Errorf("signing out closed the shell with %q", got)
 		}
 	})
@@ -707,7 +708,7 @@ func TestTerminalsFollowTheirSignIn(t *testing.T) {
 		if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error { return tx.Update(ctx, r) }); err != nil {
 			t.Fatal(err)
 		}
-		if got := w.closedWith(t); got != msgKeptOut(from) {
+		if got := w.closedWith(t); got != webterm.KeptOut(from) {
 			t.Errorf("leaving its address out of the person's own closed the shell with %q", got)
 		}
 	})
@@ -727,7 +728,7 @@ func TestTerminalsFollowTheirSignIn(t *testing.T) {
 		if err := ids.SignOut(ctx, pat); err != nil {
 			t.Fatal(err)
 		}
-		if got := w.closedWith(t); got != msgSignedOut {
+		if got := w.closedWith(t); got != webterm.MsgSignedOut {
 			t.Errorf("signing out closed the shell with %q", got)
 		}
 	})
@@ -745,7 +746,7 @@ func TestTerminalsCloseWhenThePanelStops(t *testing.T) {
 	_, w := e.openTerminal(t, srv.URL, false)
 	w.open(t, "at first")
 	panel.Close()
-	if got := w.closedWith(t); got != msgStopping {
+	if got := w.closedWith(t); got != webterm.MsgStopping {
 		t.Errorf("the panel stopping closed the shell with %q", got)
 	}
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
@@ -753,7 +754,7 @@ func TestTerminalsCloseWhenThePanelStops(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(log) == 1 && log[0].Reason == reasonStopped {
+		if len(log) == 1 && log[0].Reason == webterm.ReasonStopped {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -836,7 +837,7 @@ func TestTerminalsReadTheirPersonAsTheyAreNow(t *testing.T) {
 	svc := &modules.Services{Identity: dir}
 	read := func(actor *auth.Actor) (*auth.Actor, error) {
 		t.Helper()
-		return current(ctx, svc, actor)
+		return webterm.Current(ctx, svc.Identity, actor)
 	}
 
 	now, err := read(user)
@@ -874,7 +875,7 @@ func TestTerminalsReadTheirPersonAsTheyAreNow(t *testing.T) {
 	}
 
 	for name, svc := range map[string]*modules.Services{"no directory": {}, "a directory that doesn't follow sign-ins": {Identity: plainDirectory{}}} {
-		if now, err := current(ctx, svc, user); err != nil || now != user {
+		if now, err := webterm.Current(ctx, svc.Identity, user); err != nil || now != user {
 			t.Errorf("with %s, someone = %+v, %v", name, now, err)
 		}
 	}
