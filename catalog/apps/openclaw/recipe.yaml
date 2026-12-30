@@ -3,7 +3,7 @@ kind: app
 id: openclaw
 name: OpenClaw
 # renovate: datasource=docker depName=ghcr.io/openclaw/openclaw
-version: "2026.12.8"
+version: "2026.12.24"
 summary: A personal assistant that runs on your server, answers in your chat apps and carries out tasks by itself.
 description: >-
   OpenClaw is an assistant of your own: you talk to it on its web page, or from WhatsApp, Telegram, Discord
@@ -69,8 +69,8 @@ resources:
       name: openclaw
       description: OpenClaw assistant
       # renovate: datasource=docker depName=ghcr.io/openclaw/openclaw
-      image: ghcr.io/openclaw/openclaw:2026.12.8
-      digest: sha256:0f1dde2540c4c6fed731d0598dc544239fc4bc5c3cd55c1120f665ee5a03ceae
+      image: ghcr.io/openclaw/openclaw:2026.12.24
+      digest: sha256:64a7b4e0aea60590a18c7c9d4361985adada95776f295b78c30b3cb457f55017
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       # The app's volumes are root's when made, and the image runs OpenClaw as
