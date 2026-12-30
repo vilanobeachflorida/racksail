@@ -3,7 +3,7 @@ kind: app
 id: freshrss
 name: FreshRSS
 # renovate: datasource=docker depName=freshrss/freshrss
-version: "1.31.0"
+version: "1.31.1"
 summary: "Your own news reader: follow sites, blogs and channels by their feeds, in one place and without a tracker."
 description: >-
   FreshRSS gathers the feeds of the sites you follow, RSS and Atom, and shows what is new in one list, on
@@ -60,8 +60,8 @@ resources:
       name: freshrss
       description: FreshRSS news reader
       # renovate: datasource=docker depName=freshrss/freshrss
-      image: freshrss/freshrss:1.31.0
-      digest: sha256:31b0acfcb8e11600aa6ce697ff8d9d7ea620c85d766e5e764f487b433d20d066
+      image: freshrss/freshrss:1.31.1
+      digest: sha256:53369190b19f3df7a1eff4fbc950b32fb4adf38562869161ce4d6311c9d00c43
       updates: {policy: manual}
       # The two settings FRESHRSS_INSTALL and FRESHRSS_USER set FreshRSS up on
       # its first start, and change nothing after that.
