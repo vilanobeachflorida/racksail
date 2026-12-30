@@ -3,7 +3,7 @@ kind: app
 id: lazylibrarian
 name: LazyLibrarian
 # renovate: datasource=docker depName=ghcr.io/linuxserver/lazylibrarian versioning=regex:^[0-9a-f]{8}-ls(?<patch>\d+)$
-version: "a0144759-ls419"
+version: "5af3463c-ls435"
 summary: Follows authors and collects their e-books, audiobooks and magazines through your own download apps.
 description: >-
   LazyLibrarian looks after a library of e-books, audiobooks and magazines. You pick authors; it looks up
@@ -51,8 +51,8 @@ resources:
       name: lazylibrarian
       description: LazyLibrarian book collection manager
       # renovate: datasource=docker depName=ghcr.io/linuxserver/lazylibrarian versioning=regex:^[0-9a-f]{8}-ls(?<patch>\d+)$
-      image: ghcr.io/linuxserver/lazylibrarian:a0144759-ls419
-      digest: sha256:ff6afbad81ed98b74e45587bff8a23674019a0c28bfbd13bd9da30502d949fe8
+      image: ghcr.io/linuxserver/lazylibrarian:5af3463c-ls435
+      digest: sha256:e3c15f4c67dc323af7c25d7c04100ac5eb241c9614b3e017a470f18df424701d
       updates: {policy: manual}
       # The share's files belong to the shares' group, whose number is the
       # server's own, so it is read from the share and given to the image's
