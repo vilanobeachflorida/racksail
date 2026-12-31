@@ -3,7 +3,7 @@ kind: app
 id: sabnzbd
 name: SABnzbd
 # renovate: datasource=docker depName=ghcr.io/linuxserver/sabnzbd
-version: "5.2.0"
+version: "5.2.1"
 summary: "Downloads from Usenet: it fetches, repairs and unpacks what you or your other apps hand it."
 description: >-
   SABnzbd downloads from Usenet. Give it an NZB file, or let Radarr, Sonarr and the like do that, and it
@@ -72,8 +72,8 @@ resources:
       name: sabnzbd
       description: SABnzbd Usenet downloader
       # renovate: datasource=docker depName=ghcr.io/linuxserver/sabnzbd
-      image: ghcr.io/linuxserver/sabnzbd:5.2.0
-      digest: sha256:cdbf9cd78f076f619610afe6b426c8a56951d5f7d1a91a74aad9c4330ec9ac77
+      image: ghcr.io/linuxserver/sabnzbd:5.2.1
+      digest: sha256:dfadf85afbfbc13e93454e6f281cfdfc0ede61f91430274c095d35905862466b
       updates: {policy: manual}
       # The share's files belong to the shares' group, whose number is the
       # server's own, so it is read from the share and given to the image's
