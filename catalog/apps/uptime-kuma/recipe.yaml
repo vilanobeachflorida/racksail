@@ -3,7 +3,7 @@ kind: app
 id: uptime-kuma
 name: Uptime Kuma
 # renovate: datasource=docker depName=louislam/uptime-kuma
-version: "2.5.13"
+version: "2.5.14"
 summary: A monitoring dashboard that checks websites, ports and services and alerts you when one goes down.
 description: >-
   Runs Uptime Kuma's own image as a container app, with its settings, monitors and history in an SQLite
@@ -39,8 +39,8 @@ resources:
         Uptime Kuma at ${inputs.domain}. Until its administrator's account is created, whoever opens the address
         first creates it.
       # renovate: datasource=docker depName=louislam/uptime-kuma
-      image: louislam/uptime-kuma:2.5.13
-      digest: sha256:d4cc60d8f4f2b103425ae4206ddbb2f2cc8f01b3280c7b9f9b4f1a5dc9eb279e
+      image: louislam/uptime-kuma:2.5.14
+      digest: sha256:fd09f16a2ba7e7f46e41938c3bdd3c9be29838b5123f9c5699658316d6a96e8a
       env:
         UPTIME_KUMA_DB_TYPE: sqlite
       volumes:
