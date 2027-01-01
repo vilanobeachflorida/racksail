@@ -53,7 +53,7 @@ resources:
       description: Ombi media requests
       # renovate: datasource=docker depName=ghcr.io/linuxserver/ombi
       image: ghcr.io/linuxserver/ombi:4.53.10
-      digest: sha256:b779b2a5593bc3a79f51aa5a25bcb7b88cc321cf3d6189167b6e47a915ae1ddc
+      digest: sha256:d493ea6aeeb50f92e22c6c0c9ef70b630b0b2cc7446aa999b056631bb3c115cc
       updates: {policy: manual}
       env:
         TZ: "${inputs.timezone}"
