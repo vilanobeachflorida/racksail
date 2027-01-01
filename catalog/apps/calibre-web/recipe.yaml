@@ -61,7 +61,7 @@ resources:
       description: Calibre-Web e-book library
       # renovate: datasource=docker depName=ghcr.io/linuxserver/calibre-web
       image: ghcr.io/linuxserver/calibre-web:0.6.28
-      digest: sha256:39dd1ddce2d6f680abeaa5377c734fb0c13b3632778eeca4a37e94806c5d8f3a
+      digest: sha256:60711b15da963d6eba6484bff4cf5fc8a651b18ed57a88164567768b5aa815e5
       updates: {policy: manual}
       # The share's files belong to the shares' group, whose number is the
       # server's own, so it is read from the share and given to the image's
