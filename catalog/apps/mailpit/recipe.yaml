@@ -3,7 +3,7 @@ kind: app
 id: mailpit
 name: Mailpit
 # renovate: datasource=docker depName=ghcr.io/axllent/mailpit extractVersion=^v(?<version>.+)$
-version: "1.35.1"
+version: "1.35.2"
 summary: Catches the mail your sites and apps send while you test them, and shows it instead of delivering it.
 description: >-
   Mailpit stands in for a mail server while you develop: whatever is sent to it stays with it, and you read
@@ -43,8 +43,8 @@ resources:
       name: mailpit
       description: Mailpit test mailbox
       # renovate: datasource=docker depName=ghcr.io/axllent/mailpit
-      image: ghcr.io/axllent/mailpit:v1.35.1
-      digest: sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+      image: ghcr.io/axllent/mailpit:v1.35.2
+      digest: sha256:6193f8a6c9c055a0534a217790bfd6249f03d8ae08c3a12b92f6816c66459b88
       updates: {policy: manual}
       env:
         MP_DATABASE: /data/mailpit.db
