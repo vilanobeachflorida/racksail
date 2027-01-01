@@ -52,7 +52,7 @@ resources:
       description: Medusa series collection manager
       # renovate: datasource=docker depName=ghcr.io/linuxserver/medusa
       image: ghcr.io/linuxserver/medusa:1.0.29
-      digest: sha256:ae8b2c86982dfc7703e250c8490db214874ef384aaed91e56484fd4a94a8e817
+      digest: sha256:898059af5c72f7f66594b8324780e3a826df6831959d553623d365c58ab7a107
       updates: {policy: manual}
       # The share's files belong to the shares' group, whose number is the
       # server's own, so it is read from the share and given to the image's
