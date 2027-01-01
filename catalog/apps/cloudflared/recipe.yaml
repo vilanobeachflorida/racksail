@@ -3,7 +3,7 @@ kind: app
 id: cloudflared
 name: Cloudflare Tunnel
 # renovate: datasource=docker depName=cloudflare/cloudflared
-version: "2026.12.0"
+version: "2026.12.2"
 summary: Puts apps of this server on the internet through Cloudflare, without opening a port at home.
 description: >-
   Cloudflare Tunnel connects out to Cloudflare, which then passes visitors of the addresses you choose on to
@@ -38,8 +38,8 @@ resources:
       name: cloudflared
       description: Cloudflare Tunnel
       # renovate: datasource=docker depName=cloudflare/cloudflared
-      image: cloudflare/cloudflared:2026.12.0
-      digest: sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
+      image: cloudflare/cloudflared:2026.12.2
+      digest: sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
       updates: {policy: manual}
       command: [tunnel, --metrics, "127.0.0.1:20241", run]
       secretEnv: "TUNNEL_TOKEN=${inputs.token}"
