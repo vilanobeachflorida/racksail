@@ -26,7 +26,7 @@ import (
 // true past it. The catalog workflow's daily end-of-life job moves it to
 // the day it runs, writes the items again, and puts the change on main when
 // a version's end came since, so the items then say so.
-const ItemsAsOf = "2026-11-23"
+const ItemsAsOf = "2027-01-01"
 
 // Ended reports whether a version whose end of life is eol, a date such as
 // 2026-12-31, had reached it by ItemsAsOf.

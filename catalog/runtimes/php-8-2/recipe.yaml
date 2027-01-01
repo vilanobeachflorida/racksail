@@ -4,17 +4,18 @@ kind: runtime
 id: php-8-2
 name: PHP 8.2
 version: "8.2"
-summary: PHP 8.2 from packages.sury.org, the PHP-FPM the server's sites run on.
+revision: 1
+summary: PHP 8.2, at its end of life, from packages.sury.org for the sites that still run on it.
 description: >-
   PHP 8.2 as packages.sury.org builds it for Debian, the repository that carries every PHP line side by side:
   PHP-FPM and the command line, with mysql, pgsql, sqlite3, curl, gd, mbstring, xml, zip, intl, bcmath,
   readline and opcache. The server's package updates bring the line's patch releases. Sites on PHP 8.2 run on
   it as on one the web module installs for them. It stays installed while the item is, whether or not a site
   uses it. Uninstalling the item removes it when no site runs on it, and otherwise leaves it to the sites,
-  which keep it until the last of them moves to another version. Upstream fixes PHP 8.2 until its end of life
-  on 31 December 2026; past that it stays available for the sites that can't leave it yet, which run in the
-  strictest sandbox, with the web application firewall blocking attacks whatever their own setting, and a
-  warning in the panel.
+  which keep it until the last of them moves to another version. PHP 8.2 reached its end of life on 31
+  December 2026: upstream no longer fixes it, even for security, and it stays available for the sites that
+  can't leave it yet, which run in the strictest sandbox, with the web application firewall blocking attacks
+  whatever their own setting, and a warning in the panel.
 license: PHP-3.01
 licenseClass: open-source
 homepage: https://www.php.net/
