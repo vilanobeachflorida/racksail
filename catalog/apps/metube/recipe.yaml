@@ -3,7 +3,7 @@ kind: app
 id: metube
 name: MeTube
 # renovate: datasource=docker depName=ghcr.io/alexta69/metube
-version: "2026.12.17"
+version: "2026.12.25"
 summary: Paste a link and save its video or sound from YouTube and hundreds of other sites to a file share.
 description: >-
   MeTube is a web page around yt-dlp: paste the address of a video, a playlist or a channel, choose the
@@ -51,8 +51,8 @@ resources:
       name: metube
       description: MeTube video downloader
       # renovate: datasource=docker depName=ghcr.io/alexta69/metube
-      image: ghcr.io/alexta69/metube:2026.12.17
-      digest: sha256:a1e9f7e68fe269eaacd4d6cead981dc2c740f8fe338e1064041a61bd80f65bf8
+      image: ghcr.io/alexta69/metube:2026.12.25
+      digest: sha256:15d846d0d1f1aefc49f8b8e1f975023bd5701a1c9d3e2c45c6005f26196232df
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       # The share's files belong to the shares' group, whose number is the
