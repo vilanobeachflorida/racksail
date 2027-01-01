@@ -73,7 +73,7 @@ resources:
       description: SABnzbd Usenet downloader
       # renovate: datasource=docker depName=ghcr.io/linuxserver/sabnzbd
       image: ghcr.io/linuxserver/sabnzbd:5.2.0
-      digest: sha256:cdbf9cd78f076f619610afe6b426c8a56951d5f7d1a91a74aad9c4330ec9ac77
+      digest: sha256:361b58afad0cd626c467b70ee96380e8d06b7770146d5013271245fa3cc9590a
       updates: {policy: manual}
       # The share's files belong to the shares' group, whose number is the
       # server's own, so it is read from the share and given to the image's
