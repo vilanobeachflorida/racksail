@@ -104,7 +104,7 @@ resources:
               - content:/var/lib/ghost/content
           db:
             # renovate: datasource=docker depName=mysql versioning=regex:^(?<major>8)\.(?<minor>4)\.(?<patch>\d+)$
-            image: mysql:8.4.13@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
+            image: mysql:8.4.13@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
             restart: unless-stopped
             environment:
               MYSQL_RANDOM_ROOT_PASSWORD: "yes"
