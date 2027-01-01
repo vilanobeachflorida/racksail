@@ -69,7 +69,7 @@ resources:
       description: ownCloud's MariaDB
       # renovate: datasource=docker depName=mariadb versioning=regex:^(?<major>10)\.(?<minor>11)\.(?<patch>\d+)$
       image: mariadb:10.11.20
-      digest: sha256:aed943ea1f5904cc600bc1459fb25fe09b1a4cf76b6c1ef9a65af57a8b9f1738
+      digest: sha256:c337adf7a93246ddfda55015e45c8c7a0c7cb04674e4fcde7f8c471dd4f1cf71
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       # What ownCloud's own guide starts its MariaDB with, which is of this
@@ -98,7 +98,7 @@ resources:
       description: ownCloud's Valkey, for its cache and for locking files while they change
       # renovate: datasource=docker depName=docker.io/valkey/valkey
       image: docker.io/valkey/valkey:9-alpine
-      digest: sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b
+      digest: sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       # It holds a cache and the locks of files in use, and nothing worth
@@ -117,7 +117,7 @@ resources:
       description: ownCloud file server
       # renovate: datasource=docker depName=owncloud/server
       image: owncloud/server:11.1.0
-      digest: sha256:e2895fac3e26cb81e97ed627e2a5d366d621557b8b7b0a2d8ee3d87b38689d3e
+      digest: sha256:d2e1bb934bbf2c9d8b823bedea83d67b561545d323fef1633a5db480c4b2e2c4
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       env:
