@@ -3,7 +3,7 @@ kind: app
 id: wikijs
 name: Wiki.js
 # renovate: datasource=docker depName=ghcr.io/requarks/wiki
-version: "3.14.0"
+version: "3.15.0"
 summary: A modern wiki with several editors, search, page history and fine control over who sees what.
 description: >-
   Wiki.js holds what your team or household knows: pages written in Markdown or in a visual editor, with
@@ -92,8 +92,8 @@ resources:
       name: wikijs
       description: Wiki.js wiki
       # renovate: datasource=docker depName=ghcr.io/requarks/wiki
-      image: ghcr.io/requarks/wiki:3.14.0
-      digest: sha256:8eb431a4af58e9eded7713e420f170d929b396eec16dd6a8f5d724f1f83d0567
+      image: ghcr.io/requarks/wiki:3.15.0
+      digest: sha256:4212c1c4ff77a6d52c74ace9dec8db69a54860f8bdd0bb9d8cd35bcbfab26f56
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       # The app's volumes are root's when made, and the image runs Wiki.js as
