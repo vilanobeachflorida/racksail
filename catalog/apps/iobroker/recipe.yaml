@@ -52,7 +52,7 @@ resources:
       description: ioBroker home automation
       # renovate: datasource=docker depName=ghcr.io/buanet/iobroker
       image: ghcr.io/buanet/iobroker:v12.0.0
-      digest: sha256:38ac720b415f9902b0e08759a5588433f3f080f9306dd5b2b03f4b4d0b75a775
+      digest: sha256:6f30bd6f040dfbcb32fbca8dcd5f13aa646bef31a8e6fcde44e9342046cfcb30
       updates: {policy: manual}
       # ioBroker keeps its adapters under the name of the machine they run on,
       # so the name has to stay the same.
