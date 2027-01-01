@@ -50,7 +50,7 @@ resources:
       description: Bazarr subtitle manager
       # renovate: datasource=docker depName=ghcr.io/linuxserver/bazarr
       image: ghcr.io/linuxserver/bazarr:1.6.3
-      digest: sha256:eadd15749fabef3d6a8e4c65488bf71ee4df82e16c8bc7a030abedb0078d3fdb
+      digest: sha256:8407a4208d7588b6dea994dec1e51268cf749c88d2931239d720fe01f0c44966
       updates: {policy: manual}
       # The share's files belong to the shares' group, whose number is the
       # server's own, so it is read from the share and given to the image's
