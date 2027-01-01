@@ -62,7 +62,7 @@ resources:
       description: Deluge downloader
       # renovate: datasource=docker depName=ghcr.io/linuxserver/deluge
       image: ghcr.io/linuxserver/deluge:2.2.0
-      digest: sha256:9ec59d3d46e51240159e147aa7c54769573c5f7e30163b0f6a6818c9992c4f8c
+      digest: sha256:be7e2533d8dab5dca054352016393033a333c7162e7a3e5fb2c84104af21dae3
       updates: {policy: manual}
       # The share's files belong to the shares' group, whose number is the
       # server's own, so it is read from the share and given to the image's
