@@ -52,7 +52,7 @@ resources:
       description: calibre e-book manager in the browser
       # renovate: datasource=docker depName=ghcr.io/linuxserver/calibre
       image: ghcr.io/linuxserver/calibre:9.21.0
-      digest: sha256:b5fe87a9d43d88f309972ab1a45a963883405ab35913d1d80854aeeb210e41a6
+      digest: sha256:a04517f50765c1adf1b28ebbc8114a9d274b793ebabcba124bfbda717ca337d7
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       # The share's files belong to the shares' group, whose number is the
