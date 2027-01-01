@@ -61,7 +61,7 @@ resources:
       description: Lidarr music collection manager
       # renovate: datasource=docker depName=ghcr.io/linuxserver/lidarr
       image: ghcr.io/linuxserver/lidarr:3.1.6
-      digest: sha256:d5d36bde027db0f0a220998405133b91f2e0bb72126a581677457c05a251d6e4
+      digest: sha256:bf97a09d257a9b6545ffd6dc1d14ac9c1d87ad8a59e7ff18cc008ef20de9038a
       updates: {policy: manual}
       # The share's files belong to the shares' group, whose number is the
       # server's own, so it is read from the share and given to the image's
