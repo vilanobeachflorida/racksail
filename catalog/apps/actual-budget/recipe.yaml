@@ -3,7 +3,7 @@ kind: app
 id: actual-budget
 name: Actual Budget
 # renovate: datasource=docker depName=ghcr.io/actualbudget/actual
-version: "26.12.0"
+version: "27.1.0"
 summary: Personal budgeting the envelope way, quick and private, on your own server.
 description: >-
   Actual gives every euro or dollar a job: you share out what you have among your envelopes, enter or import
@@ -44,8 +44,8 @@ resources:
       name: actual-budget
       description: Actual budget server
       # renovate: datasource=docker depName=ghcr.io/actualbudget/actual
-      image: ghcr.io/actualbudget/actual:26.12.0
-      digest: sha256:8d54b6672b0f006b24280899baa16feb84f68b4e79b14040aaaed4227ebe3316
+      image: ghcr.io/actualbudget/actual:27.1.0
+      digest: sha256:aba87f6e8ab3461654e1b634806fc46ff45358d39b27e00af8ba9a06c086ae89
       updates: {policy: manual}
       volumes:
         - {name: data, path: /data}
