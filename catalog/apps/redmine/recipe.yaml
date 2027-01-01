@@ -70,7 +70,7 @@ resources:
       description: Redmine's PostgreSQL
       # renovate: datasource=docker depName=postgres versioning=regex:^(?<major>17)\.(?<minor>\d+)-(?<compatibility>alpine)$
       image: postgres:17.12-alpine
-      digest: sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+      digest: sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       env:
@@ -93,7 +93,7 @@ resources:
       description: Redmine project management
       # renovate: datasource=docker depName=redmine
       image: redmine:7.0.4
-      digest: sha256:73ea085954a52f69f202b246b83919826e033a7746dd38db501b6a9753dfec2c
+      digest: sha256:9e37f6727158db28ce263907e840520c98d9620fdd00fd0ad8dc02961543f239
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       env:
