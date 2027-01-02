@@ -38,6 +38,7 @@ Two things still tell something to someone who looks for it:
 |---|---|
 | guesses passwords | 20 tries at once from one address, then one every six seconds. Ten failures in a row [lock the user out](../sign-in/#lockouts-and-rate-limits) for 15 minutes, and ten from one address have the firewall [ban it](../../modules/network/#bans), for longer each time, and cut off the connections it has open |
 | fails to sign in as someone on purpose, to lock them out | Passkeys and the browsers that person signed in with before, which [go on working](../sign-in/#lockouts-and-rate-limits) |
+| signs in from hundreds of addresses at once, so nobody else gets a turn | Passkeys and, again, the browsers people signed in with before. The panel works on only so many other sign-ins at a time, so while that goes on, someone with a new browser may have to try more than once |
 | looks for usernames | The same answer after the same time whether a name exists or not, and the same lockout |
 | has someone's password | Their second step, and an alert to them about the new device |
 | lures someone to another site | Cookies other sites can't use, passkeys that count at the panel's own address only, and a panel that refuses what other pages send |

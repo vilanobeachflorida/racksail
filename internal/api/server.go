@@ -191,10 +191,10 @@ type Server struct {
 	following *following
 	// patience is how long it waits for whoever it talks to.
 	patience patience
-	// crowd counts the strangers it works for, and refused whom it turns
-	// away.
-	crowd   crowd
-	refused *auth.Places
+	// crowd counts the strangers it works for, people those who are signed
+	// in and ask for its own files, and refused whom it turns away.
+	crowd, people crowd
+	refused       *auth.Places
 	// sparing logs what strangers do, as long as that isn't too much.
 	sparing *slog.Logger
 	// glance is what strangers are told of the panel's health.
@@ -261,7 +261,7 @@ func New(opts Options) *Server {
 	s := &Server{
 		opts: opts, mux: mux, api: humago.New(mux, cfg), kinds: kinds,
 		limiter: newLimiter(opts.RateLimit, opts.Now), noSignIn: noSignIn, closing: closing, close: close,
-		crossOrigin: http.NewCrossOriginProtection(), patience: defaultPatience(), crowd: newCrowd(), refused: auth.NewPlaces(refusedEach, refusedAll),
+		crossOrigin: http.NewCrossOriginProtection(), patience: defaultPatience(), crowd: newCrowd(), people: newCrowd(), refused: auth.NewPlaces(refusedEach, refusedAll),
 		sparing: slog.New(logspace.Sparing(opts.Log.Handler())),
 	}
 	s.following = &following{closing: closing, ids: opts.Identity}
@@ -918,12 +918,16 @@ func (s *Server) Handler() http.Handler {
 			ctx = auth.WithActor(ctx, who)
 		}
 		// The panel's own files are the same for everyone, and so is how it
-		// gives them out.
+		// gives them out, but nobody who is signed in waits for strangers.
 		known := actor != nil && isAPI
 		if known {
 			rec.take = s.patience.take
 		} else {
-			g, ok := s.crowd.enter(client.IP, r.ContentLength, rec.end)
+			crowd := s.crowd
+			if actor != nil {
+				crowd = s.people
+			}
+			g, ok := crowd.enter(client.IP, r.ContentLength, rec.end)
 			if !ok {
 				rec.Header().Set("Retry-After", "1")
 				s.turnAway(rec, r, client.IP, i18n.ErrRateLimited.New("retryAfter", "1"))

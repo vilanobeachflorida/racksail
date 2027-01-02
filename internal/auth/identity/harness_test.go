@@ -377,7 +377,7 @@ func (h *harness) connect(spec ProviderSpec) store.ID {
 
 func waitFor(t *testing.T, ok func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for !ok() {
 		if time.Now().After(deadline) {
 			t.Fatal("waited too long")

@@ -70,8 +70,13 @@ func (s *Service) SignIn(ctx context.Context, in SignInInput, deviceSecret strin
 	if !loopback(client.IP) && !Allowed(s.Policy().Networks(), client.IP) {
 		return nil, auth.ErrAddressNotAllowed.New("address", client.IP, "what", "the panel")
 	}
-	begun := time.Now()
-	first, err := s.firstStep(ctx, NormalizeUsername(in.Username), in.Password, client)
+	begun, username := time.Now(), NormalizeUsername(in.Username)
+	leave, err := s.queue(ctx, username, client, begun)
+	if err != nil {
+		return nil, err
+	}
+	defer leave()
+	first, err := s.firstStep(ctx, username, in.Password, client)
 	if err != nil {
 		if auth.ErrBadCredentials.Is(err) || auth.ErrLocked.Is(err) {
 			s.settle(ctx, begun)
@@ -79,6 +84,36 @@ func (s *Service) SignIn(ctx context.Context, in SignInInput, deviceSecret strin
 		return nil, err
 	}
 	return s.afterFirstStep(ctx, first, in.Remember, deviceSecret, client)
+}
+
+// How many sign-ins the panel works on at once: from one address, and
+// altogether. It checks two passwords at a time, so more would only wait, and
+// keep everyone else who isn't signed in from being answered.
+const (
+	signInsEach = 16
+	signInsAll  = 128
+)
+
+// queue has a sign-in that began at begun take its place among those the
+// panel works on, and returns what gives it back, or an error when there is
+// none left. Browsers the user signed in with before need none, so they get
+// in however many strangers try to.
+func (s *Service) queue(ctx context.Context, username string, client auth.Client, begun time.Time) (func(), error) {
+	if at, ok := s.signIns.Take(client.IP, func(bool) {}); ok {
+		return at.Leave, nil
+	}
+	if client.Known != "" {
+		u, err := s.named(ctx, username)
+		if err != nil {
+			return nil, err
+		}
+		if s.laneOf(username, s.knownAs(ctx, u, client)).browser != "" {
+			return func() {}, nil
+		}
+		// Looking that up takes longer for a name somebody has.
+		s.settle(ctx, begun)
+	}
+	return nil, i18n.ErrRateLimited.New("retryAfter", "1")
 }
 
 // firstStep is the first step of a sign-in that checked out: who it is, how

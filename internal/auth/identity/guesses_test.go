@@ -530,6 +530,77 @@ func TestRefusedSignInsTakeAsLong(t *testing.T) {
 	}
 }
 
+// The panel works on only so many sign-ins at once, whoever sends them, and
+// refuses the rest right away. Who signed in with a browser before gets in
+// with it all the same.
+func TestOnlySoManySignInsAtOnce(t *testing.T) {
+	h := newHarness(t)
+	h.admin("ada")
+	ada := h.visitor()
+	if _, err := ada.signIn("ada", password); err != nil {
+		t.Fatal(err)
+	}
+	h.svc.signIns = auth.NewPlaces(2, 3)
+	// Refused ones take a while, for which they count.
+	h.svc.opts.FailedAfter = time.Hour
+	ctx, cancel := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	wait := func(ip string, taken int) {
+		t.Helper()
+		wg.Go(func() {
+			_, err := h.svc.SignIn(ctx, SignInInput{Username: "nobody", Password: "not the password"}, "", auth.Client{IP: ip})
+			if !auth.ErrBadCredentials.Is(err) {
+				t.Errorf("one the panel works on ends with %v", err)
+			}
+		})
+		waitFor(t, func() bool { return h.svc.signIns.Taken() == taken })
+	}
+	wait("192.0.2.1", 1)
+	wait("192.0.2.1", 2)
+	from := func(ip, known string, most time.Duration) error {
+		ctx, done := context.WithTimeout(ctx, most)
+		defer done()
+		_, err := h.svc.SignIn(ctx, SignInInput{Username: "ada", Password: password}, "", auth.Client{IP: ip, Known: known})
+		return err
+	}
+	const long, short = 20 * time.Second, 200 * time.Millisecond
+	if err := from("192.0.2.1", "", long); !i18n.ErrRateLimited.Is(err) || i18n.From(err).Params["retryAfter"] != "1" {
+		t.Errorf("a third from an address = %v", err)
+	}
+	if err := from("192.0.2.2", "", long); err != nil {
+		t.Errorf("the first from another = %v", err)
+	}
+	wait("192.0.2.2", 3)
+	if err := from("192.0.2.3", "", long); !i18n.ErrRateLimited.Is(err) {
+		t.Errorf("one more than there are places for = %v", err)
+	}
+	if err := from("192.0.2.3", ada.known, long); err != nil {
+		t.Errorf("one from a browser she signed in with = %v", err)
+	}
+	// One that only says so is refused like any other, but as late as a wrong
+	// password is, so nobody learns from it who is there: in an hour, or when
+	// they no longer wait.
+	begun := time.Now()
+	err := from("192.0.2.3", strings.Replace(ada.known, ada.known[:4], "AAAA", 1), short)
+	if took := time.Since(begun); !i18n.ErrRateLimited.Is(err) || took < short {
+		t.Errorf("one from a browser that only says it is known = %v after %v", err, took)
+	}
+	waitFor(t, func() bool {
+		h.svc.names.mu.Lock()
+		defer h.svc.names.mu.Unlock()
+		f := h.svc.names.find(triedAs(nil, "nobody"))
+		return f != nil && f.count == 3
+	})
+	cancel()
+	wg.Wait()
+	if n := h.svc.signIns.Taken(); n != 0 {
+		t.Errorf("once all are answered, %d count", n)
+	}
+	if _, err := h.visitor().signIn("ada", password); err != nil {
+		t.Errorf("once there are places again = %v", err)
+	}
+}
+
 // Enough failures in a row lock a name out. Those made during the lockout
 // neither count nor push its end back.
 func TestTriesLockOut(t *testing.T) {

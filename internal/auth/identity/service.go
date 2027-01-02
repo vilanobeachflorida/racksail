@@ -76,6 +76,8 @@ type Options struct {
 type Service struct {
 	opts    Options
 	limiter *attempts
+	// signIns are those the panel works on.
+	signIns *auth.Places
 	turns   *turns
 	// names are those people tried to sign in under, whether or not anyone
 	// has them, browsers those users signed in with before, and confirms the
@@ -112,7 +114,7 @@ func New(opts Options) *Service {
 		opts.Issuer = "Racksail"
 	}
 	s := &Service{
-		opts: opts, limiter: newAttempts(opts.Now), turns: newTurns(), names: newTries(), browsers: newTries(), confirms: newTries(), policy: DefaultPolicy(),
+		opts: opts, limiter: newAttempts(opts.Now), signIns: auth.NewPlaces(signInsEach, signInsAll), turns: newTurns(), names: newTries(), browsers: newTries(), confirms: newTries(), policy: DefaultPolicy(),
 		challenges: newChallenges(opts.Now), sparing: slog.New(logspace.Sparing(opts.Log.Handler())),
 	}
 	if opts.Store != nil {

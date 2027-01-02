@@ -369,50 +369,57 @@ func TestRequestsThatHaveToGo(t *testing.T) {
 	}
 }
 
-// Everyone is a stranger to the panel's own files, which are the same for
-// all. Who is signed in works on, however many strangers there are.
+// Who is signed in works on, however many strangers there are: with what the
+// panel does for them, and with its own files, for which they have places as
+// well, though others than strangers.
 func TestSignedInBesidesACrowd(t *testing.T) {
-	busy, done := make(chan struct{}), make(chan struct{})
+	busy, done := make(chan struct{}, 2), make(chan struct{})
 	ui := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		close(busy)
-		<-done
+		if r.URL.Path == "/busy" {
+			busy <- struct{}{}
+			<-done
+		}
 	})
 	s := New(Options{Auth: headerAuth{}, Log: slog.New(slog.DiscardHandler), UI: ui})
 	huma.Register(s.API(), huma.Operation{OperationID: "ask", Method: http.MethodGet, Path: "/api/v1/ask", Summary: "Ask"},
 		func(context.Context, *struct{}) (*struct{}, error) { return nil, nil })
-	s.crowd.any = auth.NewPlaces(1, 1)
+	s.crowd.any, s.people.any = auth.NewPlaces(1, 1), auth.NewPlaces(1, 1)
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
 	defer close(done)
-	go func() {
-		if resp, err := http.Get(srv.URL + "/"); err == nil {
-			resp.Body.Close()
-		}
-	}()
-	<-busy
-	for _, tt := range []struct {
-		path     string
-		signedIn bool
-		want     int
-	}{
-		{"/", true, http.StatusTooManyRequests},
-		{"/api/v1/ask", false, http.StatusTooManyRequests},
-		{"/api/v1/ask", true, http.StatusNoContent},
-	} {
-		req, err := http.NewRequest(http.MethodGet, srv.URL+tt.path, nil)
+	ask := func(path string, signedIn bool) int {
+		req, err := http.NewRequest(http.MethodGet, srv.URL+path, nil)
 		if err != nil {
-			t.Fatal(err)
+			t.Error(err)
+			return 0
 		}
-		if tt.signedIn {
+		if signedIn {
 			req.Header.Set("X-Signed-In", "yes")
 		}
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
-			t.Fatal(err)
+			return 0
 		}
 		resp.Body.Close()
-		if resp.StatusCode != tt.want {
-			t.Errorf("%s, signed in %v, answers %d, want %d", tt.path, tt.signedIn, resp.StatusCode, tt.want)
+		return resp.StatusCode
+	}
+	for _, tt := range []struct {
+		busy                                bool
+		file, strangersFile, ask, strangers int
+	}{
+		{false, http.StatusOK, http.StatusTooManyRequests, http.StatusNoContent, http.StatusTooManyRequests},
+		{true, http.StatusTooManyRequests, http.StatusTooManyRequests, http.StatusNoContent, http.StatusTooManyRequests},
+	} {
+		// The panel is busy for a stranger, and then for somebody it knows
+		// as well.
+		go ask("/busy", tt.busy)
+		select {
+		case <-busy:
+		case <-time.After(20 * time.Second):
+			t.Fatalf("the panel doesn't work for somebody it knows %v", tt.busy)
+		}
+		if got := [...]int{ask("/", true), ask("/", false), ask("/api/v1/ask", true), ask("/api/v1/ask", false)}; got != [...]int{tt.file, tt.strangersFile, tt.ask, tt.strangers} {
+			t.Errorf("busy for somebody it knows %v: the panel answers %v, want %v", tt.busy, got, tt)
 		}
 	}
 }
