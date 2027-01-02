@@ -84,9 +84,9 @@ func (b *timedBody) Read(p []byte) (int, error) {
 	if !b.ended {
 		b.wait()
 	}
-	b.rec.guest.idle(b.begun)
+	b.rec.waits(b.begun)
 	n, err := b.ReadCloser.Read(p)
-	b.rec.guest.busy()
+	b.rec.works()
 	if err == io.EOF && !b.ended {
 		// From here on the HTTP server only listens for the client to go
 		// away, which it would take a deadline left behind for while the

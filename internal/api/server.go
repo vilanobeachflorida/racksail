@@ -662,8 +662,10 @@ type statusRecorder struct {
 	// long the client has to take a part of the answer.
 	conn *http.ResponseController
 	take time.Duration
-	// guest is what the request has in the crowd of strangers' requests.
-	guest guest
+	// guest is what the request has in the crowd of strangers' requests, and
+	// errand in the connection it came over.
+	guest  guest
+	errand *auth.Errand
 
 	// mu guards the deadlines of conn, which others set as well: once cut is
 	// true the client has no time left, and once over is the handler is done
@@ -723,12 +725,24 @@ func (r *statusRecorder) FlushError() error {
 func (r *statusRecorder) hurry() {
 	now := time.Now()
 	r.deadline(r.conn.SetWriteDeadline, now.Add(r.take))
-	r.guest.idle(now)
+	r.waits(now)
 }
 
 func (r *statusRecorder) relax() {
-	r.guest.busy()
+	r.works()
 	r.deadline(r.conn.SetWriteDeadline, time.Time{})
+}
+
+// waits says since when the panel waits for the client, and works that it
+// has something to do for them again.
+func (r *statusRecorder) waits(since time.Time) {
+	r.guest.idle(since)
+	r.errand.Idle(since)
+}
+
+func (r *statusRecorder) works() {
+	r.errand.Busy()
+	r.guest.busy()
 }
 
 // readBy ends the request unless what it is sent next comes by then.
@@ -771,6 +785,7 @@ func (r *statusRecorder) finish() {
 		r.hurry()
 	}
 	r.guest.leave()
+	r.errand.Leave()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.over = true
@@ -792,7 +807,12 @@ func (s *Server) Handler() http.Handler {
 			id = string(store.NewID(store.PrefixRequest))
 		}
 		w.Header().Set("X-Request-Id", id)
+		connection := auth.ConnectionFrom(r.Context())
 		rec := record(w, s.patience.refused)
+		rec.errand = connection.Begin()
+		// The time the HTTP server gives a request is for those it answers by
+		// itself. A body has it until the panel waits for that (limitBody).
+		rec.relax()
 		var actor *auth.Actor
 		var client auth.Client
 		defer func() {
@@ -866,6 +886,7 @@ func (s *Server) Handler() http.Handler {
 		case found != nil:
 			actor = found
 			ctx = auth.WithActor(ctx, actor)
+			connection.Known()
 			if s.opts.SignedInAt != nil {
 				s.opts.SignedInAt(r, actor)
 			}
