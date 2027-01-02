@@ -38,6 +38,8 @@
   "backups.attention.destination": "{destination} can't be reached",
   "backups.attention.none": "Everything is backed up as it should be",
   "backups.attention.noneHelp": "The last backups worked, and the destinations passed their checks and restore tests.",
+  "backups.attention.notYet": "No backup has been made yet",
+  "backups.attention.notYetHelp": "A policy makes its first one at the time it says, or when you choose Back up now on its page.",
   "backups.attention.open": "Open",
   "backups.attention.run": "The last backup of {policy} {outcome, select, partial {worked only in part} other {failed}}",
   "backups.attention.test": "The {what, select, check {integrity check} other {restore test}} of {destination} found something wrong",

@@ -376,6 +376,39 @@ describe("the backups screens", () => {
     );
     // Each step needs the one before, so only the first is offered.
     expect(screen.queryByRole("link", { name: "Add a destination" })).toBeNull();
+    // Nothing is said of how the backups do before there are any.
+    expect(screen.queryByText("Needs attention")).toBeNull();
+  });
+
+  it("praise backups only once some were made", async () => {
+    const status = nightly.status as { last: object };
+    const quiet = (last: boolean) =>
+      api({
+        "GET /api/v1/backups/destinations": () => json({ items: [] }),
+        "GET /api/v1/backups/policies": () =>
+          json({
+            items: [
+              {
+                ...nightly,
+                status: {
+                  ...status,
+                  last: last ? { ...status.last, outcome: "succeeded" } : undefined,
+                },
+              },
+            ],
+          }),
+      });
+    const { unmount } = renderShell({
+      modules: [backups],
+      messages,
+      path: "/backups",
+      api: quiet(false),
+    });
+    expect(await screen.findByText("No backup has been made yet")).toBeInTheDocument();
+    expect(screen.queryByText("Everything is backed up as it should be")).toBeNull();
+    unmount();
+    renderShell({ modules: [backups], messages, path: "/backups", api: quiet(true) });
+    expect(await screen.findByText("Everything is backed up as it should be")).toBeInTheDocument();
   });
 
   it("restore a file and a database from a moment in the time browser", async () => {

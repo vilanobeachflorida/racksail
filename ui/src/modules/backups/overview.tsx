@@ -285,9 +285,17 @@ function Attention({
     }
   }
   if (items.length === 0) {
+    const ran = policies.some((p) => p.status?.last);
     return (
-      <Alert tone="success" title={intl.formatMessage(m("backups.attention.none"))}>
-        {intl.formatMessage(m("backups.attention.noneHelp"))}
+      <Alert
+        tone={ran ? "success" : "info"}
+        title={intl.formatMessage(
+          ran ? m("backups.attention.none") : m("backups.attention.notYet"),
+        )}
+      >
+        {intl.formatMessage(
+          ran ? m("backups.attention.noneHelp") : m("backups.attention.notYetHelp"),
+        )}
       </Alert>
     );
   }
@@ -526,7 +534,7 @@ function Overview() {
             />
           )}
         </div>
-        {account ? null : (
+        {account || policies.items.length + destinations.items.length === 0 ? null : (
           <Section title={intl.formatMessage(m("backups.overview.attention"))}>
             <Attention policies={policies.items} destinations={destinations.items} />
           </Section>
