@@ -334,6 +334,76 @@ func TestBodiesThatDontComeMakeRoom(t *testing.T) {
 	}
 }
 
+// A large body that keeps coming isn't what the panel waits for, however long
+// it takes, while there are some that don't come.
+func TestBodiesThatComeStay(t *testing.T) {
+	got := make(chan error, 3)
+	s := New(Options{Auth: headerAuth{}, Log: slog.New(slog.DiscardHandler), UI: readAll(got)})
+	s.patience.stranger = time.Hour
+	s.crowd.large = auth.NewPlaces(2, 2)
+	srv := httptest.NewServer(s.Handler())
+	// It closes after the connections do, as it waits for their requests.
+	t.Cleanup(srv.Close)
+	post := func(body string) net.Conn {
+		conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
+		if _, err := io.WriteString(conn, "POST /hook HTTP/1.1\r\nHost: panel\r\nContent-Length: 2000000\r\n\r\n"+body); err != nil {
+			t.Fatal(err)
+		}
+		return conn
+	}
+	taken := func(n int) {
+		t.Helper()
+		for deadline := time.Now().Add(20 * time.Second); s.crowd.large.Taken() != n; time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%d large ones count, want %d", s.crowd.large.Taken(), n)
+			}
+		}
+	}
+	part := strings.Repeat("x", 50_000)
+	coming := post(part)
+	taken(1)
+	post("")
+	taken(2)
+	for i := range 39 {
+		time.Sleep(20 * time.Millisecond)
+		if _, err := io.WriteString(coming, part); err != nil {
+			t.Fatalf("one that keeps coming has to go after %d parts: %v", i+1, err)
+		}
+		if i == 20 {
+			post("")
+		}
+	}
+	answer := make([]byte, 12)
+	if _, err := io.ReadFull(coming, answer); err != nil || string(answer[9:]) != "200" {
+		t.Errorf("one that kept coming answers %q: %v", answer, err)
+	}
+	if a, b := <-got, <-got; a == nil || b != nil {
+		t.Errorf("the first to end is read with %v, the next with %v", a, b)
+	}
+
+	begun := time.Now()
+	for _, tt := range []struct {
+		got         int64
+		after, want time.Duration
+	}{
+		{0, 10 * time.Second, 0},
+		{steadyBody, 10 * time.Second, time.Second},
+		{steadyBody * 9 / 2, 10 * time.Second, 4500 * time.Millisecond},
+		{steadyBody * 20, 10 * time.Second, 10 * time.Second},
+		{1 << 50, time.Hour, time.Hour},
+	} {
+		b := timedBody{begun: begun, got: tt.got}
+		if since := b.since(begun.Add(tt.after)).Sub(begun); since != tt.want {
+			t.Errorf("%v after it began, with %d bytes there, a body is waited for since %v, want %v", tt.after, tt.got, since, tt.want)
+		}
+	}
+}
+
 // Once a request has to go, nothing it does gets it more time.
 func TestRequestsThatHaveToGo(t *testing.T) {
 	for _, version := range []string{"HTTP/1.1", "HTTP/2.0"} {

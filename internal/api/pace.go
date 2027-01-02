@@ -73,7 +73,24 @@ type timedBody struct {
 	// has to be there; zero lets each part take pause.
 	begun, by time.Time
 	pause     time.Duration
-	ended     bool
+	// got is how much of it came.
+	got   int64
+	ended bool
+}
+
+// steadyBody is how much of a body comes in a second when nobody has to wait
+// for it. One that comes more slowly is waited for all the time it takes
+// longer, so nobody keeps a place with a byte now and then, and one that
+// keeps coming is from its last part on.
+const steadyBody = 64 << 10
+
+// since is when the panel began to wait for what comes next.
+func (b *timedBody) since(now time.Time) time.Time {
+	steady := float64(b.got) / steadyBody
+	if steady >= now.Sub(b.begun).Seconds() {
+		return now
+	}
+	return b.begun.Add(time.Duration(steady * float64(time.Second)))
 }
 
 func (b *timedBody) wait() {
@@ -88,9 +105,10 @@ func (b *timedBody) Read(p []byte) (int, error) {
 	if !b.ended {
 		b.wait()
 	}
-	b.rec.waits(b.begun)
+	b.rec.waits(b.since(time.Now()))
 	n, err := b.ReadCloser.Read(p)
 	b.rec.works()
+	b.got += int64(n)
 	if err == io.EOF && !b.ended {
 		// From here on the HTTP server only listens for the client to go
 		// away, which it would take a deadline left behind for while the
