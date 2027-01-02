@@ -393,6 +393,7 @@
   "storage.pool.scrubHelp": "Reads the pool's data back and checks it against its checksums or parity, repairing what it can, in the background.",
   "storage.pool.scrubHelpParity": "Reads part of the pool's data back and checks it against its parity, in the background. It repairs nothing: it marks the blocks it finds damaged, which this page then lists with the files they belong to, for Repair damaged files to rewrite from parity.",
   "storage.pool.scrubNever": "No scrub has run yet. Pools are scrubbed every month.",
+  "storage.pool.scrubNothing": "The last scrub finished {when} and had nothing to check yet: a scrub passes over what was written or checked within the last {days, plural, one {day} other {# days}}.",
   "storage.pool.scrubNow": "Scrub now",
   "storage.pool.scrubRunning": "A scrub is running.",
   "storage.pool.scrubTitle": "Scrub {pool} now",

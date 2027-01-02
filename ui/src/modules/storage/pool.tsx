@@ -550,11 +550,11 @@ function LastRepair({ repaired }: { repaired: Repaired }) {
 /** The pool's scrub, and a parity pool's parity. */
 function ScrubCard({
   status,
-  type,
+  spec: { type, scrubOlderThanDays = 10 },
   onRepair,
 }: {
   status: PoolStatus | undefined;
-  type: PoolSpec["type"];
+  spec: PoolSpec;
   /** Starts a repair of the damaged blocks, for whoever may. */
   onRepair?: () => void;
 }) {
@@ -562,6 +562,9 @@ function ScrubCard({
   const f = useFormat();
   const scrub = status?.scrub;
   const parity = status?.parity;
+  // A scrub of parity passes over whatever was written or checked lately,
+  // which is everything while the pool is new.
+  const passedOver = type === "parity" && !scrub?.errors && parity?.scrubbedPercent === 0;
   return (
     <Card>
       <CardHeader>
@@ -580,10 +583,14 @@ function ScrubCard({
         ) : (
           <p className="text-sm">
             {scrub?.finished
-              ? intl.formatMessage(m("storage.pool.scrubFinished"), {
-                  when: f.relative(new Date(scrub.finished)),
-                  errors: scrub.errors ?? 0,
-                })
+              ? intl.formatMessage(
+                  passedOver ? m("storage.pool.scrubNothing") : m("storage.pool.scrubFinished"),
+                  {
+                    when: f.relative(new Date(scrub.finished)),
+                    errors: scrub.errors ?? 0,
+                    days: scrubOlderThanDays,
+                  },
+                )
               : intl.formatMessage(m("storage.pool.scrubNever"))}
           </p>
         )}
@@ -1050,7 +1057,7 @@ function PoolDetail() {
         </Card>
         <ScrubCard
           status={s}
-          type={spec.type}
+          spec={spec}
           {...(canAct && !spec.readOnly && hasParity ? { onRepair: repair } : {})}
         />
       </div>

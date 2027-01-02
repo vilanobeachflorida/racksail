@@ -1033,6 +1033,31 @@ describe("the storage screens", () => {
     expect(screen.getByText("Not yet")).toBeInTheDocument();
   });
 
+  it("say when a parity pool's scrub had nothing old enough to check", async () => {
+    const at = (scrubbedPercent: number) => {
+      const pool = parityPool({ scrubbedPercent });
+      pool.status = {
+        ...(pool.status as Record<string, unknown>),
+        scrub: { finished: "2026-10-26T02:10:00Z" },
+      };
+      return api({
+        "GET /api/v1/storage/pools": () => json({ items: [pool] }),
+        "GET /api/v1/storage/pools/pool_3": () => json(pool),
+      });
+    };
+    const path = "/storage/pools/pool_3";
+    const { unmount } = renderShell({ modules: [storage], messages, path, api: at(0) });
+    expect(
+      await screen.findByText(
+        /had nothing to check yet: a scrub passes over what was written or checked within the last 10 days\./,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/with no errors/)).toBeNull();
+    unmount();
+    renderShell({ modules: [storage], messages, path, api: at(8) });
+    expect(await screen.findByText(/The last scrub finished .*, with no errors\./)).toBeVisible();
+  });
+
   it("list the files a parity pool's scrub found damaged, and repair them through a preview", async () => {
     const sent: { dryRun: string | null; body: string }[] = [];
     let applied = false;
