@@ -113,7 +113,7 @@ func (s *Service) firstStep(ctx context.Context, username, password string, clie
 		locked = u.LockedUntil
 	}
 	if l.browser == "" && s.now().Before(locked) {
-		s.audit(ctx, signInActor(u, username, client), "auth.sign_in", idOf(u), homeScope(u), events.OutcomeDenied, auth.ReasonLockedOut, "Sign in as "+username)
+		s.audit(ctx, signInActor(u, username, client), events.SignInAction, idOf(u), homeScope(u), events.OutcomeDenied, auth.ReasonLockedOut, "Sign in as "+username)
 		return firstStep{}, s.lockedError(auth.ErrLocked, locked)
 	}
 	if u == nil || u.PasswordHash == "" {
@@ -128,7 +128,7 @@ func (s *Service) firstStep(ctx context.Context, username, password string, clie
 			// one, so the answer doesn't say whether the name exists or has
 			// a password.
 			auth.WasteTime(ctx, password)
-			s.audit(ctx, signInActor(u, username, client), "auth.sign_in", idOf(u), homeScope(u), events.OutcomeFailed, "wrong username or password", "Sign in as "+username)
+			s.audit(ctx, signInActor(u, username, client), events.SignInAction, idOf(u), homeScope(u), events.OutcomeFailed, "wrong username or password", "Sign in as "+username)
 			if u != nil {
 				s.failed(ctx, u, l, client)
 			} else {
@@ -142,7 +142,7 @@ func (s *Service) firstStep(ctx context.Context, username, password string, clie
 		// The directory may know them by another name than the panel does.
 		l = s.laneOf(linked.user.Username, s.knownAs(ctx, linked.user, client))
 		if l.browser == "" && linked.user.Locked(s.now()) {
-			s.audit(ctx, signInActor(linked.user, linked.user.Username, client), "auth.sign_in", linked.user.ID, linked.user.Home, events.OutcomeDenied, auth.ReasonLockedOut, "Sign in as "+linked.user.Username)
+			s.audit(ctx, signInActor(linked.user, linked.user.Username, client), events.SignInAction, linked.user.ID, linked.user.Home, events.OutcomeDenied, auth.ReasonLockedOut, "Sign in as "+linked.user.Username)
 			return firstStep{}, s.lockedError(auth.ErrLocked, linked.user.LockedUntil)
 		}
 		return firstStep{user: linked.user, method: linked.method, browser: l.browser}, nil
@@ -159,7 +159,7 @@ func (s *Service) firstStep(ctx context.Context, username, password string, clie
 		return firstStep{}, err
 	}
 	if !ok {
-		s.audit(ctx, signInActor(u, username, client), "auth.sign_in", u.ID, u.Home, events.OutcomeFailed, "wrong password", "Sign in as "+username)
+		s.audit(ctx, signInActor(u, username, client), events.SignInAction, u.ID, u.Home, events.OutcomeFailed, "wrong password", "Sign in as "+username)
 		s.failed(ctx, u, l, client)
 		return firstStep{}, auth.ErrBadCredentials.New()
 	}
@@ -249,17 +249,17 @@ func (s *Service) afterFirstStep(ctx context.Context, first firstStep, remember 
 func (s *Service) admit(ctx context.Context, u *User, method string, client auth.Client) error {
 	actor := signInActor(u, u.Username, client)
 	if u.Disabled {
-		s.audit(ctx, actor, "auth.sign_in", u.ID, u.Home, events.OutcomeDenied, "the user is turned off", "Sign in as "+u.Username)
+		s.audit(ctx, actor, events.SignInAction, u.ID, u.Home, events.OutcomeDenied, "the user is turned off", "Sign in as "+u.Username)
 		return auth.ErrDisabled.New()
 	}
 	if err := s.checkAddress(u, client.IP); err != nil {
-		s.audit(ctx, actor, "auth.sign_in", u.ID, u.Home, events.OutcomeDenied, i18n.From(err).Message, "Sign in as "+u.Username)
+		s.audit(ctx, actor, events.SignInAction, u.ID, u.Home, events.OutcomeDenied, i18n.From(err).Message, "Sign in as "+u.Username)
 		return err
 	}
 	if s.opts.Hooks != nil {
 		attempt := LoginAttempt{User: u.ID, Username: u.Username, Method: method, IP: client.IP, UserAgent: client.UserAgent, Grants: u.Clone().Grants}
 		if err := s.opts.Hooks.Check(ctx, hooks.AuthLoginValidate, actor, attempt); err != nil {
-			s.audit(ctx, actor, "auth.sign_in", u.ID, u.Home, events.OutcomeDenied, i18n.From(err).Message, "Sign in as "+u.Username)
+			s.audit(ctx, actor, events.SignInAction, u.ID, u.Home, events.OutcomeDenied, i18n.From(err).Message, "Sign in as "+u.Username)
 			return err
 		}
 	}
@@ -363,7 +363,7 @@ func (s *Service) signedIn(ctx context.Context, u *User, method, factor string, 
 	if factor != "" {
 		how += " and " + factor
 	}
-	s.audit(ctx, actor, "auth.sign_in", u.ID, u.Home, events.OutcomeSuccess, "", "Sign in with "+how+" from "+DescribeAgent(client.UserAgent))
+	s.audit(ctx, actor, events.SignInAction, u.ID, u.Home, events.OutcomeSuccess, "", "Sign in with "+how+" from "+DescribeAgent(client.UserAgent))
 	s.publish(ctx, UserSignedIn, u, actor, u.Username+" signed in.", SignInEvent{
 		Username: u.Username, Method: method, SecondFactor: factor, IP: client.IP, Device: DescribeAgent(client.UserAgent), NewDevice: newDevice,
 	})
@@ -479,7 +479,7 @@ func (s *Service) SecondStep(ctx context.Context, in SecondStepInput, client aut
 	}
 	if err != nil {
 		s.challenges.fail(in.Challenge)
-		s.audit(ctx, signInActor(u, u.Username, client), "auth.sign_in", u.ID, u.Home, events.OutcomeFailed, "wrong "+in.Method, "Sign in as "+u.Username)
+		s.audit(ctx, signInActor(u, u.Username, client), events.SignInAction, u.ID, u.Home, events.OutcomeFailed, "wrong "+in.Method, "Sign in as "+u.Username)
 		s.failed(ctx, u, l, client)
 		return nil, err
 	}

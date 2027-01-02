@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -24,6 +25,12 @@ type Denials struct {
 	// within a window; the rest count together on one record of the action
 	// RefusalsAction. The default is 100.
 	PerActor int
+	// Strangers caps the different refusals recorded one by one within a
+	// window for all people who haven't shown who they are together, since
+	// one of them can come from as many addresses as they can get. Attempts
+	// to sign in as someone there is have a cap apart from the rest, so
+	// made-up names don't hide them. The default is 500.
+	Strangers int
 }
 
 func (d Denials) withDefaults() Denials {
@@ -32,6 +39,9 @@ func (d Denials) withDefaults() Denials {
 	}
 	if d.PerActor <= 0 {
 		d.PerActor = 100
+	}
+	if d.Strangers <= 0 {
+		d.Strangers = 500
 	}
 	return d
 }
@@ -46,6 +56,11 @@ const (
 	RefusalsAction = "core.refusals"
 	FailuresAction = "core.failures"
 )
+
+// SignInAction is the action of an attempt to sign in. Its record names the
+// user someone tried to sign in as, which doesn't make it the user's: they
+// have shown it was them only once it worked.
+const SignInAction = "auth.sign_in"
 
 // bounded reports whether the audit log bounds records of an outcome as
 // Denials says: refusals and failed attempts.
@@ -74,10 +89,12 @@ func newDenials(limits Denials) *denials {
 }
 
 // actorDenials are the records of one actor's refusals in the current
-// window.
+// window, or what all strangers' come to.
 type actorDenials struct {
 	since   time.Time
 	records map[denialSig]*denialRecord
+	// alone is how many refusals of strangers have records of their own.
+	alone int
 	// overflow is the record that counts the refusals beyond the cap.
 	overflow *denialRecord
 }
@@ -100,17 +117,34 @@ type denialRecord struct {
 }
 
 // denialKey names whose refusals, or failed attempts, count together: the
-// actor when it is known, else the address the attempts come from, with
-// the outcome, so each outcome has a window and a cap of its own.
+// actor when it is known, else the address the attempts come from, or the
+// network one machine has for itself, with the outcome, so each outcome has
+// a window and a cap of its own.
 func denialKey(r *AuditRecord) string {
 	a, outcome := r.Actor, string(r.Outcome)
 	switch {
 	case a.ID != "":
 		return outcome + "|" + string(a.Type) + ":" + string(a.ID)
 	case a.IP != "":
-		return outcome + "|" + string(a.Type) + "@" + a.IP
+		from := a.IP
+		if near, _ := auth.Networks(a.IP); near.IsValid() {
+			from = near.String()
+		}
+		return outcome + "|" + string(a.Type) + "@" + from
 	}
 	return outcome + "|" + string(a.Type) + ":" + a.Name
+}
+
+// strangersKey names the strangers whose refusals count together too, or is
+// empty when the actor is no stranger.
+func strangersKey(r *AuditRecord) string {
+	switch {
+	case r.Action == SignInAction && r.Actor.ID != "":
+		return string(r.Outcome) + "||users"
+	case r.Action == SignInAction, r.Actor.ID == "" && r.Actor.Type != auth.ActorSystem:
+		return string(r.Outcome) + "||strangers"
+	}
+	return ""
 }
 
 // denialSig tells refusals apart: the same actor, as far as the record says,
@@ -142,73 +176,98 @@ func denialSignature(r *AuditRecord) denialSig {
 func (d *denials) plan(r *AuditRecord) (on *denialRecord, write *AuditRecord) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	key, sig := denialKey(r), denialSignature(r)
-	a := d.window(key, r.Time)
-	on = a.records[sig]
-	if on == nil && (len(a.records) < d.limits.PerActor || a.overflow == nil) {
-		// A record to remember: the refusal's own, or the one of the
-		// actor's refusals past the cap.
-		if d.tracked >= d.most {
-			d.actors, d.tracked = map[string]*actorDenials{}, 0
-			a = d.window(key, r.Time)
+	key, strangers, sig := denialKey(r), strangersKey(r), denialSignature(r)
+	// Windows are only made for refusals that get a record, so the ones
+	// strangers make beyond the cap leave nothing behind.
+	own, all := d.current(key, r.Time), d.current(strangers, r.Time)
+	full := all != nil && all.alone >= d.limits.Strangers
+	switch {
+	case own != nil && own.records[sig] != nil:
+		on = own.records[sig]
+	case full:
+		on = all.overflow
+	case own != nil && len(own.records) >= d.limits.PerActor:
+		on = own.overflow
+	}
+	if on != nil {
+		if !on.written {
+			on.pending++
+			on.last = later(on.last, r.Time)
+			return nil, nil
 		}
-		d.tracked++
-		if len(a.records) < d.limits.PerActor {
-			on = &denialRecord{id: r.ID}
-			a.records[sig] = on
-			return on, r
-		}
-		a.overflow = &denialRecord{id: store.NewID(AuditPrefix)}
-		return a.overflow, d.overflowRecord(a.overflow.id, r)
+		return on, nil
 	}
-	if on == nil {
-		on = a.overflow
+	// A record to remember: the refusal's own, or the one of those past a
+	// cap.
+	if d.tracked >= d.most {
+		d.actors, d.tracked, full = map[string]*actorDenials{}, 0, false
 	}
-	if !on.written {
-		on.pending++
-		on.last = later(on.last, r.Time)
-		return nil, nil
+	d.tracked++
+	if full {
+		all.overflow = &denialRecord{id: store.NewID(AuditPrefix)}
+		return all.overflow, d.overflowRecord(all.overflow.id, r, true)
 	}
-	return on, nil
+	if strangers != "" {
+		d.window(strangers, r.Time).alone++
+	}
+	own = d.window(key, r.Time)
+	if len(own.records) < d.limits.PerActor {
+		on = &denialRecord{id: r.ID}
+		own.records[sig] = on
+		return on, r
+	}
+	own.overflow = &denialRecord{id: store.NewID(AuditPrefix)}
+	return own.overflow, d.overflowRecord(own.overflow.id, r, false)
 }
 
-// window returns the actor's current window, starting a new one when the
-// last has ended. Callers stamp their refusals before they take turns, so
-// one stamped a moment before the window began still counts in it; one a
-// whole window earlier, as after the clock was set back, starts another.
-func (d *denials) window(key string, at time.Time) *actorDenials {
+// current returns the window refusals count in at a moment, or nil when
+// there is none, or the last one has ended. Callers stamp their refusals
+// before they take turns, so one stamped a moment before the window began
+// still counts in it; one a whole window earlier, as after the clock was set
+// back, starts another.
+func (d *denials) current(key string, at time.Time) *actorDenials {
 	a := d.actors[key]
 	if a != nil && at.Sub(a.since) < d.limits.Window && a.since.Sub(at) < d.limits.Window {
 		return a
 	}
-	if a != nil {
+	return nil
+}
+
+// window returns the current window, starting a new one when there is none.
+func (d *denials) window(key string, at time.Time) *actorDenials {
+	if a := d.current(key, at); a != nil {
+		return a
+	}
+	if a := d.actors[key]; a != nil {
 		d.tracked -= a.size()
 	}
-	a = &actorDenials{since: at, records: map[denialSig]*denialRecord{}}
+	a := &actorDenials{since: at, records: map[denialSig]*denialRecord{}}
 	d.actors[key] = a
 	return a
 }
 
-// overflowRecord is the record the refusals of an actor beyond the cap
-// count on, starting with r.
-func (d *denials) overflowRecord(id store.ID, r *AuditRecord) *AuditRecord {
-	details, _ := json.Marshal(map[string]any{"recordedOneByOne": d.limits.PerActor, "windowSeconds": int64(d.limits.Window / time.Second)})
-	if r.Outcome == OutcomeFailed {
-		return &AuditRecord{
-			ID: id, Time: r.Time, Actor: r.Actor, Action: FailuresAction, Scope: store.ServerScope(), Outcome: OutcomeFailed,
-			Summary:   "Further failed attempts, counted together",
-			Reason:    "The audit log records only so many different failed attempts of one actor at a time one by one; the rest count on this record.",
-			Details:   details,
-			RequestID: r.RequestID,
-		}
+// overflowRecord is the record the refusals beyond a cap count on, starting
+// with r: those of its actor, or of all strangers.
+func (d *denials) overflowRecord(id store.ID, r *AuditRecord, strangers bool) *AuditRecord {
+	who, actor, most := "one actor", r.Actor, d.limits.PerActor
+	if strangers {
+		who, most = "people who aren't signed in", d.limits.Strangers
+		actor = auth.Actor{Type: r.Actor.Type, Name: "strangers", Source: r.Actor.Source}
 	}
-	return &AuditRecord{
-		ID: id, Time: r.Time, Actor: r.Actor, Action: RefusalsAction, Scope: store.ServerScope(), Outcome: OutcomeDenied,
+	details, _ := json.Marshal(map[string]any{"recordedOneByOne": most, "windowSeconds": int64(d.limits.Window / time.Second)})
+	out := &AuditRecord{
+		ID: id, Time: r.Time, Actor: actor, Action: RefusalsAction, Scope: store.ServerScope(), Outcome: OutcomeDenied,
 		Summary:   "Further refusals, counted together",
-		Reason:    "The audit log records only so many different refusals of one actor at a time one by one; the rest count on this record.",
+		Reason:    "The audit log records only so many different refusals of " + who + " at a time one by one; the rest count on this record.",
 		Details:   details,
 		RequestID: r.RequestID,
 	}
+	if r.Outcome == OutcomeFailed {
+		out.Action, out.Outcome = FailuresAction, OutcomeFailed
+		out.Summary = "Further failed attempts, counted together"
+		out.Reason = "The audit log records only so many different failed attempts of " + who + " at a time one by one; the rest count on this record."
+	}
+	return out
 }
 
 func later(a, b time.Time) time.Time {
@@ -243,17 +302,20 @@ func (d *denials) gone(r *AuditRecord, on *denialRecord) {
 }
 
 func (d *denials) dropLocked(r *AuditRecord, on *denialRecord) {
-	a := d.actors[denialKey(r)]
-	if a == nil {
-		return
-	}
-	if sig := denialSignature(r); a.records[sig] == on {
-		delete(a.records, sig)
-		d.tracked--
-	}
-	if a.overflow == on {
-		a.overflow = nil
-		d.tracked--
+	sig := denialSignature(r)
+	for _, key := range []string{denialKey(r), strangersKey(r)} {
+		a := d.actors[key]
+		if a == nil {
+			continue
+		}
+		if a.records[sig] == on {
+			delete(a.records, sig)
+			d.tracked--
+		}
+		if a.overflow == on {
+			a.overflow = nil
+			d.tracked--
+		}
 	}
 }
 

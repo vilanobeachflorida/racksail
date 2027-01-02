@@ -72,6 +72,9 @@ type Log struct {
 
 	mu   sync.Mutex
 	subs map[*Subscription]bool
+
+	followMu  sync.RWMutex
+	followers map[*func(AuditRecord)]bool
 }
 
 // Options configure a Log.
@@ -93,7 +96,7 @@ func newLog(s storage, opts Options) *Log {
 	}
 	return &Log{
 		storage: s, retention: opts.Retention.withDefaults(), now: opts.Now, log: opts.Log, subs: map[*Subscription]bool{},
-		denials: newDenials(opts.Denials),
+		denials: newDenials(opts.Denials), followers: map[*func(AuditRecord)]bool{},
 	}
 }
 
@@ -110,6 +113,7 @@ var _ interface {
 	Bus
 	Timeline
 	AuditLog
+	AuditFollower
 } = (*Log)(nil)
 
 // Publish implements Bus: it records the event in the timeline and hands it
@@ -207,6 +211,7 @@ func (l *Log) Record(ctx context.Context, r AuditRecord) error {
 	if r.Scope.Level == "" {
 		r.Scope = store.ServerScope()
 	}
+	l.follow(r)
 	var err error
 	if bounded(r.Outcome) {
 		err = l.recordDenial(context.WithoutCancel(ctx), &r)
@@ -217,6 +222,27 @@ func (l *Log) Record(ctx context.Context, r AuditRecord) error {
 		return fmt.Errorf("events: recording %s: %w", r.Action, err)
 	}
 	return nil
+}
+
+// FollowAudit implements AuditFollower.
+func (l *Log) FollowAudit(fn func(AuditRecord)) (stop func()) {
+	l.followMu.Lock()
+	defer l.followMu.Unlock()
+	l.followers[&fn] = true
+	return func() {
+		l.followMu.Lock()
+		defer l.followMu.Unlock()
+		delete(l.followers, &fn)
+	}
+}
+
+// follow hands a record to whoever follows the audit log.
+func (l *Log) follow(r AuditRecord) {
+	l.followMu.RLock()
+	defer l.followMu.RUnlock()
+	for fn := range l.followers {
+		(*fn)(r)
+	}
 }
 
 // QueryEvents implements Timeline.

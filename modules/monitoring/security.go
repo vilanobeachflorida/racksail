@@ -417,7 +417,7 @@ func (m *Module) securityEvents(ctx context.Context, since time.Time) ([]Securit
 		}
 	}
 	if svc.Audit != nil {
-		records, _, err := svc.Audit.QueryAudit(ctx, events.Query{Since: since, Types: []string{"auth.sign_in"}, Outcome: events.OutcomeFailed, Limit: store.MaxLimit})
+		records, _, err := svc.Audit.QueryAudit(ctx, events.Query{Since: since, Types: []string{events.SignInAction}, Outcome: events.OutcomeFailed, Limit: store.MaxLimit})
 		if err != nil {
 			return nil, err
 		}

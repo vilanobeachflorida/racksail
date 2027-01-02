@@ -399,7 +399,7 @@ func (s *Service) userFor(ctx context.Context, p *store.Object[ProviderSpec, Pro
 	if u != nil && serverWide(u) {
 		// Usernames and email addresses are often the person's own choice
 		// at the provider, so nobody becomes an admin by picking one.
-		s.audit(ctx, auth.System("signin-provider"), "auth.sign_in", u.ID, u.Home, events.OutcomeDenied, "matched a user who manages the whole server",
+		s.audit(ctx, auth.System("signin-provider"), events.SignInAction, u.ID, u.Home, events.OutcomeDenied, "matched a user who manages the whole server",
 			"Sign in with "+p.Spec.Title+" as "+u.Username)
 		return nil, auth.ErrLinkByHand.New("provider", p.Spec.Title)
 	}

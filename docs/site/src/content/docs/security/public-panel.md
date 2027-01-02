@@ -43,6 +43,7 @@ Two things still tell something to someone who looks for it:
 | lures someone to another site | Cookies other sites can't use, passkeys that count at the panel's own address only, and a panel that refuses what other pages send |
 | finds a browser left signed in | A question for the password or second step before anything sensitive, and sessions that end by themselves |
 | sends more requests than anyone needs | Limits for each address and each user, which count a whole IPv6 network as one address |
+| tries from thousands of addresses, to push your records out of the audit log | A [log](../users-and-roles/#the-audit-log) that counts what strangers try together once it is too much |
 | floods your websites with requests, to fill the disk with their logs | [Access logs](../../modules/monitoring/#access-logs) that take only so much of it, and drop the oldest entries of that site first |
 | opens connections and leaves them hanging, to use up the server's memory | A panel that hangs up on whoever keeps it waiting, and holds only so many connections and requests of strangers at once |
 | breaks into the panel itself | A process without privileges, and an agent that only runs checked operations and records each one. The [security model](../model/) has the whole of it |

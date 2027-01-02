@@ -234,7 +234,7 @@ type AuditRecord struct {
 	// this one, within the window of the actor's it was recorded in; they
 	// add to this record rather than getting their own (see Denials).
 	// LastTime is when the last of them happened.
-	Repeats  int        `json:"repeats,omitempty" doc:"How many more times the same refusal or failed attempt happened within the hour, counted here instead of on records of their own; on a core.refusals or core.failures record, how many more of the actor's refusals or failed attempts there were beyond the ones recorded one by one"`
+	Repeats  int        `json:"repeats,omitempty" doc:"How many more times the same refusal or failed attempt happened within the hour, counted here instead of on records of their own; on a core.refusals or core.failures record, how many more of the actor's refusals or failed attempts, or of those of all people who aren't signed in, there were beyond the ones recorded one by one"`
 	LastTime *time.Time `json:"lastTime,omitempty" doc:"When the last of the repeats happened"`
 }
 
@@ -257,6 +257,14 @@ func RefusalScope(ctx context.Context, authz auth.Authorizer, actor *auth.Actor,
 type AuditLog interface {
 	Record(ctx context.Context, r AuditRecord) error
 	QueryAudit(ctx context.Context, q Query) ([]AuditRecord, string, error)
+}
+
+// AuditFollower tells what an audit log records as it happens.
+type AuditFollower interface {
+	// FollowAudit calls fn with everything handed to Record until stop is
+	// called, refusals and failed attempts included that only count on the
+	// record of others. fn mustn't block.
+	FollowAudit(fn func(AuditRecord)) (stop func())
 }
 
 // Timeline stores events for the event timeline.

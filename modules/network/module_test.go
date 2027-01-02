@@ -20,7 +20,7 @@ import (
 // testModule returns the module with short intervals for tests.
 func testModule() *Module {
 	m := New()
-	m.bans.pollEvery, m.bans.auditEvery = 50*time.Millisecond, 50*time.Millisecond
+	m.bans.pollEvery = 50 * time.Millisecond
 	m.bans.guestGrace = 2 * time.Second
 	return m
 }

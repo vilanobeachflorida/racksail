@@ -402,7 +402,7 @@ func (w *warner) loginAttack(ctx context.Context, s settingsOf, now time.Time) (
 	sources := map[string]int{}
 	panel := 0
 	if svc.Audit != nil {
-		q := events.Query{Since: since, Types: []string{"auth.sign_in"}, Outcome: events.OutcomeFailed, Limit: store.MaxLimit}
+		q := events.Query{Since: since, Types: []string{events.SignInAction}, Outcome: events.OutcomeFailed, Limit: store.MaxLimit}
 		// Counting stops at the most the settings can ask for.
 		for panel < maxLoginFailures {
 			records, next, err := svc.Audit.QueryAudit(ctx, q)

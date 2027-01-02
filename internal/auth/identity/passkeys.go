@@ -453,7 +453,7 @@ func (s *Service) FinishPasskeySignIn(ctx context.Context, ceremony string, resp
 	_, cred, err := rp.ValidatePasskeyLogin(handler, session, parsed)
 	if err != nil {
 		if found != nil {
-			s.audit(ctx, signInActor(found, found.Username, client), "auth.sign_in", found.ID, found.Home, events.OutcomeFailed, "the passkey didn't check out", "Sign in as "+found.Username)
+			s.audit(ctx, signInActor(found, found.Username, client), events.SignInAction, found.ID, found.Home, events.OutcomeFailed, "the passkey didn't check out", "Sign in as "+found.Username)
 		}
 		if auth.ErrPasskeyUnknown.Is(err) {
 			return nil, err

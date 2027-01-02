@@ -272,8 +272,8 @@ func waitForBans(t *testing.T, e *modulestest.Env, n int) {
 	})
 }
 
-// The record of a failed sign-in is written a moment after the time in it,
-// and the watcher may have looked at the others in between.
+// A failed sign-in counts when it is recorded, which is a moment after the
+// time in its record.
 func TestSignInsRecordedAMomentLateCount(t *testing.T) {
 	e, m := started(t, modulestest.Options{})
 	waitFor(t, "the watchers to run", func() bool { return m.bans.running.Load() })
@@ -314,6 +314,31 @@ func TestLockedOutSignInsBanNobody(t *testing.T) {
 	waitFor(t, "the ban for what was looked at", func() bool { return banned(t, e, JailPanel, "203.0.113.97") })
 	if banned(t, e, JailPanel, "203.0.113.96") {
 		t.Error("an address was banned for sign-ins a lockout refused")
+	}
+}
+
+// Strangers who crowd the audit log, so their sign-ins count together on one
+// record of it, don't keep the watchers from seeing who keeps failing.
+func TestCrowdedAuditLogsStillBan(t *testing.T) {
+	e, m := started(t, modulestest.Options{})
+	waitFor(t, "the watchers to run", func() bool { return m.bans.running.Load() })
+	fail := func(name, ip string) {
+		t.Helper()
+		if err := e.Events.Record(context.Background(), events.AuditRecord{Actor: auth.Actor{Type: auth.ActorUser, Name: name, Source: auth.SourceUI, IP: ip},
+			Action: events.SignInAction, Scope: store.ServerScope(), Outcome: events.OutcomeFailed, Reason: "wrong password", Summary: "Sign in as " + name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 700 {
+		fail("nobody", fmt.Sprintf("2001:db8:1:%x::1", i))
+	}
+	for i := range 10 {
+		fail(fmt.Sprintf("name%d", i), "203.0.113.98")
+	}
+	waitFor(t, "the ban", func() bool { return banned(t, e, JailPanel, "203.0.113.98") })
+	page, _, err := e.Events.QueryAudit(context.Background(), events.Query{Types: []string{events.SignInAction}, Limit: store.MaxLimit})
+	if err != nil || len(page) != 500 {
+		t.Errorf("%d sign-ins have a record of their own, %v", len(page), err)
 	}
 }
 

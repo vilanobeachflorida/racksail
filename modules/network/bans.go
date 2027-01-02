@@ -41,10 +41,10 @@ var watchedUnits = []string{
 	"smbd.service", "racksail-edge.service",
 }
 
-// pollInterval is how often the watchers read what is new.
 const (
-	pollInterval      = 2 * time.Second
-	auditPollInterval = 5 * time.Second
+	// pollInterval is how often the watchers read what is new in the
+	// journal.
+	pollInterval = 2 * time.Second
 	// journalPage is how many entries one read takes at most.
 	journalPage = 1000
 )
@@ -314,17 +314,14 @@ type banManager struct {
 	// active are the bans made while the panel ran, by address or network,
 	// until they end.
 	active map[string]banRecord
-	// audit is how many failures of each audit record were counted.
-	audit map[store.ID]int
 	// running says the watchers run, and count what is logged from now on;
 	// total counts bans since then.
 	running atomic.Bool
 	total   atomic.Int64
 	now     func() time.Time
-	// pollEvery and auditEvery are how often the journal and the panel's
-	// failed sign-ins are read, and pruneEvery how often what is too old to
-	// count any more is forgotten.
-	pollEvery, auditEvery, pruneEvery time.Duration
+	// pollEvery is how often the journal is read, and pruneEvery how often
+	// what is too old to count any more is forgotten.
+	pollEvery, pruneEvery time.Duration
 	// maxTracked bounds the addresses whose failures are counted at once,
 	// so addresses that each fail once can't fill the panel's memory.
 	maxTracked int
@@ -366,26 +363,25 @@ const (
 func newBanManager(m *Module) *banManager {
 	return &banManager{
 		m: m, failures: map[string]*tally{}, offenses: map[string][]time.Time{}, active: map[string]banRecord{},
-		audit: map[store.ID]int{}, now: time.Now, pollEvery: pollInterval, auditEvery: auditPollInterval,
-		pruneEvery: pruneInterval, maxTracked: maxTracked,
+		now: time.Now, pollEvery: pollInterval, pruneEvery: pruneInterval, maxTracked: maxTracked,
 		unknownUsers: map[netip.AddrPort][]time.Time{}, guestGrace: guestGrace,
 	}
 }
 
-// run reads what is new every couple of seconds until ctx ends.
+// run reads what is new in the journal every couple of seconds, and counts
+// failed sign-ins to the panel as they happen, until ctx ends.
 func (b *banManager) run(ctx context.Context) {
 	svc := b.m.services()
 	if svc == nil {
 		return
 	}
 	cursor := b.journalEnd(ctx)
-	auditSince := b.now().Add(-recordedWithin)
+	attempts, stop := b.followAudit()
+	defer stop()
 	b.running.Store(true)
 	defer b.running.Store(false)
 	journal := time.NewTicker(b.pollEvery)
 	defer journal.Stop()
-	audit := time.NewTicker(b.auditEvery)
-	defer audit.Stop()
 	prune := time.NewTicker(b.pruneEvery)
 	defer prune.Stop()
 	for {
@@ -394,8 +390,8 @@ func (b *banManager) run(ctx context.Context) {
 			return
 		case <-journal.C:
 			cursor = b.readJournal(ctx, cursor)
-		case <-audit.C:
-			auditSince = b.readAudit(ctx, auditSince)
+		case addr := <-attempts:
+			b.fail(ctx, JailPanel, addr, b.now())
 		case <-prune.C:
 			b.prune(b.now())
 		}
@@ -582,67 +578,43 @@ func (b *banManager) accountUser(ctx context.Context, user string) bool {
 	return err == nil && len(page) > 0
 }
 
-// recordedWithin is how long after a sign-in failed its record may be
-// written, with the time of the failure in it.
-const recordedWithin = time.Minute
+// maxAttempts is how many failed sign-ins to the panel wait to be counted,
+// as while a ban is put in place.
+const maxAttempts = 4096
 
-// readAudit counts the panel's failed and refused sign-ins since a moment
-// ago, those that repeated an earlier record included, and says from when on
-// the next look counts those it hasn't seen.
-func (b *banManager) readAudit(ctx context.Context, since time.Time) time.Time {
-	svc := b.m.services()
-	if svc.Audit == nil {
-		return since
+// followAudit has the addresses of sign-ins to the panel that failed or
+// were refused come in over the channel it returns, as they are recorded,
+// until stop is called. Reading them from the audit log afterwards would
+// miss those it counts together on one record.
+func (b *banManager) followAudit() (attempts <-chan netip.Addr, stop func()) {
+	log, ok := b.m.services().Audit.(events.AuditFollower)
+	if !ok {
+		return nil, func() {}
 	}
-	now := b.now()
-	// A refusal that repeats an earlier one adds to that record, which can
-	// be up to an hour old, so the last hour's are read again each time.
-	q := events.Query{Types: []string{"auth.sign_in"}, Since: now.Add(-time.Hour), Limit: store.MaxLimit}
-	for range 5 {
-		records, next, err := svc.Audit.QueryAudit(ctx, q)
-		if err != nil {
-			return since
-		}
-		for _, r := range records {
-			if r.Outcome != events.OutcomeFailed && r.Outcome != events.OutcomeDenied {
-				continue
-			}
-			if r.Reason == auth.ReasonLockedOut {
-				// Nothing was guessed, and it may well be the user, whom
-				// someone else's guesses keep out.
-				continue
-			}
-			count := 1 + r.Repeats
-			b.mu.Lock()
-			seen, known := b.audit[r.ID]
-			b.audit[r.ID] = count
-			b.mu.Unlock()
-			if !known && r.Time.Before(since) && (r.LastTime == nil || r.LastTime.Before(since)) {
-				// Recorded before the watcher started.
-				continue
-			}
-			addr, err := netip.ParseAddr(r.Actor.IP)
-			if err != nil {
-				continue
-			}
-			for range count - seen {
-				b.fail(ctx, JailPanel, addr.Unmap(), now)
+	ch := make(chan netip.Addr, maxAttempts)
+	return ch, log.FollowAudit(func(r events.AuditRecord) {
+		if addr, ok := signInFailure(r); ok {
+			select {
+			case ch <- addr:
+			default:
 			}
 		}
-		if next == "" {
-			break
-		}
-		q.Cursor = next
+	})
+}
+
+// signInFailure reads from a record of the audit log which address failed to
+// sign in to the panel.
+func signInFailure(r events.AuditRecord) (netip.Addr, bool) {
+	if r.Action != events.SignInAction || r.Outcome != events.OutcomeFailed && r.Outcome != events.OutcomeDenied {
+		return netip.Addr{}, false
 	}
-	b.mu.Lock()
-	for id := range b.audit {
-		if len(b.audit) <= 10000 {
-			break
-		}
-		delete(b.audit, id)
+	if r.Reason == auth.ReasonLockedOut {
+		// Nothing was guessed, and it may well be the user, whom someone
+		// else's guesses keep out.
+		return netip.Addr{}, false
 	}
-	b.mu.Unlock()
-	return now.Add(-recordedWithin)
+	addr, err := netip.ParseAddr(r.Actor.IP)
+	return addr.Unmap(), err == nil
 }
 
 // fail counts one failed sign-in and bans the address once it failed too

@@ -133,7 +133,7 @@ Addresses that keep failing to sign in are banned for a while. Watchers read wha
 |---|---|---|---|
 | SSH | sshd's failed sign-ins, but for account users | 5 failures in 10 minutes | 1 hour |
 | SFTP | sshd's failed sign-ins of account users | 5 failures in 10 minutes | 1 hour |
-| Panel | The panel's failed sign-ins, from the audit log, but for those a [lockout](../../security/sign-in/#lockouts-and-rate-limits) refuses without looking at the password | 10 failures in 15 minutes | 30 minutes |
+| Panel | The panel's failed sign-ins, as they happen, but for those a [lockout](../../security/sign-in/#lockouts-and-rate-limits) refuses without looking at the password | 10 failures in 15 minutes | 30 minutes |
 | Mail | The failed authentications of Postfix, Dovecot and Cyrus | 8 failures in 15 minutes | 1 hour |
 | WordPress | Sign-ins to `wp-login.php` and through `xmlrpc.php` that fail, which the edge, the web server in front of every site, logs; one XML-RPC call can count many | 10 failures in 10 minutes | 1 hour |
 | SMB | The sign-ins to shares Samba refuses for a wrong password or user name, from its audit log | 20 failures in 10 minutes | 30 minutes |
