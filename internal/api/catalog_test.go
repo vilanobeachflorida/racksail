@@ -590,6 +590,40 @@ func TestRateLimitOfNetworks(t *testing.T) {
 	}
 }
 
+// However many addresses ask for something, only those whose limit that
+// still shows on are remembered, and they still are.
+func TestRateLimitOfManyAddresses(t *testing.T) {
+	now := time.Unix(0, 0)
+	l := newLimiter(RateLimit{PerAddress: 120}, func() time.Time { return now })
+	for range 40 {
+		l.allow(nil, "203.0.113.7")
+	}
+	_, most := l.stats()
+	for i := range 50000 {
+		if ok, _, _ := l.allow(nil, fmt.Sprintf("2001:db8:%x::1", i)); !ok {
+			t.Fatalf("address %d was refused", i)
+		}
+		if _, callers := l.stats(); callers > most {
+			most = callers
+		}
+		if i%1000 == 0 {
+			now = now.Add(100 * time.Millisecond)
+		}
+	}
+	if most > 20000 {
+		t.Errorf("%d callers were remembered at once", most)
+	}
+	allowed := 0
+	for range 40 {
+		if ok, _, _ := l.allow(nil, "203.0.113.7"); ok {
+			allowed++
+		}
+	}
+	if allowed != 10 {
+		t.Errorf("an address that used up its requests got %d more five seconds later", allowed)
+	}
+}
+
 // Few of the requests strangers have at once may have a large body, or one
 // that doesn't say how large it is.
 func TestCrowd(t *testing.T) {

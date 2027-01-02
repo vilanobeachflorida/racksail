@@ -26,7 +26,10 @@ type limiter struct {
 
 	mu      sync.Mutex
 	buckets map[string]*bucket
-	swept   time.Time
+	// swept is when those of callers that were quiet were last forgotten,
+	// and room how many there may be before the next time.
+	swept time.Time
+	room  int
 	// refused counts the requests refused since the panel started.
 	refused int64
 }
@@ -41,13 +44,18 @@ type quota struct {
 type bucket struct {
 	tokens float64
 	last   time.Time
+	// full is when it will hold all it can again, and be like a new one.
+	full time.Time
 }
+
+// bucketRoom is how many callers are kept before any have to make room.
+const bucketRoom = 1000
 
 func newLimiter(limits RateLimit, now func() time.Time) *limiter {
 	if now == nil {
 		now = time.Now
 	}
-	return &limiter{limits: limits, now: now, buckets: map[string]*bucket{}}
+	return &limiter{limits: limits, now: now, buckets: map[string]*bucket{}, room: bucketRoom}
 }
 
 // share is a bucket a request takes a token from, and the limit it has.
@@ -119,8 +127,10 @@ func (l *limiter) allow(actor *auth.Actor, ip string) (ok bool, q quota, wait ti
 			b.tokens--
 		}
 		full, rate := float64(capacity(s.limit)), float64(s.limit)/60
+		reset := time.Duration((full - b.tokens) / rate * float64(time.Second))
+		b.full = now.Add(reset)
 		if i == 0 || int(b.tokens) < q.remaining {
-			q = quota{limit: int(full), remaining: int(b.tokens), reset: time.Duration((full - b.tokens) / rate * float64(time.Second))}
+			q = quota{limit: int(full), remaining: int(b.tokens), reset: reset}
 		}
 	}
 	return ok, q, wait
@@ -134,19 +144,21 @@ func (l *limiter) stats() (refused int64, callers int) {
 	return l.refused, len(l.buckets)
 }
 
-// sweep forgets, every few minutes, the buckets of callers that have been
-// quiet long enough for them to be full again, so callers that went away
-// don't keep memory. l.mu must be held.
+// sweep forgets the buckets of callers that have been quiet long enough for
+// them to be full again, so callers that went away don't keep memory: every
+// few minutes, and as soon as there are twice as many as it left the last
+// time, so that no number of addresses takes much. l.mu must be held.
 func (l *limiter) sweep(now time.Time) {
-	if now.Sub(l.swept) < 5*time.Minute {
+	if now.Sub(l.swept) < 5*time.Minute && len(l.buckets) <= l.room {
 		return
 	}
 	l.swept = now
 	for key, b := range l.buckets {
-		if now.Sub(b.last) > 10*time.Minute {
+		if !now.Before(b.full) {
 			delete(l.buckets, key)
 		}
 	}
+	l.room = max(bucketRoom, 2*len(l.buckets))
 }
 
 // retryAfter rounds a wait up to whole seconds, for the Retry-After and

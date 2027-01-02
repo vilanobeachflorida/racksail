@@ -369,6 +369,17 @@ func TestRedirectProvidersKeepTrustedBrowsers(t *testing.T) {
 		t.Errorf("the trusted browser = %+v, %v", res, err)
 	}
 
+	// What waits for the way back is only what may be the panel's cookies.
+	visitor := client
+	visitor.Known = strings.Repeat("k", 30000)
+	_, state, err = h.svc.BeginProviderSignIn(ctx, id, callback, false, auth.DevicePrefix+strings.Repeat("d", 30000), visitor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, err := h.svc.challenges.get(state, "provider"); err != nil || c.device != "" || c.known != "" {
+		t.Errorf("of long cookies, %d and %d bytes are kept (%v)", len(c.device), len(c.known), err)
+	}
+
 	// It is one ada signed in with too, which strangers don't lock her out
 	// of: the second step goes on there.
 	h.lockOut("ada")

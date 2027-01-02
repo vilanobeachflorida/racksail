@@ -29,9 +29,14 @@ type attempts struct {
 	now func() time.Time
 	mu  sync.Mutex
 	// buckets are keyed by address, IPv6 by its /64, and by its /48 as well,
-	// which has auth.WideShare times as many.
+	// which has auth.WideShare times as many. Those that are full again are
+	// like new ones and make room once there are more than room.
 	buckets map[netip.Prefix]*bucket
+	room    int
 }
+
+// bucketRoom is how many buckets are kept before any have to make room.
+const bucketRoom = 1000
 
 type bucket struct {
 	tokens float64
@@ -46,7 +51,7 @@ func (b *bucket) fill(now time.Time) {
 }
 
 func newAttempts(now func() time.Time) *attempts {
-	return &attempts{now: now, buckets: map[netip.Prefix]*bucket{}}
+	return &attempts{now: now, buckets: map[netip.Prefix]*bucket{}, room: bucketRoom}
 }
 
 // take uses up one attempt for ip, or says how long to wait for the next.
@@ -54,6 +59,9 @@ func (l *attempts) take(ip string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
+	if len(l.buckets) > l.room {
+		l.sweep(now)
+	}
 	near, wide := auth.Networks(ip)
 	from := []*bucket{l.bucket(near, 1, now)}
 	if wide.IsValid() {
@@ -89,12 +97,19 @@ func (l *attempts) bucket(network netip.Prefix, share float64, now time.Time) *b
 func (l *attempts) prune() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	now := l.now()
+	l.sweep(l.now())
+}
+
+// sweep is prune with l.mu held. The next one is due once there are twice
+// as many as it left, so that however many addresses come, each costs as
+// little as the last.
+func (l *attempts) sweep(now time.Time) {
 	for k, b := range l.buckets {
 		if b.fill(now); b.tokens >= attemptBurst*b.share {
 			delete(l.buckets, k)
 		}
 	}
+	l.room = max(bucketRoom, 2*len(l.buckets))
 }
 
 // challenge is a step of signing in that waits for the person: the second
@@ -137,7 +152,23 @@ type challenge struct {
 const (
 	challengeTTL         = 5 * time.Minute
 	challengeMaxFailures = 5
+	// maxStarted is how many of the sign-ins that anyone can start, with a
+	// passkey or at a provider, are kept, the latest. Keeping others from
+	// finishing theirs takes as many in the moments they need for it.
+	maxStarted = 20000
+	// maxCookie is the longest cookie a challenge keeps: longer than any the
+	// panel gives out, though a client may send what it likes.
+	maxCookie = 512
 )
+
+// short returns a cookie for a challenge to keep, or "" when it is too long
+// to be one of the panel's.
+func short(cookie string) string {
+	if len(cookie) > maxCookie {
+		return ""
+	}
+	return cookie
+}
 
 // challenges keeps what waits for people, by the hash of the challenge's
 // secret, in memory: a sign-in that is half done when the panel restarts
@@ -147,6 +178,11 @@ type challenges struct {
 	now func() time.Time
 	mu  sync.Mutex
 	m   map[string]*challenge
+	// started are the keys of the last maxStarted challenges that anyone
+	// could start, and oldest is where the first of them is once there are
+	// that many.
+	started []string
+	oldest  int
 }
 
 func newChallenges(now func() time.Time) *challenges {
@@ -163,8 +199,24 @@ func (cs *challenges) put(c *challenge) string {
 	}
 	stored := *c
 	stored.data = slices.Clone(c.data)
-	cs.m[auth.HashSecret(secret)] = &stored
+	key := auth.HashSecret(secret)
+	cs.m[key] = &stored
+	if c.user == "" && c.session == "" {
+		cs.start(key)
+	}
 	return secret
+}
+
+// start notes a challenge that anyone could start, in place of the oldest
+// once there are maxStarted. The lock must be held.
+func (cs *challenges) start(key string) {
+	if len(cs.started) < maxStarted {
+		cs.started = append(cs.started, key)
+		return
+	}
+	delete(cs.m, cs.started[cs.oldest])
+	cs.started[cs.oldest] = key
+	cs.oldest = (cs.oldest + 1) % maxStarted
 }
 
 // find returns the challenge of a secret for one purpose; the lock must be

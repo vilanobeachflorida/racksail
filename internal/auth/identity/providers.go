@@ -531,7 +531,7 @@ func (s *Service) BeginProviderSignIn(ctx context.Context, id store.ID, callback
 	if err := s.limiter.take(client.IP); err != nil {
 		return "", "", err
 	}
-	return s.beginRedirect(ctx, id, callback, &challenge{purpose: "provider", persistent: remember, device: deviceSecret, known: client.Known})
+	return s.beginRedirect(ctx, id, callback, &challenge{purpose: "provider", persistent: remember, device: short(deviceSecret), known: short(client.Known)})
 }
 
 // beginRedirect sends the browser to a redirect provider's page, keeping

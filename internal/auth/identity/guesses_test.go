@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math/rand/v2"
 	"strings"
@@ -595,6 +596,72 @@ func TestAttemptsByNetwork(t *testing.T) {
 	l.prune()
 	if len(l.buckets) != 0 {
 		t.Errorf("%d networks are kept once they are like new", len(l.buckets))
+	}
+}
+
+// However many addresses try something, only those that have less than all
+// of their attempts are remembered, and they still are.
+func TestAttemptsOfManyNetworks(t *testing.T) {
+	c := &clock{t: time.Date(2026, 10, 15, 9, 0, 0, 0, time.UTC)}
+	l := newAttempts(c.now)
+	for range attemptBurst {
+		if err := l.take("192.0.2.1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	most := 0
+	for i := range 50000 {
+		if err := l.take(fmt.Sprintf("2001:db8:%x::1", i)); err != nil {
+			t.Fatal(err)
+		}
+		if most = max(most, len(l.buckets)); i%1000 == 0 {
+			c.add(time.Second)
+		}
+	}
+	if most > 20000 {
+		t.Errorf("%d networks were remembered at once", most)
+	}
+	c.add(attemptEvery - time.Second)
+	for range attemptBurst {
+		if l.take("192.0.2.1") != nil {
+			return
+		}
+	}
+	t.Error("an address that used up its attempts was forgotten")
+}
+
+// Anyone can start signing in with a passkey or at a provider and leave it
+// at that. Only the latest ones wait for their second half, and those of
+// people who are someone already don't count.
+func TestSignInsNobodyFinishes(t *testing.T) {
+	c := &clock{t: time.Date(2026, 10, 15, 9, 0, 0, 0, time.UTC)}
+	cs := newChallenges(c.now)
+	second := cs.put(&challenge{user: "user_ada", purpose: "signin"})
+	linking := cs.put(&challenge{purpose: "provider-step-up", session: "sess_ada"})
+	first := cs.put(&challenge{purpose: "passkey-signin"})
+	for range maxStarted - 1 {
+		cs.put(&challenge{purpose: "provider"})
+	}
+	if _, err := cs.get(first, "passkey-signin"); err != nil {
+		t.Errorf("the first of those there is room for = %v", err)
+	}
+	latest := ""
+	for range maxStarted + 10 {
+		latest = cs.put(&challenge{purpose: "passkey-signin"})
+	}
+	if _, err := cs.get(first, "passkey-signin"); !auth.ErrChallengeExpired.Is(err) {
+		t.Errorf("the first, once there are too many = %v", err)
+	}
+	if _, err := cs.get(latest, "passkey-signin"); err != nil {
+		t.Errorf("the latest = %v", err)
+	}
+	for secret, purpose := range map[string]string{second: "signin", linking: "provider-step-up"} {
+		if _, err := cs.get(secret, purpose); err != nil {
+			t.Errorf("%s of someone who is known = %v", purpose, err)
+		}
+	}
+	if n := len(cs.m); n != maxStarted+2 {
+		t.Errorf("%d are kept", n)
 	}
 }
 
