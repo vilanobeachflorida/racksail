@@ -2,18 +2,18 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { ChevronRight, CircleAlert, CircleCheck, Info, TriangleAlert } from "lucide-react";
 import {
   Collapsible as CollapsiblePrimitive,
-  Progress as ProgressPrimitive,
   ScrollArea as ScrollAreaPrimitive,
   Separator as SeparatorPrimitive,
 } from "radix-ui";
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-// The badges and keys the shell shows on every screen are in files of
-// their own, so the shell loads none of the rest of this file; screens
-// take all of it from here.
+// The badges and keys the shell shows on every screen, and the progress bar
+// the home screen starts with, are in files of their own, so neither loads
+// the rest of this file; screens take all of it from here.
 export { Badge, badgeVariants } from "./badge";
 export { Kbd } from "./kbd";
+export { Progress } from "./progress";
 
 const alertVariants = cva(
   "relative grid grid-cols-[auto_1fr] items-start gap-x-3 gap-y-1 rounded-lg border p-4 text-foreground text-sm [&>svg]:mt-0.5 [&>svg]:size-4",
@@ -126,41 +126,6 @@ export function ScrollArea({
       </ScrollAreaPrimitive.Scrollbar>
       <ScrollAreaPrimitive.Corner />
     </ScrollAreaPrimitive.Root>
-  );
-}
-
-/** How far along something is, such as a job; without a value it shows that work goes on. */
-export function Progress({
-  className,
-  value,
-  tone = "accent",
-  ...props
-}: ComponentProps<typeof ProgressPrimitive.Root> & {
-  tone?: "accent" | "success" | "warning" | "danger";
-}) {
-  const fill = {
-    accent: "bg-primary",
-    success: "bg-success",
-    warning: "bg-warning",
-    danger: "bg-danger",
-  }[tone];
-  const known = typeof value === "number";
-  return (
-    <ProgressPrimitive.Root
-      data-slot="progress"
-      value={value}
-      className={cn("relative h-1.5 w-full overflow-hidden rounded-full bg-muted", className)}
-      {...props}
-    >
-      <ProgressPrimitive.Indicator
-        className={cn(
-          "h-full transition-[width] duration-(--rs-motion-normal)",
-          fill,
-          known ? "rounded-full" : "w-1/3 animate-pulse",
-        )}
-        style={known ? { width: `${Math.max(0, Math.min(100, value ?? 0))}%` } : undefined}
-      />
-    </ProgressPrimitive.Root>
   );
 }
 

@@ -9,7 +9,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/design/components/ui/card";
-import { Progress } from "@/design/components/ui/display";
+import { Progress } from "@/design/components/ui/progress";
 import { useApi } from "@/lib/api/context";
 import { messageIds } from "@/lib/messages";
 import { ScreenMessages } from "../screens/catalog";
