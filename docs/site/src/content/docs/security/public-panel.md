@@ -47,8 +47,14 @@ Two things still tell something to someone who looks for it:
 | tries from thousands of addresses, to push your records out of the audit log | A [log](../users-and-roles/#the-audit-log) that counts what strangers try together once it is too much |
 | floods the server with requests, to push everything else out of its journal | A journal that gets [only so many lines](../../install/settings/#log) about strangers' requests |
 | floods your websites with requests, to fill the disk with their logs | [Access logs](../../modules/monitoring/#access-logs) that take only so much of it, and drop the oldest entries of that site first |
-| opens connections and leaves them hanging, to use up the server's memory | A panel that hangs up on whoever keeps it waiting, and holds only so many connections and requests of strangers at once |
+| opens connections and leaves them hanging, to use up the server's memory | A panel that hangs up on whoever keeps it waiting. It holds only so many connections and requests of strangers at once, and when there is no room left, those it has waited for the longest make way for the next |
 | breaks into the panel itself | A process without privileges, and an agent that only runs checked operations and records each one. The [security model](../model/) has the whole of it |
+
+## When a browser sends too many cookies
+
+Browsers send a site's cookies to every port of its name, and to the names below it when the site asks them to. So a panel gets those of the apps on the same server, and those of a site at a name above its own. When there are so many that they're over 16 KB, or 32 KB at the panel's own port, the browser shows error 431, *Request Header Fields Too Large*, instead of the panel, until you delete the cookies of that name in it.
+
+A site could do that to your people on purpose. So give the panel a name that isn't below one where others have a site: not `panel.example.com` when `example.com` is a customer's.
 
 ## When fewer people need it
 
