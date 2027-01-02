@@ -6,6 +6,7 @@ import { builtinTheme } from "@/design/theme/spec";
 import type { PanelSession } from "@/lib/api/session";
 import { shellMessages } from "@/lib/i18n";
 import { axeTimeout, axeViolations } from "@/test/axe";
+import { fileToSend } from "@/test/files";
 import { fakeApi, json, renderWithProviders } from "@/test/render";
 import { changeSet } from "@/test/resources";
 import { SessionProvider } from "../identity/session";
@@ -91,7 +92,7 @@ describe("the theme the panel applies", () => {
     const { container, sent } = render(session({ level: "server" }));
     const card = await screen.findByRole("region", { name: "The server's theme" });
     expect(await within(card).findByText("Racksail's own theme, for now.")).toBeInTheDocument();
-    const pkg = new File([new Uint8Array([0x50, 0x4b, 3, 4])], "acme.zip", {
+    const pkg = fileToSend(new Uint8Array([0x50, 0x4b, 3, 4]), "acme.zip", {
       type: "application/zip",
     });
     await user.upload(within(card).getByLabelText("Upload a theme package"), pkg);
@@ -153,7 +154,7 @@ describe("the theme the panel applies", () => {
     expect(await within(card).findByText("Now: Acme 2.1.0")).toBeInTheDocument();
     expect(within(card).queryByRole("textbox", { name: "Custom CSS" })).not.toBeInTheDocument();
     expect(sent[0]?.search).toBe("?scope=reseller%3Arsl_01&limit=1");
-    const pkg = new File([new Uint8Array([0x50, 0x4b, 3, 4])], "shop.zip", {
+    const pkg = fileToSend(new Uint8Array([0x50, 0x4b, 3, 4]), "shop.zip", {
       type: "application/zip",
     });
     await user.upload(within(card).getByLabelText("Upload a theme package"), pkg);

@@ -80,12 +80,15 @@ if (typeof window !== "undefined") {
     roundRect() {}
   } as unknown as typeof Path2D;
 
-  // Virtualized tables measure their scrolling area and their rows; give
-  // them the size of a laptop screen's table and of comfortable rows, so
-  // the rows in view render as they would in a browser.
+  // Virtualized tables measure their scrolling area, with or without its
+  // borders, and their rows; give them the size of a laptop screen's table
+  // and of comfortable rows, so the rows in view render as they would in a
+  // browser.
   for (const [prop, table, row] of [
     ["offsetHeight", 640, 44],
     ["offsetWidth", 1024, 1024],
+    ["clientHeight", 640, 44],
+    ["clientWidth", 1024, 1024],
   ] as const) {
     const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, prop);
     Object.defineProperty(HTMLElement.prototype, prop, {

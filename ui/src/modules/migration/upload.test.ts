@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { fileToSend } from "@/test/files";
 import { fakeApi, json } from "@/test/render";
 import {
   archiveName,
@@ -69,7 +70,7 @@ describe("an archive's upload", () => {
       api,
       id,
       state({ parts: [1] }),
-      new Blob([new Uint8Array(20 * MiB)]),
+      fileToSend(new Uint8Array(20 * MiB)),
       { onProgress: (n) => progress.push(n), parallel: 1 },
     );
     expect(done.complete).toBe(true);
@@ -96,7 +97,7 @@ describe("an archive's upload", () => {
       api,
       id,
       state({ parts: [0, 1] }),
-      new Blob([new Uint8Array(20 * MiB)]),
+      fileToSend(new Uint8Array(20 * MiB)),
       {
         sleep: async (ms) => {
           waits.push(ms);
@@ -113,7 +114,7 @@ describe("an archive's upload", () => {
       [`GET /api/v1/migration/migrations/${id}/upload`]: () =>
         json(state({ sizeBytes: 3, parts: [0], bytes: 3, complete: true, sha256: "ab" })),
     });
-    const done = await sendArchive(api, id, state({ sizeBytes: 3 }), new Blob(["abc"]));
+    const done = await sendArchive(api, id, state({ sizeBytes: 3 }), fileToSend("abc"));
     expect(done.sha256).toBe("ab");
   });
 
@@ -126,7 +127,7 @@ describe("an archive's upload", () => {
       },
     });
     await expect(
-      sendArchive(api, id, state(), new Blob([new Uint8Array(20 * MiB)]), {
+      sendArchive(api, id, state(), fileToSend(new Uint8Array(20 * MiB)), {
         signal: controller.signal,
         parallel: 1,
       }),

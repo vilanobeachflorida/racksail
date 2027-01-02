@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { Kind } from "@/app/screens/resources/kinds";
 import { shellMessages } from "@/lib/i18n";
+import { fileToSend } from "@/test/files";
 import { fakeApi, json, renderShell } from "@/test/render";
 import { type Migration, nextStep } from "./api";
 import migration from "./index";
@@ -1159,7 +1160,7 @@ describe("the migrations", () => {
       screen.getByText(/This file has 3 B, and the archive this migration reads has 9 MiB/),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Carry on" })).toBeDisabled();
-    await user.upload(input, new File([new Uint8Array(9 * MiB)], "backup-acme.tar.gz"));
+    await user.upload(input, fileToSend(new Uint8Array(9 * MiB), "backup-acme.tar.gz"));
     await user.click(screen.getByRole("button", { name: "Carry on" }));
     expect(await screen.findByText("Every piece is here.")).toBeInTheDocument();
     // The scan goes by the upload as the server has it, not by the status
@@ -1176,7 +1177,7 @@ describe("the migrations", () => {
 
   it("send the archive chosen when the migration was made, once its screen shows", async () => {
     const { api, sent } = archivePanel([]);
-    keepArchive(fromArchive.id, new File([new Uint8Array(9 * MiB)], "backup-acme.tar.gz"));
+    keepArchive(fromArchive.id, fileToSend(new Uint8Array(9 * MiB), "backup-acme.tar.gz"));
     renderShell({
       modules: [migration],
       messages,

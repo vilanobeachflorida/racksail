@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { fileToSend } from "@/test/files";
 import { fakeApi, json } from "@/test/render";
 import type { Upload } from "./api";
 import {
@@ -88,7 +89,7 @@ describe("an upload", () => {
       api,
       "server",
       upload({ received: [1] }),
-      new Blob([new Uint8Array(20 * MiB)]),
+      fileToSend(new Uint8Array(20 * MiB)),
       { onProgress: (sent) => progress.push(sent), parallel: 1 },
     );
     expect(done.complete).toBe(true);
@@ -115,7 +116,7 @@ describe("an upload", () => {
       api,
       "server",
       upload({ received: [1, 2] }),
-      new Blob([new Uint8Array(20 * MiB)]),
+      fileToSend(new Uint8Array(20 * MiB)),
       {
         sleep: async (ms) => {
           waits.push(ms);
@@ -139,7 +140,7 @@ describe("an upload", () => {
       "POST /api/v1/vms/uploads/0123456789abcdef01234567/keep": () =>
         json({ path: "/srv/racksail/vms/imports/acct_01/web1.tar.gz", sizeBytes: 3 }),
     });
-    const file = new File([new Uint8Array(3)], "web1.tar.gz", { lastModified: 2 });
+    const file = fileToSend(new Uint8Array(3), "web1.tar.gz", { lastModified: 2 });
     const path = await uploadForImport(api, "account:acct_01", file);
     expect(path).toBe("/srv/racksail/vms/imports/acct_01/web1.tar.gz");
     expect(JSON.parse(asked[0] ?? "{}")).toMatchObject({ name: "web1.tar.gz", for: "import" });
@@ -155,7 +156,7 @@ describe("an upload", () => {
     const stop = new AbortController();
     stop.abort(new DOMException("stopped", "AbortError"));
     await expect(
-      sendFile(api, "server", upload(), new Blob([new Uint8Array(20 * MiB)]), {
+      sendFile(api, "server", upload(), fileToSend(new Uint8Array(20 * MiB)), {
         signal: stop.signal,
       }),
     ).rejects.toThrow("stopped");
