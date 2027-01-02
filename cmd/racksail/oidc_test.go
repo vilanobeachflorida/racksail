@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
 	"github.com/vilanobeachflorida/racksail/internal/config"
@@ -46,9 +48,33 @@ func TestOIDCProviderThroughThePanel(t *testing.T) {
 	defer srv.Close()
 	defer apiServer.Close()
 
-	resp, err := http.Get(srv.URL + "/api/v1/home/oidc/.well-known/openid-configuration")
+	// It answers only once the module is on.
+	discover := func() *http.Response {
+		t.Helper()
+		resp, err := http.Get(srv.URL + "/api/v1/home/oidc/.well-known/openid-configuration")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	resp := discover()
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("with the module off, discovery answered %d", resp.StatusCode)
+	}
+	resp, err = http.Post(srv.URL+"/api/v1/modules/home/actions/turn_on", "", nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	answer, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("turning the module on answered %d %s", resp.StatusCode, answer)
+	}
+	resp = discover()
+	for until := time.Now().Add(30 * time.Second); resp.StatusCode == http.StatusNotFound && time.Now().Before(until); resp = discover() {
+		resp.Body.Close()
+		time.Sleep(20 * time.Millisecond)
 	}
 	var discovery struct {
 		Issuer        string `json:"issuer"`
@@ -82,12 +108,12 @@ func TestOIDCProviderThroughThePanel(t *testing.T) {
 		"redirect_uri": {"https://app.example.com/callback"}, "code_verifier": {strings.Repeat("v", 43)},
 	}
 	resp = fromApp(http.MethodPost, "/api/v1/home/oidc/oauth/token", form.Encode(), "application/x-www-form-urlencoded")
-	var answer struct {
+	var refused struct {
 		Error string `json:"error"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&answer); err != nil || answer.Error == "" ||
+	if err := json.NewDecoder(resp.Body).Decode(&refused); err != nil || refused.Error == "" ||
 		resp.StatusCode == http.StatusForbidden || resp.StatusCode < 400 || resp.StatusCode >= 500 {
-		t.Errorf("the token endpoint answered a browser app with %d %+v, %v", resp.StatusCode, answer, err)
+		t.Errorf("the token endpoint answered a browser app with %d %+v, %v", resp.StatusCode, refused, err)
 	}
 
 	resp = fromApp(http.MethodPut, "/api/v1/me", `{"name":"Someone else"}`, "application/json")

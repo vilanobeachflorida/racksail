@@ -5,11 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -924,3 +927,67 @@ func toStrings(v any) []string {
 	}
 	return out
 }
+
+// Anyone may ask the provider, so what they send it is small: a form with
+// files in it, which the library would keep on the disk, is turned away
+// before any of it gets there. With the module off there is no provider.
+func TestOIDCTakesOnlyWhatItNeeds(t *testing.T) {
+	oe := newOIDCEnv(t)
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	form := func(size int64) (io.Reader, string) {
+		r, w := io.Pipe()
+		mw := multipart.NewWriter(w)
+		go func() {
+			err := mw.WriteField("grant_type", "authorization_code")
+			if err == nil {
+				var part io.Writer
+				if part, err = mw.CreateFormFile("file", "large"); err == nil {
+					_, err = io.CopyN(part, zeros{}, size)
+				}
+			}
+			w.CloseWithError(errors.Join(err, mw.Close()))
+		}()
+		return r, mw.FormDataContentType()
+	}
+	for name, known := range map[string]bool{"its length is known": true, "it goes on and on": false} {
+		t.Run(name, func(t *testing.T) {
+			body, kind := form(40 << 20)
+			req, err := http.NewRequest(http.MethodPost, oe.issuer+"/oauth/token", body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("Content-Type", kind)
+			if known {
+				req.ContentLength = 40 << 20
+			}
+			resp, err := oe.client.Do(req)
+			// The provider hangs up on what it doesn't read, which the client
+			// may see before the answer.
+			if err == nil {
+				resp.Body.Close()
+				if resp.StatusCode/100 != 4 {
+					t.Errorf("it answered %d", resp.StatusCode)
+				}
+			}
+			if left, err := os.ReadDir(tmp); err != nil || len(left) > 0 {
+				t.Errorf("it left %v in the temporary folder: %v", left, err)
+			}
+		})
+	}
+
+	if resp := oe.do(t, http.MethodGet, oe.issuer+"/.well-known/openid-configuration", "", nil, nil); resp.StatusCode != http.StatusOK {
+		t.Errorf("while the module is on, its discovery document answers: %d", resp.StatusCode)
+	}
+	oe.TurnOff(t, "home")
+	for _, path := range []string{"/.well-known/openid-configuration", "/keys", "/oauth/token", "/authorize", "/login"} {
+		if resp := oe.do(t, http.MethodGet, oe.issuer+path, "", nil, nil); resp.StatusCode != http.StatusNotFound {
+			t.Errorf("while it is off, %s answers %d", path, resp.StatusCode)
+		}
+	}
+}
+
+// zeros is a file as large as one wants.
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) { clear(p); return len(p), nil }

@@ -84,6 +84,11 @@ const (
 	// maxSealed bounds a sign-in's sealed ID, which grows with the state,
 	// nonce and redirect address the app sends.
 	maxSealed = 8192
+	// maxForm bounds the forms apps and browsers send, whose largest parts
+	// are tokens and signed assertions. The library also reads forms with
+	// files in them, and writes the files to the disk, which nothing that is
+	// sent here has.
+	maxForm = 64 << 10
 )
 
 // browserCookie ties the sign-ins a browser starts to it, for the paths of
@@ -196,11 +201,23 @@ func (m *Module) provider(ctx context.Context) (*oidcProvider, error) {
 	return p, nil
 }
 
-// ServeOIDC answers the provider's endpoints and its sign-in step.
+// ServeOIDC answers the provider's endpoints and its sign-in step, which
+// anyone may ask, while the module is on.
 func (m *Module) ServeOIDC(w http.ResponseWriter, r *http.Request) {
+	svc := m.services()
+	if svc != nil && svc.Modules != nil && !svc.Modules.Enabled(m.Manifest().ID) {
+		http.NotFound(w, r)
+		return
+	}
+	if r.ContentLength > maxForm {
+		http.Error(w, "The form is larger than any this takes.", http.StatusRequestEntityTooLarge)
+		return
+	}
+	if r.Body != nil {
+		r.Body = http.MaxBytesReader(w, r.Body, maxForm)
+	}
 	p, err := m.provider(r.Context())
 	if err != nil {
-		svc := m.services()
 		if svc != nil && svc.Log != nil {
 			svc.Log.Error("answering for the OpenID Connect provider", "error", err)
 		}
