@@ -305,8 +305,9 @@ func TestSignInLimitsSayWhenToTryAgain(t *testing.T) {
 	s.setUp()
 	b := s.browser()
 	var resp *http.Response
-	for range 30 {
-		resp = b.do("POST", "/api/v1/auth/sign-in", map[string]any{"username": "nobody", "password": "not a password at all"}, nil)
+	for i := range 30 {
+		// Under a name of its own each time, as tries under one lock it out.
+		resp = b.do("POST", "/api/v1/auth/sign-in", map[string]any{"username": fmt.Sprintf("nobody%d", i), "password": "not a password at all"}, nil)
 		if resp.StatusCode == http.StatusTooManyRequests {
 			break
 		}

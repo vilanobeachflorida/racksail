@@ -119,7 +119,7 @@ func (s *Service) StepUp(ctx context.Context, actor *auth.Actor, in StepUpInput,
 	}
 	// A lockout stops all but passkeys, as when signing in.
 	if u.Locked(s.now()) && purpose != "passkey-step-up" {
-		return nil, s.lockedError(u)
+		return nil, s.lockedError(u.LockedUntil)
 	}
 	how, checked, err := s.checkStepUp(ctx, u, in, purpose, origin)
 	if auth.ErrPending.Is(err) {

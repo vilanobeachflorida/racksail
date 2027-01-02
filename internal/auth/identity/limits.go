@@ -88,6 +88,67 @@ func (l *attempts) prune() {
 	}
 }
 
+// maxStrangers is how many names strangers keeps the failures of.
+const maxStrangers = 10000
+
+// strangers counts the failed sign-ins under names no user has, as the store
+// counts those of users, and locks the names out the same way: a lockout
+// then doesn't say which names exist. People an outside directory signs in
+// have such a name until their first sign-in.
+type strangers struct {
+	mu sync.Mutex
+	m  map[string]*strangerFailures
+}
+
+type strangerFailures struct {
+	failures int
+	// until is when the name's lockout ends, and last when a sign-in under
+	// it failed last.
+	until, last time.Time
+}
+
+func newStrangers() *strangers { return &strangers{m: map[string]*strangerFailures{}} }
+
+// lockedUntil says when the lockout of a name ends.
+func (s *strangers) lockedUntil(name string) time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if f, ok := s.m[name]; ok {
+		return f.until
+	}
+	return time.Time{}
+}
+
+// failed counts a failed sign-in under a name. The name that was tried
+// longest ago makes room for a new one.
+func (s *strangers) failed(name string, attempts int, lockout time.Duration, now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, ok := s.m[name]
+	if !ok {
+		if len(s.m) >= maxStrangers {
+			oldest, at := "", now
+			for n, other := range s.m {
+				if oldest == "" || other.last.Before(at) {
+					oldest, at = n, other.last
+				}
+			}
+			delete(s.m, oldest)
+		}
+		f = &strangerFailures{}
+		s.m[name] = f
+	}
+	f.failures, f.until, _ = nextFailure(f.failures, f.until, attempts, lockout, now)
+	f.last = now
+}
+
+// forget starts a name over, once someone signed in under it.
+func (s *strangers) forget(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.m, name)
+}
+
 // challenge is a step of signing in that waits for the person: the second
 // step after a password, or a passkey ceremony. Once kept, only its data
 // and failures change, under the lock of the challenges it is in.

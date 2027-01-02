@@ -79,10 +79,15 @@ func (s *Service) SignIn(ctx context.Context, in SignInInput, deviceSecret strin
 		return nil, err
 	}
 	// A lockout stops passwords whoever checks them, the panel or an
-	// outside directory.
-	if u != nil && u.Locked(s.now()) {
-		s.audit(ctx, signInActor(u, username, client), "auth.sign_in", u.ID, u.Home, events.OutcomeDenied, "locked out", "Sign in as "+username)
-		return nil, s.lockedError(u)
+	// outside directory, and names nobody has as well, so it doesn't say
+	// which exist.
+	locked := s.strangers.lockedUntil(username)
+	if u != nil {
+		locked = u.LockedUntil
+	}
+	if s.now().Before(locked) {
+		s.audit(ctx, signInActor(u, username, client), "auth.sign_in", idOf(u), homeScope(u), events.OutcomeDenied, "locked out", "Sign in as "+username)
+		return nil, s.lockedError(locked)
 	}
 	if u == nil || u.PasswordHash == "" {
 		// People who sign in through an outside directory have no password
@@ -99,12 +104,17 @@ func (s *Service) SignIn(ctx context.Context, in SignInInput, deviceSecret strin
 			s.audit(ctx, signInActor(u, username, client), "auth.sign_in", idOf(u), homeScope(u), events.OutcomeFailed, "wrong username or password", "Sign in as "+username)
 			if u != nil {
 				s.failed(ctx, u, client)
+			} else {
+				p := s.Policy()
+				s.strangers.failed(username, p.LockoutAttempts, p.Lockout(), s.now())
+				s.logFailure(username, client)
 			}
 			return nil, auth.ErrBadCredentials.New()
 		}
+		s.strangers.forget(username)
 		if linked.user.Locked(s.now()) {
 			s.audit(ctx, signInActor(linked.user, linked.user.Username, client), "auth.sign_in", linked.user.ID, linked.user.Home, events.OutcomeDenied, "locked out", "Sign in as "+linked.user.Username)
-			return nil, s.lockedError(linked.user)
+			return nil, s.lockedError(linked.user.LockedUntil)
 		}
 		return s.afterFirstStep(ctx, linked.user, linked.method, in.Remember, deviceSecret, client)
 	}
@@ -150,11 +160,17 @@ func homeScope(u *User) store.Scope {
 
 // lockedError says how long a lockout lasts: in minutes for people, and in
 // seconds for the answer's Retry-After header, as rate limits say it.
-func (s *Service) lockedError(u *User) error {
-	left := u.LockedUntil.Sub(s.now())
+func (s *Service) lockedError(until time.Time) error {
+	left := until.Sub(s.now())
 	minutes := max(int(math.Ceil(left.Minutes())), 1)
 	seconds := max(int(math.Ceil(left.Seconds())), 1)
 	return auth.ErrLocked.New("minutes", itoa(minutes), "retryAfter", itoa(seconds))
+}
+
+// logFailure logs a failed sign-in, for those who watch the server's logs;
+// the network module's bans go by the audit log.
+func (s *Service) logFailure(username string, client auth.Client) {
+	s.opts.Log.Warn("sign-in failed", "user", username, "address", client.IP)
 }
 
 // failed counts a failed attempt against a user, and locks them out once
@@ -167,8 +183,7 @@ func (s *Service) failed(ctx context.Context, u *User, client auth.Client) {
 		s.opts.Log.Warn("recording a failed sign-in", "user", u.ID, "error", err)
 		return
 	}
-	// The log line is what fail2ban-style bans of the network module read.
-	s.opts.Log.Warn("sign-in failed", "user", u.Username, "address", client.IP)
+	s.logFailure(u.Username, client)
 	if !locked {
 		return
 	}
@@ -381,7 +396,7 @@ func (s *Service) SecondStep(ctx context.Context, in SecondStepInput, client aut
 		return nil, auth.ErrChallengeExpired.New()
 	}
 	if u.Locked(s.now()) && in.Method != "passkey" {
-		return nil, s.lockedError(u)
+		return nil, s.lockedError(u.LockedUntil)
 	}
 	var factor string
 	switch {

@@ -69,6 +69,9 @@ type Options struct {
 type Service struct {
 	opts    Options
 	limiter *attempts
+	// strangers are the names no user has that people tried to sign in
+	// under.
+	strangers *strangers
 
 	mu     sync.RWMutex
 	policy SignInPolicySpec
@@ -97,7 +100,7 @@ func New(opts Options) *Service {
 		opts.Issuer = "Racksail"
 	}
 	s := &Service{
-		opts: opts, limiter: newAttempts(opts.Now), policy: DefaultPolicy(),
+		opts: opts, limiter: newAttempts(opts.Now), strangers: newStrangers(), policy: DefaultPolicy(),
 		challenges: newChallenges(opts.Now),
 	}
 	if opts.Store != nil {

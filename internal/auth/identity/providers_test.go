@@ -521,6 +521,39 @@ func TestLockoutsCoverProviders(t *testing.T) {
 	}
 }
 
+// Until they sign in for the first time, people a directory knows have no
+// user here; guesses at their passwords lock them out all the same.
+func TestLockoutsCoverProvidersNewcomers(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	shop := h.createAccount("shop", "")
+	h.provide(hooks.AuthProvider, "ldap", func(json.RawMessage) (any, error) { return ldap{secret: "x"}, nil })
+	h.connect(ProviderSpec{
+		Capability: "identity", Provider: "ldap", Title: "Company directory",
+		Match: "username", NewUsers: true, NewUserGrants: []auth.Grant{{Role: auth.RoleReadOnly, Scope: store.AccountScope(shop)}},
+	})
+	guess := func(times int) {
+		t.Helper()
+		for range times {
+			if _, err := h.svc.SignIn(ctx, SignInInput{Username: "dora", Password: "guess"}, "", client); !auth.ErrBadCredentials.Is(err) {
+				t.Fatalf("a wrong directory password = %v", err)
+			}
+		}
+	}
+	guess(DefaultPolicy().LockoutAttempts)
+	if _, err := h.svc.SignIn(ctx, SignInInput{Username: "dora", Password: "directory pass x"}, "", client); !auth.ErrLocked.Is(err) {
+		t.Errorf("the right directory password while locked out = %v", err)
+	}
+	h.clock.add(DefaultPolicy().Lockout() + time.Minute)
+	guess(1)
+	if _, err := h.svc.SignIn(ctx, SignInInput{Username: "dora", Password: "directory pass x"}, "", client); err != nil {
+		t.Errorf("after the lockout = %v", err)
+	}
+	if n := len(h.svc.strangers.m); n != 0 {
+		t.Errorf("%d names nobody has are kept after the sign-in", n)
+	}
+}
+
 func TestProvidersNeverMatchAdmins(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)

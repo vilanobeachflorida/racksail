@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"math/rand/v2"
 	"os"
@@ -179,6 +180,92 @@ func TestPasswordSignIn(t *testing.T) {
 	}
 	if list, _ := h.store.Sessions(ctx, actor.ID); len(list) != 0 {
 		t.Errorf("turning bob off left %d sessions", len(list))
+	}
+}
+
+// A name nobody has is refused and locked out just as a user's is, so what
+// the panel answers never says which names exist.
+func TestLockoutsDontTellNamesApart(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	h.admin("ada")
+	try := func(name, ip string) string {
+		t.Helper()
+		_, err := h.svc.SignIn(ctx, SignInInput{Username: name, Password: "not the password"}, "", auth.Client{IP: ip})
+		if err == nil {
+			t.Fatalf("a wrong password signed %s in", name)
+		}
+		e := i18n.From(err)
+		return fmt.Sprint(e.Code, e.Params)
+	}
+	same := func(when string, tries int) {
+		t.Helper()
+		for i := range tries {
+			if user, nobody := try("ada", "192.0.2.10"), try("Nobody ", "192.0.2.20"); user != nobody {
+				t.Fatalf("%s, try %d as a user = %s, as nobody = %s", when, i+1, user, nobody)
+			}
+			h.clock.add(attemptEvery)
+		}
+	}
+	attempts := DefaultPolicy().LockoutAttempts
+	same("before the lockout", attempts)
+	if got := try("nobody", "192.0.2.20"); !strings.HasPrefix(got, "auth.locked") {
+		t.Fatalf("after %d tries = %s", attempts, got)
+	}
+	same("during the lockout", 3)
+	h.clock.add(DefaultPolicy().Lockout())
+	same("after it", attempts+2)
+
+	// The audit log, which bans go by, has every one of them.
+	var failed, denied int
+	for _, r := range h.audit("auth.sign_in") {
+		if r.Actor.IP != "192.0.2.20" {
+			continue
+		}
+		switch r.Outcome {
+		case events.OutcomeFailed:
+			failed += 1 + r.Repeats
+		case events.OutcomeDenied:
+			denied += 1 + r.Repeats
+		}
+	}
+	if failed != 2*attempts || denied != 1+3+2 {
+		t.Errorf("the audit log has %d failed and %d refused sign-ins as nobody", failed, denied)
+	}
+
+	// A user who gets the name later isn't locked out by what was tried
+	// before.
+	if _, err := h.create(root(), store.ServerScope(), UserSpec{Username: "nobody"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := try("nobody", "192.0.2.30"); !strings.HasPrefix(got, "auth.bad_credentials") {
+		t.Errorf("a new user with the name = %s", got)
+	}
+}
+
+func TestStrangersMakeRoom(t *testing.T) {
+	s := newStrangers()
+	at := time.Date(2026, 10, 15, 9, 0, 0, 0, time.UTC)
+	for i := range maxStrangers + 5 {
+		s.failed("name"+itoa(i), 2, time.Hour, at.Add(time.Duration(i)*time.Second))
+	}
+	if len(s.m) != maxStrangers {
+		t.Errorf("%d names are kept", len(s.m))
+	}
+	for i := range 6 {
+		if _, kept := s.m["name"+itoa(i)]; kept != (i == 5) {
+			t.Errorf("name%d is kept: %v", i, kept)
+		}
+	}
+	// A name that is kept counts on.
+	now := at.Add(24 * time.Hour)
+	s.failed("name5", 2, time.Hour, now)
+	if until := s.lockedUntil("name5"); !until.Equal(now.Add(time.Hour)) {
+		t.Errorf("name5 is locked until %v", until)
+	}
+	s.forget("name5")
+	if until := s.lockedUntil("name5"); !until.IsZero() {
+		t.Errorf("a name that signed in is locked until %v", until)
 	}
 }
 

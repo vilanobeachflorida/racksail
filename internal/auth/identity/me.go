@@ -189,7 +189,7 @@ func (s *Service) ChangePassword(ctx context.Context, actor *auth.Actor, in Pass
 		}
 		if u.Locked(s.now()) {
 			s.audit(ctx, actor, "core.user.change_password", u.ID, u.Home, events.OutcomeDenied, "locked out", "Change their password")
-			return s.lockedError(u)
+			return s.lockedError(u.LockedUntil)
 		}
 		ok, _, err := auth.VerifyPassword(ctx, u.PasswordHash, in.Current)
 		if err != nil && !errors.Is(err, auth.ErrHashFormat) {
