@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -525,6 +527,96 @@ func TestRefusedSignInsTakeAsLong(t *testing.T) {
 	h.svc.settle(gone, begun)
 	if took := time.Since(begun); took > h.svc.opts.FailedAfter/2 {
 		t.Errorf("the wait of someone who left took %v", took)
+	}
+}
+
+// Enough failures in a row lock a name out. Those made during the lockout
+// neither count nor push its end back.
+func TestTriesLockOut(t *testing.T) {
+	s := newTries()
+	at := time.Date(2026, 10, 15, 9, 0, 0, 0, time.UTC)
+	for _, tt := range []struct {
+		after  time.Duration
+		locked bool
+		until  time.Duration
+	}{
+		{0, false, 0},
+		{0, false, 0},
+		{time.Minute, true, 61 * time.Minute},
+		{30 * time.Minute, false, 61 * time.Minute},
+		{61 * time.Minute, false, 0},
+		{62 * time.Minute, false, 0},
+		{63 * time.Minute, true, 123 * time.Minute},
+	} {
+		locked := s.failed("ada", 3, time.Hour, at.Add(tt.after))
+		want := time.Time{}
+		if tt.until > 0 {
+			want = at.Add(tt.until)
+		}
+		if until := s.lockedUntil("ada"); locked != tt.locked || !until.Equal(want) {
+			t.Errorf("a failure after %v = %v, locked until %v, want %v, %v", tt.after, locked, until, tt.locked, want)
+		}
+	}
+
+	// Of many at the same moment, each counts, and one locks out.
+	var wg sync.WaitGroup
+	var lockouts atomic.Int32
+	for range 12 {
+		wg.Go(func() {
+			if s.failed("bob", 5, time.Hour, at) {
+				lockouts.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	if n := lockouts.Load(); n != 1 {
+		t.Errorf("12 failures at once lock out %d times", n)
+	}
+}
+
+// What is tried under a name counts, and is forgotten, the same way whether
+// or not anyone has it, so it doesn't say which names exist.
+func TestNamesArentToldApart(t *testing.T) {
+	h := newHarness(t)
+	h.admin("ada")
+	p := h.svc.Policy()
+	answers := map[string][]i18n.Code{}
+	try := func(n int) {
+		for _, name := range []string{"ada", "nobody"} {
+			for range n {
+				_, err := h.visitor().signIn(name, "not the password")
+				answers[name] = append(answers[name], i18n.From(err).Code)
+			}
+		}
+	}
+	try(p.LockoutAttempts - 1)
+	// Someone tries so many other names that those are forgotten.
+	for i := range maxTries {
+		h.clock.add(time.Millisecond)
+		h.svc.names.failed(triedAs(nil, "name"+itoa(i)), p.LockoutAttempts, p.Lockout(), h.clock.now())
+	}
+	try(p.LockoutAttempts + 1)
+	if !slices.Equal(answers["ada"], answers["nobody"]) {
+		t.Errorf("the name of a user answers %v, one nobody has %v", answers["ada"], answers["nobody"])
+	}
+	if last := answers["ada"][len(answers["ada"])-1]; last != auth.ErrLocked.Code {
+		t.Errorf("the last one answers %s", last)
+	}
+}
+
+// Whoever signs in has all their tries again.
+func TestSigningInStartsOver(t *testing.T) {
+	h := newHarness(t)
+	h.admin("ada")
+	for round := range 3 {
+		for range h.svc.Policy().LockoutAttempts - 1 {
+			if _, err := h.visitor().signIn("ada", "not the password"); !auth.ErrBadCredentials.Is(err) {
+				t.Fatalf("round %d: a wrong password = %v", round+1, err)
+			}
+		}
+		if _, err := h.visitor().signIn("ada", password); err != nil {
+			t.Fatalf("round %d: the right one = %v", round+1, err)
+		}
 	}
 }
 

@@ -12,8 +12,9 @@ import (
 // What is tried under a name counts in one of three places, so that what
 // strangers try keeps nobody from what is theirs:
 //
-//   - with everyone's, which the store keeps for users, and strangers for
-//     names nobody has. Enough of them in a row lock the name out.
+//   - with everyone's. Enough of them in a row lock the name out. They count
+//     the same way, and are forgotten the same way, whether or not anyone
+//     has the name, so nothing says which names exist.
 //   - with those of a browser its user signed in with before (known.go),
 //     which a lockout of the name leaves alone. Once it used up its own, it
 //     is like any other.
@@ -66,11 +67,20 @@ func (t *turns) take(ctx context.Context, key string) (func(), error) {
 	}
 }
 
+// triedAs is what everyone's tries under a name count by: the user who has
+// it, or the name while nobody does. Whoever gets a name starts over.
+func triedAs(u *User, name string) string {
+	if u != nil {
+		return "user:" + string(u.ID)
+	}
+	return "name:" + name
+}
+
 // maxTries is how many names a tries keeps the failures of.
 const maxTries = 10000
 
-// tries counts what failed by name, in memory, as the store counts the
-// failed sign-ins of users, and locks names out the same way.
+// tries counts what failed by name, in memory. Enough in a row lock a name
+// out for a while.
 type tries struct {
 	mu sync.Mutex
 	m  map[string]*failures
@@ -94,11 +104,12 @@ func (t *tries) lockedUntil(name string) time.Time {
 	return time.Time{}
 }
 
-// failed counts one more failure of a name, and reports whether it locked
-// the name out. When there are too many names, the one that failed longest
-// ago makes room, one that is locked out only when all are: whoever wants a
-// lockout forgotten would have to lock out as many names as there is room
-// for.
+// failed counts one more failure of a name. The attempts-th in a row locks it
+// out until now plus lockout, which failed reports; failures while a lockout
+// lasts don't count and never shorten it. When there are too many names, the
+// one that failed longest ago makes room, one that is locked out only when
+// all are: whoever wants a lockout forgotten would have to lock out as many
+// names as there is room for.
 func (t *tries) failed(name string, attempts int, lockout time.Duration, now time.Time) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -117,10 +128,17 @@ func (t *tries) failed(name string, attempts int, lockout time.Duration, now tim
 		f = &failures{}
 		t.m[name] = f
 	}
-	var locked bool
-	f.count, f.until, locked = nextFailure(f.count, f.until, attempts, lockout, now)
 	f.last = now
-	return locked
+	if now.Before(f.until) {
+		return false
+	}
+	f.count++
+	if f.count < attempts {
+		f.until = time.Time{}
+		return false
+	}
+	f.count, f.until = 0, now.Add(lockout)
+	return true
 }
 
 // before reports whether f makes room before other does.
@@ -185,23 +203,20 @@ func (s *Service) guess(ctx context.Context, name, browser string) (lane, func()
 // them out once everyone's reach the policy's limit. None made during a
 // lockout ends it.
 func (s *Service) failed(ctx context.Context, u *User, l lane, client auth.Client) {
-	p := s.Policy()
+	p, now := s.Policy(), s.now()
 	s.logFailure(u.Username, client)
 	if l.browser != "" {
-		now := s.now()
 		s.browsers.failed(l.browser, p.LockoutAttempts, p.Lockout(), now)
 		s.browsers.failed("name:"+l.name, p.LockoutAttempts*knownTries, p.Lockout(), now)
 		return
 	}
-	locked, until, err := s.opts.Store.RecordFailure(ctx, u.ID, p.LockoutAttempts, p.Lockout(), s.now())
-	if err != nil {
-		s.opts.Log.Warn("recording a failed sign-in", "user", u.ID, "error", err)
+	if !s.names.failed(triedAs(u, u.Username), p.LockoutAttempts, p.Lockout(), now) {
 		return
 	}
-	if !locked {
-		return
+	u.LockedUntil = now.Add(p.Lockout())
+	if err := s.opts.Store.LockOut(ctx, u.ID, u.LockedUntil); err != nil {
+		s.opts.Log.Warn("recording a lockout", "user", u.ID, "error", err)
 	}
-	u.LockedUntil = until
 	s.refresh(u.ID, auth.ReasonLockedOut)
 	s.publish(ctx, UserLockedOut, u, signInActor(u, u.Username, client), u.Username+" was locked out after failed sign-ins.",
 		UserEvent{Username: u.Username, IP: client.IP, Device: DescribeAgent(client.UserAgent)})
@@ -253,5 +268,6 @@ func (s *Service) notConfirmed(ctx context.Context, u *User, client auth.Client)
 func (s *Service) unlock(ctx context.Context, u *User) error {
 	s.confirms.forget(string(u.ID))
 	s.browsers.forget("name:" + u.Username)
+	s.names.forget(triedAs(u, u.Username))
 	return s.opts.Store.Unlock(ctx, u.ID)
 }

@@ -268,8 +268,8 @@ func TestConfirmingOnAProvidersPageTakesANewSignIn(t *testing.T) {
 	if h.svc.SteppedUp(h.actor(secret)) {
 		t.Fatal("a sign-in from before confirmed the session")
 	}
-	if u := h.get(ada.ID); u.FailedSignIns != 0 {
-		t.Errorf("providers' answers counted %d failures against her", u.FailedSignIns)
+	if f := h.svc.names.m[triedAs(h.get(ada.ID), "ada")]; f != nil {
+		t.Errorf("providers' answers counted %d failures against her", f.count)
 	}
 	// The log keeps the same failure once, with how often it repeated.
 	if failed := h.audit("auth.step_up"); len(failed) != 1 || failed[0].Outcome != events.OutcomeFailed || failed[0].Repeats != 2 {

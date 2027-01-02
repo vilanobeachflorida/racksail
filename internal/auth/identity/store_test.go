@@ -6,7 +6,6 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
-	"sync"
 	"testing"
 	"time"
 
@@ -102,84 +101,43 @@ func TestCredentials(t *testing.T) {
 func TestLockouts(t *testing.T) {
 	stores(t, func(t *testing.T, s Store) {
 		ctx := context.Background()
-		u := store.NewID(PrefixUser)
-		for i := 1; i < 3; i++ {
-			if locked, _, err := s.RecordFailure(ctx, u, 3, time.Hour, epoch); err != nil || locked {
-				t.Fatalf("failure %d = %v, %v", i, locked, err)
-			}
-		}
-		locked, until, err := s.RecordFailure(ctx, u, 3, time.Hour, epoch.Add(time.Minute))
-		if err != nil || !locked || !until.Equal(epoch.Add(time.Hour+time.Minute)) {
-			t.Fatalf("the third failure = %v, %v, %v", locked, until, err)
-		}
-		// Failures while locked out neither count nor push the end back.
-		if locked, until, _ := s.RecordFailure(ctx, u, 3, time.Hour, epoch.Add(30*time.Minute)); locked || !until.Equal(epoch.Add(time.Hour+time.Minute)) {
-			t.Errorf("a failure during the lockout = %v, %v", locked, until)
-		}
-		c, _ := s.Credentials(ctx, u)
-		if c.FailedSignIns != 0 || !c.LockedUntil.Equal(epoch.Add(time.Hour+time.Minute)) {
-			t.Errorf("credentials = %+v", c)
-		}
-		if err := s.Unlock(ctx, u); err != nil {
+		ada, bob, carol := store.NewID(PrefixUser), store.NewID(PrefixUser), store.NewID(PrefixUser)
+		until := epoch.Add(time.Hour)
+		if err := s.LockOut(ctx, bob, until); err != nil {
 			t.Fatal(err)
 		}
-		if c, _ := s.Credentials(ctx, u); !c.LockedUntil.IsZero() || c.FailedSignIns != 0 {
-			t.Errorf("unlocked = %+v", c)
-		}
-		s.RecordFailure(ctx, u, 3, time.Hour, epoch.Add(2*time.Hour))
-		if err := s.RecordSignIn(ctx, u, epoch.Add(2*time.Hour), "192.0.2.1"); err != nil {
+		if err := s.SetPassword(ctx, carol, "hash", false, epoch); err != nil {
 			t.Fatal(err)
 		}
-		if c, _ := s.Credentials(ctx, u); c.FailedSignIns != 0 {
-			t.Errorf("a sign-in clears the failures: %+v", c)
-		}
-
-		// Everyone's end at once, and who had any is told.
-		other, idle := store.NewID(PrefixUser), store.NewID(PrefixUser)
-		for _, id := range []store.ID{other, idle} {
-			if err := s.SetPassword(ctx, id, "hash", false, epoch); err != nil {
+		for _, end := range []struct {
+			by string
+			do func() error
+		}{
+			{"unlocking", func() error { return s.Unlock(ctx, ada) }},
+			{"a sign-in", func() error { return s.RecordSignIn(ctx, ada, epoch, "192.0.2.1") }},
+			{"unlocking everyone", func() error {
+				had, err := s.UnlockAll(ctx)
+				if want := slices.Sorted(slices.Values([]store.ID{ada, bob})); !slices.Equal(had, want) {
+					t.Errorf("unlocking everyone = %v, want %v", had, want)
+				}
+				return err
+			}},
+		} {
+			if err := s.LockOut(ctx, ada, until); err != nil {
 				t.Fatal(err)
 			}
-		}
-		s.RecordFailure(ctx, u, 3, time.Hour, epoch.Add(2*time.Hour))
-		for range 3 {
-			s.RecordFailure(ctx, other, 3, time.Hour, epoch.Add(2*time.Hour))
-		}
-		had, err := s.UnlockAll(ctx)
-		if want := slices.Sorted(slices.Values([]store.ID{u, other})); err != nil || !slices.Equal(had, want) {
-			t.Errorf("ending all lockouts = %v, %v; want %v", had, err, want)
-		}
-		for _, id := range had {
-			if c, _ := s.Credentials(ctx, id); c.FailedSignIns != 0 || !c.LockedUntil.IsZero() {
-				t.Errorf("%s after that = %+v", id, c)
+			if c, err := s.Credentials(ctx, ada); err != nil || !c.LockedUntil.Equal(until) {
+				t.Errorf("locked out = %+v, %v", c, err)
+			}
+			if err := end.do(); err != nil {
+				t.Fatal(err)
+			}
+			if c, err := s.Credentials(ctx, ada); err != nil || !c.LockedUntil.IsZero() {
+				t.Errorf("after %s = %+v, %v", end.by, c, err)
 			}
 		}
 		if had, err := s.UnlockAll(ctx); err != nil || len(had) != 0 {
-			t.Errorf("once more = %v, %v", had, err)
-		}
-
-		// Failures at the same moment each count, and one locks out.
-		var wg sync.WaitGroup
-		var mu sync.Mutex
-		lockouts := 0
-		for range 12 {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				locked, _, err := s.RecordFailure(ctx, u, 5, time.Hour, epoch.Add(3*time.Hour))
-				if err != nil {
-					t.Error(err)
-				}
-				if locked {
-					mu.Lock()
-					lockouts++
-					mu.Unlock()
-				}
-			}()
-		}
-		wg.Wait()
-		if lockouts != 1 {
-			t.Errorf("%d failures at once locked out %d times", 12, lockouts)
+			t.Errorf("unlocking everyone once more = %v, %v", had, err)
 		}
 	})
 }

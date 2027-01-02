@@ -37,17 +37,14 @@ type Store interface {
 	// with ErrStepUsed when that step, or a later one, was used already,
 	// so the same code can't count twice even when two requests race.
 	UseTOTPStep(ctx context.Context, user store.ID, step int64) error
-	// RecordSignIn keeps a successful sign-in, which clears the failures
-	// and any lockout.
+	// RecordSignIn keeps a successful sign-in, which ends any lockout.
 	RecordSignIn(ctx context.Context, user store.ID, at time.Time, ip string) error
-	// RecordFailure counts a failed sign-in at now. The attempts-th failure
-	// in a row locks the user out until now plus lockout; failures while a
-	// lockout lasts don't count and never shorten it. It reports whether
-	// this failure locked the user out, and until when they are.
-	RecordFailure(ctx context.Context, user store.ID, attempts int, lockout time.Duration, now time.Time) (locked bool, until time.Time, err error)
-	// Unlock clears a user's failures and lockout.
+	// LockOut keeps until when failed sign-ins lock a user out, for everyone
+	// who may see it. The service itself goes by what it counts in memory.
+	LockOut(ctx context.Context, user store.ID, until time.Time) error
+	// Unlock ends a user's lockout.
 	Unlock(ctx context.Context, user store.ID) error
-	// UnlockAll clears those of every user, and returns who had any.
+	// UnlockAll ends those of every user, and returns who had one.
 	UnlockAll(ctx context.Context) ([]store.ID, error)
 	SetPreferences(ctx context.Context, user store.ID, prefs json.RawMessage) error
 	SetAlertChannel(ctx context.Context, user store.ID, channel string) error

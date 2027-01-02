@@ -77,10 +77,10 @@ type Service struct {
 	opts    Options
 	limiter *attempts
 	turns   *turns
-	// strangers are the names no user has that people tried to sign in
-	// under, browsers those users signed in with before, and confirms the
+	// names are those people tried to sign in under, whether or not anyone
+	// has them, browsers those users signed in with before, and confirms the
 	// users whose sessions are asked who they are.
-	strangers, browsers, confirms *tries
+	names, browsers, confirms *tries
 	// sparing logs what people who aren't signed in do, as long as that
 	// isn't too much.
 	sparing *slog.Logger
@@ -112,7 +112,7 @@ func New(opts Options) *Service {
 		opts.Issuer = "Racksail"
 	}
 	s := &Service{
-		opts: opts, limiter: newAttempts(opts.Now), turns: newTurns(), strangers: newTries(), browsers: newTries(), confirms: newTries(), policy: DefaultPolicy(),
+		opts: opts, limiter: newAttempts(opts.Now), turns: newTurns(), names: newTries(), browsers: newTries(), confirms: newTries(), policy: DefaultPolicy(),
 		challenges: newChallenges(opts.Now), sparing: slog.New(logspace.Sparing(opts.Log.Handler())),
 	}
 	if opts.Store != nil {
@@ -221,9 +221,8 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-// startOver ends the lockouts of users as the panel starts. Those of names
-// nobody has are only kept in memory, so they are over by then, and the
-// difference would say which names exist.
+// startOver ends the lockouts the store kept from before the panel started:
+// they only hold for as long as it runs.
 func (s *Service) startOver(ctx context.Context) {
 	ids, err := s.opts.Store.UnlockAll(ctx)
 	if err != nil {

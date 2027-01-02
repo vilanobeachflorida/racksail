@@ -67,12 +67,11 @@ type Credentials struct {
 	TOTP               bool
 	// TOTPStep is the time step of the last code used, so no code counts
 	// twice.
-	TOTPStep      int64
-	FailedSignIns int
-	LockedUntil   time.Time
-	LastSignInAt  time.Time
-	LastSignInIP  string
-	Preferences   json.RawMessage
+	TOTPStep     int64
+	LockedUntil  time.Time
+	LastSignInAt time.Time
+	LastSignInIP string
+	Preferences  json.RawMessage
 	// AlertChannel is the type of channel security alerts go to, empty for
 	// none. Its settings are kept as a secret.
 	AlertChannel string

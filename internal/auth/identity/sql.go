@@ -94,7 +94,7 @@ func isUnique(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
 }
 
-const credentialColumns = `password_hash, password_changed_at, must_change_password, totp, totp_step, failed_sign_ins, locked_until,
+const credentialColumns = `password_hash, password_changed_at, must_change_password, totp, totp_step, locked_until,
 	last_sign_in_at, last_sign_in_ip, preferences, alert_channel, ssh_keys_seen`
 
 type scanner interface{ Scan(dest ...any) error }
@@ -104,7 +104,7 @@ func scanCredentials(row scanner) (*Credentials, error) {
 	var prefs sql.NullString
 	var mustChange, totp int
 	var changed, locked, last, seen string
-	err := row.Scan(&c.PasswordHash, &changed, &mustChange, &totp, &c.TOTPStep, &c.FailedSignIns, &locked, &last, &c.LastSignInIP,
+	err := row.Scan(&c.PasswordHash, &changed, &mustChange, &totp, &c.TOTPStep, &locked, &last, &c.LastSignInIP,
 		&prefs, &c.AlertChannel, &seen)
 	if err != nil {
 		return nil, err
@@ -237,46 +237,18 @@ func (s *SQL) UseTOTPStep(ctx context.Context, user store.ID, step int64) error 
 
 // RecordSignIn implements Store.
 func (s *SQL) RecordSignIn(ctx context.Context, user store.ID, at time.Time, ip string) error {
-	return s.update(ctx, user, `UPDATE identity_users SET failed_sign_ins = 0, locked_until = '', last_sign_in_at = ?, last_sign_in_ip = ? WHERE id = ?`,
+	return s.update(ctx, user, `UPDATE identity_users SET locked_until = '', last_sign_in_at = ?, last_sign_in_ip = ? WHERE id = ?`,
 		ftime(at), ip)
 }
 
-// RecordFailure implements Store.
-func (s *SQL) RecordFailure(ctx context.Context, user store.ID, attempts int, lockout time.Duration, now time.Time) (bool, time.Time, error) {
-	var locked bool
-	var until time.Time
-	err := s.db.Write(ctx, func(tx *sql.Tx) error {
-		if err := ensureUser(ctx, tx, user); err != nil {
-			return err
-		}
-		var failures int
-		var current string
-		if err := tx.QueryRowContext(ctx, `SELECT failed_sign_ins, locked_until FROM identity_users WHERE id = ?`, user).Scan(&failures, &current); err != nil {
-			return err
-		}
-		failures, until, locked = nextFailure(failures, ptime(current), attempts, lockout, now)
-		_, err := tx.ExecContext(ctx, `UPDATE identity_users SET failed_sign_ins = ?, locked_until = ? WHERE id = ?`, failures, ftime(until), user)
-		return err
-	})
-	return locked, until, err
-}
-
-// nextFailure works out what one more failed sign-in makes of a user's
-// failures and lockout, the same way in both stores.
-func nextFailure(failures int, lockedUntil time.Time, attempts int, lockout time.Duration, now time.Time) (int, time.Time, bool) {
-	if now.Before(lockedUntil) {
-		return failures, lockedUntil, false
-	}
-	failures++
-	if failures >= attempts {
-		return 0, now.Add(lockout), true
-	}
-	return failures, time.Time{}, false
+// LockOut implements Store.
+func (s *SQL) LockOut(ctx context.Context, user store.ID, until time.Time) error {
+	return s.update(ctx, user, `UPDATE identity_users SET locked_until = ? WHERE id = ?`, ftime(until))
 }
 
 // Unlock implements Store.
 func (s *SQL) Unlock(ctx context.Context, user store.ID) error {
-	_, err := s.db.Exec(ctx, `UPDATE identity_users SET failed_sign_ins = 0, locked_until = '' WHERE id = ?`, user)
+	_, err := s.db.Exec(ctx, `UPDATE identity_users SET locked_until = '' WHERE id = ?`, user)
 	return err
 }
 
@@ -285,7 +257,7 @@ func (s *SQL) UnlockAll(ctx context.Context) ([]store.ID, error) {
 	var ids []store.ID
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		ids = nil
-		rows, err := tx.QueryContext(ctx, `SELECT id FROM identity_users WHERE failed_sign_ins != 0 OR locked_until != '' ORDER BY id`)
+		rows, err := tx.QueryContext(ctx, `SELECT id FROM identity_users WHERE locked_until != '' ORDER BY id`)
 		if err != nil {
 			return err
 		}
@@ -300,7 +272,7 @@ func (s *SQL) UnlockAll(ctx context.Context) ([]store.ID, error) {
 		if err := rows.Err(); err != nil || len(ids) == 0 {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE identity_users SET failed_sign_ins = 0, locked_until = '' WHERE failed_sign_ins != 0 OR locked_until != ''`)
+		_, err = tx.ExecContext(ctx, `UPDATE identity_users SET locked_until = '' WHERE locked_until != ''`)
 		return err
 	})
 	return ids, err

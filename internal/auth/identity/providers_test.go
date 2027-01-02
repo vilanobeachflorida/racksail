@@ -586,8 +586,8 @@ func TestLockoutsCoverProvidersNewcomers(t *testing.T) {
 	if _, err := h.svc.SignIn(ctx, SignInInput{Username: "dora", Password: "directory pass x"}, "", client); err != nil {
 		t.Errorf("after the lockout = %v", err)
 	}
-	if n := len(h.svc.strangers.m); n != 0 {
-		t.Errorf("%d names nobody has are kept after the sign-in", n)
+	if n := len(h.svc.names.m); n != 0 {
+		t.Errorf("%d names are kept after the sign-in", n)
 	}
 }
 

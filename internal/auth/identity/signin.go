@@ -108,11 +108,7 @@ func (s *Service) firstStep(ctx context.Context, username, password string, clie
 	// A lockout stops passwords whoever checks them, the panel or an
 	// outside directory, and names nobody has as well, so it doesn't say
 	// which exist.
-	locked := s.strangers.lockedUntil(username)
-	if u != nil {
-		locked = u.LockedUntil
-	}
-	if l.browser == "" && s.now().Before(locked) {
+	if locked := s.names.lockedUntil(triedAs(u, username)); l.browser == "" && s.now().Before(locked) {
 		s.audit(ctx, signInActor(u, username, client), events.SignInAction, idOf(u), homeScope(u), events.OutcomeDenied, auth.ReasonLockedOut, "Sign in as "+username)
 		return firstStep{}, s.lockedError(auth.ErrLocked, locked)
 	}
@@ -133,17 +129,20 @@ func (s *Service) firstStep(ctx context.Context, username, password string, clie
 				s.failed(ctx, u, l, client)
 			} else {
 				p := s.Policy()
-				s.strangers.failed(username, p.LockoutAttempts, p.Lockout(), s.now())
+				s.names.failed(triedAs(nil, username), p.LockoutAttempts, p.Lockout(), s.now())
 				s.logFailure(username, client)
 			}
 			return firstStep{}, auth.ErrBadCredentials.New()
 		}
-		s.strangers.forget(username)
 		// The directory may know them by another name than the panel does.
-		l = s.laneOf(linked.user.Username, s.knownAs(ctx, linked.user, client))
-		if l.browser == "" && linked.user.Locked(s.now()) {
-			s.audit(ctx, signInActor(linked.user, linked.user.Username, client), events.SignInAction, linked.user.ID, linked.user.Home, events.OutcomeDenied, auth.ReasonLockedOut, "Sign in as "+linked.user.Username)
-			return firstStep{}, s.lockedError(auth.ErrLocked, linked.user.LockedUntil)
+		if u == nil {
+			s.names.forget(triedAs(nil, username))
+		}
+		name := linked.user.Username
+		l = s.laneOf(name, s.knownAs(ctx, linked.user, client))
+		if locked := s.names.lockedUntil(triedAs(linked.user, name)); l.browser == "" && s.now().Before(locked) {
+			s.audit(ctx, signInActor(linked.user, name, client), events.SignInAction, linked.user.ID, linked.user.Home, events.OutcomeDenied, auth.ReasonLockedOut, "Sign in as "+name)
+			return firstStep{}, s.lockedError(auth.ErrLocked, locked)
 		}
 		return firstStep{user: linked.user, method: linked.method, browser: l.browser}, nil
 	}
@@ -349,6 +348,7 @@ func (s *Service) signedIn(ctx context.Context, u *User, method, factor string, 
 	if err != nil {
 		return nil, err
 	}
+	s.names.forget(triedAs(u, u.Username))
 	if err := s.opts.Store.RecordSignIn(ctx, u.ID, s.now(), client.IP); err != nil {
 		s.opts.Log.Warn("recording a sign-in", "user", u.ID, "error", err)
 	}
@@ -450,8 +450,8 @@ func (s *Service) SecondStep(ctx context.Context, in SecondStepInput, client aut
 		if u, err = s.User(ctx, c.user); err != nil {
 			return nil, auth.ErrChallengeExpired.New()
 		}
-		if l.browser == "" && u.Locked(s.now()) {
-			return nil, s.lockedError(auth.ErrLocked, u.LockedUntil)
+		if locked := s.names.lockedUntil(triedAs(u, u.Username)); l.browser == "" && s.now().Before(locked) {
+			return nil, s.lockedError(auth.ErrLocked, locked)
 		}
 	}
 	var factor string

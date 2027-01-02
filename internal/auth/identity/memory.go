@@ -171,18 +171,13 @@ func (m *Memory) UseTOTPStep(ctx context.Context, id store.ID, step int64) error
 // RecordSignIn implements Store.
 func (m *Memory) RecordSignIn(ctx context.Context, id store.ID, at time.Time, ip string) error {
 	return m.change(id, func(c *Credentials) {
-		c.FailedSignIns, c.LockedUntil, c.LastSignInAt, c.LastSignInIP = 0, time.Time{}, at, ip
+		c.LockedUntil, c.LastSignInAt, c.LastSignInIP = time.Time{}, at, ip
 	})
 }
 
-// RecordFailure implements Store.
-func (m *Memory) RecordFailure(ctx context.Context, id store.ID, attempts int, lockout time.Duration, now time.Time) (bool, time.Time, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	c := &m.user(id).creds
-	var locked bool
-	c.FailedSignIns, c.LockedUntil, locked = nextFailure(c.FailedSignIns, c.LockedUntil, attempts, lockout, now)
-	return locked, c.LockedUntil, nil
+// LockOut implements Store.
+func (m *Memory) LockOut(ctx context.Context, id store.ID, until time.Time) error {
+	return m.change(id, func(c *Credentials) { c.LockedUntil = until })
 }
 
 // Unlock implements Store.
@@ -190,7 +185,7 @@ func (m *Memory) Unlock(ctx context.Context, id store.ID) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if u, ok := m.users[id]; ok {
-		u.creds.FailedSignIns, u.creds.LockedUntil = 0, time.Time{}
+		u.creds.LockedUntil = time.Time{}
 	}
 	return nil
 }
@@ -201,8 +196,8 @@ func (m *Memory) UnlockAll(ctx context.Context) ([]store.ID, error) {
 	defer m.mu.Unlock()
 	var ids []store.ID
 	for id, u := range m.users {
-		if u.creds.FailedSignIns != 0 || !u.creds.LockedUntil.IsZero() {
-			u.creds.FailedSignIns, u.creds.LockedUntil = 0, time.Time{}
+		if !u.creds.LockedUntil.IsZero() {
+			u.creds.LockedUntil = time.Time{}
 			ids = append(ids, id)
 		}
 	}
