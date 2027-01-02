@@ -92,6 +92,19 @@ const backups = item({
   title: "Last night's backup failed",
 });
 
+const passwordAlone = item({
+  id: "sign-in:second-step",
+  category: "alert",
+  severity: "warning",
+  code: "sign_in_password_alone",
+  title: "Your password is all that protects your sign-in",
+  message: "The panel can be opened from the internet.",
+  actions: [
+    { type: "open_settings", title: "Add a second step", target: "security" },
+    { type: "docs", title: "A panel on the internet", target: "security/public-panel" },
+  ],
+});
+
 type Route = (request: Request) => Response | Promise<Response>;
 
 function panel(inbox: Route, routes: Record<string, Route> = {}) {
@@ -206,6 +219,25 @@ describe("the attention inbox", () => {
     await user.click(await within(card).findByRole("button", { name: "Show the events" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/events"));
     expect(router.state.location.search).toEqual({ subject: "whk_01jq0000000000000000000001" });
+  });
+
+  it("leads to where a second step is added", async () => {
+    const user = userEvent.setup();
+    const { api } = panel(() => json({ items: [passwordAlone], dismissed: 0 }));
+    const { card, router } = await home(api);
+    expect(
+      await within(card).findByText("Your password is all that protects your sign-in"),
+    ).toBeInTheDocument();
+    expect(
+      within(card).getByText(/whoever gets hold of your password can do all that you can/),
+    ).toBeInTheDocument();
+    expect(
+      within(card).getByRole("button", {
+        name: "About a panel on the internet (opens in a new tab)",
+      }),
+    ).toBeInTheDocument();
+    await user.click(within(card).getByRole("button", { name: "Add a second step" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/settings/security"));
   });
 
   it("dismisses an item, offering to bring it back", async () => {

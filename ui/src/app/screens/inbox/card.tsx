@@ -107,6 +107,12 @@ function Moment({ time }: { time: string }) {
   );
 }
 
+/** What the buttons that open a page of the documentation say, by page. */
+const pageLabels: Readonly<Record<string, (typeof m)[keyof typeof m]>> = {
+  "install/updates": m.actionUpdates,
+  "security/public-panel": m.actionPublicPanel,
+};
+
 /** A button's words for what an item's action does. */
 function actionLabel(
   intl: IntlShape,
@@ -131,10 +137,11 @@ function actionLabel(
       if (module) {
         return intl.formatMessage(m.actionAbout, { module: moduleTitle(module) });
       }
-      return action.target === "install/updates"
-        ? intl.formatMessage(m.actionUpdates)
-        : action.title;
+      const label = pageLabels[action.target ?? ""];
+      return label ? intl.formatMessage(label) : action.title;
     }
+    case "open_settings":
+      return action.target === "security" ? intl.formatMessage(m.actionSecondStep) : action.title;
   }
 }
 
@@ -198,6 +205,9 @@ function useItemActions() {
           to: "/events",
           search: target.includes(".") ? { type: target } : { subject: target },
         });
+        return;
+      case "open_settings":
+        void navigate({ to: `/settings/${target}` });
         return;
       case "docs":
         window.open(`${docsURL}${target}/`, "_blank", "noopener,noreferrer");

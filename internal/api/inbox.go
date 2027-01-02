@@ -17,10 +17,10 @@ import (
 // InboxAction is something to do about an inbox item, which the panel
 // offers as a button.
 type InboxAction struct {
-	Type  string `json:"type" enum:"open_resource,open_job,open_changeset,retry_job,undo_changeset,open_events,docs" doc:"What the action does"`
+	Type  string `json:"type" enum:"open_resource,open_job,open_changeset,retry_job,undo_changeset,open_events,docs,open_settings" doc:"What the action does"`
 	Title string `json:"title" doc:"The button's label, in English"`
 	// Target is what the action works on.
-	Target string `json:"target,omitempty" doc:"What the action works on: a resource, job or change set ID, an event type pattern, or a page of the documentation"`
+	Target string `json:"target,omitempty" doc:"What the action works on: a resource, job or change set ID, an event type pattern, or a page of the documentation or of the panel's settings"`
 }
 
 // InboxDismissal says when someone dismissed an item, and until when.

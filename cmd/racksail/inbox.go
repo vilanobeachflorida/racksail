@@ -29,7 +29,7 @@ const (
 
 // newInbox builds the attention inbox from the core's sources and those
 // modules add, with dismissals kept in the panel database.
-func newInbox(ctx context.Context, db *store.DB, svc *modules.Services, timeline *events.Log, reg *modules.Registry, manager *modules.Manager, router edge.Router, log *slog.Logger) (*inbox.Service, error) {
+func newInbox(ctx context.Context, db *store.DB, svc *modules.Services, timeline *events.Log, reg *modules.Registry, manager *modules.Manager, router edge.Router, secondStep inbox.SecondStep, log *slog.Logger) (*inbox.Service, error) {
 	dismissals, err := inbox.NewSQL(ctx, db)
 	if err != nil {
 		return nil, err
@@ -44,6 +44,7 @@ func newInbox(ctx context.Context, db *store.DB, svc *modules.Services, timeline
 		{Name: "alerts", Source: inbox.Alerts{Events: timeline, Types: eventTypes(reg), Store: svc.Store}},
 		{Name: "updates", Source: inbox.Updates{Agent: svc.Agent}, Keep: inboxUpdatesKeep},
 		{Name: "certificates", Source: certs, Keep: inboxCertificatesKeep},
+		{Name: "second_step", Source: secondStep},
 		{Name: "usb_stick", Source: svc.Stick},
 		{Name: "suggestions", Source: inbox.Suggestions{
 			Modules: moduleStates(reg, manager), Store: svc.Store, Kinds: svc.Kinds,

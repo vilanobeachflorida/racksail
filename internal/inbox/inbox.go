@@ -53,6 +53,9 @@ const (
 	// ActionDocs opens a page of the documentation, named by its path
 	// there, such as install/updates.
 	ActionDocs ActionType = "docs"
+	// ActionOpenSettings opens a page of the panel's settings, named by its
+	// path there, such as security, where people set up how they sign in.
+	ActionOpenSettings ActionType = "open_settings"
 )
 
 // Action is something to do about an item, offered as a button.

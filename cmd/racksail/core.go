@@ -85,6 +85,8 @@ type core struct {
 	// publishing is what the panel does with the edge for modules, and
 	// answers the edge about requests to what it publishes.
 	publishing *publishing.Service
+	// visitors knows whether people on the internet can open the panel.
+	visitors *visitors
 	// consoleRequests follows how the panel answers what the server's
 	// console asks of it.
 	consoleRequests installer.RequestStats
@@ -479,7 +481,15 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	if err := ruleEngine.Load(ctx, st); err != nil {
 		log.Warn("some rules couldn't be attached", "error", err)
 	}
-	attention, err := newInbox(ctx, db, svc, timeline, reg, manager, router, log)
+	visits := newVisitors()
+	attention, err := newInbox(ctx, db, svc, timeline, reg, manager, router, inbox.SecondStep{
+		Open: func() (time.Time, bool) {
+			since, open := visits.since()
+			// A list of who may reach the panel keeps everyone else out.
+			return since, open && len(cfg.Panel.AllowFrom) == 0
+		},
+		PasswordAlone: ids.PasswordAlone,
+	}, log)
 	if err != nil {
 		return nil, err
 	}
@@ -490,7 +500,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	c = &core{
 		log: log, agent: agentClient, modules: reg, manager: manager, services: svc, db: db, timeline: timeline, webhooks: dispatcher,
 		queue: queue, runner: runner, inbox: attention, answers: answers, themes: looks, identity: ids, owners: ownership, hosts: hosts,
-		base: ctx, cancel: cancel, publishing: edges,
+		base: ctx, cancel: cancel, publishing: edges, visitors: visits,
 	}
 	// These are what a new release must have working to confirm itself.
 	coreHealth = []api.HealthCheck{
@@ -870,7 +880,7 @@ func (c *core) apiServer(authn auth.Authenticator, dev bool) (*api.Server, error
 		Auth: authn, Dev: dev, Modules: c.modules, Services: c.services, Timeline: c.timeline, Webhooks: c.webhooks,
 		Identity: c.identity, Accounts: c.owners, PanelHosts: c.hosts, ModuleStates: states,
 		Inbox: c.inbox, Health: c.health, AllowFrom: allow, RateLimit: api.RateLimit{PerActor: cfg.API.RateLimit, PerAddress: cfg.API.AnonymousRateLimit},
-		StrictTransport: strict, SignedInAt: signedInAt,
+		StrictTransport: strict, SignedInAt: signedInAt, ReachedFrom: c.visitors.came,
 		Metrics: c.metrics, Answers: c.answers, Themes: c.themes, UI: webui.Handler(assets), Log: c.log,
 	}), nil
 }

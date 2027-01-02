@@ -36926,7 +36926,7 @@
         "additionalProperties": false,
         "properties": {
           "target": {
-            "description": "What the action works on: a resource, job or change set ID, an event type pattern, or a page of the documentation",
+            "description": "What the action works on: a resource, job or change set ID, an event type pattern, or a page of the documentation or of the panel's settings",
             "type": "string"
           },
           "title": {
@@ -36942,7 +36942,8 @@
               "retry_job",
               "undo_changeset",
               "open_events",
-              "docs"
+              "docs",
+              "open_settings"
             ],
             "type": "string"
           }

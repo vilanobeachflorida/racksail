@@ -432,6 +432,58 @@ func TestDriftEndsWithTheResourcesMark(t *testing.T) {
 	}
 }
 
+func TestSecondStep(t *testing.T) {
+	ctx := t.Context()
+	since := time.Date(2026, 10, 15, 9, 0, 0, 0, time.UTC)
+	open := true
+	alone := map[store.ID]bool{alice.ID: true, bob.ID: false}
+	var failed error
+	src := SecondStep{
+		Open: func() (time.Time, bool) { return since, open },
+		PasswordAlone: func(ctx context.Context, user store.ID) (bool, error) {
+			is, known := alone[user]
+			if !known {
+				return false, store.ErrNotFound.New("what", string(user))
+			}
+			return is, failed
+		},
+	}
+	items, err := src.Items(ctx, Query{Actor: alice, Now: since.Add(time.Hour)})
+	if err != nil || len(items) != 1 {
+		t.Fatalf("someone with a password alone = %+v, %v", items, err)
+	}
+	it := items[0]
+	if it.Code != "sign_in_password_alone" || it.Severity != events.SeverityWarning || !it.Time.Equal(since) || it.Access.Permission != PermServerRead || it.Access.Scope != store.ServerScope() {
+		t.Errorf("item = %+v", it)
+	}
+	if a := it.Actions[0]; a.Type != ActionOpenSettings || a.Target != "security" {
+		t.Errorf("action = %+v", a)
+	}
+	// Who asks through a token of theirs is the same person.
+	if items, err := src.Items(ctx, Query{Actor: &auth.Actor{Type: auth.ActorToken, ID: store.NewID("tok"), User: alice.ID}}); err != nil || !slices.Equal(ids(items), []string{it.ID}) {
+		t.Errorf("their token = %v, %v", ids(items), err)
+	}
+	for who, actor := range map[string]*auth.Actor{
+		"someone with a second step":   bob,
+		"someone viewing it as alice":  {Type: auth.ActorUser, ID: alice.ID, Impersonator: bob.ID},
+		"the developer":                {Type: auth.ActorUser, Name: "developer"},
+		"something that isn't a user":  {Type: auth.ActorAddon, ID: store.NewID("addon"), User: store.NewID("user")},
+		"nobody, for what Racksail is": nil,
+	} {
+		if items, err := src.Items(ctx, Query{Actor: actor}); err != nil || len(items) != 0 {
+			t.Errorf("%s = %v, %v", who, ids(items), err)
+		}
+	}
+	failed = i18n.ErrUnavailable.New("what", "The database")
+	if _, err := src.Items(ctx, Query{Actor: alice}); !i18n.ErrUnavailable.Is(err) {
+		t.Errorf("when it can't be told = %v", err)
+	}
+	open, failed = false, nil
+	if items, err := src.Items(ctx, Query{Actor: alice}); err != nil || len(items) != 0 {
+		t.Errorf("a panel nobody on the internet reaches = %v, %v", ids(items), err)
+	}
+}
+
 func TestUpdates(t *testing.T) {
 	m := sim.New(sim.Options{})
 	client := agent.NewLocal(m.Backend(), quiet)

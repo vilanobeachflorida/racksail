@@ -45,4 +45,6 @@ export const inboxMessages = {
   actionEvents: m("app.inbox.actionEvents"),
   actionAbout: m("app.inbox.actionAbout"),
   actionUpdates: m("app.inbox.actionUpdates"),
+  actionPublicPanel: m("app.inbox.actionPublicPanel"),
+  actionSecondStep: m("app.inbox.actionSecondStep"),
 };

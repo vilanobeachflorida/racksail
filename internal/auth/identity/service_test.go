@@ -269,6 +269,53 @@ func TestStrangersMakeRoom(t *testing.T) {
 	}
 }
 
+func TestPasswordAlone(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	h.admin("ada")
+	id := h.mustFind("ada")
+	alone := func(when string, user store.ID, want bool) {
+		t.Helper()
+		if got, err := h.svc.PasswordAlone(ctx, user); err != nil || got != want {
+			t.Errorf("%s = %v, %v, want %v", when, got, err, want)
+		}
+	}
+	alone("a password and nothing else", id, true)
+
+	h.svc.SetPolicy(SignInPolicySpec{AllowFrom: []string{"192.0.2.0/24"}})
+	alone("with sign-ins from one network alone", id, false)
+	h.svc.SetPolicy(SignInPolicySpec{})
+	if _, err := h.update(root(), id, func(s *UserSpec) { s.AllowFrom = []string{"192.0.2.0/24"} }); err != nil {
+		t.Fatal(err)
+	}
+	alone("with theirs from one network alone", id, false)
+	if _, err := h.update(root(), id, func(s *UserSpec) { s.AllowFrom = nil }); err != nil {
+		t.Fatal(err)
+	}
+	alone("from anywhere again", id, true)
+
+	actor, _ := h.signIn("ada")
+	key, err := h.svc.BeginTOTP(ctx, actor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _ := auth.TOTPCode(key.Secret, h.clock.now())
+	if _, err := h.svc.ConfirmTOTP(ctx, actor, code); err != nil {
+		t.Fatal(err)
+	}
+	alone("with an authenticator app", id, false)
+
+	// Someone an outside directory signs in has no password here.
+	other, err := h.create(root(), store.ServerScope(), UserSpec{Username: "newcomer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	alone("without a password", other, false)
+	if _, err := h.svc.PasswordAlone(ctx, store.NewID("user")); !store.ErrNotFound.Is(err) {
+		t.Errorf("nobody's = %v", err)
+	}
+}
+
 func TestLockoutsAreCountedOnce(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)

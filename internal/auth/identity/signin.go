@@ -287,6 +287,17 @@ func (s *Service) secondFactors(ctx context.Context, u *User) []string {
 	return out
 }
 
+// PasswordAlone reports whether a user's password is all it takes to sign in
+// as them, from anywhere: they have one here, no second step, and no list of
+// where they, or everyone, may sign in from.
+func (s *Service) PasswordAlone(ctx context.Context, user store.ID) (bool, error) {
+	u, err := s.User(ctx, user)
+	if err != nil {
+		return false, err
+	}
+	return u.PasswordHash != "" && len(u.AllowFrom) == 0 && len(s.Policy().AllowFrom) == 0 && len(s.secondFactors(ctx, u)) == 0, nil
+}
+
 // trustedDevice returns the browser's trusted device, when it belongs to u
 // and hasn't expired.
 func (s *Service) trustedDevice(ctx context.Context, u *User, secret string, client auth.Client) *Device {

@@ -306,9 +306,11 @@ func TestInvalidCredentials(t *testing.T) {
 }
 
 func TestAllowFrom(t *testing.T) {
+	var reached []string
 	s := New(Options{
-		AllowFrom: []netip.Prefix{netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("2001:db8::/32")},
-		Log:       slog.New(slog.DiscardHandler), UI: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ui") }),
+		AllowFrom:   []netip.Prefix{netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("2001:db8::/32")},
+		ReachedFrom: func(ip string) { reached = append(reached, ip) },
+		Log:         slog.New(slog.DiscardHandler), UI: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ui") }),
 	})
 	for remote, allowed := range map[string]bool{
 		"198.51.100.7:52000":          true,
@@ -330,6 +332,12 @@ func TestAllowFrom(t *testing.T) {
 				t.Errorf("refusals have a code: %s", rec.Body)
 			}
 		}
+	}
+	// Only the addresses of those who got in count as having reached the
+	// panel.
+	slices.Sort(reached)
+	if want := []string{"198.51.100.7", "198.51.100.7", "2001:db8::5", "2001:db8::5", "::ffff:198.51.100.7", "::ffff:198.51.100.7"}; !slices.Equal(reached, want) {
+		t.Errorf("reached from %q", reached)
 	}
 }
 

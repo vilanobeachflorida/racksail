@@ -37259,7 +37259,7 @@ export interface components {
             ttl?: number;
         };
         InboxAction: {
-            /** @description What the action works on: a resource, job or change set ID, an event type pattern, or a page of the documentation */
+            /** @description What the action works on: a resource, job or change set ID, an event type pattern, or a page of the documentation or of the panel's settings */
             target?: string;
             /** @description The button's label, in English */
             title: string;
@@ -37267,7 +37267,7 @@ export interface components {
              * @description What the action does
              * @enum {string}
              */
-            type: "open_resource" | "open_job" | "open_changeset" | "retry_job" | "undo_changeset" | "open_events" | "docs";
+            type: "open_resource" | "open_job" | "open_changeset" | "retry_job" | "undo_changeset" | "open_events" | "docs" | "open_settings";
         };
         InboxChange: {
             /**

@@ -138,6 +138,46 @@ func (f FailedJobs) Items(ctx context.Context, q Query) ([]Item, error) {
 	return out, nil
 }
 
+// SecondStep asks people who see to the server to add a second step to their
+// sign-in, once the panel can be opened from the internet and a password is
+// all that keeps others from signing in as them.
+type SecondStep struct {
+	// Open says since when people on the internet can open the panel, and
+	// false when they can't.
+	Open func() (since time.Time, open bool)
+	// PasswordAlone reports whether a user's password is all it takes to
+	// sign in as them, from anywhere.
+	PasswordAlone func(ctx context.Context, user store.ID) (bool, error)
+}
+
+// Items implements Source.
+func (s SecondStep) Items(ctx context.Context, q Query) ([]Item, error) {
+	since, open := s.Open()
+	// Whoever views the panel as someone else can't change how they sign in.
+	if !open || q.Actor == nil || q.Actor.Person() == "" || q.Actor.Impersonator != "" {
+		return nil, nil
+	}
+	alone, err := s.PasswordAlone(ctx, q.Actor.Person())
+	if store.ErrNotFound.Is(err) {
+		// Not everything that acts is someone who signs in.
+		return nil, nil
+	}
+	if err != nil || !alone {
+		return nil, err
+	}
+	return []Item{{
+		ID: "sign-in:second-step", Category: CategoryAlert, Severity: events.SeverityWarning, Code: "sign_in_password_alone",
+		Title:   "Your password is all that protects your sign-in",
+		Message: "The panel can be opened from the internet, and whoever gets hold of your password can do all that you can. Add an authenticator app or a passkey as a second step.",
+		Time:    since, Scope: store.ServerScope(), Version: "1",
+		Access: Access{Permission: PermServerRead, Scope: store.ServerScope()},
+		Actions: []Action{
+			{Type: ActionOpenSettings, Title: "Add a second step", Target: "security"},
+			{Type: ActionDocs, Title: "A panel on the internet", Target: "security/public-panel"},
+		},
+	}}, nil
+}
+
 // Resources finds resources whose reconciler reports that they fail or
 // work only in part.
 type Resources struct {

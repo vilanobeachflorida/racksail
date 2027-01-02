@@ -1,0 +1,167 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
+	"github.com/vilanobeachflorida/racksail/internal/config"
+)
+
+func TestVisitorsFromTheInternet(t *testing.T) {
+	now := time.Date(2026, 10, 15, 9, 0, 0, 0, time.UTC)
+	own := []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24"), netip.MustParsePrefix("2a01:4f8:1:2::/64")}
+	looks := 0
+	v := newVisitors()
+	v.now = func() time.Time { return now }
+	v.networks = func() []netip.Prefix { looks++; return own }
+	expect := func(when string, since time.Time, open bool) {
+		t.Helper()
+		if at, got := v.since(); got != open || open && !at.Equal(since) {
+			t.Errorf("%s = since %v, %v", when, at, got)
+		}
+	}
+	expect("before anyone came", time.Time{}, false)
+	// The server itself, devices at home, whatever their address, and what
+	// has no address say nothing about the internet.
+	for _, ip := range []string{"127.0.0.1", "::1", "192.168.1.20", "10.0.0.4", "100.64.0.9", "fd00::5", "fe80::1%eth0", "2a01:4f8:1:2::77", "::ffff:192.168.1.20", "not an address", ""} {
+		v.came(ip)
+		expect("after "+ip, time.Time{}, false)
+	}
+	if looks != 1 {
+		t.Errorf("looked %d times for the server's networks", looks)
+	}
+
+	first := now
+	v.came("93.184.216.34")
+	expect("after someone from the internet", first, true)
+	now = now.Add(5 * 24 * time.Hour)
+	v.came("2606:2800:220:1::1")
+	now = now.Add(5 * 24 * time.Hour)
+	expect("while people keep coming", first, true)
+	now = now.Add(3 * 24 * time.Hour)
+	expect("a week after the last", time.Time{}, false)
+	v.came("::ffff:93.184.216.34")
+	expect("once someone comes again", now, true)
+
+	// A network the server joins later is its own from then on.
+	v = newVisitors()
+	v.now = func() time.Time { return now }
+	v.networks = func() []netip.Prefix { return own }
+	v.came("192.168.1.20")
+	now = now.Add(networksFor)
+	own = append(own, netip.MustParsePrefix("2a02:8100:5:6::/64"))
+	v.came("2a02:8100:5:6::9")
+	expect("after a device in a new network", time.Time{}, false)
+}
+
+func TestOwnNetworks(t *testing.T) {
+	networks := ownNetworks()
+	for _, ip := range []string{"127.0.0.1"} {
+		found := false
+		for _, n := range networks {
+			found = found || n.Contains(netip.MustParseAddr(ip))
+		}
+		if !found {
+			t.Errorf("%s is in none of %v", ip, networks)
+		}
+	}
+	for _, n := range networks {
+		if !n.IsValid() || n != n.Masked() {
+			t.Errorf("network %v", n)
+		}
+	}
+}
+
+// An admin whose password is all that protects their sign-in reads so on the
+// home screen from when someone came from the internet on, and no sooner.
+func TestAPanelOnTheInternetAsksForASecondStep(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	dir := shortTemp(t)
+	t.Setenv("XDG_DATA_HOME", dir)
+	cfg, err := config.Dev(dir, config.DevAddresses{Panel: "127.0.0.1:0", EdgeHTTP: "127.0.0.1:0", EdgeHTTPS: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := newDevServer(ctx, cfg, dir, false, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.close(context.Background())
+	const password = "marmalade lantern sextant"
+	hash, err := auth.HashPassword(ctx, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answers := filepath.Join(dir, "installer-admin.json")
+	raw, _ := json.Marshal(identity.InstallerAccount{Username: "ada", PasswordHash: hash})
+	if err := os.WriteFile(answers, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.core.identity.Bootstrap(ctx, answers); err != nil {
+		t.Fatal(err)
+	}
+	apiServer, err := d.core.apiServer(d.core.identity, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer apiServer.Close()
+	srv := httptest.NewServer(apiServer.Handler())
+	defer srv.Close()
+
+	var session string
+	ask := func(from, method, path, body string) string {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, method, srv.URL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("X-Forwarded-For", from)
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if session != "" {
+			req.Header.Set("Cookie", session)
+		}
+		resp, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		for _, c := range resp.Cookies() {
+			if c.Value != "" {
+				session = c.Name + "=" + c.Value
+			}
+		}
+		answer, err := io.ReadAll(resp.Body)
+		if err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s %s = %d %s, %v", method, path, resp.StatusCode, answer, err)
+		}
+		return string(answer)
+	}
+	const notice = `"code":"sign_in_password_alone"`
+	ask("192.168.1.20", "POST", "/api/v1/auth/sign-in", `{"username":"ada","password":"`+password+`"}`)
+	if got := ask("192.168.1.20", "GET", "/api/v1/inbox", ""); strings.Contains(got, notice) {
+		t.Errorf("before anyone came from the internet = %s", got)
+	}
+	mine := session
+	session = ""
+	ask("93.184.216.34", "GET", "/api/v1/auth/options", "")
+	session = mine
+	if got := ask("192.168.1.20", "GET", "/api/v1/inbox", ""); !strings.Contains(got, notice) {
+		t.Errorf("after someone did = %s", got)
+	}
+}

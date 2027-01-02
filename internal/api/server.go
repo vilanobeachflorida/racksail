@@ -114,6 +114,9 @@ type Options struct {
 	// isn't empty: panel.allow_from in racksail.toml. Requests from anywhere
 	// else are refused before anything else happens.
 	AllowFrom []netip.Prefix
+	// ReachedFrom hears of the address of each request the panel lets in,
+	// whoever sent it.
+	ReachedFrom func(ip string)
 	// RateLimit bounds how often callers may call the API.
 	RateLimit RateLimit
 	// StrictTransport reports whether browsers are told to use nothing but
@@ -680,6 +683,9 @@ func (s *Server) Handler() http.Handler {
 		if len(s.opts.AllowFrom) > 0 && !s.allowed(addrPort(client.IP)) {
 			writeProblem(rec, ErrAddressNotAllowed.New("address", client.IP))
 			return
+		}
+		if s.opts.ReachedFrom != nil {
+			s.opts.ReachedFrom(client.IP)
 		}
 		if isAPI && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
 			if err := s.crossSite(r); err != nil {
