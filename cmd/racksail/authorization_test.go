@@ -150,6 +150,7 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 	server := map[string]any{"level": "server"}
 	table := map[string]call{
 		// The core's own operations.
+		"getVersion":      {open: true},
 		"listOperations":  {open: true},
 		"listKinds":       {open: true},
 		"getKind":         {open: true, path: map[string]string{"name": "core.webhook"}},

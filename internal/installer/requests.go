@@ -21,9 +21,10 @@ import (
 // lost their password, and what it records in the panel's audit log, goes
 // through files in a directory of the panel's state that only root and
 // the panel's user can write: the console leaves a request there, owned by
-// the panel's user, and waits for the panel's answer beside it. On Linux
-// each side sleeps until inotify says the other left a file, so the panel
-// doesn't wake up for requests that rarely come.
+// the panel's user, and waits for the panel's answer beside it. So does a
+// command that root runs on the server. On Linux each side sleeps until
+// inotify says the other left a file, so the panel doesn't wake up for
+// requests that rarely come.
 
 // RequestsDir is the directory in the panel's state where the console
 // leaves its requests.
@@ -41,6 +42,9 @@ const (
 	// RequestAudit records something done at the console in the panel's
 	// audit log.
 	RequestAudit = "audit"
+	// RequestStatus asks how the panel is: its version and its health
+	// checks, which it tells only those who are signed in otherwise.
+	RequestStatus = "status"
 )
 
 // ConsoleRequest is a request from the server's console.
@@ -65,6 +69,8 @@ type ConsoleResponse struct {
 	Error     string    `json:"error,omitempty"`
 	Link      string    `json:"link,omitempty"`
 	ExpiresAt time.Time `json:"expiresAt,omitzero"`
+	// Status answers RequestStatus.
+	Status json.RawMessage `json:"status,omitempty"`
 }
 
 // maxRequestAge is how long a request waits for the panel. One the panel

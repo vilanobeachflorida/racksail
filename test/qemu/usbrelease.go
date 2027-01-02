@@ -180,7 +180,7 @@ func (u *USBRun) installsItself(ctx context.Context) error {
 	if u.next.Version = u.release.image; u.next.Version == "" {
 		u.next.Version = u.withOldDebian()
 	}
-	if u.older, err = PanelVersion(ctx, u.panel); err != nil {
+	if u.older, err = PanelVersion(ctx, u.ssh); err != nil {
 		return err
 	}
 	before, err := u.ssh.bootID(ctx)
@@ -212,7 +212,7 @@ func (u *USBRun) installsItself(ctx context.Context) error {
 // installed waits until the server runs the release and found that it works,
 // and its stick has it.
 func (u *USBRun) installed(ctx context.Context) error {
-	if err := WaitForVersion(ctx, u.panel, u.release.version, time.Second); err != nil {
+	if err := WaitForVersion(ctx, u.ssh, u.release.version, time.Second); err != nil {
 		return err
 	}
 	if err := u.answers(ctx); err != nil {
@@ -269,7 +269,7 @@ func (u *USBRun) rollBack(ctx context.Context) error {
 	if err := u.admin.call(ctx, http.MethodPost, "/core/update-settings/"+s.ID+"/actions/rollback", map[string]string{"reason": "The way back is tried."}, nil); err != nil {
 		return err
 	}
-	if err := WaitForVersion(ctx, u.panel, u.older, time.Second); err != nil {
+	if err := WaitForVersion(ctx, u.ssh, u.older, time.Second); err != nil {
 		return err
 	}
 	if err := u.answers(ctx); err != nil {
@@ -316,7 +316,7 @@ func (u *USBRun) rollBack(ctx context.Context) error {
 
 // runsOlder checks that the server is on the release it had.
 func (u *USBRun) runsOlder(ctx context.Context) error {
-	version, err := PanelVersion(ctx, u.panel)
+	version, err := PanelVersion(ctx, u.ssh)
 	if err == nil && version != u.older {
 		err = fmt.Errorf("the server runs %s again, not %s", version, u.older)
 	}

@@ -20,6 +20,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/api"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/cli"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
@@ -87,7 +88,7 @@ func TestPanelServesTheCommittedDocument(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v (run make gen)", err)
 	}
-	panel := api.New(api.Options{Modules: modules.Default(), Services: &modules.Services{}, Log: slog.New(slog.DiscardHandler)})
+	panel := api.New(api.Options{Auth: auth.DevAuthenticator{}, Modules: modules.Default(), Services: &modules.Services{}, Log: slog.New(slog.DiscardHandler)})
 	rec := httptest.NewRecorder()
 	panel.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/openapi.json", nil))
 	if rec.Code != http.StatusOK {
@@ -290,6 +291,36 @@ func TestStatus(t *testing.T) {
 	if lines := strings.Split(strings.TrimSpace(out), "\n"); len(lines) != 4 || !slices.Equal(lines[1:], want) {
 		t.Errorf("status of a degraded server =\n%s", out)
 	}
+
+	// Without a token a panel says only whether it works, and the command
+	// says how to learn the rest. One it doesn't accept is an error.
+	closed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/api/v1/health":
+			w.Write([]byte(`{"status":"ok","checks":[]}`))
+		case r.Header.Get("Authorization") != "":
+			w.WriteHeader(http.StatusUnauthorized)
+			w.Write([]byte(`{"status":401,"code":"auth.token_invalid","detail":"This API token isn't valid."}`))
+		default:
+			w.WriteHeader(http.StatusUnauthorized)
+			w.Write([]byte(`{"status":401,"code":"core.unauthenticated","detail":"Sign in to continue."}`))
+		}
+	}))
+	defer closed.Close()
+	out, err = run(t, "status", "--server", closed.URL)
+	if first, rest, _ := strings.Cut(out, "\n"); err != nil || first != closed.URL+": ok" || !strings.Contains(rest, "racksail login") {
+		t.Errorf("status without a token = %q, %v", out, err)
+	}
+	out, err = run(t, "status", "--server", closed.URL, "--output", "json")
+	if err != nil || !strings.Contains(out, `"status": "ok"`) || strings.Contains(out, "version") || strings.Contains(out, "racksail login") {
+		t.Errorf("status without a token as JSON = %q, %v", out, err)
+	}
+	t.Setenv(cli.TokenEnv, "rsk_expired")
+	if _, err := run(t, "status", "--server", closed.URL); err == nil || !strings.Contains(err.Error(), "isn't valid") {
+		t.Errorf("status with a token the panel doesn't accept = %v", err)
+	}
+	t.Setenv(cli.TokenEnv, "")
 	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/problem+json")
 		w.WriteHeader(http.StatusUnauthorized)

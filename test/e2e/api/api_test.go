@@ -73,6 +73,25 @@ func readProblem(t *testing.T, resp *http.Response, body []byte) problem {
 	return p
 }
 
+// signedIn reports whether the suite's requests come from someone who is
+// signed in, as everyone is in racksail dev and nobody on a new server.
+func signedIn() bool { return os.Getenv("RACKSAIL_E2E_DEV") != "" }
+
+// refused checks that the panel has nothing but a request to sign in for
+// whoever isn't.
+func refused(t *testing.T, client *http.Client, url string) {
+	t.Helper()
+	resp, body := get(t, client, url)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("%s = %d for a stranger, want %d", url, resp.StatusCode, http.StatusUnauthorized)
+	}
+	if p := readProblem(t, resp, body); p.Code != "core.unauthenticated" {
+		t.Errorf("code = %q", p.Code)
+	}
+}
+
+// Anyone learns whether the panel works. What it checks is for whoever is
+// signed in.
 func TestHealth(t *testing.T) {
 	base, client := panel(t)
 	resp, body := get(t, client, base+"/api/v1/health")
@@ -90,6 +109,9 @@ func TestHealth(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || report.Status != "ok" {
 		t.Errorf("health = %d %s", resp.StatusCode, body)
 	}
+	if signedIn() != (len(report.Checks) > 0) {
+		t.Errorf("signed in = %t, and the panel tells %d checks", signedIn(), len(report.Checks))
+	}
 	for _, c := range report.Checks {
 		if c.Name == "" || c.Status != "ok" {
 			t.Errorf("check %+v isn't passing", c)
@@ -99,6 +121,10 @@ func TestHealth(t *testing.T) {
 
 func TestVersion(t *testing.T) {
 	base, client := panel(t)
+	if !signedIn() {
+		refused(t, client, base+"/api/v1/version")
+		return
+	}
 	resp, body := get(t, client, base+"/api/v1/version")
 	var v struct {
 		Version   string `json:"version"`
@@ -113,18 +139,16 @@ func TestVersion(t *testing.T) {
 	if !slices.Contains([]string{"stable", "beta", "nightly", "dev"}, v.Channel) || v.Version == "" || !strings.HasPrefix(v.GoVersion, "go") {
 		t.Errorf("version = %+v", v)
 	}
-	if want := os.Getenv("RACKSAIL_E2E_VERSION"); want != "" && strings.TrimPrefix(want, "v") != v.Version {
-		t.Errorf("the panel runs %s, want %s", v.Version, want)
-	}
-	if os.Getenv("RACKSAIL_E2E_DEV") == "" && (v.OS != "linux" || !slices.Contains([]string{"amd64", "arm64"}, v.Arch)) {
-		t.Errorf("an installed server runs on linux/amd64 or linux/arm64, not %s/%s", v.OS, v.Arch)
-	}
 }
 
 // The panel serves the API document it was built with, the one committed in
 // spec/openapi.json.
 func TestOpenAPIDocument(t *testing.T) {
 	base, client := panel(t)
+	if !signedIn() {
+		refused(t, client, base+"/api/v1/openapi.json")
+		return
+	}
 	resp, body := get(t, client, base+"/api/v1/openapi.json")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("openapi.json = %d", resp.StatusCode)

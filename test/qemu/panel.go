@@ -20,34 +20,6 @@ import (
 // WaitForPanel polls the panel's health endpoint until it answers 200 or the
 // context ends. The panel's certificate is its own, so it isn't verified.
 func WaitForPanel(ctx context.Context, url string, every time.Duration) error {
-	return waitForHealth(ctx, url, every, "the panel didn't become healthy", func([]byte) bool { return true })
-}
-
-// setUpCheck is the health check that passes once a new server has set
-// itself up. The network module, which every server has on, installs
-// nftables and loads the firewall when it first starts, and its checks
-// count only once it is on.
-const setUpCheck = "network.firewall"
-
-// WaitForSetUp polls the panel's health endpoint until it answers 200 with
-// setUpCheck passing, or the context ends. The panel answers before then:
-// on an emulated machine, the network module can start minutes later and
-// take minutes more installing nftables, all of it the agent's work, which
-// leaves the server anything but idle.
-func WaitForSetUp(ctx context.Context, url string, every time.Duration) error {
-	return waitForHealth(ctx, url, every, "the server didn't finish setting itself up", func(body []byte) bool {
-		var report struct {
-			Checks []struct{ Name, Status string } `json:"checks"`
-		}
-		return json.Unmarshal(body, &report) == nil && slices.ContainsFunc(report.Checks, func(c struct{ Name, Status string }) bool {
-			return c.Name == setUpCheck && c.Status == "ok"
-		})
-	})
-}
-
-// waitForHealth polls the panel's health endpoint until it answers 200 with
-// a report that ready accepts, or the context ends, which fails as failed.
-func waitForHealth(ctx context.Context, url string, every time.Duration, failed string, ready func(report []byte) bool) error {
 	last := "none"
 	for {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url+"/api/v1/health", nil)
@@ -56,12 +28,83 @@ func waitForHealth(ctx context.Context, url string, every time.Duration, failed 
 		case err == nil:
 			body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK && ready(body) {
+			if resp.StatusCode == http.StatusOK {
 				return nil
 			}
 			last = fmt.Sprintf("%s: %s", resp.Status, body)
 		case ctx.Err() == nil:
 			// A request the deadline cut short says less than the one
+			// before it.
+			last = err.Error()
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("the panel didn't become healthy (last answer: %s): %w", last, context.Cause(ctx))
+		case <-time.After(every):
+		}
+	}
+}
+
+// panelStatus is what racksail status says of a server's panel.
+type panelStatus struct {
+	Health struct {
+		Status string
+		Checks []struct{ Name, Status, Message string }
+	}
+	Version struct{ Version string }
+}
+
+// PanelStatus asks the panel which version it runs and how each of its
+// checks is, as root on the server: it tells strangers neither.
+func (s SSH) PanelStatus(ctx context.Context) (panelStatus, error) {
+	var st panelStatus
+	// The command fails while one of the checks does, and says so all the
+	// same. What sudo may have to say comes before that.
+	out, err := s.Run(ctx, "sudo -n racksail status --output json")
+	if i := bytes.IndexByte(out, '{'); i >= 0 && json.NewDecoder(bytes.NewReader(out[i:])).Decode(&st) == nil && st.Version.Version != "" {
+		return st, nil
+	}
+	if err == nil {
+		err = errors.New("it doesn't say which version it runs")
+	}
+	return st, fmt.Errorf("asking the panel for its status: %w: %s", err, bytes.TrimSpace(out))
+}
+
+// setUpCheck is the health check that passes once a new server has set
+// itself up. The network module, which every server has on, installs
+// nftables and loads the firewall when it first starts, and its checks
+// count only once it is on.
+const setUpCheck = "network.firewall"
+
+// WaitForSetUp asks the panel for its status until all is well with
+// setUpCheck among its checks, or the context ends. The panel answers
+// before then: on an emulated machine, the network module can start minutes
+// later and take minutes more installing nftables, all of it the agent's
+// work, which leaves the server anything but idle.
+func WaitForSetUp(ctx context.Context, s SSH, every time.Duration) error {
+	return waitForStatus(ctx, s, every, "the server didn't finish setting itself up", func(st panelStatus) (bool, string) {
+		set := st.Health.Status == "ok" && slices.ContainsFunc(st.Health.Checks, func(c struct{ Name, Status, Message string }) bool {
+			return c.Name == setUpCheck && c.Status == "ok"
+		})
+		return set, fmt.Sprintf("%+v", st.Health)
+	})
+}
+
+// waitForStatus asks the panel for its status until ready accepts it, or the
+// context ends, which fails as failed with what ready says of the last one.
+func waitForStatus(ctx context.Context, s SSH, every time.Duration, failed string, ready func(panelStatus) (bool, string)) error {
+	last := "none"
+	for {
+		st, err := s.PanelStatus(ctx)
+		switch {
+		case err == nil:
+			ok, said := ready(st)
+			if ok {
+				return nil
+			}
+			last = said
+		case ctx.Err() == nil:
+			// A command the deadline cut short says less than the one
 			// before it.
 			last = err.Error()
 		}
@@ -201,7 +244,7 @@ func (s SSH) CollectLogs(ctx context.Context, dir string) error {
 // RunSuites runs the API and browser suites against the panel, writing
 // their output into the logs directory. They wait for the panel patience
 // times as long as usual.
-func RunSuites(ctx context.Context, repo, panel, version, logs string, suites []string, patience int) error {
+func RunSuites(ctx context.Context, repo, panel, logs string, suites []string, patience int) error {
 	// Playwright reads relative paths from its configuration's directory,
 	// which would put its report outside the logs.
 	logs, err := filepath.Abs(logs)
@@ -211,7 +254,6 @@ func RunSuites(ctx context.Context, repo, panel, version, logs string, suites []
 	env := append(os.Environ(),
 		"RACKSAIL_E2E_URL="+panel,
 		"RACKSAIL_E2E_INSECURE=1",
-		"RACKSAIL_E2E_VERSION="+version,
 		"RACKSAIL_E2E_PATIENCE="+strconv.Itoa(patience),
 		"RACKSAIL_E2E_REPORT="+filepath.Join(logs, "playwright-report"),
 		"RACKSAIL_E2E_RESULTS="+filepath.Join(logs, "playwright-results"),

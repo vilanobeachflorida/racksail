@@ -7,10 +7,10 @@ The API is described by an OpenAPI 3.1 document, generated from the code that se
 
 ## Get the document
 
-Every panel serves the document of its own version, without signing in:
+Every panel serves the document of its own version to anyone signed in, so any [API token](../../security/api-tokens/) will do:
 
 ```sh
-curl --fail -o racksail.json https://panel.example.com:8443/api/v1/openapi.json
+curl --fail -H "Authorization: Bearer $RACKSAIL_TOKEN" -o racksail.json https://panel.example.com:8443/api/v1/openapi.json
 ```
 
 `racksail openapi > racksail.json` prints the same document from the binary, with no panel at all, and the repository keeps it as [spec/openapi.json](https://github.com/vilanobeachflorida/racksail/blob/main/spec/openapi.json). Generate your client from the version your panels run, and again when you update them, so it knows what the new version adds.

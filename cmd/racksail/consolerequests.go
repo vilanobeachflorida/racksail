@@ -2,16 +2,19 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"path/filepath"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/updates"
 )
 
 // consoleActor is an admin at the server's console, named by their Linux
@@ -28,8 +31,9 @@ func consoleActor(by string) *auth.Actor {
 }
 
 // serveConsoleRequests answers what the server's console asks of the
-// panel: sign-in links for panel users who lost their password, and
-// records of what was done at the console for the audit log. Serving that
+// panel: sign-in links for panel users who lost their password, records of
+// what was done at the console for the audit log, and how the panel is, for
+// root who runs racksail status. Serving that
 // stops on an error, as when the directory can't be read, starts again,
 // and the health check and the metrics say so meanwhile.
 func (c *core) serveConsoleRequests(ctx context.Context) {
@@ -101,6 +105,13 @@ func (c *core) answerConsole(ctx context.Context, req installer.ConsoleRequest) 
 			return installer.ConsoleResponse{Error: err.Error()}
 		}
 		return installer.ConsoleResponse{}
+	case installer.RequestStatus:
+		build := updates.Build()
+		raw, err := json.Marshal(panelStatus{Health: api.CheckHealth(ctx, c.health, c.log), Version: &build})
+		if err != nil {
+			return installer.ConsoleResponse{Error: err.Error()}
+		}
+		return installer.ConsoleResponse{Status: raw}
 	}
 	return installer.ConsoleResponse{Error: "the panel doesn't know the request " + req.Action}
 }

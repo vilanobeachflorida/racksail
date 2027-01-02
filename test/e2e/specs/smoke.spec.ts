@@ -1,19 +1,4 @@
-import { type APIRequestContext, expect, test } from "@playwright/test";
-
-type Version = { version: string; channel: string };
-
-async function panelVersion(request: APIRequestContext): Promise<Version> {
-  const response = await request.get("/api/v1/version");
-  expect(response.ok()).toBeTruthy();
-  return (await response.json()) as Version;
-}
-
-// The paths the panel's API has, from its OpenAPI document.
-async function panelPaths(request: APIRequestContext): Promise<string[]> {
-  const response = await request.get("/api/v1/openapi.json");
-  expect(response.ok()).toBeTruthy();
-  return Object.keys(((await response.json()) as { paths: Record<string, unknown> }).paths);
-}
+import { expect, test } from "@playwright/test";
 
 test.describe("the panel", () => {
   test("serves the web UI with its security headers", async ({ page }) => {
@@ -48,16 +33,12 @@ test.describe("the panel", () => {
     expect(elsewhere).toEqual([]);
   });
 
-  test("starts without errors", async ({ page, request }) => {
+  test("starts without errors", async ({ page }) => {
     // The UI reads the session first and runs without one when the panel
-    // answers 404, as a panel whose API has no session yet does, or 401, as
-    // an installed server's does before anyone signs in. The browser logs
-    // either answer as an error all the same, so the 404 only counts once
-    // the API has the session, and the 401 only from racksail dev, which
-    // signs everyone in.
-    const sessions = (await panelPaths(request)).includes("/api/v1/session");
-    const withoutSession = (status: string) =>
-      (status === "404" && !sessions) || (status === "401" && !process.env.RACKSAIL_E2E_DEV);
+    // answers 401, as an installed server's does before anyone signs in.
+    // The browser logs that as an error all the same. racksail dev signs
+    // everyone in, so there it is one.
+    const withoutSession = (status: string) => status === "401" && !process.env.RACKSAIL_E2E_DEV;
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => {
@@ -76,16 +57,18 @@ test.describe("the panel", () => {
     expect(errors).toEqual([]);
   });
 
-  test("reports its health and version", async ({ request }) => {
+  test("reports its health, and its version to whoever is signed in", async ({ request }) => {
     const health = await request.get("/api/v1/health");
     expect(health.status()).toBe(200);
     expect(await health.json()).toMatchObject({ status: "ok" });
-    const version = await panelVersion(request);
-    expect(["stable", "beta", "nightly", "dev"]).toContain(version.channel);
-    const expected = process.env.RACKSAIL_E2E_VERSION;
-    if (expected) {
-      expect(version.version).toBe(expected.replace(/^v/, ""));
+    const version = await request.get("/api/v1/version");
+    if (!process.env.RACKSAIL_E2E_DEV) {
+      // Nobody has signed in to an installed server yet.
+      expect(version.status()).toBe(401);
+      return;
     }
+    const { channel } = (await version.json()) as { channel: string };
+    expect(["stable", "beta", "nightly", "dev"]).toContain(channel);
   });
 });
 

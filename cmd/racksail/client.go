@@ -6,15 +6,20 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 
 	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/cli"
+	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/updates"
 )
 
@@ -77,34 +82,96 @@ func newStatusCommand(opts *ClientOptions) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			ctx := cmd.Context()
-			health, err := readHealth(ctx, c)
+			st, err := readStatus(cmd.Context(), c, localRequests)
 			if err != nil {
 				return err
 			}
-			var version updates.BuildInfo
-			if _, err := c.Get(ctx, api.Prefix+"/version", &version); err != nil {
-				return err
-			}
 			out := cmd.OutOrStdout()
-			if opts.Output != "table" {
-				raw, err := json.Marshal(map[string]any{"server": c.Server, "health": health, "version": version})
+			switch {
+			case opts.Output != "table":
+				raw, err := json.Marshal(struct {
+					Server string `json:"server"`
+					panelStatus
+				}{c.Server, st})
 				if err != nil {
 					return err
 				}
 				if err := cli.Write(out, raw, opts.Output); err != nil {
 					return err
 				}
-			} else {
-				fmt.Fprintf(out, "%s: racksail %s (%s), %s\n", c.Server, version.Version, version.Channel, health.Status)
-				writeChecks(out, health.Checks)
+			case st.Version != nil:
+				fmt.Fprintf(out, "%s: racksail %s (%s), %s\n", c.Server, st.Version.Version, st.Version.Channel, st.Health.Status)
+				writeChecks(out, st.Health.Checks)
+			default:
+				fmt.Fprintf(out, "%s: %s\n", c.Server, st.Health.Status)
+				more := "cli.status.sign_in"
+				if c.Local {
+					more = "cli.status.sign_in_or_root"
+				}
+				fmt.Fprintln(cmd.ErrOrStderr(), cli.Say(more, "env", cli.TokenEnv))
 			}
-			if health.Status != "ok" {
+			if st.Health.Status != "ok" {
 				return exitError{code: 2}
 			}
 			return nil
 		},
 	}
+}
+
+// panelStatus is how a panel is, and which version it runs when it says so.
+type panelStatus struct {
+	Health  api.HealthReport   `json:"health"`
+	Version *updates.BuildInfo `json:"version,omitempty"`
+}
+
+// readStatus asks a panel how it is. Strangers hear only whether it works,
+// so without a token, root on the panel's own server asks as the server's
+// console does, through requests. Nobody else learns more that way.
+func readStatus(ctx context.Context, c *cli.Client, requests func() (installer.Requests, error)) (panelStatus, error) {
+	health, err := readHealth(ctx, c)
+	if err != nil {
+		return panelStatus{}, err
+	}
+	version := &updates.BuildInfo{}
+	code, err := c.Get(ctx, api.Prefix+"/version", version)
+	switch {
+	case err == nil:
+		return panelStatus{Health: health, Version: version}, nil
+	case code != http.StatusUnauthorized || c.SignsIn():
+		return panelStatus{}, err
+	case c.Local:
+		if st, err := askStatus(ctx, requests); err == nil {
+			return st, nil
+		}
+	}
+	return panelStatus{Health: health}, nil
+}
+
+// statusWait is how long root waits for the panel to say how it is. It has
+// just answered a request, and its checks take a few seconds at most.
+const statusWait = 15 * time.Second
+
+// askStatus asks the panel of this server how it is, which takes root.
+func askStatus(ctx context.Context, requests func() (installer.Requests, error)) (panelStatus, error) {
+	var st panelStatus
+	reqs, err := requests()
+	if err != nil {
+		return st, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, statusWait)
+	defer cancel()
+	resp, err := reqs.Ask(ctx, installer.ConsoleRequest{Action: installer.RequestStatus, By: shellLogin(os.Getenv)})
+	if err != nil {
+		return st, err
+	}
+	err = json.Unmarshal(resp.Status, &st)
+	return st, err
+}
+
+// localRequests is where root on this server leaves the panel requests.
+func localRequests() (installer.Requests, error) {
+	cfg, err := loadConfig(system.ConfigFile)
+	return installer.Requests{Dir: filepath.Join(cfg.Paths.State, installer.RequestsDir)}, err
 }
 
 // readHealth asks a panel for its health. A panel whose checks don't all

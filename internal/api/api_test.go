@@ -11,6 +11,8 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,8 +20,10 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/api/httpapi"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -67,8 +71,13 @@ func TestWithoutAnAuthenticator(t *testing.T) {
 	}
 }
 
+// devServer builds a server that signs every request in as an admin.
+func devServer(health ...HealthCheck) *Server {
+	return New(Options{Auth: auth.DevAuthenticator{}, Services: &modules.Services{Authorizer: auth.NewRoleAuthorizer(nil)}, Health: health, Log: slog.New(slog.DiscardHandler)})
+}
+
 func TestHealthAndVersion(t *testing.T) {
-	s := newServer(HealthCheck{Name: "agent", Check: func(context.Context) error { return nil }})
+	s := devServer(HealthCheck{Name: "agent", Check: func(context.Context) error { return nil }})
 	resp, body := do(t, s.Handler(), "GET", "/api/v1/health", nil)
 	var report HealthReport
 	if err := json.Unmarshal([]byte(body), &report); err != nil {
@@ -78,19 +87,19 @@ func TestHealthAndVersion(t *testing.T) {
 		t.Errorf("health = %d %+v", resp.StatusCode, report)
 	}
 	var logged lockedBuffer
-	failing := New(Options{Auth: auth.NoAuthenticator{}, Log: slog.New(slog.NewTextHandler(&logged, nil)), Health: []HealthCheck{
+	failing := New(Options{Auth: auth.DevAuthenticator{}, Services: &modules.Services{Authorizer: auth.NewRoleAuthorizer(nil)}, Log: slog.New(slog.NewTextHandler(&logged, nil)), Health: []HealthCheck{
 		{Name: "agent", Check: func(context.Context) error { return errors.New("connection refused") }},
 		{Name: "mail", Check: func(context.Context) error { return i18n.ErrUnavailable.New("what", "Postfix") }},
 	}})
 	resp, body = do(t, failing.Handler(), "GET", "/api/v1/health", nil)
-	if resp.StatusCode != 503 || !strings.Contains(body, `"degraded"`) || strings.Contains(body, "connection refused") {
+	if resp.StatusCode != 503 || !strings.Contains(body, `"degraded"`) || !strings.Contains(body, `"mail"`) || strings.Contains(body, "connection refused") {
 		t.Errorf("failing health = %d %s", resp.StatusCode, body)
 	}
 	// What the answer leaves out of an error is in the log, and only that.
 	if got := logged.String(); !strings.Contains(got, "check=agent") || !strings.Contains(got, `error="connection refused"`) || strings.Contains(got, "check=mail") {
 		t.Errorf("the log has %q", got)
 	}
-	off := newServer(
+	off := devServer(
 		HealthCheck{Name: "agent", Check: func(context.Context) error { return nil }},
 		HealthCheck{Name: "dns.knot", Active: func() bool { return false }, Check: func(context.Context) error { return errors.New("not running") }},
 	)
@@ -100,7 +109,7 @@ func TestHealthAndVersion(t *testing.T) {
 	}
 	// Checks run side by side, so slow ones don't add up.
 	slow := func(context.Context) error { time.Sleep(300 * time.Millisecond); return nil }
-	parallel := newServer(HealthCheck{Name: "a", Check: slow}, HealthCheck{Name: "b", Check: slow}, HealthCheck{Name: "c", Check: slow})
+	parallel := devServer(HealthCheck{Name: "a", Check: slow}, HealthCheck{Name: "b", Check: slow}, HealthCheck{Name: "c", Check: slow})
 	start := time.Now()
 	resp, body = do(t, parallel.Handler(), "GET", "/api/v1/health", nil)
 	if resp.StatusCode != 200 || time.Since(start) > 800*time.Millisecond || strings.Index(body, `"a"`) > strings.Index(body, `"c"`) {
@@ -109,6 +118,110 @@ func TestHealthAndVersion(t *testing.T) {
 	resp, body = do(t, s.Handler(), "GET", "/api/v1/version", map[string]string{"X-Request-Id": "req-from-client-1"})
 	if resp.StatusCode != 200 || !strings.Contains(body, `"version"`) || resp.Header.Get("X-Request-Id") != "req-from-client-1" {
 		t.Errorf("version = %d %s", resp.StatusCode, body)
+	}
+}
+
+// actorAuth signs every request in as one actor.
+type actorAuth struct{ actor *auth.Actor }
+
+func (a actorAuth) Authenticate(context.Context, *http.Request) (*auth.Actor, error) {
+	return a.actor.Clone(), nil
+}
+
+// A panel on the internet answers anyone. Strangers learn whether it works,
+// for a load balancer or an uptime monitor, and nothing of what runs there:
+// not the checks' names, not its version, not its API.
+func TestWhatStrangersLearn(t *testing.T) {
+	var broken atomic.Bool
+	check := HealthCheck{Name: "mail.postfix", Check: func(context.Context) error {
+		if broken.Load() {
+			return i18n.ErrUnavailable.New("what", "Postfix")
+		}
+		return nil
+	}}
+	// Customers belong to the server and still aren't told how it does, nor
+	// is an admin who has yet to do what the panel asks for first.
+	customer := &auth.Actor{Type: auth.ActorUser, Source: auth.SourceUI, Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope(store.NewID("acct"))}}}
+	pending := &auth.Actor{Type: auth.ActorUser, Source: auth.SourceUI, Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}, Pending: identity.PendingPassword}
+	for who, by := range map[string]auth.Authenticator{"a stranger": auth.NoAuthenticator{}, "a customer": actorAuth{customer}, "an admin with a password to choose": actorAuth{pending}} {
+		broken.Store(false)
+		now := time.Date(2027, 1, 2, 4, 0, 0, 0, time.UTC)
+		s := New(Options{Auth: by, Services: &modules.Services{Authorizer: auth.NewRoleAuthorizer(nil)}, Health: []HealthCheck{check}, Log: slog.New(slog.DiscardHandler), Now: func() time.Time { return now }})
+		resp, body := do(t, s.Handler(), "GET", "/api/v1/health", nil)
+		if resp.StatusCode != http.StatusOK || !strings.Contains(body, `"status":"ok"`) || !strings.Contains(body, `"checks":[]`) {
+			t.Errorf("%s asks a working panel: %d %s", who, resp.StatusCode, body)
+		}
+		broken.Store(true)
+		now = now.Add(glanceFor)
+		resp, body = do(t, s.Handler(), "GET", "/api/v1/health", nil)
+		if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(body, `"status":"degraded"`) || strings.Contains(strings.ToLower(body), "postfix") {
+			t.Errorf("%s asks a panel with a failing check: %d %s", who, resp.StatusCode, body)
+		}
+	}
+
+	s := newServer(check)
+	for _, path := range []string{"/api/v1/version", "/api/v1/openapi.json"} {
+		resp, body := do(t, s.Handler(), "GET", path, nil)
+		if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(body, `"core.unauthenticated"`) {
+			t.Errorf("a stranger asks for %s: %d %.300s", path, resp.StatusCode, body)
+		}
+	}
+	if resp, _ := do(t, s.Handler(), "GET", "/", nil); resp.Header.Get("X-Robots-Tag") != "noindex, nofollow" {
+		t.Error("search engines may list the panel")
+	}
+}
+
+// However many strangers ask how the panel does, its checks run once in a
+// while, and once for all who ask meanwhile, though the first has left.
+func TestStrangersDontRunTheChecksOverAndOver(t *testing.T) {
+	var runs atomic.Int32
+	started, release := make(chan struct{}), make(chan struct{})
+	var mu sync.Mutex
+	now := time.Date(2027, 1, 2, 4, 0, 0, 0, time.UTC)
+	s := New(Options{Auth: auth.NoAuthenticator{}, Log: slog.New(slog.DiscardHandler), Now: func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	}, Health: []HealthCheck{{Name: "agent", Check: func(ctx context.Context) error {
+		if runs.Add(1) == 1 {
+			close(started)
+			<-release
+		}
+		return ctx.Err()
+	}}}})
+	ask := func(ctx context.Context) int {
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/health", nil).WithContext(ctx))
+		return rec.Code
+	}
+	first, leave := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	wg.Go(func() { ask(first) })
+	<-started
+	leave()
+	for range 20 {
+		wg.Go(func() {
+			if code := ask(context.Background()); code != http.StatusOK {
+				t.Errorf("one who asks while the checks run gets %d", code)
+			}
+		})
+	}
+	close(release)
+	wg.Wait()
+	for range 20 {
+		if code := ask(context.Background()); code != http.StatusOK {
+			t.Errorf("one who asks right after gets %d", code)
+		}
+	}
+	if n := runs.Load(); n != 1 {
+		t.Errorf("41 requests ran the checks %d times", n)
+	}
+	mu.Lock()
+	now = now.Add(glanceFor)
+	mu.Unlock()
+	ask(context.Background())
+	if n := runs.Load(); n != 2 {
+		t.Errorf("a request a while later ran the checks %d times in all, not twice", n)
 	}
 }
 
@@ -243,7 +356,7 @@ func TestOpenAPIDocument(t *testing.T) {
 	if parsed.Components.Schemas["Problem"] == nil || parsed.Components.SecuritySchemes["token"] == nil {
 		t.Errorf("components = %+v", parsed.Components)
 	}
-	resp, body := do(t, s.Handler(), "GET", "/api/v1/openapi.json", nil)
+	resp, body := do(t, devServer().Handler(), "GET", "/api/v1/openapi.json", nil)
 	if resp.StatusCode != 200 || !strings.Contains(body, `"openapi": "3.1.0"`) {
 		t.Errorf("served document = %d", resp.StatusCode)
 	}

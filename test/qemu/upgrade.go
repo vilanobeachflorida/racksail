@@ -6,10 +6,8 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	neturl "net/url"
@@ -65,30 +63,19 @@ var panelClient = &http.Client{
 }
 
 // PanelVersion asks the panel which version of Racksail it runs.
-func PanelVersion(ctx context.Context, url string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url+"/api/v1/version", nil)
-	if err != nil {
-		return "", err
+func PanelVersion(ctx context.Context, s SSH) (string, error) {
+	st, err := s.PanelStatus(ctx)
+	return st.Version.Version, err
+}
+
+// checkVersion checks that the panel runs version, or any when that is
+// empty.
+func checkVersion(ctx context.Context, s SSH, version string) error {
+	v, err := PanelVersion(ctx, s)
+	if err == nil && version != "" && v != strings.TrimPrefix(version, "v") {
+		err = fmt.Errorf("the panel runs %s, not %s", v, version)
 	}
-	resp, err := panelClient.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
-	if err != nil {
-		return "", err
-	}
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("asking the panel for its version: %s: %s", resp.Status, body)
-	}
-	var info struct {
-		Version string `json:"version"`
-	}
-	if err := json.Unmarshal(body, &info); err != nil || info.Version == "" {
-		return "", fmt.Errorf("the panel's version answer has no version: %s", body)
-	}
-	return info.Version, nil
+	return err
 }
 
 // PanelTrust returns the SHA-256 fingerprint of the certificate a device
@@ -117,29 +104,12 @@ func PanelTrust(ctx context.Context, url string) (fingerprint string, authority 
 	return hex.EncodeToString(sum[:]), len(certs) > 1 && last.IsCA, nil
 }
 
-// WaitForVersion polls the panel until it reports version, while it
-// restarts after an upgrade.
-func WaitForVersion(ctx context.Context, url, version string, every time.Duration) error {
-	last := "none"
-	for {
-		v, err := PanelVersion(ctx, url)
-		switch {
-		case err == nil && v == version:
-			return nil
-		case ctx.Err() != nil:
-			// The deadline cut this request short; the answer before it
-			// says more about what went wrong.
-		case err != nil:
-			last = err.Error()
-		default:
-			last = "version " + v
-		}
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("the panel didn't come back on %s (last answer: %s): %w", version, last, context.Cause(ctx))
-		case <-time.After(every):
-		}
-	}
+// WaitForVersion asks the panel until it runs version, while it restarts
+// after an upgrade.
+func WaitForVersion(ctx context.Context, s SSH, version string, every time.Duration) error {
+	return waitForStatus(ctx, s, every, "the panel didn't come back on "+version, func(st panelStatus) (bool, string) {
+		return st.Version.Version == version, "version " + st.Version.Version
+	})
 }
 
 // checkOlder checks that the earlier package really is an earlier release
@@ -182,7 +152,7 @@ func checkServices(ctx context.Context, s SSH) error {
 func upgrade(ctx context.Context, s SSH, panel, url, version string, timeout time.Duration, logs string) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	before, err := PanelVersion(ctx, panel)
+	before, err := PanelVersion(ctx, s)
 	if err != nil {
 		return err
 	}
@@ -204,7 +174,7 @@ func upgrade(ctx context.Context, s SSH, panel, url, version string, timeout tim
 	if err := InstallPackage(ctx, s, url, filepath.Join(logs, "apt-upgrade.txt")); err != nil {
 		return err
 	}
-	if err := WaitForVersion(ctx, panel, version, 2*time.Second); err != nil {
+	if err := WaitForVersion(ctx, s, version, 2*time.Second); err != nil {
 		return err
 	}
 	if err := p.signedIn(ctx); err != nil {

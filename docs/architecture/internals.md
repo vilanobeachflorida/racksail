@@ -29,7 +29,7 @@ Other commands that help during development:
 
 | Command | What it does |
 |---|---|
-| `racksail status --server http://127.0.0.1:7070` | Asks a panel for its health and version |
+| `racksail status --server http://127.0.0.1:7070` | Asks a panel for its health and version. A panel says more than whether it works only to someone signed in, as everyone is in development, and to root on its own server, which asks through the files the console asks with (`installer.RequestStatus`) |
 | `racksail openapi` | Prints the API's OpenAPI document; `--agent` prints the agent protocol and `--addon` the add-on protocol |
 | `racksail theme validate THEME` | Checks a theme as the panel would: a `theme.yaml` or JSON file, a package folder, a zip archive of one, or a built-in theme's ID |
 | `racksail theme css [THEME]` | Prints the token stylesheet the UI loads; `--layer` prints only a theme's own layer, as the panel applies server and reseller themes |

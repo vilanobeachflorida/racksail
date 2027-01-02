@@ -42,9 +42,10 @@ func installStubs(t *testing.T, stubs map[string]string) {
 }
 
 // upgradeStubs stand in for ssh and for the server's tools, which keep
-// their state in $STATE: apt-get marks the package upgraded, and systemctl
-// reports the services down after the upgrade when the test marks them
-// broken.
+// their state in $STATE: apt-get marks the package upgraded, the panel says
+// that it runs 1.2.4 before that and 1.3.0 after it, unless the test marks
+// it stuck, and systemctl reports the services down after the upgrade when
+// the test marks them broken.
 var upgradeStubs = map[string]string{
 	"ssh":        sshStub,
 	"cloud-init": "#!/bin/sh\nexit 0\n",
@@ -59,7 +60,14 @@ echo package >"$STATE/$(basename "$out")"
 `,
 	"sudo": `#!/bin/sh
 [ "$1" = -n ] && shift
-[ "$*" = "cat /var/lib/racksail/setup-code" ] && exec echo abcd-efgh
+case "$*" in
+"cat /var/lib/racksail/setup-code") exec echo abcd-efgh ;;
+"racksail status --output json")
+	version=1.2.4
+	[ ! -e "$STATE/upgraded" ] || [ -e "$STATE/stuck" ] || version=1.3.0
+	echo '{"health":{"status":"ok"},"version":{"version":"'$version'"}}'
+	exit ;;
+esac
 exec env "$@"
 `,
 	"apt-get": `#!/bin/sh
@@ -177,12 +185,6 @@ func upgradeRig(t *testing.T, markers ...string) (panel, state, logs string) {
 	var password string
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
-		case "GET /api/v1/version":
-			version := "1.2.4"
-			if has("upgraded") && !has("stuck") {
-				version = "1.3.0"
-			}
-			fmt.Fprintf(w, `{"version":%q,"channel":"stable"}`, version)
 		case "GET /api/v1/auth/setup":
 			fmt.Fprint(w, `{"required":true}`)
 		case "POST /api/v1/auth/setup":

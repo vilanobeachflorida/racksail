@@ -1329,8 +1329,9 @@ func (d *diagnosis) health() {
 	}
 }
 
-// healthTool reads the panel's health checks, which need no sign-in, so
-// the tools leave them out.
+// healthTool reads the panel's health. Anyone may ask whether the panel
+// works, so the tools leave it out, and whoever may see the server gets its
+// checks.
 var healthTool = Tool{Name: "getHealth", Method: http.MethodGet, Path: api.Prefix + "/health"}
 
 func number(m map[string]any, key string) float64 {

@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -300,40 +299,30 @@ func TestPackageScript(t *testing.T) {
 	}
 }
 
-// panelStub answers like a panel, over TLS with its own certificate: 1.2.4
-// for the first upgradeAfter version requests and 1.3.0 after them. With
-// stall, every answer after the first takes until the client gives up.
-func panelStub(t *testing.T, upgradeAfter int32, stall bool) *httptest.Server {
-	t.Helper()
-	var calls atomic.Int32
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/version" {
-			http.NotFound(w, r)
-			return
-		}
-		n := calls.Add(1)
-		switch {
-		case stall && n > 1:
-			<-r.Context().Done()
-		case n > upgradeAfter:
-			w.Write([]byte(`{"version":"1.3.0","channel":"stable"}`))
-		default:
-			w.Write([]byte(`{"version":"1.2.4","channel":"stable"}`))
-		}
-	}))
-	t.Cleanup(srv.Close)
-	return srv
-}
-
 func TestPanelChecks(t *testing.T) {
 	ctx := context.Background()
-	srv := panelStub(t, 2, false)
-	if v, err := PanelVersion(ctx, srv.URL); err != nil || v != "1.2.4" {
+	runs := func(version string) string {
+		return `{"health":{"status":"ok","checks":[]},"version":{"version":"` + version + `","channel":"stable"}}`
+	}
+	says(t, runs("1.2.4"), runs("1.2.4"), runs("1.2.4"), strings.Replace(runs("1.3.0"), "ok", "degraded", 1))
+	if v, err := PanelVersion(ctx, SSH{}); err != nil || v != "1.2.4" {
 		t.Errorf("PanelVersion = %q, %v", v, err)
 	}
-	if err := WaitForVersion(ctx, srv.URL, "1.3.0", time.Millisecond); err != nil {
+	if err := checkVersion(ctx, SSH{}, "v1.2.4"); err != nil {
 		t.Error(err)
 	}
+	// It is back as soon as it says so, well or not.
+	if err := WaitForVersion(ctx, SSH{}, "1.3.0", time.Millisecond); err != nil {
+		t.Error(err)
+	}
+	if err := checkVersion(ctx, SSH{}, "1.2.4"); err == nil || !strings.Contains(err.Error(), "the panel runs 1.3.0, not 1.2.4") {
+		t.Errorf("a panel that runs another version: %v", err)
+	}
+	if err := checkVersion(ctx, SSH{}, ""); err != nil {
+		t.Errorf("any version will do: %v", err)
+	}
+	srv := httptest.NewTLSServer(http.NotFoundHandler())
+	defer srv.Close()
 	sum := sha256.Sum256(srv.Certificate().Raw)
 	if got, authority, err := PanelTrust(ctx, srv.URL); err != nil || authority || got != hex.EncodeToString(sum[:]) {
 		t.Errorf("PanelTrust = %s, %t, %v", got, authority, err)
@@ -349,15 +338,20 @@ func TestPanelChecks(t *testing.T) {
 	}
 
 	// The panel answers the old version once and then not in time: the
-	// error names the answer, not the request the deadline cut short.
-	stuck := panelStub(t, 1000, true)
-	waitCtx, cancel := context.WithTimeout(ctx, time.Second)
+	// error names the answer, not the command the deadline cut short.
+	says(t, runs("1.2.4"), "slow")
+	waitCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	if err := WaitForVersion(waitCtx, stuck.URL, "1.3.0", time.Millisecond); err == nil || !strings.Contains(err.Error(), "last answer: version 1.2.4") {
+	if err := WaitForVersion(waitCtx, SSH{}, "1.3.0", time.Millisecond); err == nil || !strings.Contains(err.Error(), "didn't come back on 1.3.0 (last answer: version 1.2.4)") {
 		t.Errorf("a panel that stays on the old version must fail with what it answered: %v", err)
 	}
-	if _, err := PanelVersion(ctx, stuck.URL+"/nothing"); err == nil {
-		t.Error("an answer other than 200 must fail")
+	says(t, `{"health":{"status":"ok","checks":[]}}`)
+	if _, err := PanelVersion(ctx, SSH{}); err == nil || !strings.Contains(err.Error(), "doesn't say which version") {
+		t.Errorf("an answer without the version must fail: %v", err)
+	}
+	installStubs(t, map[string]string{"sudo": "#!/bin/sh\necho 'sudo: a password is required' >&2\nexit 1\n"})
+	if _, err := PanelVersion(ctx, SSH{}); err == nil || !strings.Contains(err.Error(), "a password is required") {
+		t.Errorf("a server that doesn't let the harness be root: %v", err)
 	}
 }
 

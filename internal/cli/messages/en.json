@@ -140,6 +140,8 @@
   "cli.config.invalid": "configuration {file}: {error}",
   "cli.panel.setup_code": "No admin yet. Open the panel and create the first admin with this one-time setup code:",
   "cli.status.no_health": "{server} answered {status} without a health report",
+  "cli.status.sign_in": "To see its version and each health check, sign in with racksail login, or set {env} to an API token.",
+  "cli.status.sign_in_or_root": "To see its version and each health check, run this as root, sign in with racksail login, or set {env} to an API token.",
   "cli.agent.socket_needs_sim": "--socket goes with --sim; the agent listens on {socket}, where the panel and the add-ons' sandboxes expect it",
   "cli.agent.socket_dir": "{dir} isn't a directory of yours; pass --socket",
   "cli.agent.listen_tls": "--listen-tls needs the certificate `racksail agent join` keeps in {file}",

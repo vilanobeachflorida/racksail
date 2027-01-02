@@ -18,8 +18,7 @@ import (
 
 // PublicOperations work without signing in.
 var PublicOperations = map[string]string{
-	"getHealth":              "load balancers and uptime monitors check it",
-	"getVersion":             "tools check which version answers",
+	"getHealth":              "load balancers and uptime monitors check it, and learn only whether it works",
 	"getSignInOptions":       "the sign-in screen shows them",
 	"getSetupStatus":         "the panel says whether it waits for its first admin",
 	"setUpFirstAdmin":        "the one-time setup code is the credential",
@@ -43,6 +42,7 @@ var PublicOperations = map[string]string{
 
 // SignedInOperations need a signed-in caller and no permission of their own.
 var SignedInOperations = map[string]string{
+	"getVersion":                "says which version the panel the caller signed in to runs",
 	"listOperations":            "describes the API",
 	"listKinds":                 "describes the API",
 	"getKind":                   "describes the API",

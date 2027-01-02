@@ -6,7 +6,7 @@ tableOfContents: false
 
 import ApiOperations from "../../../components/ApiOperations.astro";
 
-Every operation of the panel API, built from the OpenAPI document the panel serves at `/api/v1/openapi.json`. That document is generated from the code, so it's the final word on your version, with the JSON Schema of every request and answer; the same document is `spec/openapi.json` in the source repository. [Using the API](../overview/) explains what the operations have in common: signing in, errors, dry runs, idempotency keys, pages and live updates.
+Every operation of the panel API, built from the OpenAPI document the panel serves at `/api/v1/openapi.json` to anyone signed in. That document is generated from the code, so it's the final word on your version, with the JSON Schema of every request and answer; the same document is `spec/openapi.json` in the source repository. [Using the API](../overview/) explains what the operations have in common: signing in, errors, dry runs, idempotency keys, pages and live updates.
 
 Each module's resources get the same operations, under `/api/v1/<module>/<plural>`: list, get, create, change, delete, history and one per action. They're grouped here by module, and the core's own operations by what they're about. On your own panel, `GET /api/v1/operations` lists the same operations with the permission each needs and how risky it is.
 

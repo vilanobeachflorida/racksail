@@ -155,11 +155,12 @@ func (o *Options) Connect() (*Client, error) {
 		server = prof.Server
 	}
 	caFile := o.CAFile
-	if server == "" {
-		var local string
-		server, local = localPanel()
+	local := server == ""
+	if local {
+		var own string
+		server, own = localPanel()
 		if caFile == "" {
-			caFile = local
+			caFile = own
 		}
 	}
 	server, err := NormalizeServer(server)
@@ -176,7 +177,12 @@ func (o *Options) Connect() (*Client, error) {
 	} else {
 		name = ""
 	}
-	return NewClient(server, token, caFile, name)
+	c, err := NewClient(server, token, caFile, name)
+	if err != nil {
+		return nil, err
+	}
+	c.Local = local
+	return c, nil
 }
 
 func sameServer(a, b string) bool {
@@ -191,9 +197,16 @@ type Client struct {
 	// empty when none did.
 	Server  string
 	Profile string
-	token   string
-	http    *http.Client
+	// Local says the panel is the one of the server the command runs on,
+	// which is where a command goes when nobody names another.
+	Local bool
+	token string
+	http  *http.Client
 }
+
+// SignsIn reports whether requests carry a token, so the panel knows who
+// sends them.
+func (c *Client) SignsIn() bool { return c.token != "" }
 
 // UserAgent is what the command says it is. The panel records requests
 // with it as coming from the CLI.

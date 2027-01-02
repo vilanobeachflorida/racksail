@@ -143,7 +143,7 @@ func TestServingServerServesTheWholeDocument(t *testing.T) {
 // operations catalog does, gets that one: requests that come at once build
 // it once. Nothing keeps it, so a request that comes after builds it again.
 func TestDocumentationIsBuiltOnceForWhateverAsksMeanwhile(t *testing.T) {
-	s := newServer()
+	s := devServer()
 	build := s.documented.build
 	var builds atomic.Int32
 	started, release := make(chan struct{}), make(chan struct{})

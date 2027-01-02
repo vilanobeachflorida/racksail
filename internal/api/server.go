@@ -62,7 +62,7 @@ type Check struct {
 // HealthReport is the answer of the health endpoint.
 type HealthReport struct {
 	Status string  `json:"status" enum:"ok,degraded" example:"ok" doc:"ok when every check passes"`
-	Checks []Check `json:"checks" doc:"Each check, in the order they're listed"`
+	Checks []Check `json:"checks" doc:"Each check, in the order they're listed, for those who may read the server; empty for anyone else"`
 }
 
 // HealthCheck runs one check; a nil error means it passed.
@@ -182,8 +182,10 @@ type Server struct {
 	close   context.CancelFunc
 	// following is what streams follow besides what they stream.
 	following *following
-	streams   atomic.Int64
-	requests  atomic.Int64
+	// glance is what strangers are told of the panel's health.
+	glance   glance
+	streams  atomic.Int64
+	requests atomic.Int64
 	// rawRoutes are the patterns extensions serve outside the OpenAPI
 	// document, each with its extension's name, and routes what the router
 	// serves while kinds' operations are generated, to check them against.
@@ -406,7 +408,15 @@ func Document(a huma.API) *huma.OpenAPI {
 	return a.OpenAPI()
 }
 
+// serveOpenAPI serves the document to those who are signed in. It takes a
+// quarter of a gigabyte to build and is sent whole, which is no more for
+// strangers to ask for than what it describes is.
 func (s *Server) serveOpenAPI(w http.ResponseWriter, r *http.Request) {
+	err := s.signedIn(r.Context())
+	if err != nil {
+		writeProblem(w, err)
+		return
+	}
 	doc, err := s.OpenAPI()
 	if err != nil {
 		writeProblem(w, err)
@@ -433,7 +443,9 @@ func (s *Server) registerSystem() {
 		Path:        Prefix + "/health",
 		Summary:     "Check that the panel is working",
 		Description: "Runs the panel's health checks, such as whether the agent answers, and those of every module that is on. " +
-			"Answers 200 when every check passes and 503 when one fails, so load balancers and uptime monitors can use it. It needs no sign-in.",
+			"Answers 200 when every check passes and 503 when one fails, so load balancers and uptime monitors can use it. " +
+			"It needs no sign-in, and lists the checks only for those who may read the server: they name what it runs and what is wrong with it. " +
+			"Anyone else learns whether all of them pass, as of the last few seconds.",
 		Tags: []string{"System"},
 		Responses: map[string]*huma.Response{
 			"503": {Description: "A check failed", Content: map[string]*huma.MediaType{"application/json": {Schema: report}}},
@@ -441,11 +453,9 @@ func (s *Server) registerSystem() {
 	}
 	Describe(&op, Info{Risk: store.RiskRead})
 	huma.Register(s.api, op, func(ctx context.Context, _ *struct{}) (*healthOutput, error) {
-		out := &healthOutput{Status: http.StatusOK, Body: HealthReport{Status: "ok", Checks: s.runChecks(ctx)}}
-		for _, c := range out.Body.Checks {
-			if c.Status != "ok" {
-				out.Status, out.Body.Status = http.StatusServiceUnavailable, "degraded"
-			}
+		out := &healthOutput{Status: http.StatusOK, Body: s.health(ctx)}
+		if out.Body.Status != "ok" {
+			out.Status = http.StatusServiceUnavailable
 		}
 		return out, nil
 	})
@@ -454,11 +464,15 @@ func (s *Server) registerSystem() {
 		Method:      http.MethodGet,
 		Path:        Prefix + "/version",
 		Summary:     "Show the Racksail version",
-		Description: "Reports the version, release channel and build of the running panel. It needs no sign-in.",
+		Description: "Reports the version, release channel and build of the running panel, to anyone signed in. A panel on the internet doesn't tell strangers which release it runs.",
 		Tags:        []string{"System"},
+		Security:    Protected,
 	}
 	Describe(&op, Info{Risk: store.RiskRead})
 	huma.Register(s.api, op, func(ctx context.Context, _ *struct{}) (*versionOutput, error) {
+		if _, err := Actor(ctx); err != nil {
+			return nil, err
+		}
 		return &versionOutput{Body: updates.Build()}, nil
 	})
 }
@@ -472,16 +486,58 @@ func (s *Server) pipeline() changeset.Pipeline { return s.opts.Services.Pipeline
 func (s *Server) jobs() jobs.Queue             { return s.opts.Services.Jobs }
 func (s *Server) authorizer() auth.Authorizer  { return s.opts.Services.Authorizer }
 
-// runChecks runs the health checks that apply, side by side, and reports
+// health is what the caller may know of the panel's health. The checks name
+// what the server runs and what is wrong with it, so only those who may read
+// the server see them, run for them. Strangers, who may be the whole
+// internet, learn whether all of them pass.
+func (s *Server) health(ctx context.Context) HealthReport {
+	actor, err := Actor(ctx)
+	if err == nil && PendingError(actor) == nil && allowed(ctx, s.authorizer(), inbox.PermServerRead, auth.Target{Scope: store.ServerScope()}) == nil {
+		return CheckHealth(ctx, s.opts.Health, s.opts.Log)
+	}
+	status := s.glance.read(s.opts.Now, func() string {
+		// Others wait for the same checks, so they go on when the first to
+		// ask has left.
+		return CheckHealth(context.WithoutCancel(ctx), s.opts.Health, s.opts.Log).Status
+	})
+	return HealthReport{Status: status, Checks: []Check{}}
+}
+
+// glanceFor is how long strangers get the same answer about the panel's
+// health, so that the checks run no more often however many ask. Nothing
+// else limits how often anyone may.
+const glanceFor = 5 * time.Second
+
+// glance is whether the panel's health checks passed when a stranger last
+// had them run.
+type glance struct {
+	mu     sync.Mutex
+	status string
+	at     time.Time
+}
+
+// read returns the status check finds, or the one it found last while that
+// is recent. Whoever asks while it looks waits for what it finds.
+func (g *glance) read(now func() time.Time, check func() string) string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.status == "" || now().Sub(g.at) >= glanceFor {
+		g.status = check()
+		g.at = now()
+	}
+	return g.status
+}
+
+// CheckHealth runs the health checks that apply, side by side, and reports
 // them in their order.
-func (s *Server) runChecks(ctx context.Context) []Check {
+func CheckHealth(ctx context.Context, checks []HealthCheck, log *slog.Logger) HealthReport {
 	var active []HealthCheck
-	for _, hc := range s.opts.Health {
+	for _, hc := range checks {
 		if hc.Active == nil || hc.Active() {
 			active = append(active, hc)
 		}
 	}
-	checks := make([]Check, len(active))
+	out := HealthReport{Status: "ok", Checks: make([]Check, len(active))}
 	var wg sync.WaitGroup
 	for i, hc := range active {
 		wg.Add(1)
@@ -496,14 +552,19 @@ func (s *Server) runChecks(ctx context.Context) []Check {
 				// the rest, such as all of an error without one, is
 				// logged for whoever looks into it.
 				if err.Error() != c.Message {
-					s.opts.Log.Warn("a health check failed", "check", hc.Name, "error", err)
+					log.Warn("a health check failed", "check", hc.Name, "error", err)
 				}
 			}
-			checks[i] = c
+			out.Checks[i] = c
 		}()
 	}
 	wg.Wait()
-	return checks
+	for _, c := range out.Checks {
+		if c.Status != "ok" {
+			out.Status = "degraded"
+		}
+	}
+	return out
 }
 
 // authErrorKey carries the error of a request whose credentials weren't
@@ -519,21 +580,25 @@ func (s *Server) requireActor(ctx huma.Context, next func(huma.Context)) {
 		next(ctx)
 		return
 	}
-	if s.noSignIn {
-		err := ErrNoSignIn.New()
-		huma.WriteErr(s.api, ctx, http.StatusServiceUnavailable, err.Message, err)
-		return
-	}
-	if err, ok := ctx.Context().Value(authErrorKey{}).(error); ok {
+	if err := s.signedIn(ctx.Context()); err != nil {
 		p := httpapi.FromError(err)
 		huma.WriteErr(s.api, ctx, p.Status, p.Detail, err)
 		return
 	}
-	if _, ok := auth.ActorFrom(ctx.Context()); !ok {
-		huma.WriteErr(s.api, ctx, http.StatusUnauthorized, i18n.ErrUnauthenticated.New().Message, i18n.ErrUnauthenticated.New())
-		return
-	}
 	next(ctx)
+}
+
+// signedIn is nil for a request of someone who is signed in, and says why
+// what needs that refuses any other.
+func (s *Server) signedIn(ctx context.Context) error {
+	if s.noSignIn {
+		return ErrNoSignIn.New()
+	}
+	if err, ok := ctx.Value(authErrorKey{}).(error); ok {
+		return err
+	}
+	_, err := Actor(ctx)
+	return err
 }
 
 var requestIDPattern = lazyregexp.New(`^[A-Za-z0-9_.-]{8,128}$`)

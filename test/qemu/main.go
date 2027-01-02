@@ -622,15 +622,20 @@ func run(ctx context.Context, c Config) error {
 	// The panel answers before a new server has set itself up, which an
 	// idle server and the suites need done.
 	setUp := true
-	if c.MemoryBudget > 0 || len(c.Suites) > 0 || c.Pool || c.Parity || c.SiteMail || c.Backups || c.KernelErrors || c.AssistantTerminal || c.Power || c.App != "" {
+	if sshReady && (c.MemoryBudget > 0 || len(c.Suites) > 0 || c.Pool || c.Parity || c.SiteMail || c.Backups || c.KernelErrors || c.AssistantTerminal || c.Power || c.App != "") {
 		wait, cancel := context.WithTimeout(ctx, c.BootTimeout)
-		err := WaitForSetUp(wait, panel, 5*time.Second)
+		err := WaitForSetUp(wait, ssh, 5*time.Second)
 		cancel()
 		if err != nil {
 			errs = append(errs, err)
 			setUp = false
 		} else {
 			log.Print("the server has set itself up")
+		}
+	}
+	if sshReady {
+		if err := checkVersion(ctx, ssh, c.Version); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	// Before the suites, which leave the panel busier than an idle server,
@@ -653,7 +658,7 @@ func run(ctx context.Context, c Config) error {
 			// An emulated machine takes many times as long over everything.
 			patience = 4
 		}
-		if err := RunSuites(ctx, c.Repo, panel, c.Version, logs, c.Suites, patience); err != nil {
+		if err := RunSuites(ctx, c.Repo, panel, logs, c.Suites, patience); err != nil {
 			errs = append(errs, err)
 		}
 	}

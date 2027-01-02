@@ -411,7 +411,7 @@ func (u *USBRun) answers(ctx context.Context) error {
 	if err := WaitForPanel(ctx, u.panel, 2*time.Second); err != nil {
 		return err
 	}
-	return WaitForSetUp(ctx, u.panel, 2*time.Second)
+	return WaitForSetUp(ctx, u.ssh, 2*time.Second)
 }
 
 // allDisks are the numbers of the machine's disks.
@@ -646,7 +646,7 @@ func hidesData(version string) (bool, error) {
 // the server keeps on it, also where the disks of a parity pool are by
 // themselves.
 func (u *USBRun) keepsApart(ctx context.Context) error {
-	version, err := PanelVersion(ctx, u.panel)
+	version, err := PanelVersion(ctx, u.ssh)
 	if err != nil {
 		return err
 	}

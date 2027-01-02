@@ -294,8 +294,6 @@ func (p *appPanel) useTool(w http.ResponseWriter, what string, body map[string]a
 		return done
 	}
 	switch what {
-	case "GET /health":
-		fmt.Fprint(w, `{"checks":[{"name":"network.firewall","status":"ok"}]}`)
 	case "GET /changesets/chg_1":
 		fmt.Fprintf(w, `{"id":"chg_1","state":"applied","changes":[{"op":"action","output":%s}]}`, p.output)
 	case "GET /jobs/job_1":
@@ -792,7 +790,13 @@ func TestASecondServer(t *testing.T) {
 		"qemu-img":           "#!/bin/sh\necho \"$*\" >>\"$STATE/disks\"\n",
 		"mkfs.fat":           "#!/bin/sh\n",
 		"mcopy":              "#!/bin/sh\ncp \"$3\" \"$STATE\"\n",
-		"ssh":                "#!/bin/sh\necho well\n",
+		"ssh": `#!/bin/sh
+for last; do :; done
+case $last in
+*"racksail status "*) echo '{"health":{"status":"ok","checks":[{"name":"network.firewall","status":"ok"}]},"version":{"version":"1.2.4"}}' ;;
+*) echo well ;;
+esac
+`,
 	})
 	work := t.TempDir()
 	c := Config{
@@ -803,13 +807,9 @@ func TestASecondServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &appPanel{toolServer: toolServer{has: map[string]string{}}}
-	srv := httptest.NewTLSServer(p)
-	defer srv.Close()
 	if !strings.HasPrefix(second.url, "https://127.0.0.1:") || second.ssh.Port == 0 || second.ssh.User != "admin" || second.ssh.Key != "key" {
 		t.Errorf("the second server is %+v", second.host)
 	}
-	second.url = srv.URL
 	if err := second.ready(t.Context()); err != nil {
 		t.Error(err)
 	}

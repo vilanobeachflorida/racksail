@@ -54,7 +54,7 @@ func (h *host) update(ctx context.Context, patience time.Duration) error {
 	if _, err := h.script(ctx, updateScript, append([]string{h.newer}, updates.Services...)...); err != nil {
 		return fmt.Errorf("updating Racksail: %w", err)
 	}
-	if err := WaitForSetUp(ctx, h.url, time.Second); err != nil {
+	if err := WaitForSetUp(ctx, h.ssh, time.Second); err != nil {
 		return fmt.Errorf("after updating Racksail: %w", err)
 	}
 	h.newer = ""
@@ -119,7 +119,7 @@ func (s *cloudServer) ready(ctx context.Context) error {
 	err := s.ssh.Wait(ctx, 5*time.Second)
 	if err == nil {
 		s.up = true
-		err = WaitForSetUp(ctx, s.url, 5*time.Second)
+		err = WaitForSetUp(ctx, s.ssh, 5*time.Second)
 	}
 	if err != nil {
 		return fmt.Errorf("%s: %w\nlast console lines:\n%s", s.what, err, tail(s.serial, 30))

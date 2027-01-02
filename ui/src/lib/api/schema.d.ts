@@ -9229,7 +9229,7 @@ export interface paths {
         };
         /**
          * Check that the panel is working
-         * @description Runs the panel's health checks, such as whether the agent answers, and those of every module that is on. Answers 200 when every check passes and 503 when one fails, so load balancers and uptime monitors can use it. It needs no sign-in.
+         * @description Runs the panel's health checks, such as whether the agent answers, and those of every module that is on. Answers 200 when every check passes and 503 when one fails, so load balancers and uptime monitors can use it. It needs no sign-in, and lists the checks only for those who may read the server: they name what it runs and what is wrong with it. Anyone else learns whether all of them pass, as of the last few seconds.
          */
         get: operations["getHealth"];
         put?: never;
@@ -18009,7 +18009,7 @@ export interface paths {
         };
         /**
          * Show the Racksail version
-         * @description Reports the version, release channel and build of the running panel. It needs no sign-in.
+         * @description Reports the version, release channel and build of the running panel, to anyone signed in. A panel on the internet doesn't tell strangers which release it runs.
          */
         get: operations["getVersion"];
         put?: never;
@@ -33547,7 +33547,7 @@ export interface components {
             type: "http" | "tcp" | "unit" | "dns" | "tls";
         };
         HealthReport: {
-            /** @description Each check, in the order they're listed */
+            /** @description Each check, in the order they're listed, for those who may read the server; empty for anyone else */
             checks: components["schemas"]["Check"][] | null;
             /**
              * @description ok when every check passes

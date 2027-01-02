@@ -13,7 +13,9 @@ The API lives under `/api/v1` on the panel's address, which is port 8443 unless 
 curl https://panel.example.com:8443/api/v1/health
 ```
 
-The panel describes its own API in an OpenAPI 3.1 document at `/api/v1/openapi.json`. It's generated from the code that serves the API, so it's always right for the version you run. The same document is in the source repository as `spec/openapi.json`.
+That says whether the panel works: `200` and `ok`, or `503` and `degraded`, which is all a load balancer or an uptime monitor needs. Someone signed in who may see the server gets each of its health checks too.
+
+The panel describes its own API in an OpenAPI 3.1 document at `/api/v1/openapi.json`, for anyone signed in. It's generated from the code that serves the API, so it's always right for the version you run. The same document is in the source repository as `spec/openapi.json`.
 
 ## Signing in
 
@@ -23,7 +25,7 @@ In the browser, the panel's session cookie signs requests in. Scripts and other 
 curl -H "Authorization: Bearer $RACKSAIL_TOKEN" https://panel.example.com:8443/api/v1/core/webhooks
 ```
 
-A token can do what its permissions and accounts allow, and nothing else. Operations that need no sign-in, such as `GET /api/v1/health` and `GET /api/v1/version`, say so in the reference.
+A token can do what its permissions and accounts allow, and nothing else. The few operations that need no sign-in, such as `GET /api/v1/health`, say so in the reference.
 
 What you're allowed to see shapes every answer. A list only holds what you may read, and a resource of another account answers `404`, as if it didn't exist, whether you read it or try to change it. The audit log keeps every request that was refused: an account's owners see what the account's own people were refused, and the server's admins see who from outside an account tried, and from where.
 

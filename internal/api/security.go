@@ -116,6 +116,8 @@ func setSecurityHeaders(h http.Header, api bool) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Cross-Origin-Opener-Policy", "same-origin")
 	h.Set("Cross-Origin-Resource-Policy", "same-origin")
+	// A panel on the internet is no page to find by searching for panels.
+	h.Set("X-Robots-Tag", "noindex, nofollow")
 	if api {
 		h.Set("Content-Security-Policy", apiPolicy)
 		h.Set("X-Frame-Options", "DENY")

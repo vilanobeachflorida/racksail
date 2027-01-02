@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"log/slog"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,9 +16,11 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
+	"github.com/vilanobeachflorida/racksail/internal/cli"
 	"github.com/vilanobeachflorida/racksail/internal/config"
 	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/updates"
 	"github.com/vilanobeachflorida/racksail/packaging/motd"
 )
 
@@ -65,11 +69,73 @@ func TestThePanelAnswersTheConsole(t *testing.T) {
 	if resp := d.core.answerConsole(ctx, installer.ConsoleRequest{Action: installer.RequestAudit, By: "sam", What: "console.shell", Summary: "Opened a shell from the console", Outcome: "success"}); resp.Error != "" {
 		t.Errorf("audit = %+v", resp)
 	}
+	var status panelStatus
+	resp = d.core.answerConsole(ctx, installer.ConsoleRequest{Action: installer.RequestStatus, By: "sam"})
+	if err := json.Unmarshal(resp.Status, &status); err != nil || resp.Error != "" {
+		t.Fatalf("status = %+v, %v", resp, err)
+	}
+	if status.Version == nil || status.Version.Version != updates.Build().Version || !slices.ContainsFunc(status.Health.Checks, func(c api.Check) bool { return c.Name == "agent" && c.Status == "ok" }) {
+		t.Errorf("status = %s", resp.Status)
+	}
 	if resp := d.core.answerConsole(ctx, installer.ConsoleRequest{Action: "format-disks", By: "sam"}); resp.Error == "" {
 		t.Error("an unknown request was answered")
 	}
 	if a := consoleActor("sam"); a.Name != "console:sam" {
 		t.Errorf("actor = %+v", a)
+	}
+}
+
+// A panel tells strangers only whether it works. Root on its own server
+// needs no token to learn the rest, which the panel answers the way it
+// answers the server's console.
+func TestRootLearnsHowItsOwnPanelIs(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	panel := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/health" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			w.Write([]byte(`{"status":"degraded","checks":[]}`))
+			return
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+		w.Write([]byte(`{"status":401,"code":"core.unauthenticated","detail":"Sign in to continue."}`))
+	}))
+	defer panel.Close()
+	reqs := installer.Requests{Dir: filepath.Join(shortTemp(t), installer.RequestsDir), Owner: func(string) error { return nil }, Poll: 5 * time.Millisecond, Stats: &installer.RequestStats{}}
+	go reqs.Serve(ctx, func(_ context.Context, req installer.ConsoleRequest) installer.ConsoleResponse {
+		if req.Action != installer.RequestStatus || req.By == "" {
+			return installer.ConsoleResponse{Error: "not that"}
+		}
+		return installer.ConsoleResponse{Status: json.RawMessage(`{"health":{"status":"degraded","checks":[{"name":"network.firewall","status":"failing"}]},"version":{"version":"1.2.3","channel":"stable"}}`)}
+	})
+	for deadline := time.Now().Add(5 * time.Second); !reqs.Stats.State().Serving; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("nothing serves the requests")
+		}
+	}
+	c, err := cli.NewClient(panel.URL, "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	here := func() (installer.Requests, error) { return reqs, nil }
+	nowhere := func() (installer.Requests, error) {
+		return installer.Requests{Dir: filepath.Join(t.TempDir(), "none")}, nil
+	}
+
+	// Another panel's address says nothing about this server's own.
+	st, err := readStatus(ctx, c, here)
+	if err != nil || st.Version != nil || st.Health.Status != "degraded" || len(st.Health.Checks) != 0 {
+		t.Errorf("another server's panel = %+v, %v", st, err)
+	}
+	c.Local = true
+	st, err = readStatus(ctx, c, here)
+	if err != nil || st.Version == nil || st.Version.Version != "1.2.3" || len(st.Health.Checks) != 1 || st.Health.Checks[0].Name != "network.firewall" {
+		t.Errorf("root asks its own panel: %+v, %v", st, err)
+	}
+	// Someone who may not leave it requests hears what strangers do.
+	st, err = readStatus(ctx, c, nowhere)
+	if err != nil || st.Version != nil || st.Health.Status != "degraded" {
+		t.Errorf("someone else asks: %+v, %v", st, err)
 	}
 }
 

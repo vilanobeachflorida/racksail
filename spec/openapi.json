@@ -29334,7 +29334,7 @@
         "additionalProperties": false,
         "properties": {
           "checks": {
-            "description": "Each check, in the order they're listed",
+            "description": "Each check, in the order they're listed, for those who may read the server; empty for anyone else",
             "items": {
               "$ref": "#/components/schemas/Check"
             },
@@ -128702,7 +128702,7 @@
     },
     "/api/v1/health": {
       "get": {
-        "description": "Runs the panel's health checks, such as whether the agent answers, and those of every module that is on. Answers 200 when every check passes and 503 when one fails, so load balancers and uptime monitors can use it. It needs no sign-in.",
+        "description": "Runs the panel's health checks, such as whether the agent answers, and those of every module that is on. Answers 200 when every check passes and 503 when one fails, so load balancers and uptime monitors can use it. It needs no sign-in, and lists the checks only for those who may read the server: they name what it runs and what is wrong with it. Anyone else learns whether all of them pass, as of the last few seconds.",
         "operationId": "getHealth",
         "responses": {
           "200": {
@@ -176493,7 +176493,7 @@
     },
     "/api/v1/version": {
       "get": {
-        "description": "Reports the version, release channel and build of the running panel. It needs no sign-in.",
+        "description": "Reports the version, release channel and build of the running panel, to anyone signed in. A panel on the internet doesn't tell strangers which release it runs.",
         "operationId": "getVersion",
         "responses": {
           "200": {
@@ -176517,6 +176517,14 @@
             "description": "Error"
           }
         },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
         "summary": "Show the Racksail version",
         "tags": [
           "System"

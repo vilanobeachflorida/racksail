@@ -533,6 +533,7 @@ const trySudo = `#!/bin/sh
 [ "$1" != -n ] || shift
 case "$*" in
 "cat /var/lib/racksail/setup-code") echo abcd-efgh ;;
+"racksail status --output json") echo '{"health":{"status":"ok","checks":[{"name":"network.firewall","status":"ok"}]},"version":{"version":"1.2.4"}}' ;;
 "sh -s -- "*" acme_trial "*)
 	asked=$(cat | sed -n "/END/,\$p")
 	echo "$4 $5 $6 $7 $8: $asked" >>"$DATABASE/asked"
