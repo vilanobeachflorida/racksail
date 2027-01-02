@@ -43,7 +43,7 @@ func newEdgeCommand() *cobra.Command {
 			keepCaddyData(stateDir)
 			opts := edge.Options{
 				HTTP: cfg.Edge.HTTP, HTTPS: cfg.Edge.HTTPS, StateDir: stateDir,
-				Certs: edge.FileCerts{Dir: system.CertsDir}, Log: log,
+				Certs: edge.FileCerts{Dir: system.CertsDir}, Stranger: newVisitors().stranger, Log: log,
 			}
 			if activated {
 				// systemd holds the socket and starts the edge again on the

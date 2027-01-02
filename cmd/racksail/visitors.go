@@ -42,23 +42,35 @@ func newVisitors() *visitors {
 	return &visitors{now: time.Now, networks: ownNetworks}
 }
 
-// came takes note of the address a request came from.
-func (v *visitors) came(ip string) {
-	addr, err := netip.ParseAddr(ip)
-	if err != nil || !system.PublicAddress(addr) {
-		return
-	}
-	addr = addr.Unmap().WithZone("")
+// stranger reports whether an address is one on the internet, outside the
+// networks the server is in.
+func (v *visitors) stranger(addr netip.Addr) bool {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	now := v.now()
-	if !v.last.IsZero() && now.Sub(v.last) < visitorsEvery {
-		return
+	return v.outside(addr, v.now())
+}
+
+// outside is stranger with v.mu held.
+func (v *visitors) outside(addr netip.Addr, now time.Time) bool {
+	if addr = addr.Unmap().WithZone(""); !system.PublicAddress(addr) {
+		return false
 	}
 	if v.looked.IsZero() || now.Sub(v.looked) >= networksFor {
 		v.own, v.looked = v.networks(), now
 	}
-	if slices.ContainsFunc(v.own, func(n netip.Prefix) bool { return n.Contains(addr) }) {
+	return !slices.ContainsFunc(v.own, func(n netip.Prefix) bool { return n.Contains(addr) })
+}
+
+// came takes note of the address a request came from.
+func (v *visitors) came(ip string) {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	now := v.now()
+	if !v.last.IsZero() && now.Sub(v.last) < visitorsEvery || !v.outside(addr, now) {
 		return
 	}
 	if v.first.IsZero() || now.Sub(v.last) >= visitorsFor {

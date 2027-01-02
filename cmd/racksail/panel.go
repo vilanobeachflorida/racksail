@@ -95,7 +95,7 @@ func runPanel(ctx context.Context, cfg config.Config, errOut io.Writer, log *slo
 	defer edge.DefaultAnswers.SetSigner(c.services.OwnCA)()
 	// The edge serves the panel at the server's addresses too, and
 	// the certificates it keeps for them reach the panel's port.
-	hosts := newPanelHosts(cfg, sockets.edge != nil, link, c.services.OwnCA, c.serverAddresses, system.PublicAddress, log)
+	hosts := newPanelHosts(cfg, sockets.edge != nil, link, c.services.OwnCA, c.serverAddresses, system.PublicAddress, c.visitors.stranger, log)
 	c.front = hosts
 	// The panel's own certificate serves the apps at ports of the server
 	// too, which speak HTTPS even when the panel itself doesn't.

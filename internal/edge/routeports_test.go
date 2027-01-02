@@ -185,6 +185,72 @@ func at(port int, path string) string {
 	return "https://racksail.test:" + strconv.Itoa(port) + path
 }
 
+// dialed is a connection from a client to an address of the server.
+type dialed struct {
+	net.Conn
+	from, to string
+}
+
+func (c dialed) RemoteAddr() net.Addr {
+	return net.TCPAddrFromAddrPort(netip.MustParseAddrPort(c.from))
+}
+func (c dialed) LocalAddr() net.Addr { return net.TCPAddrFromAddrPort(netip.MustParseAddrPort(c.to)) }
+
+// The panel's own certificate names all of the server's addresses, which
+// people on the internet don't get to see at the ports of apps either.
+func TestStrangersAtPorts(t *testing.T) {
+	ca := ownAuthority(t)
+	strangers := []*tls.Certificate{ca.ForStranger("harbour.lan"), ca.ForStranger("10.8.0.1"), ca.ForStranger("")}
+	told, err := NewPanelTLS(*ca.Certificate(), ca.Authority(), nil, map[netip.Addr]string{netip.MustParseAddr("192.168.1.20"): "10.8.0.1"}, strangers...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	stranger := func(a netip.Addr) bool { return a == netip.MustParseAddr("198.51.100.7") }
+	e, err := New(Options{HTTP: "127.0.0.1:0", HTTPS: "127.0.0.1:0", StateDir: dir, Stranger: stranger, Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.SetPanelTLS(t.Context(), told); err != nil {
+		t.Fatal(err)
+	}
+	// They are still there when the edge starts again before the panel.
+	again, err := New(Options{HTTP: "127.0.0.1:0", HTTPS: "127.0.0.1:0", StateDir: dir, Stranger: stranger, Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := again.restorePanelTLS(); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, from, to string
+		want           *tls.Certificate
+	}{
+		{"harbour.lan", "192.168.1.7:5000", "192.168.1.20:62001", ca.Certificate()},
+		{"", "192.168.1.7:5000", "192.168.1.20:62001", ca.Certificate()},
+		{"harbour.lan", "198.51.100.7:5000", "192.168.1.20:62001", strangers[0]},
+		{"", "198.51.100.7:5000", "192.168.1.20:62001", strangers[1]},
+		{"", "198.51.100.7:5000", "192.168.1.21:62001", strangers[2]},
+		{"localhost", "198.51.100.7:5000", "192.168.1.20:62001", strangers[2]},
+		{"192.168.1.20", "198.51.100.7:5000", "192.168.1.20:62001", strangers[2]},
+	} {
+		for what, e := range map[string]*Edge{"": e, " after a restart": again} {
+			got, err := e.portCertificate(&tls.ClientHelloInfo{ServerName: c.name, Conn: dialed{from: c.from, to: c.to}})
+			if err != nil || !got.Leaf.Equal(c.want.Leaf) {
+				t.Errorf("%q from %s at %s%s = %v, %v", c.name, c.from, c.to, what, got, err)
+			}
+		}
+	}
+	// Someone whose address isn't known isn't taken for a stranger.
+	if got, err := e.portCertificate(&tls.ClientHelloInfo{ServerName: "harbour.lan"}); err != nil || !got.Leaf.Equal(ca.Certificate().Leaf) {
+		t.Errorf("without a connection = %v, %v", got, err)
+	}
+	told.Strangers[1] = "no certificate"
+	if err := e.SetPanelTLS(t.Context(), told); err == nil {
+		t.Error("what isn't a certificate was taken")
+	}
+}
+
 // A route can have a port of its own in place of hosts: the edge listens on
 // it as long as the route is there, with the panel's certificate, answers
 // there and nowhere else, and Caddy never reloads for it.

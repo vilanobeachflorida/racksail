@@ -53,6 +53,7 @@ type panelCA interface {
 	Authority() []byte
 	Certificate() *tls.Certificate
 	For(hello *tls.ClientHelloInfo) *tls.Certificate
+	ForStranger(host string) *tls.Certificate
 	Elsewhere(hosts []string)
 }
 
@@ -70,8 +71,11 @@ type panelHosts struct {
 	// them, and interfaces those the machine has at the moment.
 	addresses  func(ctx context.Context) ([]capabilities.NetworkAddress, error)
 	interfaces func() []netip.Addr
-	// public says which addresses a public CA certifies.
-	public func(netip.Addr) bool
+	// public says which addresses a public CA certifies, and stranger which
+	// are of people on the internet, outside the networks the server is in;
+	// nil takes nobody's for one.
+	public   func(netip.Addr) bool
+	stranger func(netip.Addr) bool
 	// serve says whether the panel's port serves the edge's certificates:
 	// not when it has one configured, or speaks plain HTTP.
 	serve bool
@@ -98,9 +102,9 @@ type panelHosts struct {
 
 // newPanelHosts starts from the route edgeLink gave the link, under the
 // panel's hostname alone; the addresses come with the first refresh.
-func newPanelHosts(cfg config.Config, socket bool, e panelEdge, ca panelCA, addresses func(context.Context) ([]capabilities.NetworkAddress, error), public func(netip.Addr) bool, log *slog.Logger) *panelHosts {
+func newPanelHosts(cfg config.Config, socket bool, e panelEdge, ca panelCA, addresses func(context.Context) ([]capabilities.NetworkAddress, error), public, stranger func(netip.Addr) bool, log *slog.Logger) *panelHosts {
 	return &panelHosts{
-		cfg: cfg, socket: socket, edge: e, ca: ca, addresses: addresses, interfaces: interfaceAddresses, public: public,
+		cfg: cfg, socket: socket, edge: e, ca: ca, addresses: addresses, interfaces: interfaceAddresses, public: public, stranger: stranger,
 		serve: !cfg.Panel.Insecure && cfg.Panel.TLSCert == "", log: log, now: time.Now,
 		sent: hostnameOf(cfg), woken: make(chan struct{}, 1), certs: map[string]*tls.Certificate{}, at: map[netip.Addr]string{},
 	}
@@ -304,9 +308,9 @@ func (p *panelHosts) serveOwn(own *tls.Certificate) {
 }
 
 // tellEdge tells the edge how the panel serves itself: its own certificate,
-// and the hosts and addresses it serves the edge's at instead. The server's
-// own authority goes along, for the names the edge serves on private
-// networks.
+// the ones for people on the internet, and the hosts and addresses it serves
+// the edge's at instead. The server's own authority goes along, for the
+// names the edge serves on private networks.
 func (p *panelHosts) tellEdge(ctx context.Context, hosts []string, at map[netip.Addr]string) {
 	p.mu.RLock()
 	own := p.own
@@ -314,13 +318,43 @@ func (p *panelHosts) tellEdge(ctx context.Context, hosts []string, at map[netip.
 	if own == nil {
 		return
 	}
-	t, err := edge.NewPanelTLS(*own, p.ca.Authority(), hosts, at)
+	t, err := edge.NewPanelTLS(*own, p.ca.Authority(), hosts, at, p.forStrangers(own)...)
 	if err == nil {
 		err = p.edge.SetPanelTLS(ctx, t)
 	}
 	if err != nil && ctx.Err() == nil {
 		p.log.Warn("telling the edge which certificate apps at ports of the server have", "error", err)
 	}
+}
+
+// forStrangers are the certificates people on the internet get in place of
+// the panel's own at ports of the server: one for each of its names and
+// public addresses, and last the one that names nothing. A certificate from
+// the settings is for everyone.
+func (p *panelHosts) forStrangers(own *tls.Certificate) []*tls.Certificate {
+	if p.cfg.Panel.TLSCert != "" {
+		return nil
+	}
+	var asked []string
+	for _, name := range own.Leaf.DNSNames {
+		if name != "localhost" {
+			asked = append(asked, name)
+		}
+	}
+	for _, ip := range own.Leaf.IPAddresses {
+		if addr, ok := netip.AddrFromSlice(ip); ok && p.public(addr.Unmap()) {
+			asked = append(asked, addr.Unmap().String())
+		}
+	}
+	var out []*tls.Certificate
+	for _, host := range append(asked, "") {
+		cert := p.ca.ForStranger(host)
+		if cert == nil {
+			return nil
+		}
+		out = append(out, cert)
+	}
+	return out
 }
 
 // hostsOf returns the hosts of the panel's route, its hostname first, and
@@ -401,8 +435,14 @@ func (p *panelHosts) certificate(hello *tls.ClientHelloInfo) (*tls.Certificate, 
 	// A name the edge has no certificate for gets one from the server's
 	// authority, which the racksail command trusts, as do the devices that
 	// were told to.
-	if cert := p.certs[edge.PanelSubject(hello, p.at)]; cert != nil && p.now().Before(cert.Leaf.NotAfter) {
+	subject := edge.PanelSubject(hello, p.at)
+	if cert := p.certs[subject]; cert != nil && p.now().Before(cert.Leaf.NotAfter) {
 		return cert, nil
+	}
+	if p.stranger != nil && p.stranger(edge.Caller(hello)) {
+		if cert := p.ca.ForStranger(subject); cert != nil {
+			return cert, nil
+		}
 	}
 	if cert := p.ca.For(hello); cert != nil {
 		return cert, nil

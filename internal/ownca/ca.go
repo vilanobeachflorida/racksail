@@ -273,6 +273,45 @@ func (a *authority) issue(hosts []string, at time.Time) (*tls.Certificate, error
 	return &tls.Certificate{Certificate: [][]byte{der, a.cert.Raw}, PrivateKey: key, Leaf: leaf}, nil
 }
 
+// alone is a certificate for one of the names and addresses another one the
+// authority signed could have, by itself, with the other's key and for its
+// time. It leaves the authority's own certificate out, which lists more of
+// them. Without a host it names nothing, and nobody but its own key signed
+// it. Asked again, it is the same to the last bit: a browser told to go past
+// its warning about one certificate warns about the next.
+func (a *authority) alone(of *tls.Certificate, host string) (*tls.Certificate, error) {
+	key, ok := of.PrivateKey.(*ecdsa.PrivateKey)
+	if !ok {
+		return nil, fmt.Errorf("the key is a %T", of.PrivateKey)
+	}
+	var hosts []string
+	if host != "" {
+		hosts = []string{host}
+	}
+	tmpl, err := serverCertificate(hosts, of.Leaf.NotBefore)
+	if err != nil {
+		return nil, err
+	}
+	tmpl.NotBefore, tmpl.NotAfter = of.Leaf.NotBefore, of.Leaf.NotAfter
+	sum := sha256.Sum256(append(bytes.Clone(of.Certificate[0]), host...))
+	tmpl.SerialNumber = new(big.Int).SetBytes(sum[:16])
+	tmpl.SerialNumber.SetBit(tmpl.SerialNumber, 127, 0)
+	parent, signer := tmpl, crypto.Signer(key)
+	if host != "" {
+		parent, signer = a.cert, a.key
+	}
+	// Without randomness, the signature depends on what it signs alone.
+	der, err := x509.CreateCertificate(nil, tmpl, parent, &key.PublicKey, signer)
+	if err != nil {
+		return nil, err
+	}
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		return nil, err
+	}
+	return &tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}, nil
+}
+
 // sign certifies a key as a template says, for no longer than the
 // authority itself lasts.
 func (a *authority) sign(tmpl *x509.Certificate, key crypto.PublicKey) ([]byte, error) {

@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -119,6 +120,9 @@ type Options struct {
 	// development, whose apps answer on loopback addresses of the process
 	// instead. Nil leaves upstreams alone.
 	MapUpstream func(Upstream) Upstream
+	// Stranger reports whether an address is one on the internet, outside
+	// the networks the server is in. Nil takes nobody's for one.
+	Stranger func(netip.Addr) bool
 	// Responder answers the edge's questions in the same process. Without
 	// one, the panel answers them over the admin socket.
 	Responder Responder

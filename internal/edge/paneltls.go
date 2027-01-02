@@ -20,6 +20,8 @@ import (
 
 	"github.com/caddyserver/caddy/v2/modules/caddytls"
 	"github.com/caddyserver/certmagic"
+
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // PanelTLS is how the panel serves itself on its own port. The edge serves
@@ -39,30 +41,44 @@ type PanelTLS struct {
 	// Authority is the certificate of the server's own certificate
 	// authority, in PEM, which signs those of private names too.
 	Authority string `json:"authority,omitempty"`
+	// Strangers are the certificates for people on the internet in place of
+	// the panel's own, which tells them more of the server than what they
+	// asked for: in PEM and with the same key, one for each name or address
+	// they may ask for, and the one for everything else last.
+	Strangers []string `json:"strangers,omitempty"`
 }
 
 // NewPanelTLS is how a panel with a certificate of its own serves itself, on
 // a server whose own certificate authority has the certificate authority,
-// in PEM.
-func NewPanelTLS(own tls.Certificate, authority []byte, hosts []string, at map[netip.Addr]string) (PanelTLS, error) {
-	var chain strings.Builder
-	for _, der := range own.Certificate {
-		if err := pem.Encode(&chain, &pem.Block{Type: "CERTIFICATE", Bytes: der}); err != nil {
-			return PanelTLS{}, err
-		}
-	}
+// in PEM. Strangers are its certificates for people on the internet, which
+// have the key of its own.
+func NewPanelTLS(own tls.Certificate, authority []byte, hosts []string, at map[netip.Addr]string, strangers ...*tls.Certificate) (PanelTLS, error) {
 	key, err := x509.MarshalPKCS8PrivateKey(own.PrivateKey)
 	if err != nil {
 		return PanelTLS{}, fmt.Errorf("the panel's key: %w", err)
 	}
-	return PanelTLS{
-		Certificate: chain.String(), Key: string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key})),
+	t := PanelTLS{
+		Certificate: chainPEM(&own), Key: string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key})),
 		Hosts: slices.Clone(hosts), At: maps.Clone(at), Authority: string(authority),
-	}, nil
+	}
+	for _, cert := range strangers {
+		t.Strangers = append(t.Strangers, chainPEM(cert))
+	}
+	return t, nil
+}
+
+// chainPEM is a certificate with those that follow it, in PEM.
+func chainPEM(cert *tls.Certificate) string {
+	var chain strings.Builder
+	for _, der := range cert.Certificate {
+		chain.Write(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	}
+	return chain.String()
 }
 
 func (t PanelTLS) equal(o PanelTLS) bool {
-	return t.Certificate == o.Certificate && t.Key == o.Key && t.Authority == o.Authority && slices.Equal(t.Hosts, o.Hosts) && maps.Equal(t.At, o.At)
+	return t.Certificate == o.Certificate && t.Key == o.Key && t.Authority == o.Authority && slices.Equal(t.Hosts, o.Hosts) && maps.Equal(t.At, o.At) &&
+		slices.Equal(t.Strangers, o.Strangers)
 }
 
 // PanelSubject is the name or address a connection to the panel asks for:
@@ -81,13 +97,26 @@ func PanelSubject(hello *tls.ClientHelloInfo, at map[netip.Addr]string) string {
 		if reached.IsPrivate() && addressOf(hello.Conn.RemoteAddr()).IsPrivate() {
 			return reached.String()
 		}
-		return at[reached]
+		subject, known := at[reached]
+		if !known && system.PublicAddress(reached) {
+			return reached.String()
+		}
+		return subject
 	}
 	// Some clients send the address they reached as a name.
 	if addr, err := netip.ParseAddr(name); err == nil {
 		return addr.Unmap().String()
 	}
 	return name
+}
+
+// Caller is the address a connection comes from, or none when that isn't
+// known.
+func Caller(hello *tls.ClientHelloInfo) netip.Addr {
+	if hello.Conn == nil {
+		return netip.Addr{}
+	}
+	return addressOf(hello.Conn.RemoteAddr())
 }
 
 // addressOf is the address of one end of a TCP connection, without its
@@ -102,7 +131,8 @@ func addressOf(end net.Addr) netip.Addr {
 // panelTLS is a PanelTLS with its certificates read.
 type panelTLS struct {
 	PanelTLS
-	own tls.Certificate
+	own       tls.Certificate
+	strangers []tls.Certificate
 	// authority is the server's own, nil when it has none.
 	authority *x509.Certificate
 	// kept says that panelFile holds it.
@@ -115,6 +145,13 @@ func readPanelTLS(t PanelTLS) (*panelTLS, error) {
 		return nil, fmt.Errorf("the panel's certificate: %w", err)
 	}
 	p := &panelTLS{PanelTLS: t, own: own}
+	for _, c := range t.Strangers {
+		cert, err := tls.X509KeyPair([]byte(c), []byte(t.Key))
+		if err != nil {
+			return nil, fmt.Errorf("the panel's certificate for people on the internet: %w", err)
+		}
+		p.strangers = append(p.strangers, cert)
+	}
 	if t.Authority != "" {
 		if p.authority, err = leafOf([]byte(t.Authority)); err != nil {
 			return nil, fmt.Errorf("the server's certificate authority: %w", err)
@@ -193,10 +230,19 @@ func (e *Edge) portCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, er
 	if p == nil {
 		return nil, errNoPanelTLS
 	}
-	if subject := PanelSubject(hello, p.At); slices.Contains(p.Hosts, subject) {
+	subject := PanelSubject(hello, p.At)
+	if slices.Contains(p.Hosts, subject) {
 		if cert := loadedCertificate(subject, time.Now()); cert != nil {
 			return cert, nil
 		}
+	}
+	if last := len(p.strangers) - 1; last >= 0 && e.opts.Stranger != nil && e.opts.Stranger(Caller(hello)) {
+		for i := range last {
+			if p.strangers[i].Leaf.VerifyHostname(subject) == nil {
+				return &p.strangers[i], nil
+			}
+		}
+		return &p.strangers[last], nil
 	}
 	return &p.own, nil
 }

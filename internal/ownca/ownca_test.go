@@ -1,6 +1,7 @@
 package ownca
 
 import (
+	"bytes"
 	"context"
 	"crypto"
 	"crypto/ecdsa"
@@ -520,6 +521,87 @@ func TestCertificatesForWhatThePanelIsAskedFor(t *testing.T) {
 	}
 	if len(s.others) != 0 {
 		t.Error("certificates of the authority before are still kept")
+	}
+}
+
+// Someone on the internet is shown a certificate for what they ask for, and
+// learns nothing else of the server from it.
+func TestStrangersLearnOnlyWhatTheyAskFor(t *testing.T) {
+	srv := newServer(t, "harbour", "office.example.com")
+	s := srv.start(t, "panel.example.com")
+	if s.ForStranger("panel.example.com") != nil {
+		t.Error("a certificate before there is an authority")
+	}
+	addresses := []string{"192.168.1.20", "203.0.113.10", "2001:db8:1:2::5"}
+	refresh(t, s, addresses...)
+	d := trusting(t, s)
+	said := func(cert *tls.Certificate) []string {
+		out := slices.Clone(cert.Leaf.DNSNames)
+		for _, ip := range cert.Leaf.IPAddresses {
+			out = append(out, ip.String())
+		}
+		return out
+	}
+	shown := map[string][]byte{}
+	for _, c := range []struct {
+		host, named string
+	}{
+		{"panel.example.com", "panel.example.com"},
+		{"Panel.Example.com.", "panel.example.com"},
+		{"203.0.113.10", "203.0.113.10"},
+		{"::ffff:203.0.113.10", "203.0.113.10"},
+		{"2001:db8:1:2::5", "2001:db8:1:2::5"},
+		// Every private name is as good as any other, so whoever guesses
+		// doesn't learn which the server goes by.
+		{"harbour.local", "harbour.local"},
+		{"nas.fritz.box", "nas.fritz.box"},
+		{"", ""},
+		{"bank.example", ""},
+		{"198.51.100.7", ""},
+		{"no name at all", ""},
+	} {
+		cert := s.ForStranger(c.host)
+		if cert == nil || len(cert.Certificate) != 1 {
+			t.Fatalf("for %q = %+v", c.host, cert)
+		}
+		if got := strings.Join(said(cert), " "); got != c.named {
+			t.Errorf("for %q it names %q, want %q", c.host, got, c.named)
+		}
+		if err := d.opens(cert, c.named, srv.now); (err == nil) != (c.named != "") {
+			t.Errorf("for %q a device that trusts the server says %v", c.host, err)
+		}
+		if !cert.Leaf.NotAfter.Equal(s.Certificate().Leaf.NotAfter) || !cert.Leaf.NotBefore.Equal(s.Certificate().Leaf.NotBefore) {
+			t.Errorf("for %q it lasts from %v to %v", c.host, cert.Leaf.NotBefore, cert.Leaf.NotAfter)
+		}
+		hidden := [][]byte{[]byte("office.example.com"), {192, 168, 1, 20}}
+		if c.named == "" {
+			// Nor what the authority is called, which has the server's name.
+			hidden = append(hidden, []byte("harbour"))
+		}
+		for _, secret := range hidden {
+			if bytes.Contains(cert.Certificate[0], secret) {
+				t.Errorf("for %q it tells %q", c.host, secret)
+			}
+		}
+		shown[c.host] = cert.Certificate[0]
+	}
+
+	// A browser that was told to go on is not to warn again, so they stay
+	// the same when the panel starts again, until it has another of its own.
+	again := srv.start(t, "panel.example.com")
+	refresh(t, again, addresses...)
+	for host, der := range shown {
+		if !bytes.Equal(again.ForStranger(host).Certificate[0], der) {
+			t.Errorf("for %q there is another after a restart", host)
+		}
+	}
+	if err := again.Replace(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for host, der := range shown {
+		if bytes.Equal(again.ForStranger(host).Certificate[0], der) {
+			t.Errorf("for %q the one of the authority before stays", host)
+		}
 	}
 }
 

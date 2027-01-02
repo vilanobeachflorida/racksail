@@ -66,6 +66,27 @@ func TestVisitorsFromTheInternet(t *testing.T) {
 	expect("after a device in a new network", time.Time{}, false)
 }
 
+func TestStrangers(t *testing.T) {
+	v := newVisitors()
+	v.networks = func() []netip.Prefix {
+		return []netip.Prefix{netip.MustParsePrefix("192.168.1.0/24"), netip.MustParsePrefix("2a01:4f8:1:2::/64")}
+	}
+	for ip, want := range map[string]bool{
+		"93.184.216.34": true, "::ffff:93.184.216.34": true, "2606:2800:220:1::1": true, "2a01:4f8:1:3::77": true,
+		"2a01:4f8:1:2::77": false, "192.168.1.20": false, "10.0.0.4": false, "127.0.0.1": false, "100.64.0.9": false, "fe80::1%eth0": false,
+	} {
+		if v.stranger(netip.MustParseAddr(ip)) != want {
+			t.Errorf("%s is a stranger: %v", ip, !want)
+		}
+	}
+	if v.stranger(netip.Addr{}) {
+		t.Error("no address is a stranger")
+	}
+	if _, open := v.since(); open {
+		t.Error("asking about someone counts as a visit")
+	}
+}
+
 func TestOwnNetworks(t *testing.T) {
 	networks := ownNetworks()
 	for _, ip := range []string{"127.0.0.1"} {

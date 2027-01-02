@@ -231,6 +231,31 @@ func (s *Service) For(hello *tls.ClientHelloInfo) *tls.Certificate {
 	return made
 }
 
+// ForStranger is the certificate for a connection from the internet that
+// asks for a name or an address of the server: for that alone. The panel's
+// own tells what else the server is called and which addresses it has at
+// home. Where the connection asks for nothing, as at the address of a router
+// in front of the server, or for what the authority may not certify, the
+// certificate names nothing. It is nil as long as the panel has none of its
+// own.
+func (s *Service) ForStranger(host string) *tls.Certificate {
+	s.mu.RLock()
+	ca, own := s.ca, s.own
+	s.mu.RUnlock()
+	if ca == nil || own == nil {
+		return nil
+	}
+	if host = plainHost(host); host != "" && !ca.permits(host) {
+		host = ""
+	}
+	cert, err := ca.alone(own, host)
+	if err != nil {
+		s.opts.Log.Warn("making a certificate for someone on the internet", "name", host, "error", err)
+		return nil
+	}
+	return cert
+}
+
 // asked is the name a client asks for, or the address it reached when it
 // names none, as browsers don't at an address.
 func asked(hello *tls.ClientHelloInfo) string {

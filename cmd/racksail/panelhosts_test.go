@@ -124,6 +124,7 @@ func pairOf(t *testing.T, cert edge.ExportedCertificate) *tls.Certificate {
 type fakeCA struct {
 	authority []byte
 	own       *tls.Certificate
+	strangers *tls.Certificate
 	at        [][]netip.Addr
 	also      []string
 	elsewhere []string
@@ -147,6 +148,8 @@ func (f *fakeCA) For(*tls.ClientHelloInfo) *tls.Certificate {
 	}
 	return f.own
 }
+
+func (f *fakeCA) ForStranger(string) *tls.Certificate { return f.strangers }
 
 // arrived is a connection from a client to an address of the server.
 type arrived struct {
@@ -204,7 +207,7 @@ func TestThePanelIsServedAtTheServersAddresses(t *testing.T) {
 	ca := &fakeCA{own: ownPair}
 	p := newPanelHosts(cfg, true, fake, ca, func(context.Context) ([]capabilities.NetworkAddress, error) {
 		return addrs, readErr
-	}, documented, slog.New(slog.DiscardHandler))
+	}, documented, nil, slog.New(slog.DiscardHandler))
 	// The router gave the server another address since the network module
 	// first saw it.
 	now := []netip.Addr{addrs[0].IP, addrs[1].IP, netip.MustParseAddr("192.168.1.11"), addrs[3].IP, addrs[4].IP}
@@ -336,7 +339,7 @@ func TestThePanelIsServedAtTheServersAddresses(t *testing.T) {
 
 	// Without addresses or a hostname the panel has no route.
 	cfg.Panel.Hostname = ""
-	bare := newPanelHosts(cfg, false, fake, ca, func(context.Context) ([]capabilities.NetworkAddress, error) { return nil, nil }, documented, slog.New(slog.DiscardHandler))
+	bare := newPanelHosts(cfg, false, fake, ca, func(context.Context) ([]capabilities.NetworkAddress, error) { return nil, nil }, documented, nil, slog.New(slog.DiscardHandler))
 	bare.refresh(ctx)
 	if len(fake.routes) != 2 {
 		t.Errorf("a panel with nothing to be served at changed its route: %+v", fake.routes[2:])
@@ -345,6 +348,99 @@ func TestThePanelIsServedAtTheServersAddresses(t *testing.T) {
 	bare.refresh(ctx)
 	if len(fake.routes) != 3 || fake.routes[2] != nil {
 		t.Errorf("the route of a panel with nothing to be served at stays: %+v", fake.routes[2:])
+	}
+}
+
+// What the panel's own certificate says of the server is for those on its
+// networks. People on the internet get one for what they ask for, at the
+// panel's port and at those of apps.
+func TestStrangersGetACertificateOfTheirOwn(t *testing.T) {
+	ctx := context.Background()
+	cfg := config.Default()
+	cfg.Panel.Hostname = "panel.example.com"
+	key, err := secrets.NewKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	box, err := secrets.NewBox(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := store.NewID("server")
+	ca := ownca.New(ownca.Options{
+		Secrets: secrets.NewMemory(box), Owner: func(context.Context) (store.ID, error) { return server, nil }, Dir: t.TempDir(), Hostname: cfg.Panel.Hostname,
+		Host: func() (string, error) { return "harbour", nil }, Search: func() []string { return []string{"lan"} }, Log: slog.New(slog.DiscardHandler),
+	})
+	fake := &fakePanelEdge{certs: map[string]edge.ExportedCertificate{}}
+	// A router passes the port on at one address, and nobody knows at which
+	// it does for the other.
+	addresses := func(context.Context) ([]capabilities.NetworkAddress, error) {
+		return []capabilities.NetworkAddress{address("192.168.1.10", "203.0.113.10", capabilities.AddressShared), address("10.8.0.1", "", capabilities.AddressShared)}, nil
+	}
+	p := newPanelHosts(cfg, false, fake, ca, addresses, documented, documented, slog.New(slog.DiscardHandler))
+	p.interfaces = func() []netip.Addr { return nil }
+	conf, err := p.tlsConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.refresh(ctx)
+	said := func(cert *x509.Certificate) string {
+		out := slices.Clone(cert.DNSNames)
+		for _, ip := range cert.IPAddresses {
+			out = append(out, ip.String())
+		}
+		return strings.Join(out, " ")
+	}
+	all := said(ca.Certificate().Leaf)
+	if all != "localhost panel.example.com harbour harbour.local harbour.lan 127.0.0.1 ::1 192.168.1.10 203.0.113.10 10.8.0.1" {
+		t.Fatalf("the panel's own certificate names %q", all)
+	}
+	for _, c := range []struct{ from, at, name, want string }{
+		{"192.168.1.77:50123", "192.168.1.10:8443", "", all},
+		{"192.168.1.77:50123", "192.168.1.10:8443", "harbour.lan", all},
+		{"127.0.0.1:50123", "127.0.0.1:8443", "localhost", all},
+		{"198.51.100.7:50123", "192.168.1.10:8443", "", "203.0.113.10"},
+		{"198.51.100.7:50123", "192.168.1.10:8443", "panel.example.com", "panel.example.com"},
+		{"198.51.100.7:50123", "192.168.1.10:8443", "localhost", "localhost"},
+		{"198.51.100.7:50123", "192.168.1.10:8443", "harbour.local", "harbour.local"},
+		{"198.51.100.7:50123", "192.168.1.10:8443", "other.example.com", ""},
+		{"198.51.100.7:50123", "10.8.0.1:8443", "", ""},
+	} {
+		cert, err := conf.GetCertificate(&tls.ClientHelloInfo{ServerName: c.name, Conn: arrivedFrom(c.from, c.at)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := said(cert.Leaf); got != c.want {
+			t.Errorf("%q from %s at %s names %q, want %q", c.name, c.from, c.at, got, c.want)
+		}
+	}
+	// The edge gets the same ones, for the apps.
+	var told []string
+	for _, chain := range fake.tls.Strangers {
+		pair, err := tls.X509KeyPair([]byte(chain), []byte(fake.tls.Key))
+		if err != nil {
+			t.Fatal(err)
+		}
+		told = append(told, said(pair.Leaf))
+	}
+	if want := []string{"panel.example.com", "harbour", "harbour.local", "harbour.lan", "203.0.113.10", ""}; !slices.Equal(told, want) {
+		t.Errorf("the edge was told %q", told)
+	}
+	before := fake.tls.Strangers
+	p.refresh(ctx)
+	if !slices.Equal(fake.tls.Strangers, before) {
+		t.Error("the edge gets others each time")
+	}
+
+	// While the authority can't be used, everyone gets what there is.
+	stored := pairOf(t, exported(t, "harbour"))
+	p = newPanelHosts(cfg, false, fake, &fakeCA{own: stored}, addresses, documented, documented, slog.New(slog.DiscardHandler))
+	if conf, err = p.tlsConfig(ctx); err != nil {
+		t.Fatal(err)
+	}
+	p.refresh(ctx)
+	if cert, err := conf.GetCertificate(&tls.ClientHelloInfo{Conn: arrivedFrom("198.51.100.7:50123", "192.168.1.10:8443")}); err != nil || cert != stored || len(fake.tls.Strangers) != 0 {
+		t.Errorf("without the authority = %+v, %v; the edge was told %q", cert, err, fake.tls.Strangers)
 	}
 }
 
@@ -360,7 +456,7 @@ func TestThePanelsNameAtHomeKeepsItsOwnCertificate(t *testing.T) {
 		"203.0.113.10": exported(t, "203.0.113.10"),
 	}}
 	ca := &fakeCA{authority: []byte("the authority"), own: pairOf(t, exported(t, "nas.lan"))}
-	p := newPanelHosts(cfg, false, fake, ca, sharedAt("203.0.113.10"), documented, slog.New(slog.DiscardHandler))
+	p := newPanelHosts(cfg, false, fake, ca, sharedAt("203.0.113.10"), documented, nil, slog.New(slog.DiscardHandler))
 	conf, err := p.tlsConfig(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -408,7 +504,7 @@ func TestAConfiguredCertificateWinsOverTheEdges(t *testing.T) {
 	dir := t.TempDir()
 	cfg := config.Default()
 	cfg.Panel.TLSCert, cfg.Panel.TLSKey = filepath.Join(dir, "panel.crt"), filepath.Join(dir, "panel.key")
-	p := newPanelHosts(cfg, false, fake, &fakeCA{own: pairOf(t, exported(t, "localhost"))}, sharedAt("203.0.113.10"), documented, slog.New(slog.DiscardHandler))
+	p := newPanelHosts(cfg, false, fake, &fakeCA{own: pairOf(t, exported(t, "localhost"))}, sharedAt("203.0.113.10"), documented, nil, slog.New(slog.DiscardHandler))
 	if _, err := p.tlsConfig(ctx); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("without the certificate the settings name: %v", err)
 	}
@@ -447,7 +543,7 @@ func TestAPanelOverHTTPHasACertificateForTheAppsPorts(t *testing.T) {
 	cfg := config.Default()
 	cfg.Panel.Insecure = true
 	own := exported(t, "localhost")
-	p := newPanelHosts(cfg, false, fake, &fakeCA{own: pairOf(t, own)}, sharedAt("203.0.113.10"), documented, slog.New(slog.DiscardHandler))
+	p := newPanelHosts(cfg, false, fake, &fakeCA{own: pairOf(t, own)}, sharedAt("203.0.113.10"), documented, nil, slog.New(slog.DiscardHandler))
 	p.refresh(ctx)
 	if len(p.certs) != 0 {
 		t.Error("the panel fetched the edge's certificates")
@@ -465,7 +561,7 @@ func TestThePanelStartsWithoutItsAuthority(t *testing.T) {
 	cfg.Paths.State = t.TempDir()
 	cfg.Panel.Hostname = "panel.lan"
 	ca := &fakeCA{fail: errors.New("the vault is locked")}
-	p := newPanelHosts(cfg, false, &fakePanelEdge{}, ca, sharedAt("192.168.1.10"), documented, slog.New(slog.DiscardHandler))
+	p := newPanelHosts(cfg, false, &fakePanelEdge{}, ca, sharedAt("192.168.1.10"), documented, nil, slog.New(slog.DiscardHandler))
 	conf, err := p.tlsConfig(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -520,7 +616,7 @@ func TestTheNamesPeopleOpenThePanelAtJoinItsCertificate(t *testing.T) {
 	defer cancel()
 	cfg := config.Default()
 	ca := &fakeCA{own: pairOf(t, exported(t, "nas.lan", "192.168.1.10"))}
-	p := newPanelHosts(cfg, true, &fakePanelEdge{}, ca, sharedAt("192.168.1.10"), documented, slog.New(slog.DiscardHandler))
+	p := newPanelHosts(cfg, true, &fakePanelEdge{}, ca, sharedAt("192.168.1.10"), documented, nil, slog.New(slog.DiscardHandler))
 	p.refresh(ctx)
 	manages, customer := func() bool { return true }, func() bool { return false }
 	for _, r := range []*http.Request{
@@ -576,7 +672,7 @@ func TestTheNamesPeopleOpenThePanelAtJoinItsCertificate(t *testing.T) {
 	}
 
 	cfg.Panel.TLSCert = "/etc/panel.crt"
-	configured := newPanelHosts(cfg, true, &fakePanelEdge{}, ca, sharedAt("192.168.1.10"), documented, slog.New(slog.DiscardHandler))
+	configured := newPanelHosts(cfg, true, &fakePanelEdge{}, ca, sharedAt("192.168.1.10"), documented, nil, slog.New(slog.DiscardHandler))
 	if configured.reached(asked("nas.fritz.box", false), manages); len(configured.names) != 0 {
 		t.Errorf("with a certificate that the settings name, the panel took up %v", configured.names)
 	}
@@ -589,7 +685,7 @@ func TestWhereBrowsersAreToldToKeepToHTTPS(t *testing.T) {
 	cfg := config.Default()
 	cfg.Panel.Hostname = "panel.example.com"
 	fake := &fakePanelEdge{certs: map[string]edge.ExportedCertificate{}}
-	p := newPanelHosts(cfg, true, fake, &fakeCA{own: pairOf(t, exported(t, "panel.example.com"))}, sharedAt("192.168.1.10"), documented, slog.New(slog.DiscardHandler))
+	p := newPanelHosts(cfg, true, fake, &fakeCA{own: pairOf(t, exported(t, "panel.example.com"))}, sharedAt("192.168.1.10"), documented, nil, slog.New(slog.DiscardHandler))
 	p.refresh(ctx)
 	atHome := []string{"nas.lan", "nas", "nas.local:8443", "nas.fritz.box", "localhost", "192.168.1.10:8443", "[fd00::5]:8443", "203.0.113.10", ""}
 	for _, host := range atHome {
@@ -618,12 +714,12 @@ func TestWhereBrowsersAreToldToKeepToHTTPS(t *testing.T) {
 	}
 
 	cfg.Panel.TLSCert = "/etc/panel.crt"
-	configured := newPanelHosts(cfg, true, fake, &fakeCA{}, sharedAt("192.168.1.10"), documented, slog.New(slog.DiscardHandler))
+	configured := newPanelHosts(cfg, true, fake, &fakeCA{}, sharedAt("192.168.1.10"), documented, nil, slog.New(slog.DiscardHandler))
 	if !configured.strict(asked("panel.example.com:8443", false)) || configured.strict(asked("nas.lan:8443", false)) {
 		t.Error("with a certificate that the settings name")
 	}
 	cfg.Panel.TLSCert, cfg.Panel.Insecure = "", true
-	if newPanelHosts(cfg, true, fake, &fakeCA{}, sharedAt("192.168.1.10"), documented, slog.New(slog.DiscardHandler)).strict(asked("panel.example.com", true)) {
+	if newPanelHosts(cfg, true, fake, &fakeCA{}, sharedAt("192.168.1.10"), documented, nil, slog.New(slog.DiscardHandler)).strict(asked("panel.example.com", true)) {
 		t.Error("on a panel that speaks plain HTTP")
 	}
 }
@@ -708,7 +804,7 @@ func TestThePanelsPortServesTheEdgesCertificate(t *testing.T) {
 	ca := ownca.New(ownca.Options{
 		Secrets: secrets.NewMemory(box), Owner: func(context.Context) (store.ID, error) { return server, nil }, Dir: filepath.Join(dir, "tls"), Log: log,
 	})
-	p := newPanelHosts(cfg, false, link, ca, sharedAt("127.0.0.1"), func(netip.Addr) bool { return true }, log)
+	p := newPanelHosts(cfg, false, link, ca, sharedAt("127.0.0.1"), func(netip.Addr) bool { return true }, nil, log)
 	conf, err := p.tlsConfig(ctx)
 	if err != nil {
 		t.Fatal(err)
