@@ -358,6 +358,8 @@ func (m *Module) run(ctx context.Context) {
 			fn(ctx)
 		}()
 	}
+	stop := m.warnings.followSignIns()
+	defer stop()
 	start(m.everyMinute)
 	start(m.checks.run)
 	start(m.security.run)

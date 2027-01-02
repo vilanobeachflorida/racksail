@@ -55,6 +55,8 @@ type warner struct {
 	mu sync.Mutex
 	// restarts are units' restart counts as they were read, oldest first.
 	restarts map[string][]restartMark
+
+	signIns signInTally
 }
 
 type restartMark struct {
@@ -394,11 +396,90 @@ var sshFailure = lazyregexp.New(`(?:Failed password|Invalid user|authentication 
 // an attack, the maximum of their loginFailures.
 const maxLoginFailures = 100000
 
+// signInTally counts the sign-ins to the panel that fail, minute by minute,
+// as they happen. The audit log can't say how many there were of late: one
+// like another only counts on the other's record, for up to an hour, and so
+// does everything beyond the strangers' attempts it records one by one.
+type signInTally struct {
+	mu sync.Mutex
+	// minutes has those of each minute since 1970 that had any, for the last
+	// few.
+	minutes map[int64]*failedSignIns
+}
+
+// failedSignIns is how many sign-ins failed in a minute, and how many of them
+// from which address.
+type failedSignIns struct {
+	total   int
+	sources map[string]int
+}
+
+const (
+	// tallied is how many minutes a signInTally looks back.
+	tallied = 10
+	// maxTalliedSources is how many addresses it tells apart in a minute.
+	maxTalliedSources = 1000
+)
+
+// add counts one from an address, which may be empty.
+func (t *signInTally) add(at time.Time, ip string) {
+	minute := at.Unix() / 60
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	f := t.minutes[minute]
+	if f == nil {
+		if t.minutes == nil {
+			t.minutes = map[int64]*failedSignIns{}
+		}
+		maps.DeleteFunc(t.minutes, func(m int64, _ *failedSignIns) bool { return m < minute-tallied || m > minute })
+		f = &failedSignIns{sources: map[string]int{}}
+		t.minutes[minute] = f
+	}
+	f.total++
+	if _, known := f.sources[ip]; ip != "" && (known || len(f.sources) < maxTalliedSources) {
+		f.sources[ip]++
+	}
+}
+
+// of returns how many there were in the last few minutes and the one that
+// runs, and where from.
+func (t *signInTally) of(now time.Time) (total int, sources map[string]int) {
+	minute := now.Unix() / 60
+	sources = map[string]int{}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for m, f := range t.minutes {
+		if m < minute-tallied || m > minute {
+			continue
+		}
+		total += f.total
+		for ip, n := range f.sources {
+			sources[ip] += n
+		}
+	}
+	return total, sources
+}
+
+// followSignIns counts the sign-ins to the panel that fail from now on, until
+// stop is called.
+func (w *warner) followSignIns() (stop func()) {
+	log, ok := w.m.services().Audit.(events.AuditFollower)
+	if !ok {
+		return func() {}
+	}
+	return log.FollowAudit(func(r events.AuditRecord) {
+		if r.Action == events.SignInAction && r.Outcome == events.OutcomeFailed {
+			w.signIns.add(w.m.now(), r.Actor.IP)
+		}
+	})
+}
+
 // loginAttack counts the failed sign-ins of the last ten minutes: to the
-// panel, as the audit log has them, and over SSH, as sshd logs them.
+// panel, as they happened or, for those before it started, as the audit log
+// has them, and over SSH, as sshd logs them.
 func (w *warner) loginAttack(ctx context.Context, s settingsOf, now time.Time) ([]Warning, error) {
 	svc := w.m.services()
-	since := now.Add(-10 * time.Minute)
+	since := now.Add(-tallied * time.Minute)
 	sources := map[string]int{}
 	panel := 0
 	if svc.Audit != nil {
@@ -421,6 +502,9 @@ func (w *warner) loginAttack(ctx context.Context, s settingsOf, now time.Time) (
 			}
 			q.Cursor = next
 		}
+	}
+	if n, from := w.signIns.of(now); n > panel {
+		panel, sources = n, from
 	}
 	ssh := 0
 	for _, grep := range []string{"Failed password", "Invalid user"} {

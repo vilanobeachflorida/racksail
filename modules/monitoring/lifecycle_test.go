@@ -5,11 +5,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -82,6 +84,35 @@ func TestStopRightAfterStart(t *testing.T) {
 	}
 	if te.m.running() {
 		t.Error("the module's background work runs after it stopped")
+	}
+}
+
+// The module counts the sign-ins that fail while it is on.
+func TestFailedSignInsCountWhileOn(t *testing.T) {
+	te := newTestEnv(t)
+	te.m.background = true
+	ctx := t.Context()
+	failed := func() int {
+		t.Helper()
+		if err := te.Services.Audit.Record(ctx, events.AuditRecord{Action: events.SignInAction, Outcome: events.OutcomeFailed}); err != nil {
+			t.Fatal(err)
+		}
+		n, _ := te.m.warnings.signIns.of(te.clock())
+		return n
+	}
+	if err := te.m.Start(ctx, te.Services); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); failed() == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("sign-ins that fail don't count")
+		}
+	}
+	if err := te.m.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if before, after := failed(), failed(); before != after {
+		t.Errorf("sign-ins that fail count while the module is off: %d, then %d", before, after)
 	}
 }
 

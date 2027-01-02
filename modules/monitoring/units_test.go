@@ -29,10 +29,12 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -959,6 +961,77 @@ func TestEarlyWarnings(t *testing.T) {
 	}
 	if list, _ := activeWarnings(ctx, ds.db); slices.ContainsFunc(list, func(w Warning) bool { return w.Kind == WarnLoginAttack }) {
 		t.Errorf("the sign-in warning still holds: %+v", list)
+	}
+}
+
+// The warning about someone who keeps trying to sign in holds for as long as
+// they do, also once the audit log counts their attempts together, and the
+// security page lists them all.
+func TestSignInWarningLasts(t *testing.T) {
+	ctx := t.Context()
+	e := newTestEnv(t)
+	ds, err := e.m.store(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tried := 0
+	try := func(n int) {
+		t.Helper()
+		for range n {
+			tried++
+			name := fmt.Sprintf("name%d", tried)
+			if err := e.Services.Audit.Record(ctx, events.AuditRecord{Time: e.clock(), Action: events.SignInAction, Outcome: events.OutcomeFailed,
+				Summary: "Sign in as " + name, Actor: auth.Actor{Type: auth.ActorUser, Name: name, Source: auth.SourceUI, IP: fmt.Sprintf("203.0.113.%d", tried%200)}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	warning := func() (Warning, bool) {
+		t.Helper()
+		if err := e.m.warnings.round(ctx, e.clock()); err != nil {
+			t.Fatal(err)
+		}
+		list, err := activeWarnings(ctx, ds.db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range list {
+			if w.Kind == WarnLoginAttack {
+				return w, true
+			}
+		}
+		return Warning{}, false
+	}
+	// As the panel starts, there is only the audit log to go by.
+	try(40)
+	if w, ok := warning(); !ok || w.Values["panel"] != 40 || len(w.Sources) != 3 {
+		t.Errorf("the warning of 40 sign-ins that failed before the module started is %+v, %v", w, ok)
+	}
+	stop := e.m.warnings.followSignIns()
+	defer stop()
+	for minute := range 120 {
+		e.advance(time.Minute)
+		try(20)
+		if minute < 10 || minute%5 != 0 {
+			continue
+		}
+		// Ten minutes of 20 each, and those of the one that runs.
+		if w, ok := warning(); !ok || w.Values["panel"] != 220 || len(w.Sources) != 3 {
+			t.Fatalf("after %d minutes of an attack, the warning is %+v, %v", minute+1, w, ok)
+		}
+	}
+	// What the audit log counts together is a row of the security page too.
+	list, err := e.m.securityEvents(ctx, start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(list, func(ev SecurityEvent) bool { return ev.Kind == "sign_in" && ev.Source == "" && ev.Count > 500 }) {
+		t.Errorf("the security page lists %d rows, none of them for many sign-ins", len(list))
+	}
+
+	e.advance(12 * time.Minute)
+	if w, ok := warning(); ok {
+		t.Errorf("once the attack is over, the warning is still %+v", w)
 	}
 }
 

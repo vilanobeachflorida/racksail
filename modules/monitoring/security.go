@@ -424,13 +424,17 @@ func (m *Module) securityEvents(ctx context.Context, since time.Time) ([]Securit
 		}
 	}
 	if svc.Audit != nil {
-		records, _, err := svc.Audit.QueryAudit(ctx, events.Query{Since: since, Types: []string{events.SignInAction}, Outcome: events.OutcomeFailed, Limit: store.MaxLimit})
+		records, _, err := svc.Audit.QueryAudit(ctx, events.Query{Since: since, Types: []string{events.SignInAction, events.FailuresAction}, Outcome: events.OutcomeFailed, Limit: store.MaxLimit})
 		if err != nil {
 			return nil, err
 		}
 		for _, r := range records {
+			if r.Action == events.FailuresAction && r.Actor.Name != events.Strangers {
+				// Something else someone who is signed in keeps trying.
+				continue
+			}
 			msg := r.Summary
-			if r.Reason != "" {
+			if r.Action == events.SignInAction && r.Reason != "" {
 				msg += ": " + r.Reason
 			}
 			out = append(out, SecurityEvent{Time: r.Time, Kind: "sign_in", Severity: events.SeverityNotice, Message: msg, Source: r.Actor.IP, Count: 1 + r.Repeats})

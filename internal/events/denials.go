@@ -57,6 +57,10 @@ const (
 	FailuresAction = "core.failures"
 )
 
+// Strangers is the name of the actor on records that count what everyone who
+// hasn't shown who they are was refused, or failed at, together.
+const Strangers = "strangers"
+
 // SignInAction is the action of an attempt to sign in. Its record names the
 // user someone tried to sign in as, which doesn't make it the user's: they
 // have shown it was them only once it worked.
@@ -252,7 +256,7 @@ func (d *denials) overflowRecord(id store.ID, r *AuditRecord, strangers bool) *A
 	who, actor, most := "one actor", r.Actor, d.limits.PerActor
 	if strangers {
 		who, most = "people who aren't signed in", d.limits.Strangers
-		actor = auth.Actor{Type: r.Actor.Type, Name: "strangers", Source: r.Actor.Source}
+		actor = auth.Actor{Type: r.Actor.Type, Name: Strangers, Source: r.Actor.Source}
 	}
 	details, _ := json.Marshal(map[string]any{"recordedOneByOne": most, "windowSeconds": int64(d.limits.Window / time.Second)})
 	out := &AuditRecord{
