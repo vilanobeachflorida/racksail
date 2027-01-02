@@ -159,7 +159,7 @@ func TestAFirstPasswordFromADirectoryNeedsItsPassword(t *testing.T) {
 	if _, err := h.svc.StepUp(ctx, carol, StepUpInput{Provider: dir, Password: "directory pass y"}, client, ""); !auth.ErrWrongPassword.Is(err) {
 		t.Errorf("a wrong directory password = %v", err)
 	}
-	if got := h.svc.confirms.m[string(carol.ID)]; got == nil || got.count != 2 {
+	if got := h.svc.confirms.find(string(carol.ID)); got == nil || got.count != 2 {
 		t.Errorf("wrong passwords count: %+v", got)
 	}
 	issued, err := h.svc.StepUp(ctx, carol, StepUpInput{Provider: dir, Password: "directory pass x"}, client, "")

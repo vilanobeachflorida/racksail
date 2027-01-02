@@ -1,7 +1,9 @@
 package identity
 
 import (
+	"container/list"
 	"context"
+	"crypto/sha256"
 	"sync"
 	"time"
 
@@ -76,29 +78,80 @@ func triedAs(u *User, name string) string {
 	return "name:" + name
 }
 
-// maxTries is how many names a tries keeps the failures of.
-const maxTries = 10000
+// maxTries is how many names a tries keeps the failures of. For each one more
+// the panel checks a password first, and for as many that takes longer than a
+// lockout usually lasts, so nobody has theirs forgotten by trying others.
+const maxTries = 100_000
 
 // tries counts what failed by name, in memory. Enough in a row lock a name
 // out for a while.
 type tries struct {
 	mu sync.Mutex
-	m  map[string]*failures
+	m  map[tried]*list.Element
+	// open are the failures of names that weren't locked out by the last of
+	// them, and shut of those that were, the oldest first.
+	open, shut *list.List
+}
+
+// tried is a name as tries keeps it, which takes no more memory for a long
+// one.
+type tried [16]byte
+
+func triedName(name string) tried {
+	sum := sha256.Sum256([]byte(name))
+	return tried(sum[:16])
 }
 
 type failures struct {
+	name  tried
+	in    *list.List
 	count int
-	// until is when the lockout ends, and last when something failed last.
-	until, last time.Time
+	// until is when the lockout ends.
+	until time.Time
 }
 
-func newTries() *tries { return &tries{m: map[string]*failures{}} }
+func newTries() *tries {
+	return &tries{m: map[tried]*list.Element{}, open: list.New(), shut: list.New()}
+}
+
+// find returns what failed under a name, or nil when that is nothing. t.mu
+// must be held.
+func (t *tries) find(name string) *failures {
+	if at, ok := t.m[triedName(name)]; ok {
+		return at.Value.(*failures)
+	}
+	return nil
+}
+
+// put keeps failures as the newest of a list, and drop forgets them. t.mu must
+// be held.
+func (t *tries) put(f *failures, in *list.List) {
+	f.in = in
+	t.m[f.name] = in.PushBack(f)
+}
+
+func (t *tries) drop(f *failures) {
+	f.in.Remove(t.m[f.name])
+	delete(t.m, f.name)
+}
+
+// oldest returns the failures that make room for others: of the name that was
+// locked out first once that is over, or of the one that failed longest ago.
+// A lockout that lasts is only forgotten when all names are locked out:
+// whoever wants that would have to lock out as many as there is room for.
+// t.mu must be held, and there have to be some.
+func (t *tries) oldest(now time.Time) *failures {
+	if at := t.shut.Front(); at != nil && (t.open.Len() == 0 || !now.Before(at.Value.(*failures).until)) {
+		return at.Value.(*failures)
+	}
+	return t.open.Front().Value.(*failures)
+}
 
 // lockedUntil says when the lockout of a name ends.
 func (t *tries) lockedUntil(name string) time.Time {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if f, ok := t.m[name]; ok {
+	if f := t.find(name); f != nil {
 		return f.until
 	}
 	return time.Time{}
@@ -106,54 +159,39 @@ func (t *tries) lockedUntil(name string) time.Time {
 
 // failed counts one more failure of a name. The attempts-th in a row locks it
 // out until now plus lockout, which failed reports; failures while a lockout
-// lasts don't count and never shorten it. When there are too many names, the
-// one that failed longest ago makes room, one that is locked out only when
-// all are: whoever wants a lockout forgotten would have to lock out as many
-// names as there is room for.
+// lasts don't count and never shorten it.
 func (t *tries) failed(name string, attempts int, lockout time.Duration, now time.Time) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	f, ok := t.m[name]
-	if !ok {
+	f := t.find(name)
+	switch {
+	case f == nil:
 		if len(t.m) >= maxTries {
-			var oldest string
-			var at *failures
-			for n, other := range t.m {
-				if at == nil || other.before(at, now) {
-					oldest, at = n, other
-				}
-			}
-			delete(t.m, oldest)
+			t.drop(t.oldest(now))
 		}
-		f = &failures{}
-		t.m[name] = f
-	}
-	f.last = now
-	if now.Before(f.until) {
+		f = &failures{name: triedName(name)}
+	case now.Before(f.until):
 		return false
+	default:
+		t.drop(f)
 	}
-	f.count++
-	if f.count < attempts {
+	if f.count++; f.count < attempts {
 		f.until = time.Time{}
+		t.put(f, t.open)
 		return false
 	}
 	f.count, f.until = 0, now.Add(lockout)
+	t.put(f, t.shut)
 	return true
-}
-
-// before reports whether f makes room before other does.
-func (f *failures) before(other *failures, now time.Time) bool {
-	if a, b := now.Before(f.until), now.Before(other.until); a != b {
-		return b
-	}
-	return f.last.Before(other.last)
 }
 
 // forget starts a name over.
 func (t *tries) forget(name string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	delete(t.m, name)
+	if f := t.find(name); f != nil {
+		t.drop(f)
+	}
 }
 
 // lane is where what is tried under a name counts: with everyone's, or with

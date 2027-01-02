@@ -697,13 +697,13 @@ func TestTriesMakeRoom(t *testing.T) {
 	// The first name is locked out for longer than the others take to come.
 	s.failed("locked", 1, 24*time.Hour, at)
 	for i := range maxTries + 4 {
-		s.failed("name"+itoa(i), 2, time.Hour, at.Add(time.Duration(i+1)*time.Second))
+		s.failed("name"+itoa(i), 2, time.Hour, at.Add(time.Duration(i+1)*100*time.Millisecond))
 	}
-	if len(s.m) != maxTries {
-		t.Errorf("%d names are kept", len(s.m))
+	if len(s.m) != maxTries || s.open.Len()+s.shut.Len() != maxTries {
+		t.Errorf("%d names are kept, %d in order", len(s.m), s.open.Len()+s.shut.Len())
 	}
 	for i := range 6 {
-		if _, kept := s.m["name"+itoa(i)]; kept != (i == 5) {
+		if kept := s.find("name"+itoa(i)) != nil; kept != (i == 5) {
 			t.Errorf("name%d is kept: %v", i, kept)
 		}
 	}
@@ -719,6 +719,22 @@ func TestTriesMakeRoom(t *testing.T) {
 	s.forget("name5")
 	if until := s.lockedUntil("name5"); !until.IsZero() {
 		t.Errorf("a name that signed in is locked until %v", until)
+	}
+	// Lockouts that are over go first, and when all are locked out, the
+	// oldest of those.
+	s.failed("name6", 2, time.Hour, now)
+	s.failed("new", 2, time.Hour, now)
+	s.failed("newer", 2, time.Hour, now.Add(5*time.Hour))
+	if s.find("locked") != nil || s.find("name6") == nil || s.find("name7") == nil {
+		t.Errorf("a lockout that is over is kept: %v, one that isn't: %v, and a failure: %v",
+			s.find("locked") != nil, s.find("name6") != nil, s.find("name7") != nil)
+	}
+	for i := range maxTries {
+		s.failed("other"+itoa(i), 1, time.Hour, now.Add(6*time.Hour))
+	}
+	s.failed("last", 1, time.Hour, now.Add(6*time.Hour))
+	if len(s.m) != maxTries || s.open.Len() != 0 || s.find("other0") != nil || s.find("other1") == nil || s.find("last") == nil {
+		t.Errorf("once all are locked out, %d are kept, %d of them open", len(s.m), s.open.Len())
 	}
 }
 
