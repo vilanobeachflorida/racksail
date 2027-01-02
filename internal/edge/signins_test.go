@@ -6,9 +6,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/http/fcgi"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -282,6 +286,81 @@ func TestFromElsewhere(t *testing.T) {
 		}
 		if got := fromElsewhere(r); got != c.want {
 			t.Errorf("site %q and origin %q = %v", c.site, c.origin, got)
+		}
+	}
+}
+
+// However an address leads PHP to a script, what fails there counts.
+func TestSignInsAtEveryAddressOfAScript(t *testing.T) {
+	dir := shortTemp(t)
+	root := filepath.Join(dir, "app")
+	if err := os.MkdirAll(filepath.Join(root, "blog"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"index.php", "wp-login.php", "blog/wp-login.php", "xmlrpc.php"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("<?php"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sock := filepath.Join(dir, "php.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go fcgi.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		script := strings.TrimPrefix(fcgi.ProcessEnv(r)["SCRIPT_FILENAME"], root)
+		w.Header().Set("X-Script", script)
+		if script == "/xmlrpc.php" {
+			_, _ = io.WriteString(w, "<name>faultCode</name><value><int>403</int></value>")
+		}
+	}))
+	log := &syncBuffer{}
+	te := startEdge(t, Options{Dev: true, Log: slog.New(slog.NewTextHandler(log, &slog.HandlerOptions{Level: slog.LevelError}))})
+	if err := te.admin.SetRoutes(t.Context(), store.NewID("site"), []Route{{ID: "php", Hosts: []string{"php.test"},
+		Handler: Handler{Type: HandleFastCGI, Root: root, Upstreams: []Upstream{{Network: "unix", Address: sock}}}}}); err != nil {
+		t.Fatal(err)
+	}
+	te.waitRunning(t, true)
+	failures := func() (n int) {
+		for _, line := range log.lines() {
+			if _, ok := ParseSignInFailure(line); ok {
+				n++
+			}
+		}
+		return n
+	}
+	c := te.client(t)
+	for _, tt := range []struct{ path, script string }{
+		{"/wp-login.php", "/wp-login.php"},
+		{"/wp-login.php/", "/wp-login.php"},
+		{"/wp-login.php/x", "/wp-login.php"},
+		{"/wp-login.php/x.php", "/wp-login.php"},
+		{"/wp-login.php%2Fx", "/wp-login.php"},
+		{"/blog/wp-login.php/x", "/blog/wp-login.php"},
+		{"/xmlrpc.php/x", "/xmlrpc.php"},
+		{"/wp-login.phpx", "/index.php"},
+		{"/index.php/wp-login.php", "/index.php"},
+		{"/a/post", "/index.php"},
+	} {
+		before, want := failures(), 0
+		if tt.script != "/index.php" {
+			want = 1
+		}
+		resp, err := c.Post("https://php.test"+tt.path, "application/x-www-form-urlencoded", strings.NewReader("log=admin&pwd=wrong"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if got := resp.Header.Get("X-Script"); got != tt.script {
+			t.Errorf("%s runs %q, want %s", tt.path, got, tt.script)
+		}
+		got := 0
+		for deadline := time.Now().Add(5 * time.Second); got < want && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+			got = failures() - before
+		}
+		if got = failures() - before; got != want {
+			t.Errorf("%s runs %s, and %d failed sign-ins are logged, want %d", tt.path, tt.script, got, want)
 		}
 	}
 }

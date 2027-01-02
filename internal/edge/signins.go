@@ -82,6 +82,10 @@ func signInKind(r *http.Request, signIns string) string {
 		return ""
 	}
 	path := strings.ToLower(r.URL.Path)
+	// PHP runs a script whatever comes after its name.
+	if script, _, more := strings.Cut(path, ".php/"); more {
+		path = script + ".php"
+	}
 	switch {
 	case strings.HasSuffix(path, "/wp-login.php"):
 		return "login"
