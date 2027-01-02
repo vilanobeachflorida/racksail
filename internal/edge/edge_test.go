@@ -868,9 +868,11 @@ func TestEdgeStartsWithTheFirstRouteAndStopsWithTheLast(t *testing.T) {
 		t.Fatal(err)
 	}
 	te.waitRunning(t, false)
-	if conn, err := net.DialTimeout("tcp", httpAddr, time.Second); err == nil {
-		conn.Close()
-		t.Error("the edge must stop listening when no routes are left")
+	// Caddy may still be about to close its ports when it says it has stopped.
+	for deadline := time.Now().Add(15 * time.Second); !refused(httpAddr); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the edge must stop listening when no routes are left")
+		}
 	}
 }
 
