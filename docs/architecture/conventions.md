@@ -24,7 +24,7 @@ internal/                the core (not importable from outside the module)
   installer/             install engine, terminal UI, browser mode, answers file
   jobs/                  job queue with progress and logs
   lazyregexp/            regular expressions compiled the first time they're used
-  logspace/              how much of the disk logs strangers make grow may take
+  logspace/              how much logs that strangers make grow may take
   modules/               module manager, manifests, lifecycle, registry
   notify/                notification channels
   ownca/                 the server's own certificate authority, for private names

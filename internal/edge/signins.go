@@ -15,6 +15,7 @@ import (
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
 
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
+	"github.com/vilanobeachflorida/racksail/internal/logspace"
 )
 
 // The edge tells the network module's brute-force watchers about sign-ins
@@ -172,7 +173,7 @@ func (e *Edge) logSignIns(r *http.Request, w *signInWatch) {
 	rec := slog.NewRecord(time.Now(), slog.LevelWarn, SignInFailedMessage, 0)
 	rec.AddAttrs(
 		slog.String(signInApp, w.app), slog.String(signInClient, client.String()),
-		slog.String(signInHost, NormalizeHost(r.Host)), slog.Int(signInFailures, n),
+		slog.String(signInHost, logspace.Cut(NormalizeHost(r.Host), maxAccessHost)), slog.Int(signInFailures, n),
 	)
 	_ = e.log.Handler().Handle(context.Background(), rec)
 }

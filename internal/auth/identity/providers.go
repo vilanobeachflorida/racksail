@@ -344,7 +344,7 @@ func (s *Service) signInWithProviders(ctx context.Context, username, password st
 	for _, p := range list {
 		ip, err := s.openIdentity(ctx, p)
 		if err != nil {
-			s.opts.Log.Warn("a sign-in provider can't be opened", "provider", p.ID, "error", err)
+			s.sparing.Warn("a sign-in provider can't be opened", "provider", p.ID, "error", err)
 			continue
 		}
 		pp, ok := ip.(auth.PasswordProvider)
@@ -356,7 +356,7 @@ func (s *Service) signInWithProviders(ctx context.Context, username, password st
 			continue
 		}
 		if err != nil {
-			s.opts.Log.Warn("a sign-in provider couldn't answer", "provider", p.ID, "error", err)
+			s.sparing.Warn("a sign-in provider couldn't answer", "provider", p.ID, "error", err)
 			continue
 		}
 		u, err := s.userFor(ctx, p, identity)

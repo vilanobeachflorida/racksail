@@ -28,6 +28,8 @@ import (
 	"github.com/caddyserver/caddy/v2/modules/caddytls"
 	"github.com/caddyserver/certmagic"
 	"github.com/coreos/go-systemd/v22/daemon"
+
+	"github.com/vilanobeachflorida/racksail/internal/logspace"
 )
 
 // Settings are the choices the panel makes for the edge. They are kept in
@@ -145,9 +147,11 @@ type Options struct {
 // routes change without reloading it, but for the first with hosts beside
 // others at ports of their own, which has it listen on the edge's own ports.
 type Edge struct {
-	opts      Options
-	table     *Table
-	log       *slog.Logger
+	opts  Options
+	table *Table
+	log   *slog.Logger
+	// requests logs what visitors cause, as long as that isn't too much.
+	requests  *slog.Logger
 	id        string
 	questions *questionBroker
 	asked     *askLimiter
@@ -237,7 +241,7 @@ func New(opts Options) (*Edge, error) {
 	var id [8]byte
 	rand.Read(id[:])
 	e := &Edge{
-		opts: opts, table: opts.Table, log: opts.Log, id: hex.EncodeToString(id[:]),
+		opts: opts, table: opts.Table, log: opts.Log, requests: slog.New(logspace.Sparing(opts.Log.Handler())), id: hex.EncodeToString(id[:]),
 		questions: newBroker(), asked: newAskLimiter(), certs: newCachedCerts(opts.Certs), activity: newActivity(),
 		settings: opts.Settings, settingsC: make(chan struct{}, 1),
 		access: newAccessLog(filepath.Join(opts.StateDir, accessDir), opts.AccessLogDays, opts.Log),

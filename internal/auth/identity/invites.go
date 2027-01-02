@@ -335,7 +335,7 @@ func (s *Service) Setup(ctx context.Context, in SetupInput, client auth.Client) 
 		return nil, err
 	}
 	if want == "" || subtle.ConstantTimeCompare([]byte(want), []byte(auth.HashCode(in.Code))) != 1 {
-		s.opts.Log.Warn("a wrong setup code was tried", "address", client.IP)
+		s.sparing.Warn("a wrong setup code was tried", "address", client.IP)
 		return nil, auth.ErrBadSetupCode.New()
 	}
 	spec := UserSpec{Username: in.Username, Name: in.Name, Email: in.Email}

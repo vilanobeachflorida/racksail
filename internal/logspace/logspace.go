@@ -1,5 +1,6 @@
-// Package logspace keeps logs that strangers make grow, such as the access
-// logs of websites, from filling the disk they are on.
+// Package logspace keeps logs that strangers make grow from filling the
+// disk they are on, such as the access logs of websites, and from pushing
+// everything else out of the system's journal.
 package logspace
 
 import (

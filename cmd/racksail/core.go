@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"log/slog"
 	"maps"
 	"net"
@@ -37,6 +38,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/inbox"
 	"github.com/vilanobeachflorida/racksail/internal/installer"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
+	"github.com/vilanobeachflorida/racksail/internal/logspace"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/notify"
 	"github.com/vilanobeachflorida/racksail/internal/ownca"
@@ -1016,10 +1018,16 @@ func (c *core) checkConsole(ctx context.Context) error {
 func newHTTPServer(addr string, handler http.Handler, apiServer *api.Server, log *slog.Logger) *http.Server {
 	srv := bounds(&http.Server{
 		Addr: addr, Handler: handler,
-		ErrorLog: slog.NewLogLogger(quietHandshakes{log.Handler()}, slog.LevelWarn),
+		ErrorLog: errorLog(log),
 	})
 	srv.RegisterOnShutdown(apiServer.Close)
 	return srv
+}
+
+// errorLog is where a server strangers reach logs what went wrong with their
+// connections, as long as that isn't too much.
+func errorLog(l *slog.Logger) *log.Logger {
+	return slog.NewLogLogger(quietHandshakes{logspace.Sparing(l.Handler())}, slog.LevelWarn)
 }
 
 // quietHandshakes logs the TLS handshakes the panel's server couldn't

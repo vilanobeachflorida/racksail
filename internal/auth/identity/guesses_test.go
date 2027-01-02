@@ -1,9 +1,11 @@
 package identity
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
+	"log/slog"
 	"math/rand/v2"
 	"strings"
 	"sync"
@@ -14,6 +16,19 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 )
+
+// The server's log has the guesses of strangers, but only so many lines of
+// them.
+func TestGuessesDontFillTheLog(t *testing.T) {
+	var out bytes.Buffer
+	s := New(Options{Log: slog.New(slog.NewTextHandler(&out, nil))})
+	for range 2000 {
+		s.logFailure("ann", client)
+	}
+	if n := strings.Count(out.String(), `msg="sign-in failed" user=ann`); n < 500 || n > 650 {
+		t.Errorf("2,000 guesses log %d lines", n)
+	}
+}
 
 // someone is a browser at an address of its own, which keeps the cookie that
 // says who signed in with it.

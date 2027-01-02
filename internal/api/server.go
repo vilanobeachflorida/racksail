@@ -29,6 +29,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/inbox"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/lazyregexp"
+	"github.com/vilanobeachflorida/racksail/internal/logspace"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/theme/themes"
@@ -189,6 +190,8 @@ type Server struct {
 	// counts the strangers it works for.
 	patience patience
 	crowd    crowd
+	// sparing logs what strangers do, as long as that isn't too much.
+	sparing *slog.Logger
 	// glance is what strangers are told of the panel's health.
 	glance   glance
 	streams  atomic.Int64
@@ -254,6 +257,7 @@ func New(opts Options) *Server {
 		opts: opts, mux: mux, api: humago.New(mux, cfg), kinds: kinds,
 		limiter: newLimiter(opts.RateLimit, opts.Now), noSignIn: noSignIn, closing: closing, close: close,
 		crossOrigin: http.NewCrossOriginProtection(), patience: defaultPatience(), crowd: newCrowd(),
+		sparing: slog.New(logspace.Sparing(opts.Log.Handler())),
 	}
 	s.following = &following{closing: closing, ids: opts.Identity}
 	s.operations = sync.OnceValue(func() []Operation { return Catalog(s.documentation().api.OpenAPI()) })
@@ -610,6 +614,12 @@ func (s *Server) signedIn(ctx context.Context) error {
 
 var requestIDPattern = lazyregexp.New(`^[A-Za-z0-9_.-]{8,128}$`)
 
+// How much of a request's method and path the access log keeps.
+const (
+	maxLoggedMethod = 32
+	maxLoggedPath   = 512
+)
+
 type statusRecorder struct {
 	http.ResponseWriter
 	status int
@@ -686,6 +696,7 @@ func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		s.requests.Add(1)
+		isAPI := r.URL.Path == apiRoot || strings.HasPrefix(r.URL.Path, apiRoot+"/")
 		id := r.Header.Get("X-Request-Id")
 		if !requestIDPattern.MatchString(id) {
 			id = string(store.NewID(store.PrefixRequest))
@@ -695,27 +706,36 @@ func (s *Server) Handler() http.Handler {
 		var actor *auth.Actor
 		var client auth.Client
 		defer func() {
-			if p := recover(); p != nil {
-				s.opts.Log.Error("request panicked", "request", id, "method", r.Method, "path", s.loggedPath(r.URL.Path), "panic", p, "stack", string(debug.Stack()))
-				if rec.status == 0 {
-					writeProblem(rec, i18n.ErrInternal.New())
-				}
+			p := recover()
+			if p != nil && rec.status == 0 {
+				writeProblem(rec, i18n.ErrInternal.New())
 			}
 			if rec.started {
 				// The HTTP server sends what is left of the answer now. A
 				// connection that was taken over has no answer.
 				rec.hurry()
 			}
+			// What strangers ask for, and what is refused for being too much,
+			// comes as often as they like.
+			log := s.opts.Log
+			if actor == nil || rec.status == http.StatusTooManyRequests {
+				log = s.sparing
+			}
+			method, path := logspace.Cut(r.Method, maxLoggedMethod), logspace.Cut(s.loggedPath(r.URL.Path), maxLoggedPath)
+			if p != nil {
+				log.Error("request panicked", "request", id, "method", method, "path", path, "panic", p, "stack", string(debug.Stack()))
+			}
 			level := slog.LevelInfo
-			if r.URL.Path == Prefix+"/health" {
+			if r.URL.Path == Prefix+"/health" || !isAPI && rec.status < http.StatusBadRequest {
+				// Load balancers ask for the health often, and every look at
+				// the panel for dozens of its files.
 				level = slog.LevelDebug
 			}
-			s.opts.Log.Log(r.Context(), level, "request", "request", id, "method", r.Method, "path", s.loggedPath(r.URL.Path),
+			log.Log(r.Context(), level, "request", "request", id, "method", method, "path", path,
 				"status", rec.status, "bytes", rec.bytes, "duration", time.Since(start).Round(time.Microsecond),
 				"actor", actor.String(), "remote", r.RemoteAddr, "client", client.IP)
 		}()
 		client = clientOf(r, trustedForwarder(r, s.opts.Dev))
-		isAPI := r.URL.Path == apiRoot || strings.HasPrefix(r.URL.Path, apiRoot+"/")
 		setSecurityHeaders(rec.Header(), isAPI)
 		if client.Secure {
 			setStrictTransport(rec.Header(), s.opts.StrictTransport != nil && s.opts.StrictTransport(r))

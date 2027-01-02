@@ -5,9 +5,12 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/caddyserver/caddy/v2"
 	"go.uber.org/zap/zapcore"
+
+	"github.com/vilanobeachflorida/racksail/internal/logspace"
 )
 
 // caddyLogs sends Caddy's logs to the edge's slog logger, so the edge
@@ -15,8 +18,10 @@ import (
 type caddyLogs struct {
 	Instance string `json:"instance"`
 
-	log    *slog.Logger
-	fields []zapcore.Field
+	// log is where the lines go, and requests where those about requests
+	// do.
+	log, requests *slog.Logger
+	fields        []zapcore.Field
 }
 
 // CaddyModule implements caddy.Module.
@@ -30,7 +35,7 @@ func (c *caddyLogs) Provision(ctx caddy.Context) error {
 	if err != nil {
 		return err
 	}
-	c.log = e.log
+	c.log, c.requests = e.log, e.requests
 	return nil
 }
 
@@ -66,8 +71,16 @@ func (c *caddyLogs) Check(e zapcore.Entry, ce *zapcore.CheckedEntry) *zapcore.Ch
 	return ce
 }
 
+// aboutRequests starts the names of the loggers of what handles requests.
+const aboutRequests = "http."
+
 // Write implements zapcore.Core.
 func (c *caddyLogs) Write(e zapcore.Entry, fields []zapcore.Field) error {
+	log := c.log
+	visitors := strings.HasPrefix(e.LoggerName, aboutRequests)
+	if visitors {
+		log = c.requests
+	}
 	enc := zapcore.NewMapObjectEncoder()
 	for _, f := range c.fields {
 		f.AddTo(enc)
@@ -80,10 +93,35 @@ func (c *caddyLogs) Write(e zapcore.Entry, fields []zapcore.Field) error {
 		attrs = append(attrs, slog.String("logger", e.LoggerName))
 	}
 	for _, k := range slices.Sorted(maps.Keys(enc.Fields)) {
-		attrs = append(attrs, slog.Any(k, enc.Fields[k]))
+		v := enc.Fields[k]
+		if visitors && e.Level > zapcore.DebugLevel {
+			v = brief(v)
+		}
+		attrs = append(attrs, slog.Any(k, v))
 	}
-	c.log.LogAttrs(context.Background(), slogLevel(e.Level), e.Message, attrs...)
+	log.LogAttrs(context.Background(), slogLevel(e.Level), e.Message, attrs...)
 	return nil
+}
+
+// maxLogged is how much of each thing a visitor sent a line has at most.
+const maxLogged = 512
+
+// brief shortens what a line says of a request, which may be as long as its
+// client likes: no headers, and only the start of anything else.
+func brief(v any) any {
+	switch v := v.(type) {
+	case string:
+		return logspace.Cut(v, maxLogged)
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, x := range v {
+			if k != "headers" && k != "resp_headers" {
+				out[k] = brief(x)
+			}
+		}
+		return out
+	}
+	return v
 }
 
 // Sync implements zapcore.Core.

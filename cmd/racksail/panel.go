@@ -179,7 +179,7 @@ func panelSockets(log *slog.Logger) (passedSockets, error) {
 // sandboxes can't reach /run/racksail. The socket server shuts down with
 // ctx.
 func servePanelSocket(ctx context.Context, ln net.Listener, handler http.Handler, log *slog.Logger) {
-	srv := bounds(&http.Server{Handler: handler, ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelWarn)})
+	srv := bounds(&http.Server{Handler: handler, ErrorLog: errorLog(log)})
 	log.Info("panel answering the edge", "socket", ln.Addr())
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {

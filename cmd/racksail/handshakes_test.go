@@ -33,6 +33,19 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
+// Clients can have the panel's servers complain as often as they like. The
+// log takes only some of it.
+func TestConnectionsDontFillThePanelsLog(t *testing.T) {
+	out := &syncBuffer{}
+	srv := newHTTPServer("", http.NotFoundHandler(), (*api.Server)(nil), slog.New(slog.NewTextHandler(out, nil)))
+	for range 2000 {
+		srv.ErrorLog.Print("http2: server connection error from 203.0.113.7:4242: PROTOCOL_ERROR")
+	}
+	if n := strings.Count(out.String(), "PROTOCOL_ERROR"); n < 500 || n > 650 {
+		t.Errorf("2,000 broken connections log %d lines", n)
+	}
+}
+
 // A browser that doesn't trust the panel's certificate yet ends its TLS
 // handshake, which the panel's server logs only at debug level; its other
 // errors stay warnings.

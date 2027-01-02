@@ -16,7 +16,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/vilanobeachflorida/racksail/internal/logspace"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -144,11 +143,11 @@ func (a *accessLog) write(owner store.ID, entry AccessEntry) {
 	if a == nil || !owner.Valid() {
 		return
 	}
-	entry.Method = cut(entry.Method, maxAccessMethod)
-	entry.Host = cut(entry.Host, maxAccessHost)
-	entry.Path = cut(entry.Path, maxAccessPath)
-	entry.Referer = cut(entry.Referer, maxAccessReferer)
-	entry.UserAgent = cut(entry.UserAgent, maxAccessAgent)
+	entry.Method = logspace.Cut(entry.Method, maxAccessMethod)
+	entry.Host = logspace.Cut(entry.Host, maxAccessHost)
+	entry.Path = logspace.Cut(entry.Path, maxAccessPath)
+	entry.Referer = logspace.Cut(entry.Referer, maxAccessReferer)
+	entry.UserAgent = logspace.Cut(entry.UserAgent, maxAccessAgent)
 	var line bytes.Buffer
 	enc := json.NewEncoder(&line)
 	enc.SetEscapeHTML(false)
@@ -192,24 +191,6 @@ func (a *accessLog) warn(msg string, args ...any) {
 		a.warned = now
 		a.log.Warn(msg, args...)
 	}
-}
-
-// cut returns the start of what a client sent, in at most so many bytes,
-// with a mark when it isn't all of it.
-func cut(s string, most int) string {
-	const mark = "…"
-	if len(s) > 4*most {
-		s = s[:4*most]
-	}
-	s = strings.ToValidUTF8(s, "\uFFFD")
-	if len(s) <= most {
-		return s
-	}
-	end := most - len(mark)
-	for !utf8.RuneStart(s[end]) {
-		end--
-	}
-	return s[:end] + mark
 }
 
 // open opens an owner's file to go on with for a day: the last one, or the

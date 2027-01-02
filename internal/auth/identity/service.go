@@ -17,6 +17,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/logspace"
 	"github.com/vilanobeachflorida/racksail/internal/notify"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -80,6 +81,9 @@ type Service struct {
 	// under, browsers those users signed in with before, and confirms the
 	// users whose sessions are asked who they are.
 	strangers, browsers, confirms *tries
+	// sparing logs what people who aren't signed in do, as long as that
+	// isn't too much.
+	sparing *slog.Logger
 
 	mu     sync.RWMutex
 	policy SignInPolicySpec
@@ -109,7 +113,7 @@ func New(opts Options) *Service {
 	}
 	s := &Service{
 		opts: opts, limiter: newAttempts(opts.Now), turns: newTurns(), strangers: newTries(), browsers: newTries(), confirms: newTries(), policy: DefaultPolicy(),
-		challenges: newChallenges(opts.Now),
+		challenges: newChallenges(opts.Now), sparing: slog.New(logspace.Sparing(opts.Log.Handler())),
 	}
 	if opts.Store != nil {
 		s.opts.Store = endingStore{Store: opts.Store, changes: &s.changes}

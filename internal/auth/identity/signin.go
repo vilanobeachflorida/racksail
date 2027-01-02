@@ -220,7 +220,7 @@ func (s *Service) lockedError(err *i18n.Def, until time.Time) error {
 // logFailure logs a failed sign-in, for those who watch the server's logs;
 // the network module's bans go by the audit log.
 func (s *Service) logFailure(username string, client auth.Client) {
-	s.opts.Log.Warn("sign-in failed", "user", username, "address", client.IP)
+	s.sparing.Warn("sign-in failed", "user", username, "address", client.IP)
 }
 
 // afterFirstStep goes on once the first step checked out: the login

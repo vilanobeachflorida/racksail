@@ -202,7 +202,7 @@ The panel doesn't wait forever for a client either. It gives up on an upload tha
 
 ## Request IDs
 
-Every answer carries an `X-Request-Id` header. The panel's log records it with every request, and audit records name the request each action came through, so quote it when you report a problem. Send your own `X-Request-Id`, 8 to 128 letters, digits, dots, dashes or underscores, to follow a request from your own logs into the panel's.
+Every answer carries an `X-Request-Id` header. The panel's log has it on the request's line, and audit records name the request each action came through, so quote it when you report a problem. Send your own `X-Request-Id`, 8 to 128 letters, digits, dots, dashes or underscores, to follow a request from your own logs into the panel's.
 
 ## Operations and risk
 

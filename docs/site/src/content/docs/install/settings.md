@@ -118,7 +118,9 @@ The panel reads `channel` the first time it starts, to set up **Settings → Upd
 | `level` | `"info"` | The least important lines logged: `debug`, `info`, `warn` or `error` |
 | `format` | `"json"` | `json`, a JSON object a line, or `text`, a line of `key=value` pairs |
 
-Every service logs to the systemd journal, so `journalctl -u racksail-panel` shows the panel's lines. The panel's lines about an API request carry the ID of its `X-Request-Id` header; see [Request IDs](../../api/overview/#request-ids).
+Every service logs to the systemd journal, so `journalctl -u racksail-panel` shows the panel's lines. The panel's lines about an API request carry the ID of its `X-Request-Id` header; see [Request IDs](../../api/overview/#request-ids). Requests for the panel's own files are only logged at `debug`.
+
+Nobody can flood the journal from outside: of the lines about requests of people who aren't signed in, failed sign-ins and the web server's trouble with visitors' requests, each service writes 600 at once and two a second after that. When some are left out, a line says how many. The [audit log](../../security/users-and-roles/#the-audit-log) and the [bans](../../modules/network/#bans) don't depend on those lines.
 
 ## `[edge]`
 

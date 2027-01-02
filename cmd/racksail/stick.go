@@ -81,7 +81,7 @@ func serveWaiting(ctx context.Context, cfg config.Config, st usb.State, client a
 	srv := &http.Server{
 		Addr: cfg.Panel.Listen, Handler: page.Handler(), TLSConfig: &tls.Config{Certificates: []tls.Certificate{*cert}, MinVersion: tls.VersionTLS12},
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: time.Minute, IdleTimeout: 2 * time.Minute,
-		ErrorLog: slog.NewLogLogger(quietHandshakes{log.Handler()}, slog.LevelWarn),
+		ErrorLog: errorLog(log),
 	}
 	ctx, stop := context.WithCancel(ctx)
 	watched := make(chan struct{})
