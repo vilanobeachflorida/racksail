@@ -37,6 +37,8 @@ var (
 	ErrLastAdmin           = i18n.Define("auth.last_admin", http.StatusConflict, "{user} is the last admin who can sign in. Make someone else an admin first.")
 	ErrSelfDelete          = i18n.Define("auth.self_delete", http.StatusConflict, "You can't delete or turn off yourself. Ask another admin to do it.")
 	ErrPasskeysUnavailable = i18n.Define("auth.passkeys_unavailable", http.StatusConflict, "Passkeys work when the panel is opened at its name, such as {hostname}, rather than at an address.")
+	ErrPasskeysElsewhere   = i18n.Define("auth.passkeys_elsewhere", http.StatusConflict, "Passkeys work at the panel's own address, {own}, and not at {address}.")
+	ErrPasskeysUnnamed     = i18n.Define("auth.passkeys_unnamed", http.StatusConflict, "Passkeys work at {address} once that is the panel's hostname in racksail.toml. Until then they work at {own}.")
 	ErrPasskeyFailed       = i18n.Define("auth.passkey_failed", http.StatusUnauthorized, "The passkey couldn't be checked: {reason}.")
 	ErrPasskeyUnknown      = i18n.Define("auth.passkey_unknown", http.StatusUnauthorized, "This passkey isn't registered here. Sign in another way and add it in your security settings.")
 	ErrTOTPExists          = i18n.Define("auth.totp_exists", http.StatusConflict, "An authenticator app is already set up. Remove it first to set up another.")

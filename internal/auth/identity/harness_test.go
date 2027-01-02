@@ -114,7 +114,7 @@ func newHarness(t *testing.T) *harness {
 	st := NewMemory()
 	svc := New(Options{
 		Store: st, Resources: resources, Pipeline: engine, Refresh: runner.Enqueue, Secrets: vault, Events: log, Audit: log,
-		Hooks: runHooks, Authorizer: authz, Hostname: "panel.example.test", Log: discard, Now: c.now,
+		Hooks: runHooks, Authorizer: authz, Hostname: "panel.example.test", Port: "8443", Log: discard, Now: c.now,
 	})
 	for _, r := range []reconcile.Reconciler{account.Reconciler(kinds), PolicyReconciler(), svc.ProviderReconciler(), svc.UserReconciler()} {
 		if err := recs.Register(r); err != nil {

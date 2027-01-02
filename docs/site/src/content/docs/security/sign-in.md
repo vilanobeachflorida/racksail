@@ -39,7 +39,7 @@ A password needs at least 10 characters, more than a few different ones, and not
 A second step means a stolen password isn't enough to sign in. People set theirs up under **Settings → Security**:
 
 - **An authenticator app**, such as Aegis, Google Authenticator or 1Password: scan the QR code, then type a code the app shows to turn it on. Codes change every 30 seconds.
-- **Passkeys**, up to 20 per person.
+- **Passkeys**, up to 20 per person. They work at the panel's own address only: the [`hostname`](../../install/settings/#panel) it has, at port 443 or the one the panel listens on. Without a hostname, that is the name you open it at, at the panel's own port.
 - **Second steps add-ons provide**, such as approving a sign-in on a phone, when an admin has connected one.
 
 Setting up the first second step gives the person 10 **recovery codes**. Each signs in once in place of the second step, for when the phone is lost; keep them apart from the phone, and make new ones under **Settings → Security** when they run low. The panel keeps only keyed hashes of them, with a key of the person's in the encrypted secrets store, so the panel's database alone can't be used to guess them.

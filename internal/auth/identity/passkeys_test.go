@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -331,5 +332,83 @@ func TestPasskeysAtAnotherName(t *testing.T) {
 	ceremony, options, _ = h.svc.BeginPasskeySignIn(ctx, origin, client)
 	if _, err := h.svc.FinishPasskeySignIn(ctx, ceremony, key.get(options), origin, false, client); err == nil {
 		t.Error("a passkey of the reseller's name signed in at the panel's own")
+	}
+}
+
+// Passkeys work where the panel is known to be what answers, and nowhere
+// else that browsers would ask for them.
+func TestWherePasskeysWork(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	reseller := auth.PanelHost{Owner: store.ResellerScope(store.NewID("rsl")), Brand: "Shop Hosting"}
+	h.svc.opts.PanelHosts = panelNames{"panel.shop.example": reseller, "shop.panel.example.test": reseller}
+	check := func(name string, want map[string]*i18n.Def) {
+		t.Helper()
+		h.svc.opts.Hostname = name
+		for origin, refusal := range want {
+			err := h.svc.PasskeysAvailable(ctx, origin)
+			if refusal == nil && err != nil || refusal != nil && !refusal.Is(err) {
+				t.Errorf("with the hostname %q, passkeys at %s = %v", name, origin, err)
+			}
+		}
+	}
+	check("panel.example.test", map[string]*i18n.Def{
+		"https://panel.example.test":              nil,
+		"https://panel.example.test:8443":         nil,
+		"https://PANEL.example.test:8443":         nil,
+		"https://panel.shop.example":              nil,
+		"https://panel.shop.example:8443":         nil,
+		"https://shop.panel.example.test":         nil,
+		"http://localhost:7214":                   nil,
+		"https://app.panel.example.test":          auth.ErrPasskeysUnavailable,
+		"https://app.panel.example.test:8443":     auth.ErrPasskeysUnavailable,
+		"https://app.shop.panel.example.test":     auth.ErrPasskeysUnavailable,
+		"https://app.panel.shop.example":          auth.ErrPasskeysUnavailable,
+		"https://panel.example.test:62000":        auth.ErrPasskeysElsewhere,
+		"https://panel.shop.example:62000":        auth.ErrPasskeysElsewhere,
+		"https://panel.example.test.evil.example": auth.ErrPasskeysUnavailable,
+		"https://203.0.113.4:8443":                auth.ErrPasskeysUnavailable,
+	})
+	// Without a name of its own, the panel goes by the one the browser used,
+	// at the port nothing else listens on.
+	check("", map[string]*i18n.Def{
+		"https://nas.example.test:8443":  nil,
+		"https://nas.example.test":       auth.ErrPasskeysUnnamed,
+		"https://nas.example.test:62000": auth.ErrPasskeysElsewhere,
+		"https://203.0.113.4:8443":       auth.ErrPasskeysUnavailable,
+	})
+}
+
+// A site below the panel's name, or an app at another port of it, can have a
+// browser ask for the panel's passkey. What it gets doesn't sign anyone in,
+// wherever the site says the request comes from.
+func TestPasskeysASiteAskedFor(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	acct := h.createAccount("shop", "")
+	h.user("bob", store.AccountScope(acct), auth.Grant{Role: auth.RoleOwner, Scope: store.AccountScope(acct)})
+	actor, _ := h.signIn("bob")
+	key := newAuthenticator(t, "panel.example.test", origin)
+	ceremony, options, err := h.svc.BeginPasskeyRegistration(ctx, actor, origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.svc.FinishPasskeyRegistration(ctx, actor, ceremony, "Laptop", key.create(options), origin); err != nil {
+		t.Fatal(err)
+	}
+	for _, site := range []string{"https://app.panel.example.test", "https://panel.example.test:62000"} {
+		key.origin = site
+		for _, from := range []string{origin, site} {
+			ceremony, options, err := h.svc.BeginPasskeySignIn(ctx, from, client)
+			if err != nil {
+				// The site has the panel's own challenge all the same.
+				if ceremony, options, err = h.svc.BeginPasskeySignIn(ctx, origin, client); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := h.svc.FinishPasskeySignIn(ctx, ceremony, key.get(options), from, false, client); err == nil {
+				t.Errorf("a passkey %s asked for signed in from %s", site, from)
+			}
+		}
 	}
 }

@@ -442,7 +442,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	hosts = auth.ExceptOwn(hosts, cfg.Panel.Hostname)
 	ids := identity.New(identity.Options{
 		Store: people, Resources: st, Pipeline: pipeline, Refresh: runner.Enqueue, Secrets: vault, Channels: notifier.Env,
-		Events: timeline, Audit: timeline, Hooks: hookRunner, Authorizer: authorizer, Hostname: cfg.Panel.Hostname, PanelHosts: hosts,
+		Events: timeline, Audit: timeline, Hooks: hookRunner, Authorizer: authorizer, Hostname: cfg.Panel.Hostname, Port: panelPort(cfg), PanelHosts: hosts,
 		SetupFile: filepath.Join(cfg.Paths.State, installer.SetupCodeFile), Log: log,
 	})
 	// Users and sign-in providers are reconciled by the service that signs
@@ -717,6 +717,16 @@ func panelURL(cfg config.Config) string {
 		return strings.TrimSuffix(link(events.Event{}), "/")
 	}
 	return ""
+}
+
+// panelPort is the port the panel listens on, or nothing when what it
+// listens at doesn't read.
+func panelPort(cfg config.Config) string {
+	_, port, err := net.SplitHostPort(cfg.Panel.Listen)
+	if err != nil {
+		return ""
+	}
+	return port
 }
 
 // panelAt is where a browser that reaches the server at host, a name or an

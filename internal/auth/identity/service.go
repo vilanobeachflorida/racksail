@@ -51,6 +51,9 @@ type Options struct {
 	// Hostname is the panel's name. Passkeys are bound to it, and alerts
 	// link to it.
 	Hostname string
+	// Port is the port the panel listens on, 443 when it is empty. Passkeys
+	// work at that one, besides 443.
+	Port string
 	// PanelHosts are the other names the panel is served under, such as
 	// resellers' own, each with passkeys of its own.
 	PanelHosts auth.PanelHosts

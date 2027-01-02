@@ -44,9 +44,14 @@ func (s *Service) PasskeysAvailable(ctx context.Context, origin string) error {
 // Passkeys are bound to the panel's name, or the name the browser used when
 // the panel has none set; addresses can't have passkeys, and outside
 // localhost they need HTTPS. Another name that serves the panel for
-// someone, such as a reseller's, has passkeys of its own, bound to it and
-// made for its brand, since a passkey only works at the name it was made
-// for.
+// someone, such as a reseller's, has passkeys of its own, made for its
+// brand, since a passkey only works at the name it was made for.
+//
+// Browsers let more pages than the panel's ask for its passkeys: those at
+// every name below the one they are bound to, and at every port, where the
+// server has its customers' sites and apps. What a passkey signs says which
+// page asked for it, and origin is only what the request says it is, so
+// none but the panel's own names and ports will do.
 func (s *Service) relyingParty(ctx context.Context, origin string) (*webauthn.WebAuthn, error) {
 	unavailable := auth.ErrPasskeysUnavailable.New("hostname", s.hostnameHint())
 	u, err := url.Parse(origin)
@@ -58,11 +63,10 @@ func (s *Service) relyingParty(ctx context.Context, origin string) (*webauthn.We
 		return nil, unavailable
 	}
 	rpID, display := host, s.opts.Issuer
-	name := strings.ToLower(s.opts.Hostname)
+	name := auth.HostName(s.opts.Hostname)
+	known := true
 	switch {
-	case host == "localhost":
-	case name != "" && (host == name || strings.HasSuffix(host, "."+name)):
-		rpID = name
+	case host == "localhost", name != "" && host == name:
 	default:
 		other, ok, err := s.panelHost(ctx, host)
 		switch {
@@ -72,12 +76,22 @@ func (s *Service) relyingParty(ctx context.Context, origin string) (*webauthn.We
 			if other.Brand != "" {
 				display = other.Brand
 			}
+			if name != "" && strings.HasSuffix(host, "."+name) {
+				rpID = name
+			}
 		case name != "":
 			return nil, unavailable
+		default:
+			known = false
 		}
 	}
-	if u.Scheme != "https" && host != "localhost" {
-		return nil, unavailable
+	if host != "localhost" {
+		if u.Scheme != "https" {
+			return nil, unavailable
+		}
+		if err := s.ownPort(host, u.Port(), known); err != nil {
+			return nil, err
+		}
 	}
 	return webauthn.New(&webauthn.Config{
 		RPID: rpID, RPDisplayName: display, RPOrigins: []string{u.Scheme + "://" + u.Host},
@@ -86,6 +100,32 @@ func (s *Service) relyingParty(ctx context.Context, origin string) (*webauthn.We
 			UserVerification: protocol.VerificationRequired,
 		},
 	})
+}
+
+// ownPort checks that the panel is what answers at a port of one of its
+// names: the port it listens on, or 443, where no site can have a name that
+// is known to be the panel's. At any other name, 443 may be a site's.
+func (s *Service) ownPort(host, port string, known bool) error {
+	own := s.opts.Port
+	if own == "" {
+		own = "443"
+	}
+	if port == "" {
+		port = "443"
+	}
+	if port == own || port == "443" && known {
+		return nil
+	}
+	at := func(port string) string {
+		if port == "443" {
+			return host
+		}
+		return net.JoinHostPort(host, port)
+	}
+	if port == "443" {
+		return auth.ErrPasskeysUnnamed.New("address", at(port), "own", at(own))
+	}
+	return auth.ErrPasskeysElsewhere.New("address", at(port), "own", at(own))
 }
 
 // panelHost finds another name the panel is served under, when the panel
