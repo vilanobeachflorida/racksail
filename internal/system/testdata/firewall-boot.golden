@@ -100,7 +100,7 @@ table inet racksail {
 		flags interval
 		auto-merge
 	}
-	chain incoming {
+	chain barred {
 		ip saddr @deny_v4 drop
 		ip6 saddr @deny_v6 drop
 		ip saddr @allow_v4 accept
@@ -113,12 +113,16 @@ table inet racksail {
 		ip6 saddr . tcp dport @cluster_tcp_v6 accept
 		ip saddr @ban_ssh_v4 drop
 		ip6 saddr @ban_ssh_v6 drop
+	}
+	chain incoming {
+		jump barred
 		ip saddr @block_countries_v4 drop
 		ip6 saddr @block_countries_v6 drop
 	}
 	chain input {
 		type filter hook input priority filter; policy drop;
 		iif "lo" accept
+		ct state established ct direction original jump barred
 		ct state vmap { established : accept, related : accept, invalid : drop }
 		jump incoming
 		ip protocol icmp icmp type { destination-unreachable, time-exceeded, parameter-problem } accept
@@ -134,6 +138,7 @@ table inet racksail {
 	}
 	chain forward {
 		type filter hook forward priority filter; policy drop;
+		ct status dnat ct state established ct direction original jump barred
 		ct state vmap { established : accept, related : accept, invalid : drop }
 		ct status dnat meta nfproto ipv4 ct original ip daddr 127.0.0.0/8 drop
 		ct status dnat meta nfproto ipv6 ct original ip6 daddr ::1 drop

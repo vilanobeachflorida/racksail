@@ -312,9 +312,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Someone guesses passwords at the panel, and the real firewall
+          # bans them and cuts off the connections they have open.
           - arch: amd64
             runner: ubuntu-24.04
-            flags: -site-mail
+            flags: -site-mail -bans
           # The arm64 runners have no KVM, so the machine runs emulated.
           - arch: arm64
             runner: ubuntu-24.04-arm

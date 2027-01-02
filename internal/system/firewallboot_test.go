@@ -46,7 +46,7 @@ func TestFirewallExtrasGolden(t *testing.T) {
 	// What a forward sends on passes the same checks as what comes in for
 	// the server: the deny list, bans and countries, the rate limits and
 	// the admin's own rules, by the port and address it arrived for.
-	incoming := text[strings.Index(text, "chain incoming {"):strings.Index(text, "chain input {")]
+	incoming := text[strings.Index(text, "chain barred {"):strings.Index(text, "chain input {")]
 	for _, want := range []string{"ip saddr @deny_v4 drop", "ip saddr @ban_manual_v4 drop", "ip saddr @block_countries_v4 drop",
 		"ct original proto-dst 25565 ct state new add @rate_tcp_25565_v4", `ct original proto-dst { 8080, 9000-9100 } accept comment "Office"`,
 		"meta nfproto ipv6 ct original ip6 daddr { 2001:db8::20 } meta l4proto udp reject"} {
@@ -82,6 +82,56 @@ func TestFirewallExtrasGolden(t *testing.T) {
 	} {
 		if _, err := bad.Render(); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: Render should fail: %v", name, err)
+		}
+	}
+}
+
+// Connections go on whatever becomes of the rules, but not those of an
+// address that is denied or banned, whether they are to the server or
+// through a forward. The allow list still wins over bans, and the
+// connections the server opened itself aren't touched.
+func TestBansCutOpenConnections(t *testing.T) {
+	out, err := FirewallPolicy{
+		Open:       []PortRule{{Protocol: "tcp", Ports: []string{"443"}}},
+		AllowFrom:  []string{"198.51.100.0/24"},
+		DenyFrom:   []string{"192.0.2.66"},
+		Bans:       []BanSet{{Name: "panel", Timeout: time.Hour}, {Name: "ssh", Timeout: time.Hour}},
+		BlockSets:  []string{"countries"},
+		RateLimits: []RateLimit{{Protocol: "tcp", Port: 22, Rate: 10, Per: "minute"}},
+	}.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	chain := func(name string) []string {
+		t.Helper()
+		_, rest, ok := strings.Cut(string(out), "\tchain "+name+" {\n")
+		if !ok {
+			t.Fatalf("no chain %s:\n%s", name, out)
+		}
+		body, _, _ := strings.Cut(rest, "\n\t}\n")
+		return strings.Split(strings.ReplaceAll(body, "\t", ""), "\n")
+	}
+	before := func(name string, lines ...string) {
+		t.Helper()
+		last := -1
+		for _, want := range lines {
+			at := slices.Index(chain(name), want)
+			if at <= last {
+				t.Errorf("the %s chain has %q at line %d, after %d:\n%s", name, want, at, last, strings.Join(chain(name), "\n"))
+			}
+			last = at
+		}
+	}
+	const accepted = "ct state vmap { established : accept, related : accept, invalid : drop }"
+	before("barred", "ip saddr @deny_v4 drop", "ip saddr @allow_v4 accept", "ip saddr @cluster_v4 udp dport 53 accept",
+		"ip saddr . tcp dport @cluster_tcp_v4 accept", "ip saddr @ban_panel_v4 drop", "ip6 saddr @ban_panel_v6 drop", "ip saddr @ban_ssh_v4 drop")
+	before("incoming", "jump barred", "ip saddr @block_countries_v4 drop")
+	before("input", `iif "lo" accept`, "ct state established ct direction original jump barred", accepted, "jump incoming")
+	before("forward", "ct status dnat ct state established ct direction original jump barred", accepted, "ct status dnat jump incoming")
+	// Countries and limits are for new connections.
+	for _, line := range chain("barred") {
+		if strings.Contains(line, "@block_") || strings.Contains(line, "@rate_") {
+			t.Errorf("open connections are held to %q", line)
 		}
 	}
 }

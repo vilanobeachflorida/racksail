@@ -33,6 +33,10 @@
 // hardware, made up for the run, after the suites, and checks that the panel
 // warns of it, in its inbox too, until the warning is dismissed.
 //
+// With -bans it has someone guess passwords at the panel after the suites,
+// from a network of their own on the server, and checks that the firewall
+// bans them and cuts off the connections they have open.
+//
 // With -usb-image it writes that image to a USB stick, starts the server
 // from it, and takes it through what happens to such a server: its data
 // moves to a pool, it restarts, its stick is pulled out, it starts from a
@@ -170,6 +174,10 @@ type Config struct {
 	// dismissed.
 	KernelErrors bool
 
+	// Bans has a guest on the server guess passwords at the panel, and
+	// checks that the firewall bans it, open connections included.
+	Bans bool
+
 	// AssistantTerminal has the panel install the program assistant
 	// terminals run from its vendor, whose terms that accepts, open it, and
 	// remove it again.
@@ -279,6 +287,7 @@ func parseFlags(args []string) (Config, error) {
 	flags.BoolVar(&c.Backups, "backups", false, "after the suites, back a folder up, lose it and restore it, and on Btrfs put back what a restore replaced: names, dates, owners and permissions, and what is in a subvolume, have to come back as they were; there an account with a quota is also held to it, and its sites backed up and restored")
 	flags.BoolVar(&c.LoseServer, "lose-server", false, "instead of running the suites, have the server back itself up to this machine, with a pool, a share, an app, a site and a database, lose the disk its system is on, and restore it whole on a new machine that gets the pool's disk; needs -cloud-image and -binary, and OpenSSH's server here")
 	flags.BoolVar(&c.KernelErrors, "kernel-errors", false, "after the suites, have the kernel log an error that can mean failing hardware, and check that the panel warns of it until the warning is dismissed")
+	flags.BoolVar(&c.Bans, "bans", false, "after the suites, have a guest on the server guess passwords at the panel, and check that the firewall bans it and cuts off the connections it has open; needs Python on the server, which Debian's cloud image has")
 	flags.BoolVar(&c.AssistantTerminal, "assistant-terminal", false, "after the suites, set up an assistant terminal, whose program its vendor publishes and whose terms that accepts, wait until the program offers to sign in, and remove the terminal")
 	flags.BoolVar(&c.Power, "power", false, "after everything else, open the panel from a device that trusts the server's own certificate authority, restart the server from the panel, and turn it off there")
 	flags.StringVar(&c.App, "app", "", "folder of a catalog item to try instead of running the suites, such as catalog/apps/jellyfin; the machine gets the memory and the disks it needs")
@@ -293,8 +302,8 @@ func parseFlags(args []string) (Config, error) {
 	switch {
 	case c.BinaryFrom != "" && (c.Binary == "" || c.AppFrom == ""):
 		return c, errors.New("-binary-from needs -binary, the racksail to update to, and -app-from, the item to use before that")
-	case c.USBImage != "" && (c.ISO != "" || c.CloudImage != "" || c.Binary != "" || c.Deb != "" || c.UpgradeFrom != "" || c.Pool || c.Parity || c.SiteMail || c.Backups || c.KernelErrors || c.AssistantTerminal || c.Power || c.App != ""):
-		return c, errors.New("-usb-image brings the whole server and makes a pool of its own; it goes with none of -iso, -cloud-image, -binary, -deb, -upgrade-from, -pool, -parity, -site-mail, -backups, -kernel-errors, -assistant-terminal, -power and -app")
+	case c.USBImage != "" && (c.ISO != "" || c.CloudImage != "" || c.Binary != "" || c.Deb != "" || c.UpgradeFrom != "" || c.Pool || c.Parity || c.SiteMail || c.Backups || c.KernelErrors || c.Bans || c.AssistantTerminal || c.Power || c.App != ""):
+		return c, errors.New("-usb-image brings the whole server and makes a pool of its own; it goes with none of -iso, -cloud-image, -binary, -deb, -upgrade-from, -pool, -parity, -site-mail, -backups, -kernel-errors, -bans, -assistant-terminal, -power and -app")
 	case c.USBImage != "" && !slices.Contains([]string{"btrfs", "mdadm", "zfs"}, c.USBPool):
 		return c, fmt.Errorf("-usb-pool is btrfs, mdadm or zfs, not %q", c.USBPool)
 	case c.USBImage == "" && (c.USBUpdate != "" || c.USBRelease != "" || c.USBOlder || c.USBMedia):
@@ -327,6 +336,8 @@ func parseFlags(args []string) (Config, error) {
 		return c, errors.New("-binary, -deb and -upgrade-from set up a cloud image; the ISO brings its own racksail")
 	case c.CloudImage != "" && (c.Binary == "") == (c.Deb == ""):
 		return c, errors.New("-cloud-image needs -binary, to convert the server with, or -deb, the Debian package to install")
+	case c.Bans && c.CloudImage == "":
+		return c, errors.New("-bans needs -cloud-image, whose Debian has the Python the check is written in")
 	case c.UpgradeFrom != "" && c.Deb == "":
 		return c, errors.New("-upgrade-from needs -deb, the package to upgrade to")
 	case c.UpgradeFrom != "" && c.Version == "":
@@ -351,8 +362,8 @@ func parseFlags(args []string) (Config, error) {
 		return c, errors.New("-power turns the server off, so there is nothing for -keep to keep running")
 	case c.LoseServer && c.Binary == "":
 		return c, errors.New("-lose-server needs -cloud-image and -binary, which both of its servers are set up with")
-	case c.LoseServer && (c.Pool || c.Parity || c.SiteMail || c.Backups || c.KernelErrors || c.AssistantTerminal || c.Power || c.App != ""):
-		return c, errors.New("-lose-server sets its servers up itself; it goes with none of -pool, -parity, -site-mail, -backups, -kernel-errors, -assistant-terminal, -power and -app")
+	case c.LoseServer && (c.Pool || c.Parity || c.SiteMail || c.Backups || c.KernelErrors || c.Bans || c.AssistantTerminal || c.Power || c.App != ""):
+		return c, errors.New("-lose-server sets its servers up itself; it goes with none of -pool, -parity, -site-mail, -backups, -kernel-errors, -bans, -assistant-terminal, -power and -app")
 	case c.LoseServer:
 		// One with the system, which is lost, and one with a pool.
 		c.Disks = max(c.Disks, 2)
@@ -622,7 +633,7 @@ func run(ctx context.Context, c Config) error {
 	// The panel answers before a new server has set itself up, which an
 	// idle server and the suites need done.
 	setUp := true
-	if sshReady && (c.MemoryBudget > 0 || len(c.Suites) > 0 || c.Pool || c.Parity || c.SiteMail || c.Backups || c.KernelErrors || c.AssistantTerminal || c.Power || c.App != "") {
+	if sshReady && (c.MemoryBudget > 0 || len(c.Suites) > 0 || c.Pool || c.Parity || c.SiteMail || c.Backups || c.KernelErrors || c.Bans || c.AssistantTerminal || c.Power || c.App != "") {
 		wait, cancel := context.WithTimeout(ctx, c.BootTimeout)
 		err := WaitForSetUp(wait, ssh, 5*time.Second)
 		cancel()
@@ -692,6 +703,11 @@ func run(ctx context.Context, c Config) error {
 	}
 	if c.KernelErrors && sshReady && setUp {
 		if err := checkKernelErrors(ctx, ssh, panel, password, c.BootTimeout, 5*time.Second, kernelSettle); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if c.Bans && sshReady && setUp {
+		if err := checkBans(ctx, ssh, c.BootTimeout); err != nil {
 			errs = append(errs, err)
 		}
 	}

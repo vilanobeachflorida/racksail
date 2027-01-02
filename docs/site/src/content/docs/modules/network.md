@@ -108,7 +108,7 @@ The firewall is nftables, in a table of its own, `inet racksail`. It drops incom
 |---|---|
 | SSH | The port the firewall keeps open for SSH, 22 unless you name another, and the addresses it is reached from. |
 | Allow | Addresses and networks always let in, and never banned. |
-| Deny | Addresses and networks always kept out, from port forwards too. |
+| Deny | Addresses and networks always kept out, from port forwards too. Connections they have open are cut off. |
 | Countries | Countries whose traffic is dropped. |
 | Rate limits | New connections to a port beyond a rate, per address, are dropped. |
 | Rules | Rules of your own: accept, drop or reject, by protocol, port, source and destination. They come after the deny and allow lists, bans, countries and rate limits, and before what is open. |
@@ -148,6 +148,8 @@ A share user who is turned off counts differently over the two. Samba checks the
 Where a share lets guests in, Samba lets a computer that signs in with a name it doesn't know in as the guest, as Windows does with the name of whoever uses it. Samba still logs that name as refused first, so the SMB watcher waits a few seconds for the guest's session that follows on the same connection, and counts the name only when none does. Shares then also log the sessions Samba sets up, the share users' own included, which is how the watcher sees the guest's. Samba writes a record of more than 4095 bytes, such as one with a long computer name, over several lines; the watcher reads what happened and where from in the first, so a long name hides nothing.
 
 Each watcher can be turned off or given other numbers in the firewall's settings. With escalation, which is on unless turned off, an address banned again is banned for twice as long each time, up to a week. Addresses on the allow list and on the ban settings' ignore list are never banned. An IPv6 address counts, and is banned, with the `/64` it is in, since one customer is given a whole network to pick addresses from; the ban settings can name another size, from `/48` to `/128`.
+
+A banned address is cut off from the whole server, and so are the connections it has open, to the server and through port forwards, since someone could go on guessing over one of those. Connections the server opened itself go on, and so does everything of addresses on the allow list: put your own there if you would rather not have a password mistyped too often close your SSH sessions.
 
 **Bans** lists who is banned, why and until when, by address, IPv4 first. **Ban an address** bans an address or network by hand, for a day unless you say, and **Lift the ban** lets one in again. Bans live in nftables sets with timeouts, so they end by themselves, even while the panel isn't running.
 

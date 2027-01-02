@@ -29,6 +29,11 @@ const FirewallTable = "racksail"
 // server's addresses as the connection first arrived, before a forward
 // rewrote them.
 //
+// Connections that are open go on whatever becomes of the rules, but for
+// those of addresses on the deny list and banned ones, which are cut off:
+// someone who guesses passwords could go on over a connection made before
+// the ban. Connections the server opened itself are left alone.
+//
 // A container engine running beside Racksail, such as Docker Engine,
 // forwards what arrives for a port it publishes into the container, so
 // that traffic passes the forward chain rather than the input chain, where
@@ -206,6 +211,15 @@ var (
 // incomingChain decides whether what comes from outside may come in.
 const incomingChain = "incoming"
 
+// barredChain keeps out the addresses on the deny list and banned ones. It
+// has the first say in the incoming chain, and the packets of connections
+// that are open pass it too.
+const barredChain = "barred"
+
+// openConnections are the packets a client sends over a connection it has
+// open.
+const openConnections = "ct state established ct direction original"
+
 // publishedChain decides who reaches what a container engine forwards.
 const publishedChain = "published"
 
@@ -298,7 +312,7 @@ func (p FirewallPolicy) Render() ([]byte, error) {
 		}
 	}
 
-	b.WriteString("\tchain " + incomingChain + " {\n")
+	b.WriteString("\tchain " + barredChain + " {\n")
 	// An explicit deny wins over everything; the allow list wins over bans
 	// and blocked regions, so an admin can't lock themselves out by
 	// mistyping a password.
@@ -313,6 +327,10 @@ func (p FirewallPolicy) Render() ([]byte, error) {
 	for _, ban := range p.Bans {
 		fmt.Fprintf(&b, "\t\tip saddr @ban_%s_v4 drop\n\t\tip6 saddr @ban_%s_v6 drop\n", ban.Name, ban.Name)
 	}
+	b.WriteString("\t}\n")
+
+	b.WriteString("\tchain " + incomingChain + " {\n")
+	b.WriteString("\t\tjump " + barredChain + "\n")
 	for _, name := range p.BlockSets {
 		fmt.Fprintf(&b, "\t\tip saddr @block_%s_v4 drop\n\t\tip6 saddr @block_%s_v6 drop\n", name, name)
 	}
@@ -347,6 +365,7 @@ func (p FirewallPolicy) Render() ([]byte, error) {
 
 	b.WriteString("\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n")
 	b.WriteString("\t\tiif \"lo\" accept\n")
+	b.WriteString("\t\t" + openConnections + " jump " + barredChain + "\n")
 	b.WriteString("\t\tct state vmap { established : accept, related : accept, invalid : drop }\n")
 	b.WriteString("\t\tjump " + incomingChain + "\n")
 	// ICMP that the network needs to work, with echo rate-limited.
@@ -390,6 +409,7 @@ func (p FirewallPolicy) Render() ([]byte, error) {
 	b.WriteString("\t}\n")
 
 	b.WriteString("\tchain forward {\n\t\ttype filter hook forward priority filter; policy drop;\n")
+	b.WriteString("\t\tct status dnat " + openConnections + " jump " + barredChain + "\n")
 	b.WriteString("\t\tct state vmap { established : accept, related : accept, invalid : drop }\n")
 	// A port published on the loopback address is the server's alone, but
 	// Docker Engine before 28.0 forwards what another machine sends to

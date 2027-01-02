@@ -36,7 +36,7 @@ Two things still tell something to someone who looks for it:
 
 | Someone who | Runs into |
 |---|---|
-| guesses passwords | 20 tries at once from one address, then one every six seconds. Ten failures in a row [lock the user out](../sign-in/#lockouts-and-rate-limits) for 15 minutes, and ten from one address have the firewall [ban it](../../modules/network/#bans), for longer each time |
+| guesses passwords | 20 tries at once from one address, then one every six seconds. Ten failures in a row [lock the user out](../sign-in/#lockouts-and-rate-limits) for 15 minutes, and ten from one address have the firewall [ban it](../../modules/network/#bans), for longer each time, and cut off the connections it has open |
 | fails to sign in as someone on purpose, to lock them out | Passkeys and the browsers that person signed in with before, which [go on working](../sign-in/#lockouts-and-rate-limits) |
 | looks for usernames | The same answer after the same time whether a name exists or not, and the same lockout |
 | has someone's password | Their second step, and an alert to them about the new device |
