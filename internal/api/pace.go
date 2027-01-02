@@ -1,0 +1,85 @@
+package api
+
+import (
+	"io"
+	"net/http"
+	"time"
+)
+
+// strangerBody is the most someone who isn't signed in may send with a
+// request, whatever answers it: what a webhook takes, which is the most
+// anything open to them does, and a little over it, so that the webhook's
+// own limit answers. Operations bound what they read themselves; this holds
+// before that, and for the routes that aren't operations as well.
+const strangerBody = 4<<20 + 64<<10
+
+// patience is how long the panel waits for whoever it talks to, so that one
+// who stops halfway doesn't keep a request, and the memory it takes, for as
+// long as they like.
+type patience struct {
+	// stranger is how long someone who isn't signed in has to send all of a
+	// request's body.
+	stranger time.Duration
+	// pause is how long the next part of a body may take to come from
+	// someone who is signed in: an upload takes what their connection needs.
+	pause time.Duration
+}
+
+func defaultPatience() patience {
+	return patience{stranger: 30 * time.Second, pause: 30 * time.Second}
+}
+
+// limitBody bounds the body of a request: how long the panel waits for it,
+// and, for someone who isn't signed in, its size. w is the writer of the
+// HTTP server itself, which closes the connection of a body that is too
+// large rather than read the rest of it.
+func (p patience) limitBody(w http.ResponseWriter, r *http.Request, signedIn bool) {
+	if r.Body == nil || r.Body == http.NoBody {
+		return
+	}
+	b := &timedBody{ReadCloser: r.Body, conn: http.NewResponseController(w), pause: p.pause}
+	r.Body = b
+	if !signedIn {
+		b.by = time.Now().Add(p.stranger)
+		r.Body = http.MaxBytesReader(w, b, strangerBody)
+	}
+	// It holds for a body nothing reads as well: the HTTP server reads some
+	// of what is left of it after the answer, to keep the connection.
+	b.wait()
+}
+
+// timedBody is a body that has to keep coming: once it doesn't, reading it
+// fails, and the connection ends with the request.
+type timedBody struct {
+	io.ReadCloser
+	conn *http.ResponseController
+	// by is when all of it has to be there; zero lets each part take pause.
+	by    time.Time
+	pause time.Duration
+	ended bool
+}
+
+func (b *timedBody) wait() {
+	until := b.by
+	if until.IsZero() {
+		until = time.Now().Add(b.pause)
+	}
+	// A request that can't have a deadline is one made in the panel's own
+	// process, which comes over no connection.
+	_ = b.conn.SetReadDeadline(until)
+}
+
+func (b *timedBody) Read(p []byte) (int, error) {
+	if !b.ended {
+		b.wait()
+	}
+	n, err := b.ReadCloser.Read(p)
+	if err == io.EOF && !b.ended {
+		// From here on the HTTP server only listens for the client to go
+		// away, which it would take a deadline left behind for while the
+		// request is still being answered.
+		b.ended = true
+		_ = b.conn.SetReadDeadline(time.Time{})
+	}
+	return n, err
+}

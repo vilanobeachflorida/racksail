@@ -185,6 +185,8 @@ type Server struct {
 	close   context.CancelFunc
 	// following is what streams follow besides what they stream.
 	following *following
+	// patience is how long it waits for whoever it talks to.
+	patience patience
 	// glance is what strangers are told of the panel's health.
 	glance   glance
 	streams  atomic.Int64
@@ -249,7 +251,7 @@ func New(opts Options) *Server {
 	s := &Server{
 		opts: opts, mux: mux, api: humago.New(mux, cfg), kinds: kinds,
 		limiter: newLimiter(opts.RateLimit, opts.Now), noSignIn: noSignIn, closing: closing, close: close,
-		crossOrigin: http.NewCrossOriginProtection(),
+		crossOrigin: http.NewCrossOriginProtection(), patience: defaultPatience(),
 	}
 	s.following = &following{closing: closing, ids: opts.Identity}
 	s.operations = sync.OnceValue(func() []Operation { return Catalog(s.documentation().api.OpenAPI()) })
@@ -748,7 +750,9 @@ func (s *Server) Handler() http.Handler {
 				}
 			}
 		}
-		s.mux.ServeHTTP(rec, r.WithContext(ctx))
+		r = r.WithContext(ctx)
+		s.patience.limitBody(w, r, actor != nil)
+		s.mux.ServeHTTP(rec, r)
 	})
 }
 

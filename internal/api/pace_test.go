@@ -1,0 +1,173 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+)
+
+// headerAuth signs in the requests that say so in a header.
+type headerAuth struct{}
+
+func (headerAuth) Authenticate(_ context.Context, r *http.Request) (*auth.Actor, error) {
+	if r.Header.Get("X-Signed-In") == "" {
+		return nil, nil
+	}
+	return &auth.Actor{Type: auth.ActorUser, ID: "user_ann", Name: "ann"}, nil
+}
+
+// readAll is a route that isn't an operation, and reads all it is sent.
+func readAll(got chan<- error) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, err := io.Copy(io.Discard, r.Body)
+		got <- err
+		if err != nil {
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+		}
+	})
+}
+
+// Whatever answers a request, someone who isn't signed in sends no more than
+// the panel needs of them.
+func TestStrangersSendOnlySoMuch(t *testing.T) {
+	got := make(chan error, 1)
+	s := New(Options{Auth: headerAuth{}, Log: slog.New(slog.DiscardHandler), UI: readAll(got)})
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	post := func(signedIn bool, size int) error {
+		req, err := http.NewRequest(http.MethodPost, srv.URL+"/anything", strings.NewReader(strings.Repeat("x", size)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if signedIn {
+			req.Header.Set("X-Signed-In", "yes")
+		}
+		// The answer may not reach a client that is still sending.
+		if resp, err := http.DefaultClient.Do(req); err == nil {
+			resp.Body.Close()
+		}
+		return <-got
+	}
+	var tooLarge *http.MaxBytesError
+	if err := post(false, strangerBody+1); !errors.As(err, &tooLarge) {
+		t.Errorf("a stranger's request larger than any is read: %v", err)
+	}
+	if err := post(false, 4<<20); err != nil {
+		t.Errorf("a webhook's largest is turned away: %v", err)
+	}
+	if err := post(true, strangerBody+1); err != nil {
+		t.Errorf("someone signed in may send more: %v", err)
+	}
+}
+
+// slowly sends a request whose body comes in parts, each a while after the
+// last, and returns the answer's status, or 0 when the panel hung up.
+func slowly(t *testing.T, addr, path, header string, parts int, every time.Duration) int {
+	t.Helper()
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
+	if _, err := io.WriteString(conn, "PUT "+path+" HTTP/1.1\r\nHost: panel\r\n"+header+"Content-Type: application/octet-stream\r\nContent-Length: "+itoa(parts)+"\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	for range parts {
+		time.Sleep(every)
+		if _, err := conn.Write([]byte("x")); err != nil {
+			break
+		}
+	}
+	answer := make([]byte, 12)
+	if _, err := io.ReadFull(conn, answer); err != nil {
+		return 0
+	}
+	var status int
+	for _, c := range answer[9:] {
+		status = status*10 + int(c-'0')
+	}
+	return status
+}
+
+func itoa(n int) string {
+	b := []byte{}
+	for ; n > 0; n /= 10 {
+		b = append([]byte{byte('0' + n%10)}, b...)
+	}
+	return string(b)
+}
+
+// An upload takes as long as the connection it comes over needs, and the
+// panel waits for it for as long as it keeps coming. It waits for strangers
+// only so long, however steadily they send.
+func TestBodiesKeepComing(t *testing.T) {
+	type upload struct{ RawBody []byte }
+	type out struct{ Body struct{ Size int } }
+	var cancelled atomic.Bool
+	s := New(Options{Auth: headerAuth{}, Log: slog.New(slog.DiscardHandler)})
+	s.patience = patience{stranger: 300 * time.Millisecond, pause: 300 * time.Millisecond}
+	// The operation works on for longer than the panel waits for a part,
+	// which mustn't look to it as if the client had gone.
+	work := func(ctx context.Context, in *upload) (*out, error) {
+		select {
+		case <-ctx.Done():
+			cancelled.Store(true)
+		case <-time.After(500 * time.Millisecond):
+		}
+		o := &out{}
+		o.Body.Size = len(in.RawBody)
+		return o, nil
+	}
+	huma.Register(s.API(), huma.Operation{OperationID: "upload", Method: http.MethodPut, Path: "/api/v1/upload", Summary: "Upload", Security: Protected, BodyReadTimeout: 400 * time.Millisecond}, work)
+	huma.Register(s.API(), huma.Operation{OperationID: "post", Method: http.MethodPut, Path: "/api/v1/post", Summary: "Post", BodyReadTimeout: time.Minute}, work)
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	addr := srv.Listener.Addr().String()
+	const signedIn = "X-Signed-In: yes\r\n"
+	if got := slowly(t, addr, "/api/v1/upload", signedIn, 12, 80*time.Millisecond); got != http.StatusOK || cancelled.Load() {
+		t.Errorf("an upload that takes a while answers %d, and its request ended early: %v", got, cancelled.Load())
+	}
+	if got := slowly(t, addr, "/api/v1/upload", signedIn, 2, 600*time.Millisecond); got == http.StatusOK {
+		t.Error("an upload that stops coming is waited for")
+	}
+	if got := slowly(t, addr, "/api/v1/post", "", 2, 20*time.Millisecond); got != http.StatusOK || cancelled.Load() {
+		t.Errorf("a stranger's request answers %d, and ended early: %v", got, cancelled.Load())
+	}
+	if got := slowly(t, addr, "/api/v1/post", "", 12, 80*time.Millisecond); got == http.StatusOK {
+		t.Error("the panel waits for a stranger for as long as they send")
+	}
+}
+
+// A body nothing reads doesn't keep its connection either.
+func TestBodiesNobodyReads(t *testing.T) {
+	s := New(Options{Auth: headerAuth{}, Log: slog.New(slog.DiscardHandler), UI: http.NotFoundHandler()})
+	s.patience = patience{stranger: 200 * time.Millisecond, pause: 200 * time.Millisecond}
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := io.WriteString(conn, "POST /nothing HTTP/1.1\r\nHost: panel\r\nContent-Length: 10\r\n\r\nx"); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := io.Copy(io.Discard, conn); errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Error("the panel keeps the connection of a request whose body never comes")
+	}
+}
