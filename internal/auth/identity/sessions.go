@@ -27,6 +27,9 @@ type Issued struct {
 	// just now.
 	DeviceSecret  string
 	DeviceExpires time.Time
+	// Known is the cookie that says the browser is one the user signed in
+	// with, for auth.KnownFor.
+	Known string
 }
 
 // touchEvery is how often a session or token in use is written as used.

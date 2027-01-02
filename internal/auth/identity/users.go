@@ -136,7 +136,7 @@ func (s *Service) ResetUser(ctx context.Context, actor *auth.Actor, id store.ID,
 		did = append(did, "revoked "+count(n, "API token", "API tokens"))
 	}
 	if in.Unlock {
-		if err := s.opts.Store.Unlock(ctx, u.ID); err != nil {
+		if err := s.unlock(ctx, u); err != nil {
 			return out, err
 		}
 		did = append(did, "lifted the lockout")

@@ -22,8 +22,9 @@ import (
 // does (auth.CookieName).
 const providerStateCookie = "racksail_signin_state"
 
-// Paths the cookies are sent to: the session's everywhere, the trusted
-// browser's only to signing in, where it skips the second step.
+// Paths the cookies are sent to: the session's and the known browser's
+// everywhere, the trusted browser's only to signing in, where it skips the
+// second step.
 const (
 	authPath     = Prefix + "/auth"
 	providerPath = Prefix + "/auth/providers"
@@ -69,6 +70,12 @@ func issuedCookies(issued *identity.Issued, secure bool) []http.Cookie {
 		out = append(out, http.Cookie{
 			Name: auth.DeviceCookie, Value: issued.DeviceSecret, Path: authPath, HttpOnly: true, Secure: secure,
 			SameSite: http.SameSiteStrictMode, Expires: issued.DeviceExpires, MaxAge: int(time.Until(issued.DeviceExpires).Seconds()),
+		})
+	}
+	if issued.Known != "" {
+		out = append(out, http.Cookie{
+			Name: auth.CookieName(auth.KnownCookie, secure), Value: issued.Known, Path: "/", HttpOnly: true, Secure: secure,
+			SameSite: http.SameSiteStrictMode, MaxAge: int(auth.KnownFor.Seconds()),
 		})
 	}
 	return out
@@ -384,7 +391,8 @@ func (s *Server) registerAuth() {
 		OperationID: "signIn", Method: http.MethodPost, Path: authPath + "/sign-in", Tags: tags,
 		Summary: "Sign in with a password",
 		Description: "Signs in with a username and password, checked here or by an outside directory the admin connected. When the user takes a second step, and the browser isn't trusted to skip it, " +
-			"the answer has a challenge and the methods to choose from instead of the session cookie. Failed sign-ins lock a user out for a while, and each address may only try so often.",
+			"the answer has a challenge and the methods to choose from instead of the session cookie. Failed sign-ins lock a user out for a while, but not in browsers they signed in with before, " +
+			"which a cookie tells apart, and each address may only try so often.",
 	}
 	public(&op, store.RiskLow)
 	huma.Register(s.api, op, func(ctx context.Context, in *signInInput) (*signInOutput, error) {

@@ -306,7 +306,7 @@ func (s *Server) registerMe() {
 
 	huma.Register(s.api, reg(huma.Operation{
 		OperationID: "changeMyPassword", Method: http.MethodPut, Path: base + "/password", Summary: "Change your password",
-		Description:   "Sets a new password, after checking the current one. It can also sign you out everywhere else.",
+		Description:   "Sets a new password, after checking the current one, which counts as confirming it's you when it's wrong. It can also sign you out everywhere else.",
 		DefaultStatus: http.StatusNoContent,
 	}, store.RiskMedium, inPanel), func(ctx context.Context, in *passwordInput) (*struct{}, error) {
 		actor, id, err := withActor(ctx)

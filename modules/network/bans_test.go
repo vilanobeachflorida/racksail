@@ -295,6 +295,28 @@ func TestSignInsRecordedAMomentLateCount(t *testing.T) {
 	waitFor(t, "the ban for those recorded late", func() bool { return banned(t, e, JailPanel, "203.0.113.95") })
 }
 
+// What a lockout refuses wasn't looked at, and it may be the user, whom
+// someone else's guesses keep out: that gets nobody banned.
+func TestLockedOutSignInsBanNobody(t *testing.T) {
+	e, m := started(t, modulestest.Options{})
+	waitFor(t, "the watchers to run", func() bool { return m.bans.running.Load() })
+	refused := func(ip, reason string) {
+		t.Helper()
+		for i := range 10 {
+			if err := e.Events.Record(context.Background(), events.AuditRecord{Actor: auth.Actor{Type: auth.ActorUser, Name: fmt.Sprintf("user%d", i), Source: auth.SourceUI, IP: ip},
+				Action: "auth.sign_in", Scope: store.ServerScope(), Outcome: events.OutcomeDenied, Reason: reason, Summary: "Sign in"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	refused("203.0.113.96", auth.ReasonLockedOut)
+	refused("203.0.113.97", "the user is turned off")
+	waitFor(t, "the ban for what was looked at", func() bool { return banned(t, e, JailPanel, "203.0.113.97") })
+	if banned(t, e, JailPanel, "203.0.113.96") {
+		t.Error("an address was banned for sign-ins a lockout refused")
+	}
+}
+
 func TestWatchersBanAddressesThatKeepFailing(t *testing.T) {
 	e, m := started(t, modulestest.Options{})
 	ctx := context.Background()

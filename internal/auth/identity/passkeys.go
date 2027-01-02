@@ -466,7 +466,7 @@ func (s *Service) FinishPasskeySignIn(ctx context.Context, ceremony string, resp
 	if err := s.admit(ctx, found, "passkey", client); err != nil {
 		return nil, err
 	}
-	issued, err := s.signedIn(ctx, found, "passkey", "", remember, client, true)
+	issued, err := s.signedIn(ctx, found, "passkey", "", remember, client)
 	if err != nil {
 		return nil, err
 	}

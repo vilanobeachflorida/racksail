@@ -47,6 +47,8 @@ type Store interface {
 	RecordFailure(ctx context.Context, user store.ID, attempts int, lockout time.Duration, now time.Time) (locked bool, until time.Time, err error)
 	// Unlock clears a user's failures and lockout.
 	Unlock(ctx context.Context, user store.ID) error
+	// UnlockAll clears those of every user, and returns who had any.
+	UnlockAll(ctx context.Context) ([]store.ID, error)
 	SetPreferences(ctx context.Context, user store.ID, prefs json.RawMessage) error
 	SetAlertChannel(ctx context.Context, user store.ID, channel string) error
 	// SetSSHKeysSeen keeps the fingerprints of the SSH keys a user was told

@@ -355,6 +355,42 @@ func TestLockoutsSayWhenToTryAgain(t *testing.T) {
 	}
 }
 
+// Strangers can lock a user out, but not in a browser the user signed in
+// with before, which its cookie says.
+func TestStrangersLockNobodyOutOfTheirBrowser(t *testing.T) {
+	s := newStack(t, RateLimit{})
+	s.setUp()
+	signIn := func(b *browser, pw string) *http.Response {
+		return b.do("POST", "/api/v1/auth/sign-in", map[string]any{"username": "ada", "password": pw}, nil)
+	}
+	known := s.browser()
+	resp := signIn(known, testPassword)
+	var mark *http.Cookie
+	for _, c := range resp.Cookies() {
+		if c.Name == auth.KnownCookie {
+			mark = c
+		}
+	}
+	if resp.StatusCode != http.StatusOK || mark == nil {
+		t.Fatalf("signing in = %d with the cookies %v", resp.StatusCode, resp.Cookies())
+	}
+	if !mark.HttpOnly || mark.SameSite != http.SameSiteStrictMode || mark.Path != "/" || mark.Domain != "" || mark.MaxAge != int(auth.KnownFor.Seconds()) {
+		t.Errorf("the cookie = %+v", mark)
+	}
+	stranger := s.browser()
+	for range identity.DefaultPolicy().LockoutAttempts {
+		if resp := signIn(stranger, "not the password at all"); resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("a stranger's guess = %d %s", resp.StatusCode, bodyOf(resp))
+		}
+	}
+	if resp := signIn(stranger, testPassword); s.problem(resp) != auth.ErrLocked.Code {
+		t.Fatalf("the right password from a stranger = %d %s", resp.StatusCode, bodyOf(resp))
+	}
+	if resp := signIn(known, testPassword); resp.StatusCode != http.StatusOK {
+		t.Errorf("the right password in a browser ada uses = %d %s", resp.StatusCode, bodyOf(resp))
+	}
+}
+
 // A sign-in provider names what an add-on or a module provides, or adding
 // it is refused, and the problem points at the name.
 func TestSignInProvidersNameWhatIsProvided(t *testing.T) {
@@ -1544,7 +1580,7 @@ func TestCookiesOtherPagesPlant(t *testing.T) {
 	s := newStack(t, RateLimit{})
 	s.http = httptest.NewTLSServer(s.server.Handler())
 	t.Cleanup(s.http.Close)
-	session, state := auth.CookieName(auth.SessionCookie, true), auth.CookieName(providerStateCookie, true)
+	session, state, known := auth.CookieName(auth.SessionCookie, true), auth.CookieName(providerStateCookie, true), auth.CookieName(auth.KnownCookie, true)
 	// The longer its path, the earlier a cookie is sent.
 	plant := func(b *browser, name, value string) {
 		b.client.Jar.SetCookies(mustURL(t, s.http.URL), []*http.Cookie{{Name: name, Value: value, Path: "/api/v1", Secure: true}})
@@ -1558,8 +1594,13 @@ func TestCookiesOtherPagesPlant(t *testing.T) {
 	b := s.setUp()
 	resp := b.do("POST", "/api/v1/auth/sign-in", map[string]any{"username": "ada", "password": testPassword, "remember": true}, nil)
 	set := resp.Cookies()
-	if len(set) != 1 || set[0].Name != session || !set[0].Secure || !set[0].HttpOnly || set[0].Path != "/" || set[0].Domain != "" || set[0].SameSite != http.SameSiteStrictMode {
+	if len(set) != 2 || set[0].Name != session || set[1].Name != known {
 		t.Fatalf("signing in over HTTPS set %v", set)
+	}
+	for _, c := range set {
+		if !c.Secure || !c.HttpOnly || c.Path != "/" || c.Domain != "" || c.SameSite != http.SameSiteStrictMode {
+			t.Errorf("signing in over HTTPS set %v", c)
+		}
 	}
 	plant(b, auth.SessionCookie, "junk")
 	if !signedIn(b) {
@@ -1598,6 +1639,23 @@ func TestCookiesOtherPagesPlant(t *testing.T) {
 
 	if resp := b.do("POST", "/api/v1/auth/sign-out", nil, nil); resp.StatusCode != http.StatusNoContent || b.cookie(session) != "" {
 		t.Errorf("signing out = %d, with the cookie %q", resp.StatusCode, b.cookie(session))
+	}
+
+	// Nor does one take away that a browser is known, whose person strangers
+	// don't lock out there.
+	plant(b, auth.KnownCookie, "junk")
+	signIn := func(b *browser, pw string) int {
+		t.Helper()
+		return b.do("POST", "/api/v1/auth/sign-in", map[string]any{"username": "ada", "password": pw}, nil).StatusCode
+	}
+	for range identity.DefaultPolicy().LockoutAttempts {
+		signIn(other, "not the password at all")
+	}
+	if got := signIn(other, testPassword); got != http.StatusTooManyRequests {
+		t.Errorf("a stranger with the password, after too many without = %d", got)
+	}
+	if got := signIn(b, testPassword); got != http.StatusOK {
+		t.Errorf("signing in with a planted mark = %d", got)
 	}
 }
 

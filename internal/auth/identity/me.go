@@ -26,7 +26,7 @@ const (
 )
 
 // userSecrets are the secrets kept for a user, which go with them.
-var userSecrets = []string{totpSecret, totpPending, alertSettings, recoverySecret}
+var userSecrets = []string{totpSecret, totpPending, alertSettings, recoverySecret, knownSecret}
 
 func secretRef(user store.ID, name string) secrets.Ref { return secrets.NewRef(user, name) }
 
@@ -157,8 +157,8 @@ type PasswordInput struct {
 
 // ChangePassword sets a new password for the actor. Unless they must
 // choose a new one, the current one has to check out, under the same
-// attempt limits and lockouts as signing in, and a first password takes
-// confirming it's them (recentProof).
+// limits as confirming it's them, and a first password takes confirming it's
+// them (recentProof).
 func (s *Service) ChangePassword(ctx context.Context, actor *auth.Actor, in PasswordInput) error {
 	if err := requirePerson(actor); err != nil {
 		return err
@@ -181,25 +181,30 @@ func (s *Service) ChangePassword(ctx context.Context, actor *auth.Actor, in Pass
 	switch {
 	case actor.Pending == PendingPassword:
 	case u.PasswordHash != "":
-		// Checking the current password is a guess like any at signing in,
-		// and a session left open mustn't make guessing faster or get
-		// around a lockout.
+		// Checking the current password is a guess like any other, and a
+		// session left open mustn't make guessing faster.
 		if err := s.limiter.take(actor.IP); err != nil {
 			return err
 		}
-		if u.Locked(s.now()) {
-			s.audit(ctx, actor, "core.user.change_password", u.ID, u.Home, events.OutcomeDenied, "locked out", "Change their password")
-			return s.lockedError(u.LockedUntil)
+		now, done, err := s.confirming(ctx, u)
+		if err != nil {
+			if auth.ErrConfirmLocked.Is(err) {
+				s.audit(ctx, actor, "core.user.change_password", u.ID, u.Home, events.OutcomeDenied, auth.ReasonLockedOut, "Change their password")
+			}
+			return err
 		}
+		defer done()
+		u = now
 		ok, _, err := auth.VerifyPassword(ctx, u.PasswordHash, in.Current)
 		if err != nil && !errors.Is(err, auth.ErrHashFormat) {
 			return err
 		}
 		if !ok {
 			s.audit(ctx, actor, "core.user.change_password", u.ID, u.Home, events.OutcomeFailed, "wrong current password", "Change their password")
-			s.failed(ctx, u, auth.Client{IP: actor.IP})
+			s.notConfirmed(ctx, u, auth.Client{IP: actor.IP})
 			return auth.ErrWrongPassword.New()
 		}
+		s.confirms.forget(string(u.ID))
 	default:
 		// A first password is a way in that no outside provider checks, and
 		// that outlasts the provider's own, so holding the session isn't
@@ -398,14 +403,21 @@ func (s *Service) newRecoveryCodes(ctx context.Context, user store.ID) ([]string
 	return codes, nil
 }
 
-// recoveryKey returns the key a user's recovery codes are hashed with, from
-// the secrets store, making it first when create says so. Without one, and
-// without create, it returns nil: the user has no codes that could match.
+// recoveryKey returns the key a user's recovery codes are hashed with,
+// making it first when create says so. Without one, and without create, it
+// returns nil: the user has no codes that could match.
 func (s *Service) recoveryKey(ctx context.Context, user store.ID, create bool) ([]byte, error) {
+	return s.userKey(ctx, user, recoverySecret, create)
+}
+
+// userKey returns a key of a user's from the secrets store, one of
+// userSecrets, making it first when create says so; without, a key there
+// isn't is nil.
+func (s *Service) userKey(ctx context.Context, user store.ID, name string, create bool) ([]byte, error) {
 	if s.opts.Secrets == nil {
 		return nil, i18n.ErrUnavailable.New("what", "The secrets store")
 	}
-	ref := secretRef(user, recoverySecret)
+	ref := secretRef(user, name)
 	key, err := s.opts.Secrets.Get(ctx, ref)
 	switch {
 	case err == nil && len(key) == auth.CodeKeySize:

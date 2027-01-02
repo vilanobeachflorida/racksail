@@ -1075,6 +1075,8 @@ type Client struct {
 	UserAgent string
 	// Secure says the request reached the panel over HTTPS.
 	Secure bool
+	// Known is the browser's KnownCookie, when it sent one.
+	Known string
 }
 
 type clientKey struct{}

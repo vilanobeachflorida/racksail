@@ -159,8 +159,8 @@ func TestAFirstPasswordFromADirectoryNeedsItsPassword(t *testing.T) {
 	if _, err := h.svc.StepUp(ctx, carol, StepUpInput{Provider: dir, Password: "directory pass y"}, client, ""); !auth.ErrWrongPassword.Is(err) {
 		t.Errorf("a wrong directory password = %v", err)
 	}
-	if got := h.get(carol.ID); got.FailedSignIns != 2 {
-		t.Errorf("wrong passwords count toward a lockout: %d", got.FailedSignIns)
+	if got := h.svc.confirms.m[string(carol.ID)]; got == nil || got.count != 2 {
+		t.Errorf("wrong passwords count: %+v", got)
 	}
 	issued, err := h.svc.StepUp(ctx, carol, StepUpInput{Provider: dir, Password: "directory pass x"}, client, "")
 	if err != nil {
@@ -367,6 +367,32 @@ func TestRedirectProvidersKeepTrustedBrowsers(t *testing.T) {
 	res, err = h.svc.CompleteProviderSignIn(ctx, state, callback, url.Values{"code": {"good"}}, "", client)
 	if err != nil || res.Issued == nil || res.Issued.Session.SecondFactor != "device" {
 		t.Errorf("the trusted browser = %+v, %v", res, err)
+	}
+
+	// It is one ada signed in with too, which strangers don't lock her out
+	// of: the second step goes on there.
+	h.lockOut("ada")
+	for _, known := range []string{"", trusted.Issued.Known} {
+		from := h.visitor().client()
+		from.Known = known
+		_, state, err = h.svc.BeginProviderSignIn(ctx, id, callback, false, "", from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		from.Known = ""
+		res, err = h.svc.CompleteProviderSignIn(ctx, state, callback, url.Values{"code": {"good"}}, "", from)
+		if err != nil || res.Challenge == "" {
+			t.Fatalf("back from the provider during a lockout = %+v, %v", res, err)
+		}
+		h.clock.add(30 * time.Second)
+		code, _ = auth.TOTPCode(key.Secret, h.clock.now())
+		_, err = h.svc.SecondStep(ctx, SecondStepInput{Challenge: res.Challenge, Method: "totp", Code: code}, from, "")
+		if known == "" && !auth.ErrLocked.Is(err) {
+			t.Errorf("the second step in a browser nobody knows = %v", err)
+		}
+		if known != "" && err != nil {
+			t.Errorf("the second step in a browser ada uses = %v", err)
+		}
 	}
 }
 

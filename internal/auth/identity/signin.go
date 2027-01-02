@@ -70,13 +70,40 @@ func (s *Service) SignIn(ctx context.Context, in SignInInput, deviceSecret strin
 	if !loopback(client.IP) && !Allowed(s.Policy().Networks(), client.IP) {
 		return nil, auth.ErrAddressNotAllowed.New("address", client.IP, "what", "the panel")
 	}
-	username := NormalizeUsername(in.Username)
-	u, err := s.userByName(ctx, username)
-	switch {
-	case store.ErrNotFound.Is(err):
-		u = nil
-	case err != nil:
+	begun := time.Now()
+	first, err := s.firstStep(ctx, NormalizeUsername(in.Username), in.Password, client)
+	if err != nil {
+		if auth.ErrBadCredentials.Is(err) || auth.ErrLocked.Is(err) {
+			s.settle(ctx, begun)
+		}
 		return nil, err
+	}
+	return s.afterFirstStep(ctx, first, in.Remember, deviceSecret, client)
+}
+
+// firstStep is the first step of a sign-in that checked out: who it is, how
+// they signed in, and the browser they use, when they signed in with it
+// before.
+type firstStep struct {
+	user    *User
+	method  string
+	browser string
+}
+
+// firstStep checks a username and password.
+func (s *Service) firstStep(ctx context.Context, username, password string, client auth.Client) (firstStep, error) {
+	u, err := s.named(ctx, username)
+	if err != nil {
+		return firstStep{}, err
+	}
+	l, done, err := s.guess(ctx, username, s.knownAs(ctx, u, client))
+	if err != nil {
+		return firstStep{}, err
+	}
+	defer done()
+	// What was tried while this one waited for its turn counts.
+	if u, err = s.named(ctx, username); err != nil {
+		return firstStep{}, err
 	}
 	// A lockout stops passwords whoever checks them, the panel or an
 	// outside directory, and names nobody has as well, so it doesn't say
@@ -85,63 +112,86 @@ func (s *Service) SignIn(ctx context.Context, in SignInInput, deviceSecret strin
 	if u != nil {
 		locked = u.LockedUntil
 	}
-	if s.now().Before(locked) {
-		s.audit(ctx, signInActor(u, username, client), "auth.sign_in", idOf(u), homeScope(u), events.OutcomeDenied, "locked out", "Sign in as "+username)
-		return nil, s.lockedError(locked)
+	if l.browser == "" && s.now().Before(locked) {
+		s.audit(ctx, signInActor(u, username, client), "auth.sign_in", idOf(u), homeScope(u), events.OutcomeDenied, auth.ReasonLockedOut, "Sign in as "+username)
+		return firstStep{}, s.lockedError(auth.ErrLocked, locked)
 	}
 	if u == nil || u.PasswordHash == "" {
 		// People who sign in through an outside directory have no password
 		// here; nobody else gets told whether the name exists.
-		linked, perr := s.signInWithProviders(ctx, username, in.Password, u)
+		linked, perr := s.signInWithProviders(ctx, username, password, u)
 		if perr != nil {
 			if !auth.ErrBadCredentials.Is(perr) {
-				return nil, perr
+				return firstStep{}, perr
 			}
 			// No password was checked here, which takes as long as checking
 			// one, so the answer doesn't say whether the name exists or has
 			// a password.
-			auth.WasteTime(ctx, in.Password)
+			auth.WasteTime(ctx, password)
 			s.audit(ctx, signInActor(u, username, client), "auth.sign_in", idOf(u), homeScope(u), events.OutcomeFailed, "wrong username or password", "Sign in as "+username)
 			if u != nil {
-				s.failed(ctx, u, client)
+				s.failed(ctx, u, l, client)
 			} else {
 				p := s.Policy()
 				s.strangers.failed(username, p.LockoutAttempts, p.Lockout(), s.now())
 				s.logFailure(username, client)
 			}
-			return nil, auth.ErrBadCredentials.New()
+			return firstStep{}, auth.ErrBadCredentials.New()
 		}
 		s.strangers.forget(username)
-		if linked.user.Locked(s.now()) {
-			s.audit(ctx, signInActor(linked.user, linked.user.Username, client), "auth.sign_in", linked.user.ID, linked.user.Home, events.OutcomeDenied, "locked out", "Sign in as "+linked.user.Username)
-			return nil, s.lockedError(linked.user.LockedUntil)
+		// The directory may know them by another name than the panel does.
+		l = s.laneOf(linked.user.Username, s.knownAs(ctx, linked.user, client))
+		if l.browser == "" && linked.user.Locked(s.now()) {
+			s.audit(ctx, signInActor(linked.user, linked.user.Username, client), "auth.sign_in", linked.user.ID, linked.user.Home, events.OutcomeDenied, auth.ReasonLockedOut, "Sign in as "+linked.user.Username)
+			return firstStep{}, s.lockedError(auth.ErrLocked, linked.user.LockedUntil)
 		}
-		return s.afterFirstStep(ctx, linked.user, linked.method, in.Remember, deviceSecret, client)
+		return firstStep{user: linked.user, method: linked.method, browser: l.browser}, nil
 	}
-	ok, rehash, err := auth.VerifyPassword(ctx, u.PasswordHash, in.Password)
+	ok, rehash, err := auth.VerifyPassword(ctx, u.PasswordHash, password)
 	if errors.Is(err, auth.ErrHashFormat) {
 		// A hash nothing can check is a password nobody can use, and
 		// refusing it takes as long as checking one.
 		s.opts.Log.Warn("a user's password hash is in a format Racksail doesn't read", "user", u.ID)
-		auth.WasteTime(ctx, in.Password)
+		auth.WasteTime(ctx, password)
 		ok, err = false, nil
 	}
 	if err != nil {
-		return nil, err
+		return firstStep{}, err
 	}
 	if !ok {
 		s.audit(ctx, signInActor(u, username, client), "auth.sign_in", u.ID, u.Home, events.OutcomeFailed, "wrong password", "Sign in as "+username)
-		s.failed(ctx, u, client)
-		return nil, auth.ErrBadCredentials.New()
+		s.failed(ctx, u, l, client)
+		return firstStep{}, auth.ErrBadCredentials.New()
 	}
 	if rehash {
-		if hash, err := auth.HashPassword(ctx, in.Password); err == nil {
+		if hash, err := auth.HashPassword(ctx, password); err == nil {
 			if err := s.opts.Store.SetPassword(ctx, u.ID, hash, u.MustChangePassword, u.PasswordChangedAt); err != nil {
 				s.opts.Log.Warn("replacing a password hash", "user", u.ID, "error", err)
 			}
 		}
 	}
-	return s.afterFirstStep(ctx, u, "password", in.Remember, deviceSecret, client)
+	return firstStep{user: u, method: "password", browser: l.browser}, nil
+}
+
+// named returns the user of a name, or nil when nobody has it.
+func (s *Service) named(ctx context.Context, username string) (*User, error) {
+	u, err := s.userByName(ctx, username)
+	if store.ErrNotFound.Is(err) {
+		return nil, nil
+	}
+	return u, err
+}
+
+// settle has a sign-in that was refused, and began at begun, take as long as
+// any other that was. Asking an outside directory about a password takes
+// longer than checking one here, which would say who has one here.
+func (s *Service) settle(ctx context.Context, begun time.Time) {
+	wait := time.NewTimer(s.opts.FailedAfter - time.Since(begun))
+	defer wait.Stop()
+	select {
+	case <-wait.C:
+	case <-ctx.Done():
+	}
 }
 
 func idOf(u *User) store.ID {
@@ -160,11 +210,11 @@ func homeScope(u *User) store.Scope {
 
 // lockedError says how long a lockout lasts: in minutes for people, and in
 // seconds for the answer's Retry-After header, as rate limits say it.
-func (s *Service) lockedError(until time.Time) error {
+func (s *Service) lockedError(err *i18n.Def, until time.Time) error {
 	left := until.Sub(s.now())
 	minutes := max(int(math.Ceil(left.Minutes())), 1)
 	seconds := max(int(math.Ceil(left.Seconds())), 1)
-	return auth.ErrLocked.New("minutes", itoa(minutes), "retryAfter", itoa(seconds))
+	return err.New("minutes", itoa(minutes), "retryAfter", itoa(seconds))
 }
 
 // logFailure logs a failed sign-in, for those who watch the server's logs;
@@ -173,46 +223,23 @@ func (s *Service) logFailure(username string, client auth.Client) {
 	s.opts.Log.Warn("sign-in failed", "user", username, "address", client.IP)
 }
 
-// failed counts a failed attempt against a user, and locks them out once
-// they reach the policy's limit. Attempts made at the same moment each
-// count, and none made during a lockout ends it.
-func (s *Service) failed(ctx context.Context, u *User, client auth.Client) {
-	p := s.Policy()
-	locked, until, err := s.opts.Store.RecordFailure(ctx, u.ID, p.LockoutAttempts, p.Lockout(), s.now())
-	if err != nil {
-		s.opts.Log.Warn("recording a failed sign-in", "user", u.ID, "error", err)
-		return
-	}
-	s.logFailure(u.Username, client)
-	if !locked {
-		return
-	}
-	u.LockedUntil = until
-	s.refresh(u.ID, "locked out")
-	s.publish(ctx, UserLockedOut, u, signInActor(u, u.Username, client), u.Username+" was locked out after failed sign-ins.",
-		UserEvent{Username: u.Username, IP: client.IP, Device: DescribeAgent(client.UserAgent)})
-	s.alert(ctx, u, "Your user was locked out",
-		"Someone failed to sign in as "+u.Username+" "+itoa(p.LockoutAttempts)+" times in a row, from "+client.IP+
-			". Signing in with a password is blocked for "+count(p.LockoutMinutes, "minute", "minutes")+"; passkeys still work. If it wasn't you, choose a stronger password.",
-		events.SeverityWarning)
-}
-
 // afterFirstStep goes on once the first step checked out: the login
 // policies, then a second step or the session.
-func (s *Service) afterFirstStep(ctx context.Context, u *User, method string, remember bool, deviceSecret string, client auth.Client) (*SignInResult, error) {
+func (s *Service) afterFirstStep(ctx context.Context, first firstStep, remember bool, deviceSecret string, client auth.Client) (*SignInResult, error) {
+	u, method := first.user, first.method
 	if err := s.admit(ctx, u, method, client); err != nil {
 		return nil, err
 	}
 	factors := s.secondFactors(ctx, u)
 	if len(factors) > 0 {
 		if d := s.trustedDevice(ctx, u, deviceSecret, client); d != nil {
-			issued, err := s.signedIn(ctx, u, method, "device", remember, client, false)
+			issued, err := s.signedIn(ctx, u, method, "device", remember, client)
 			return &SignInResult{Issued: issued, User: u}, err
 		}
-		secret := s.challenges.put(&challenge{user: u.ID, purpose: "signin", method: method, persistent: remember})
+		secret := s.challenges.put(&challenge{user: u.ID, purpose: "signin", method: method, persistent: remember, browser: first.browser})
 		return &SignInResult{Challenge: secret, Methods: factors, Titles: s.methodTitles(ctx, factors), User: u}, nil
 	}
-	issued, err := s.signedIn(ctx, u, method, "", remember, client, true)
+	issued, err := s.signedIn(ctx, u, method, "", remember, client)
 	return &SignInResult{Issued: issued, User: u}, err
 }
 
@@ -314,9 +341,9 @@ func (s *Service) trustedDevice(ctx context.Context, u *User, secret string, cli
 	return d
 }
 
-// signedIn starts a session for someone who got through every step,
-// records it and sends the sign-in alert. reset clears failed attempts.
-func (s *Service) signedIn(ctx context.Context, u *User, method, factor string, persistent bool, client auth.Client, reset bool) (*Issued, error) {
+// signedIn starts a session for someone who got through every step, clears
+// their failed attempts, records it and sends the sign-in alert.
+func (s *Service) signedIn(ctx context.Context, u *User, method, factor string, persistent bool, client auth.Client) (*Issued, error) {
 	newDevice := s.newDevice(ctx, u, factor, client)
 	issued, err := s.issue(ctx, u, method, factor, persistent, client, nil)
 	if err != nil {
@@ -325,6 +352,11 @@ func (s *Service) signedIn(ctx context.Context, u *User, method, factor string, 
 	if err := s.opts.Store.RecordSignIn(ctx, u.ID, s.now(), client.IP); err != nil {
 		s.opts.Log.Warn("recording a sign-in", "user", u.ID, "error", err)
 	}
+	if browser := s.knownAs(ctx, u, client); browser != "" {
+		s.browsers.forget(browser)
+		s.browsers.forget("name:" + u.Username)
+	}
+	issued.Known = s.known(ctx, u, client)
 	s.refresh(u.ID, "signed in")
 	actor := signInActor(u, u.Username, client)
 	how := method
@@ -406,8 +438,21 @@ func (s *Service) SecondStep(ctx context.Context, in SecondStepInput, client aut
 		s.challenges.drop(in.Challenge)
 		return nil, auth.ErrChallengeExpired.New()
 	}
-	if u.Locked(s.now()) && in.Method != "passkey" {
-		return nil, s.lockedError(u.LockedUntil)
+	// Passkeys can't be guessed, so they go on during a lockout, and need
+	// no turn.
+	l := s.laneOf(u.Username, c.browser)
+	if in.Method != "passkey" {
+		var done func()
+		if l, done, err = s.guess(ctx, u.Username, c.browser); err != nil {
+			return nil, err
+		}
+		defer done()
+		if u, err = s.User(ctx, c.user); err != nil {
+			return nil, auth.ErrChallengeExpired.New()
+		}
+		if l.browser == "" && u.Locked(s.now()) {
+			return nil, s.lockedError(auth.ErrLocked, u.LockedUntil)
+		}
 	}
 	var factor string
 	switch {
@@ -435,7 +480,7 @@ func (s *Service) SecondStep(ctx context.Context, in SecondStepInput, client aut
 	if err != nil {
 		s.challenges.fail(in.Challenge)
 		s.audit(ctx, signInActor(u, u.Username, client), "auth.sign_in", u.ID, u.Home, events.OutcomeFailed, "wrong "+in.Method, "Sign in as "+u.Username)
-		s.failed(ctx, u, client)
+		s.failed(ctx, u, l, client)
 		return nil, err
 	}
 	// Of two answers to the same challenge, only one signs in.
@@ -445,7 +490,7 @@ func (s *Service) SecondStep(ctx context.Context, in SecondStepInput, client aut
 	if err := s.admit(ctx, u, c.method, client); err != nil {
 		return nil, err
 	}
-	issued, err := s.signedIn(ctx, u, c.method, factor, c.persistent, client, true)
+	issued, err := s.signedIn(ctx, u, c.method, factor, c.persistent, client)
 	if err != nil {
 		return nil, err
 	}

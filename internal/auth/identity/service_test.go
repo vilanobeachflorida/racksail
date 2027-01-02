@@ -243,32 +243,6 @@ func TestLockoutsDontTellNamesApart(t *testing.T) {
 	}
 }
 
-func TestStrangersMakeRoom(t *testing.T) {
-	s := newStrangers()
-	at := time.Date(2026, 10, 15, 9, 0, 0, 0, time.UTC)
-	for i := range maxStrangers + 5 {
-		s.failed("name"+itoa(i), 2, time.Hour, at.Add(time.Duration(i)*time.Second))
-	}
-	if len(s.m) != maxStrangers {
-		t.Errorf("%d names are kept", len(s.m))
-	}
-	for i := range 6 {
-		if _, kept := s.m["name"+itoa(i)]; kept != (i == 5) {
-			t.Errorf("name%d is kept: %v", i, kept)
-		}
-	}
-	// A name that is kept counts on.
-	now := at.Add(24 * time.Hour)
-	s.failed("name5", 2, time.Hour, now)
-	if until := s.lockedUntil("name5"); !until.Equal(now.Add(time.Hour)) {
-		t.Errorf("name5 is locked until %v", until)
-	}
-	s.forget("name5")
-	if until := s.lockedUntil("name5"); !until.IsZero() {
-		t.Errorf("a name that signed in is locked until %v", until)
-	}
-}
-
 func TestPasswordAlone(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)
@@ -737,7 +711,7 @@ func TestChangePasswordGuesses(t *testing.T) {
 		}
 	}
 	err := h.svc.ChangePassword(ctx, actor, PasswordInput{Current: password, New: next, EndOtherSessions: true})
-	if !auth.ErrLocked.Is(err) {
+	if !auth.ErrConfirmLocked.Is(err) {
 		t.Fatalf("the right password during a lockout = %v", err)
 	}
 	if p := i18n.From(err).Params; p["minutes"] != "15" || p["retryAfter"] != "900" {

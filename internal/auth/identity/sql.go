@@ -280,6 +280,32 @@ func (s *SQL) Unlock(ctx context.Context, user store.ID) error {
 	return err
 }
 
+// UnlockAll implements Store.
+func (s *SQL) UnlockAll(ctx context.Context) ([]store.ID, error) {
+	var ids []store.ID
+	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		ids = nil
+		rows, err := tx.QueryContext(ctx, `SELECT id FROM identity_users WHERE failed_sign_ins != 0 OR locked_until != '' ORDER BY id`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id store.ID
+			if err := rows.Scan(&id); err != nil {
+				return err
+			}
+			ids = append(ids, id)
+		}
+		if err := rows.Err(); err != nil || len(ids) == 0 {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE identity_users SET failed_sign_ins = 0, locked_until = '' WHERE failed_sign_ins != 0 OR locked_until != ''`)
+		return err
+	})
+	return ids, err
+}
+
 // SetPreferences implements Store.
 func (s *SQL) SetPreferences(ctx context.Context, user store.ID, prefs json.RawMessage) error {
 	return s.update(ctx, user, `UPDATE identity_users SET preferences = ? WHERE id = ?`, nullJSON(prefs))

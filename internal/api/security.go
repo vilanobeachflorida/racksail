@@ -61,17 +61,19 @@ func retryAfterHeader(ctx huma.Context, status string, v any) (any, error) {
 // allowlist, the rate limiter and the lockouts key on.
 func clientOf(r *http.Request, trusted bool) auth.Client {
 	c := auth.Client{IP: auth.HostOf(r.RemoteAddr), UserAgent: r.UserAgent(), Secure: r.TLS != nil}
-	if !trusted {
-		return c
-	}
-	if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
-		parts := strings.Split(fwd, ",")
-		if ip, err := netip.ParseAddr(strings.TrimSpace(parts[len(parts)-1])); err == nil {
-			c.IP = ip.Unmap().String()
+	if trusted {
+		if fwd := r.Header.Get("X-Forwarded-For"); fwd != "" {
+			parts := strings.Split(fwd, ",")
+			if ip, err := netip.ParseAddr(strings.TrimSpace(parts[len(parts)-1])); err == nil {
+				c.IP = ip.Unmap().String()
+			}
+		}
+		if strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+			c.Secure = true
 		}
 	}
-	if strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-		c.Secure = true
+	if known, err := r.Cookie(auth.CookieName(auth.KnownCookie, c.Secure)); err == nil {
+		c.Known = known.Value
 	}
 	return c
 }

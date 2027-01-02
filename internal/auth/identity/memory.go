@@ -195,6 +195,21 @@ func (m *Memory) Unlock(ctx context.Context, id store.ID) error {
 	return nil
 }
 
+// UnlockAll implements Store.
+func (m *Memory) UnlockAll(ctx context.Context) ([]store.ID, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var ids []store.ID
+	for id, u := range m.users {
+		if u.creds.FailedSignIns != 0 || !u.creds.LockedUntil.IsZero() {
+			u.creds.FailedSignIns, u.creds.LockedUntil = 0, time.Time{}
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids, nil
+}
+
 // SetPreferences implements Store.
 func (m *Memory) SetPreferences(ctx context.Context, id store.ID, prefs json.RawMessage) error {
 	return m.change(id, func(c *Credentials) { c.Preferences = slices.Clone(prefs) })

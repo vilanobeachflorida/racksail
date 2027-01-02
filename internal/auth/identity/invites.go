@@ -151,7 +151,7 @@ func (s *Service) UseLink(ctx context.Context, in UseLinkInput, client auth.Clie
 	}
 	// Getting back in clears the lockout, and ends the sessions of whoever
 	// may have had the old password.
-	if err := s.opts.Store.Unlock(ctx, u.ID); err != nil {
+	if err := s.unlock(ctx, u); err != nil {
 		return nil, err
 	}
 	s.refresh(u.ID, "password")
@@ -168,7 +168,7 @@ func (s *Service) UseLink(ctx context.Context, in UseLinkInput, client auth.Clie
 	if err := s.admit(ctx, u, "invite", client); err != nil {
 		return nil, err
 	}
-	issued, err := s.signedIn(ctx, u, "invite", "", false, client, true)
+	issued, err := s.signedIn(ctx, u, "invite", "", false, client)
 	if err != nil {
 		return nil, err
 	}
@@ -355,7 +355,7 @@ func (s *Service) Setup(ctx context.Context, in SetupInput, client auth.Client) 
 	if err != nil {
 		return nil, err
 	}
-	return s.signedIn(ctx, u, "setup", "", false, client, true)
+	return s.signedIn(ctx, u, "setup", "", false, client)
 }
 
 // EnsureUser returns the user with a username, adding an admin of the

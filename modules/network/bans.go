@@ -607,6 +607,11 @@ func (b *banManager) readAudit(ctx context.Context, since time.Time) time.Time {
 			if r.Outcome != events.OutcomeFailed && r.Outcome != events.OutcomeDenied {
 				continue
 			}
+			if r.Reason == auth.ReasonLockedOut {
+				// Nothing was guessed, and it may well be the user, whom
+				// someone else's guesses keep out.
+				continue
+			}
 			count := 1 + r.Repeats
 			b.mu.Lock()
 			seen, known := b.audit[r.ID]

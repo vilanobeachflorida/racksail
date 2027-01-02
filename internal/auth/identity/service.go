@@ -62,8 +62,11 @@ type Options struct {
 	// SetupFile is where the setup code is kept for the server's console,
 	// which the service removes once the panel has its first admin.
 	SetupFile string
-	Log       *slog.Logger
-	Now       func() time.Time
+	// FailedAfter is the least time a refused sign-in takes to be answered,
+	// so how long it takes doesn't say who checked the password.
+	FailedAfter time.Duration
+	Log         *slog.Logger
+	Now         func() time.Time
 }
 
 // Service is the panel's identity: users and their roles, signing in,
@@ -72,9 +75,11 @@ type Options struct {
 type Service struct {
 	opts    Options
 	limiter *attempts
+	turns   *turns
 	// strangers are the names no user has that people tried to sign in
-	// under.
-	strangers *strangers
+	// under, browsers those users signed in with before, and confirms the
+	// users whose sessions are asked who they are.
+	strangers, browsers, confirms *tries
 
 	mu     sync.RWMutex
 	policy SignInPolicySpec
@@ -103,7 +108,7 @@ func New(opts Options) *Service {
 		opts.Issuer = "Racksail"
 	}
 	s := &Service{
-		opts: opts, limiter: newAttempts(opts.Now), strangers: newStrangers(), policy: DefaultPolicy(),
+		opts: opts, limiter: newAttempts(opts.Now), turns: newTurns(), strangers: newTries(), browsers: newTries(), confirms: newTries(), policy: DefaultPolicy(),
 		challenges: newChallenges(opts.Now),
 	}
 	if opts.Store != nil {
@@ -181,6 +186,7 @@ func (s *Service) Run(ctx context.Context) {
 	defer tick.Stop()
 	offers := time.NewTicker(offersEvery)
 	defer offers.Stop()
+	s.startOver(ctx)
 	s.cleanup(ctx)
 	// Add-ons attach what they provide as the panel reconciles them, which
 	// may be after the providers that name it were, so the first look has
@@ -208,6 +214,20 @@ func (s *Service) Run(ctx context.Context) {
 		case <-offers.C:
 			offered = s.followOffers(ctx, offered)
 		}
+	}
+}
+
+// startOver ends the lockouts of users as the panel starts. Those of names
+// nobody has are only kept in memory, so they are over by then, and the
+// difference would say which names exist.
+func (s *Service) startOver(ctx context.Context) {
+	ids, err := s.opts.Store.UnlockAll(ctx)
+	if err != nil {
+		s.opts.Log.Warn("ending the lockouts from before the panel started", "error", err)
+		return
+	}
+	for _, id := range ids {
+		s.refresh(id, "the panel started")
 	}
 }
 

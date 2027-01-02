@@ -531,7 +531,7 @@ func (s *Service) BeginProviderSignIn(ctx context.Context, id store.ID, callback
 	if err := s.limiter.take(client.IP); err != nil {
 		return "", "", err
 	}
-	return s.beginRedirect(ctx, id, callback, &challenge{purpose: "provider", persistent: remember, device: deviceSecret})
+	return s.beginRedirect(ctx, id, callback, &challenge{purpose: "provider", persistent: remember, device: deviceSecret, known: client.Known})
 }
 
 // beginRedirect sends the browser to a redirect provider's page, keeping
@@ -643,7 +643,11 @@ func (s *Service) CompleteProviderSignIn(ctx context.Context, state, callback st
 	if deviceSecret == "" {
 		deviceSecret = c.device
 	}
-	res, err := s.afterFirstStep(ctx, u, "provider:"+p.Spec.Provider, c.persistent, deviceSecret, client)
+	if client.Known == "" {
+		client.Known = c.known
+	}
+	first := firstStep{user: u, method: "provider:" + p.Spec.Provider, browser: s.knownAs(ctx, u, client)}
+	res, err := s.afterFirstStep(ctx, first, c.persistent, deviceSecret, client)
 	if err != nil {
 		return nil, err
 	}
@@ -700,10 +704,15 @@ func (s *Service) LinkMine(ctx context.Context, actor *auth.Actor, id store.ID, 
 	if !ok || ip.Method() != auth.MethodPassword {
 		return LinkView{}, i18n.ErrBadRequest.New("reason", p.Spec.Title+" signs people in on its own page; start linking it there")
 	}
+	u, done, err := s.confirming(ctx, u)
+	if err != nil {
+		return LinkView{}, err
+	}
+	defer done()
 	identity, err := pp.CheckPassword(ctx, in.Username, in.Password)
 	if auth.ErrBadCredentials.Is(err) {
 		s.audit(ctx, actor, "core.user.link", u.ID, u.Home, events.OutcomeFailed, "wrong username or password at "+p.Spec.Title, "Link an identity at "+p.Spec.Title)
-		s.failed(ctx, u, client)
+		s.notConfirmed(ctx, u, client)
 		return LinkView{}, err
 	}
 	if err != nil {

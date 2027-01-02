@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"strings"
+	"time"
 )
 
 // Prefixes of the secrets Racksail hands out, so they're recognizable in a
@@ -126,7 +127,7 @@ func NewRecoveryCodes() []string {
 	return codes
 }
 
-// Cookies the panel sets. Both are HTTP-only, Secure and SameSite=Strict.
+// Cookies the panel sets. All are HTTP-only, Secure and SameSite=Strict.
 const (
 	// SessionCookie holds the secret of the browser's session. Over HTTPS
 	// it goes by another name (CookieName).
@@ -134,7 +135,15 @@ const (
 	// DeviceCookie holds the secret of a device someone chose to trust, so
 	// it skips the second sign-in step.
 	DeviceCookie = "racksail_device"
+	// KnownCookie marks a browser someone signed in with, for KnownFor, so
+	// others who fail to sign in under their name don't lock them out there.
+	// Over HTTPS it goes by another name too, so no other page can take the
+	// mark away.
+	KnownCookie = "racksail_known"
 )
+
+// KnownFor is as long as browsers keep a cookie.
+const KnownFor = 400 * 24 * time.Hour
 
 // HostCookie starts the names of cookies that a browser takes only from an
 // answer over HTTPS, for that host alone and all of it. One that knows no

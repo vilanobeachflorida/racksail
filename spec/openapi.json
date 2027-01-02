@@ -82747,7 +82747,7 @@
     },
     "/api/v1/auth/sign-in": {
       "post": {
-        "description": "Signs in with a username and password, checked here or by an outside directory the admin connected. When the user takes a second step, and the browser isn't trusted to skip it, the answer has a challenge and the methods to choose from instead of the session cookie. Failed sign-ins lock a user out for a while, and each address may only try so often.",
+        "description": "Signs in with a username and password, checked here or by an outside directory the admin connected. When the user takes a second step, and the browser isn't trusted to skip it, the answer has a challenge and the methods to choose from instead of the session cookie. Failed sign-ins lock a user out for a while, but not in browsers they signed in with before, which a cookie tells apart, and each address may only try so often.",
         "operationId": "signIn",
         "parameters": [
           {
@@ -150304,7 +150304,7 @@
     },
     "/api/v1/me/password": {
       "put": {
-        "description": "Sets a new password, after checking the current one. It can also sign you out everywhere else.",
+        "description": "Sets a new password, after checking the current one, which counts as confirming it's you when it's wrong. It can also sign you out everywhere else.",
         "operationId": "changeMyPassword",
         "requestBody": {
           "content": {
@@ -169859,7 +169859,7 @@
     },
     "/api/v1/session/step-up": {
       "post": {
-        "description": "Confirms it's the person, so sensitive actions go ahead for the minutes the sign-in policy says: with their password, here or at the outside directory they sign in with, a code from their authenticator app, a passkey, or the answer to a second step from an add-on. Wrong answers count towards a lockout, as when signing in. The session cookie changes. While viewing the panel as someone, it's the admin who confirms.",
+        "description": "Confirms it's the person, so sensitive actions go ahead for the minutes the sign-in policy says: with their password, here or at the outside directory they sign in with, a code from their authenticator app, a passkey, or the answer to a second step from an add-on. Too many wrong answers in a row stop passwords and codes here for a while, in all of the person's sessions, and nothing else. The session cookie changes. While viewing the panel as someone, it's the admin who confirms.",
         "operationId": "stepUp",
         "requestBody": {
           "content": {

@@ -6,6 +6,10 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 )
 
+// ReasonLockedOut is why the audit log says someone was refused during a
+// lockout. What was sent wasn't checked, so it isn't held against them.
+const ReasonLockedOut = "locked out"
+
 // Errors of signing in, sessions, tokens and users. They live here, rather
 // than next to the code that returns them, because identity providers and
 // second-factor methods return some of them too.
@@ -13,7 +17,8 @@ var (
 	ErrBadCredentials      = i18n.Define("auth.bad_credentials", http.StatusUnauthorized, "The username or password isn't right.")
 	ErrWrongPassword       = i18n.Define("auth.wrong_password", http.StatusUnauthorized, "Your current password isn't right.")
 	ErrOwnPassword         = i18n.Define("auth.own_password", http.StatusConflict, "Change your own password in your security settings, where your current one is asked for.")
-	ErrLocked              = i18n.Define("auth.locked", http.StatusTooManyRequests, "Too many failed sign-ins for this user. Try again in {minutes, plural, one {# minute} other {# minutes}}, or sign in with a passkey.")
+	ErrConfirmLocked       = i18n.Define("auth.confirm_locked", http.StatusTooManyRequests, "Too many wrong answers. Try again in {minutes, plural, one {# minute} other {# minutes}}, or confirm it's you with a passkey.")
+	ErrLocked              = i18n.Define("auth.locked", http.StatusTooManyRequests, "Too many failed sign-ins for this user. Try again in {minutes, plural, one {# minute} other {# minutes}}, or sign in with a passkey or in a browser you signed in with before.")
 	ErrDisabled            = i18n.Define("auth.disabled", http.StatusForbidden, "This user is turned off. Ask an admin to turn it back on.")
 	ErrBadCode             = i18n.Define("auth.bad_code", http.StatusUnauthorized, "That code isn't right, or it was used already.")
 	ErrChallengeExpired    = i18n.Define("auth.challenge_expired", http.StatusUnauthorized, "The sign-in took too long. Start again.")

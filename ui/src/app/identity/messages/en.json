@@ -286,7 +286,7 @@
   "identity.policyLockout": "Lockout lasts (minutes)",
   "identity.policyLockoutHelp": "From 1 to 1440.",
   "identity.policyLockouts": "Lockouts",
-  "identity.policyLockoutsDescription": "What stops someone guessing passwords. Passkeys still sign a locked-out user in.",
+  "identity.policyLockoutsDescription": "What stops someone guessing passwords. A locked-out user can still sign in with a passkey, or in a browser they signed in with before.",
   "identity.policyRemember": "Trust a browser for (days)",
   "identity.policyRememberHelp": "How long a trusted browser skips the second step; 0 turns trusting browsers off.",
   "identity.policyRequire": "Second step required for",

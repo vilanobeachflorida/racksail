@@ -45,7 +45,7 @@ type TokenEvent struct {
 // their kind, core.user.created and the rest.
 var (
 	UserSignedIn         = events.Type{Name: "core.user.signed_in", Description: "Someone signed in.", Severity: events.SeverityInfo, Data: SignInEvent{}}
-	UserLockedOut        = events.Type{Name: "core.user.locked_out", Description: "Too many failed sign-ins locked a user out for a while.", Severity: events.SeverityWarning, Data: UserEvent{}}
+	UserLockedOut        = events.Type{Name: "core.user.locked_out", Description: "Too many failed sign-ins, or wrong answers when asked to confirm it's them, locked a user out for a while.", Severity: events.SeverityWarning, Data: UserEvent{}}
 	UserPasswordChanged  = events.Type{Name: "core.user.password_changed", Description: "A user's password changed.", Severity: events.SeverityNotice, Data: UserEvent{}}
 	UserTwoFactorChanged = events.Type{Name: "core.user.two_factor_changed", Description: "A user's second sign-in steps changed: an authenticator app, a passkey, recovery codes or a method from an add-on was added or removed.", Severity: events.SeverityNotice, Data: UserEvent{}}
 	UserRecoveryUsed     = events.Type{Name: "core.user.recovery_code_used", Description: "A user signed in with one of their recovery codes.", Severity: events.SeverityWarning, Data: UserEvent{}}

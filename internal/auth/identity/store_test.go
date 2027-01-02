@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -131,6 +132,30 @@ func TestLockouts(t *testing.T) {
 		}
 		if c, _ := s.Credentials(ctx, u); c.FailedSignIns != 0 {
 			t.Errorf("a sign-in clears the failures: %+v", c)
+		}
+
+		// Everyone's end at once, and who had any is told.
+		other, idle := store.NewID(PrefixUser), store.NewID(PrefixUser)
+		for _, id := range []store.ID{other, idle} {
+			if err := s.SetPassword(ctx, id, "hash", false, epoch); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s.RecordFailure(ctx, u, 3, time.Hour, epoch.Add(2*time.Hour))
+		for range 3 {
+			s.RecordFailure(ctx, other, 3, time.Hour, epoch.Add(2*time.Hour))
+		}
+		had, err := s.UnlockAll(ctx)
+		if want := slices.Sorted(slices.Values([]store.ID{u, other})); err != nil || !slices.Equal(had, want) {
+			t.Errorf("ending all lockouts = %v, %v; want %v", had, err, want)
+		}
+		for _, id := range had {
+			if c, _ := s.Credentials(ctx, id); c.FailedSignIns != 0 || !c.LockedUntil.IsZero() {
+				t.Errorf("%s after that = %+v", id, c)
+			}
+		}
+		if had, err := s.UnlockAll(ctx); err != nil || len(had) != 0 {
+			t.Errorf("once more = %v, %v", had, err)
 		}
 
 		// Failures at the same moment each count, and one locks out.

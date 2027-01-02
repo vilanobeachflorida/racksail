@@ -199,7 +199,7 @@ func (s *Server) registerSession() {
 		OperationID: "stepUp", Method: http.MethodPost, Path: Prefix + "/session/step-up", Tags: tags, Security: Protected,
 		Summary: "Confirm it's you",
 		Description: "Confirms it's the person, so sensitive actions go ahead for the minutes the sign-in policy says: with their password, here or at the outside directory they sign in with, " +
-			"a code from their authenticator app, a passkey, or the answer to a second step from an add-on. Wrong answers count towards a lockout, as when signing in. " +
+			"a code from their authenticator app, a passkey, or the answer to a second step from an add-on. Too many wrong answers in a row stop passwords and codes here for a while, in all of the person's sessions, and nothing else. " +
 			"The session cookie changes. While viewing the panel as someone, it's the admin who confirms.",
 	}
 	Describe(&op, Info{Risk: store.RiskLow, Session: true})

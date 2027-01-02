@@ -102,9 +102,10 @@ func (s *Service) BeginStepUpRedirect(ctx context.Context, actor *auth.Actor, id
 
 // StepUp confirms it's the person, which lets them take sensitive actions
 // for the minutes the policy says. The session gets a new secret, as with
-// every change of what it may do. A wrong answer counts towards a lockout,
-// as when signing in, once something checked it: a password from someone
-// who has none here can't be right, and isn't held against them.
+// every change of what it may do. Too many wrong answers in a row stop that
+// for a while, in every session of theirs, and nothing else. An answer
+// counts once something checked it: a password from someone who has none
+// here can't be right, and isn't held against them.
 func (s *Service) StepUp(ctx context.Context, actor *auth.Actor, in StepUpInput, client auth.Client, origin string) (*Issued, error) {
 	if err := s.limiter.take(client.IP); err != nil {
 		return nil, err
@@ -117,9 +118,13 @@ func (s *Service) StepUp(ctx context.Context, actor *auth.Actor, in StepUpInput,
 	if in.Ceremony != "" {
 		purpose = s.challenges.purposeOf(in.Ceremony)
 	}
-	// A lockout stops all but passkeys, as when signing in.
-	if u.Locked(s.now()) && purpose != "passkey-step-up" {
-		return nil, s.lockedError(u.LockedUntil)
+	// Too many wrong answers stop all but passkeys, as when signing in.
+	if purpose != "passkey-step-up" {
+		var done func()
+		if u, done, err = s.confirming(ctx, u); err != nil {
+			return nil, err
+		}
+		defer done()
 	}
 	how, checked, err := s.checkStepUp(ctx, u, in, purpose, origin)
 	if auth.ErrPending.Is(err) {
@@ -128,7 +133,7 @@ func (s *Service) StepUp(ctx context.Context, actor *auth.Actor, in StepUpInput,
 	if err != nil {
 		if checked {
 			s.audit(ctx, actor, "auth.step_up", u.ID, u.Home, events.OutcomeFailed, "wrong "+how, "Confirm it's them")
-			s.failed(ctx, u, client)
+			s.notConfirmed(ctx, u, client)
 		}
 		return nil, err
 	}
@@ -289,7 +294,7 @@ func (s *Service) stepUpThrough(ctx context.Context, c challenge, p *store.Objec
 	}
 	if err != nil || linked != u.ID {
 		s.audit(ctx, actor, "auth.step_up", u.ID, u.Home, events.OutcomeFailed, "signed in at "+p.Spec.Title+" as someone else", "Confirm it's them")
-		s.failed(ctx, u, client)
+		s.notConfirmed(ctx, u, client)
 		return nil, auth.ErrSomeoneElse.New("provider", p.Spec.Title)
 	}
 	// A sign-in from before, as in a browser left open, isn't the person
@@ -315,7 +320,7 @@ func (s *Service) stepUpThrough(ctx context.Context, c challenge, p *store.Objec
 // stepUpSession confirms a session now, under a new secret, so a copy of
 // its cookie from before gains nothing: the session itself, or the one it
 // started from while it views the panel as someone, since the confirmation
-// is then the impersonator's, u. It ends a lockout too, as signing in does.
+// is then the impersonator's, u. It clears the wrong answers from before.
 func (s *Service) stepUpSession(ctx context.Context, id store.ID, u *User) (*Issued, error) {
 	x, err := s.opts.Store.Session(ctx, id)
 	if err == nil && x.Parent != "" {
@@ -332,9 +337,7 @@ func (s *Service) stepUpSession(ctx context.Context, id store.ID, u *User) (*Iss
 	if err != nil {
 		return nil, err
 	}
-	if err := s.opts.Store.Unlock(ctx, u.ID); err != nil {
-		s.opts.Log.Warn("clearing failed sign-ins", "user", u.ID, "error", err)
-	}
+	s.confirms.forget(string(u.ID))
 	return issued, nil
 }
 

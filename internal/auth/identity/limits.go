@@ -28,31 +28,25 @@ const (
 type attempts struct {
 	now func() time.Time
 	mu  sync.Mutex
-	// buckets are keyed by address, IPv6 by its /64, since one machine
-	// often has a whole /64.
-	buckets map[string]*bucket
+	// buckets are keyed by address, IPv6 by its /64, and by its /48 as well,
+	// which has auth.WideShare times as many.
+	buckets map[netip.Prefix]*bucket
 }
 
 type bucket struct {
 	tokens float64
 	at     time.Time
+	share  float64
+}
+
+// fill adds what came in since the bucket was last looked at.
+func (b *bucket) fill(now time.Time) {
+	b.tokens = math.Min(attemptBurst*b.share, b.tokens+now.Sub(b.at).Seconds()/attemptEvery.Seconds()*b.share)
+	b.at = now
 }
 
 func newAttempts(now func() time.Time) *attempts {
-	return &attempts{now: now, buckets: map[string]*bucket{}}
-}
-
-func addressKey(ip string) string {
-	a, err := netip.ParseAddr(ip)
-	if err != nil {
-		return ip
-	}
-	a = a.Unmap()
-	if a.Is6() {
-		p, _ := a.Prefix(64)
-		return p.String()
-	}
-	return a.String()
+	return &attempts{now: now, buckets: map[netip.Prefix]*bucket{}}
 }
 
 // take uses up one attempt for ip, or says how long to wait for the next.
@@ -60,20 +54,35 @@ func (l *attempts) take(ip string) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
-	key := addressKey(ip)
-	b, ok := l.buckets[key]
-	if !ok {
-		b = &bucket{tokens: attemptBurst, at: now}
-		l.buckets[key] = b
+	near, wide := auth.Networks(ip)
+	from := []*bucket{l.bucket(near, 1, now)}
+	if wide.IsValid() {
+		from = append(from, l.bucket(wide, auth.WideShare, now))
 	}
-	b.tokens = math.Min(attemptBurst, b.tokens+now.Sub(b.at).Seconds()/attemptEvery.Seconds())
-	b.at = now
-	if b.tokens < 1 {
-		wait := time.Duration((1 - b.tokens) * float64(attemptEvery))
-		return i18n.ErrRateLimited.New("retryAfter", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+	wait := 0.0
+	for _, b := range from {
+		if b.tokens < 1 {
+			wait = max(wait, (1-b.tokens)*attemptEvery.Seconds()/b.share)
+		}
 	}
-	b.tokens--
+	if wait > 0 {
+		return i18n.ErrRateLimited.New("retryAfter", strconv.Itoa(int(math.Ceil(wait))))
+	}
+	for _, b := range from {
+		b.tokens--
+	}
 	return nil
+}
+
+// bucket returns that of a network, filled up to now; l.mu must be held.
+func (l *attempts) bucket(network netip.Prefix, share float64, now time.Time) *bucket {
+	b, ok := l.buckets[network]
+	if !ok {
+		b = &bucket{tokens: attemptBurst * share, at: now, share: share}
+		l.buckets[network] = b
+	}
+	b.fill(now)
+	return b
 }
 
 // prune forgets addresses whose buckets are full again.
@@ -82,71 +91,10 @@ func (l *attempts) prune() {
 	defer l.mu.Unlock()
 	now := l.now()
 	for k, b := range l.buckets {
-		if b.tokens+now.Sub(b.at).Seconds()/attemptEvery.Seconds() >= attemptBurst {
+		if b.fill(now); b.tokens >= attemptBurst*b.share {
 			delete(l.buckets, k)
 		}
 	}
-}
-
-// maxStrangers is how many names strangers keeps the failures of.
-const maxStrangers = 10000
-
-// strangers counts the failed sign-ins under names no user has, as the store
-// counts those of users, and locks the names out the same way: a lockout
-// then doesn't say which names exist. People an outside directory signs in
-// have such a name until their first sign-in.
-type strangers struct {
-	mu sync.Mutex
-	m  map[string]*strangerFailures
-}
-
-type strangerFailures struct {
-	failures int
-	// until is when the name's lockout ends, and last when a sign-in under
-	// it failed last.
-	until, last time.Time
-}
-
-func newStrangers() *strangers { return &strangers{m: map[string]*strangerFailures{}} }
-
-// lockedUntil says when the lockout of a name ends.
-func (s *strangers) lockedUntil(name string) time.Time {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if f, ok := s.m[name]; ok {
-		return f.until
-	}
-	return time.Time{}
-}
-
-// failed counts a failed sign-in under a name. The name that was tried
-// longest ago makes room for a new one.
-func (s *strangers) failed(name string, attempts int, lockout time.Duration, now time.Time) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	f, ok := s.m[name]
-	if !ok {
-		if len(s.m) >= maxStrangers {
-			oldest, at := "", now
-			for n, other := range s.m {
-				if oldest == "" || other.last.Before(at) {
-					oldest, at = n, other.last
-				}
-			}
-			delete(s.m, oldest)
-		}
-		f = &strangerFailures{}
-		s.m[name] = f
-	}
-	f.failures, f.until, _ = nextFailure(f.failures, f.until, attempts, lockout, now)
-	f.last = now
-}
-
-// forget starts a name over, once someone signed in under it.
-func (s *strangers) forget(name string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.m, name)
 }
 
 // challenge is a step of signing in that waits for the person: the second
@@ -168,9 +116,15 @@ type challenge struct {
 	// page started with: the browser comes back from another site, so the
 	// cookie, which is SameSite=Strict, doesn't come with it.
 	device string
+	// known is the browser's auth.KnownCookie, which that answer doesn't
+	// carry either.
+	known string
 	// session is the session confirming it's the person through a
 	// provider's page steps up, which the way back doesn't carry either.
 	session store.ID
+	// browser is the one the sign-in is from, when the user signed in with
+	// it before: what it tries counts on its own.
+	browser string
 	// started is when the browser left for a provider's page, and fresh
 	// says the provider was asked to have the person sign in again there.
 	started time.Time

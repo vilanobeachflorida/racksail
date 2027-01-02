@@ -443,7 +443,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	ids := identity.New(identity.Options{
 		Store: people, Resources: st, Pipeline: pipeline, Refresh: runner.Enqueue, Secrets: vault, Channels: notifier.Env,
 		Events: timeline, Audit: timeline, Hooks: hookRunner, Authorizer: authorizer, Hostname: cfg.Panel.Hostname, Port: panelPort(cfg), PanelHosts: hosts,
-		SetupFile: filepath.Join(cfg.Paths.State, installer.SetupCodeFile), Log: log,
+		SetupFile: filepath.Join(cfg.Paths.State, installer.SetupCodeFile), FailedAfter: failedAfter, Log: log,
 	})
 	// Users and sign-in providers are reconciled by the service that signs
 	// people in, which only exists once the pipeline that changes them does.
@@ -705,6 +705,10 @@ func portFree(https string, port int) bool {
 	ln.Close()
 	return true
 }
+
+// failedAfter is how long a failed sign-in takes, which is more than a
+// directory in the same network needs to say what it thinks of a password.
+const failedAfter = time.Second
 
 // panelURL is where browsers reach the panel: under its hostname on the
 // edge, which serves it there while it serves anything, and otherwise on
