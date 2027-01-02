@@ -61,19 +61,18 @@ const screenCatalogs = import.meta.glob<Messages>(
   { import: "default" },
 );
 
-/**
- * The catalogs of the shell's screens: their words, the inbox's, the core's
- * kinds', the setup card's, the setup wizard's, those only a server that
- * runs from a USB stick shows, and those about trusting the server's
- * certificate, which the sign-in screen has too.
- */
+/** The catalogs of the shell's screens, by what their words are for. */
 export type ScreenCatalog =
   | "screens"
   | "inbox"
+  // The core's kinds.
   | "kinds"
+  // The home screen's setup card, and the setup wizard it leads to.
   | "onboarding"
   | "wizard"
+  // What only a server that runs from a USB stick shows.
   | "stick"
+  // Trusting the server's certificate, which the sign-in screen has too.
   | "trust";
 
 // The screens name the core's kinds too, so their catalog brings those words.

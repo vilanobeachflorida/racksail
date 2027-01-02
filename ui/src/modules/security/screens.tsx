@@ -60,6 +60,7 @@ function SeverityBadge({ severity }: { severity: Finding["severity"] }) {
 /** What a preview found, as the dialog shows it. */
 type PreviewState =
   | { step: "loading" }
+  // What the action would do, in its own words.
   | { step: "ready"; detail: ReactNode }
   | { step: "failed"; message: string };
 

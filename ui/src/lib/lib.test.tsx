@@ -214,6 +214,17 @@ describe("JSON Schema validation", () => {
   });
 });
 
+/** Names that a query loads and a stream adds to. */
+function Names({ load }: { load: () => Promise<string[]> }) {
+  const { data } = useLiveQuery<string[], string>({
+    queryKey: ["names"],
+    queryFn: load,
+    stream: { url: "/api/v1/events/stream", types: ["event"] },
+    apply: (current, event) => [...(current ?? []), event.data],
+  });
+  return <p>{(data ?? []).join(", ")}</p>;
+}
+
 describe("live data", () => {
   /** A live client that keeps at most so many streams open, and has the others read again often. */
   function limitedLive(maxConnections: number) {
@@ -232,15 +243,12 @@ describe("live data", () => {
 
   function wrapper(live = fakeLive()) {
     const client = testQueryClient();
-    return {
-      client,
-      ...live,
-      Wrapper: ({ children }: { children: ReactNode }) => (
-        <QueryClientProvider client={client}>
-          <LiveProvider client={live.live}>{children}</LiveProvider>
-        </QueryClientProvider>
-      ),
-    };
+    const wrapped = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>
+        <LiveProvider client={live.live}>{children}</LiveProvider>
+      </QueryClientProvider>
+    );
+    return { client, ...live, Wrapper: wrapped };
   }
 
   it("keeps a query current from server-sent events", async () => {
@@ -375,21 +383,13 @@ describe("live data", () => {
   it("reads a live query again once a screen shown again has its stream back", async () => {
     const { Wrapper, sources } = wrapper();
     let calls = 0;
-    function Names() {
-      const { data } = useLiveQuery<string[], string>({
-        queryKey: ["names"],
-        queryFn: async () => {
-          calls++;
-          return [`load ${calls}`];
-        },
-        stream: { url: "/api/v1/events/stream", types: ["event"] },
-        apply: (current, event) => [...(current ?? []), event.data],
-      });
-      return <p>{(data ?? []).join(", ")}</p>;
-    }
+    const load = async () => {
+      calls++;
+      return [`load ${calls}`];
+    };
     const { rerender } = render(
       <Wrapper>
-        <Names />
+        <Names load={load} />
       </Wrapper>,
     );
     expect(await screen.findByText("load 1")).toBeInTheDocument();
@@ -400,7 +400,7 @@ describe("live data", () => {
     // connection, until that connection opens.
     rerender(
       <Wrapper>
-        <Names />
+        <Names load={load} />
       </Wrapper>,
     );
     expect(screen.getByText("load 1")).toBeInTheDocument();
@@ -584,33 +584,32 @@ describe("live data", () => {
   });
 });
 
+/** A button that shows the new name at once, while it's saved. */
+function NameChange({ save }: { save: () => Promise<string> }) {
+  const optimistic = useOptimistic<string>(["name"]);
+  const change = () => optimistic(() => "new", save).catch(() => {});
+  return (
+    <button type="button" onClick={() => void change()}>
+      change
+    </button>
+  );
+}
+
 describe("optimistic updates", () => {
   it("show the change at once and roll it back when the server refuses", async () => {
     const client = testQueryClient();
     client.setQueryData(["name"], "old");
     let fail = true;
-    function Probe() {
-      const optimistic = useOptimistic<string>(["name"]);
-      const change = () =>
-        optimistic(
-          () => "new",
-          async () => {
-            await new Promise((r) => setTimeout(r, 10));
-            if (fail) {
-              throw new Error("refused");
-            }
-            return "new";
-          },
-        ).catch(() => {});
-      return (
-        <button type="button" onClick={() => void change()}>
-          change
-        </button>
-      );
-    }
+    const save = async () => {
+      await new Promise((r) => setTimeout(r, 10));
+      if (fail) {
+        throw new Error("refused");
+      }
+      return "new";
+    };
     render(
       <QueryClientProvider client={client}>
-        <Probe />
+        <NameChange save={save} />
       </QueryClientProvider>,
     );
     const seen: unknown[] = [];

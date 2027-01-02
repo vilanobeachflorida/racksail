@@ -106,22 +106,23 @@ describe("fields", () => {
   });
 });
 
+function Choices() {
+  const [mode, setMode] = useState("a");
+  return (
+    <>
+      <Checkbox aria-label="Agree" />
+      <Switch aria-label="Always on" />
+      <Checkbox aria-label="Partly" checked="indeterminate" />
+      <RadioGroup value={mode} onValueChange={setMode} aria-label="Mode">
+        <RadioGroupItem value="a" aria-label="A" />
+        <RadioGroupItem value="b" aria-label="B" />
+      </RadioGroup>
+    </>
+  );
+}
+
 describe("choices", () => {
   it("toggle by click and keyboard", async () => {
-    function Choices() {
-      const [mode, setMode] = useState("a");
-      return (
-        <>
-          <Checkbox aria-label="Agree" />
-          <Switch aria-label="Always on" />
-          <Checkbox aria-label="Partly" checked="indeterminate" />
-          <RadioGroup value={mode} onValueChange={setMode} aria-label="Mode">
-            <RadioGroupItem value="a" aria-label="A" />
-            <RadioGroupItem value="b" aria-label="B" />
-          </RadioGroup>
-        </>
-      );
-    }
     renderWithProviders(<Choices />);
     const agree = screen.getByRole("checkbox", { name: "Agree" });
     await userEvent.click(agree);

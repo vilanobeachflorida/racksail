@@ -144,6 +144,7 @@ export type Next =
   | "prepare"
   | "cutover"
   | "finish"
+  // Nothing: it's finished, or its plan says what is in the way.
   | null;
 
 /** Whether a migration reads a server people map by hand. */

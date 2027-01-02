@@ -42,9 +42,11 @@ export type FieldKind =
   | "number"
   | "integer"
   | "boolean"
+  // One of the values the schema lists, whatever their type.
   | "enum"
   | "object"
   | "array"
+  // What the form has no field for, written as JSON.
   | "json";
 
 /** One field of the form, from one property of the schema. */

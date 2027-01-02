@@ -83,14 +83,12 @@ export function screen<T extends Record<string, unknown>>(
   name = "default",
 ) {
   const Screen = lazyRouteComponent(load as () => Promise<Record<string, () => ReactNode>>, name);
-  function Route() {
-    return (
-      <ScreenMessages>
-        <Screen />
-      </ScreenMessages>
-    );
-  }
-  return Object.assign(Route, { preload: Screen.preload });
+  const shown = () => (
+    <ScreenMessages>
+      <Screen />
+    </ScreenMessages>
+  );
+  return Object.assign(shown, { preload: Screen.preload });
 }
 
 /** A route whose screens below it all have the screens' messages. */

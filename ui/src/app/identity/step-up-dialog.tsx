@@ -31,13 +31,7 @@ import { askForPasskey, passkeysSupported } from "./webauthn";
  * A way to confirm it's you: one of the panel's own, or one a provider
  * gives, with the provider's ID after the colon.
  */
-type Method =
-  | "password"
-  | "totp"
-  | "passkey"
-  | `mfa:${string}`
-  | `directory:${string}`
-  | `redirect:${string}`;
+type Method = "password" | "totp" | "passkey" | `${"mfa" | "directory" | "redirect"}:${string}`;
 
 /** Whether this browser can confirm it's the person with a method the panel offers. */
 function usable(method: string): method is Method {

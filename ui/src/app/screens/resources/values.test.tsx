@@ -99,34 +99,32 @@ describe("a status's fields", () => {
     },
   };
 
-  function Status() {
-    return (
-      <SchemaFields
-        value={status}
-        schema={schema}
-        base=""
-        context={{
-          kind,
-          kinds: [kind],
-          root: schema,
-          hints: {},
-          words: statusWords(
-            createIntl({
-              locale: "de",
-              messages: {
-                "builder.kinds.recipe.status.build.message": "Was schiefging",
-                "builder.kinds.recipe.status.build.code": "Fehlercode",
-              },
-            }),
-            kind.name,
-          ),
-        }}
-      />
-    );
-  }
+  const fields = (
+    <SchemaFields
+      value={status}
+      schema={schema}
+      base=""
+      context={{
+        kind,
+        kinds: [kind],
+        root: schema,
+        hints: {},
+        words: statusWords(
+          createIntl({
+            locale: "de",
+            messages: {
+              "builder.kinds.recipe.status.build.message": "Was schiefging",
+              "builder.kinds.recipe.status.build.code": "Fehlercode",
+            },
+          }),
+          kind.name,
+        ),
+      }}
+    />
+  );
 
   it("say a message with its error code in the catalogs' words, its values inside it", () => {
-    renderWithProviders(<Status />, {
+    renderWithProviders(fields, {
       locale: "de",
       messages: { ...messages, "error.builder.build_stopped": "Der Bau von {recipe} hielt an." },
     });
@@ -139,7 +137,7 @@ describe("a status's fields", () => {
   });
 
   it("say it in English when the catalogs lack its code", () => {
-    renderWithProviders(<Status />, { messages });
+    renderWithProviders(fields, { messages });
     expect(screen.getByText("The build of recipe php stopped.")).toBeInTheDocument();
   });
 });

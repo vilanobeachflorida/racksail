@@ -58,6 +58,24 @@ const hints = {
   },
 };
 
+/** A parent that renders the form again with each change, with new objects every time. */
+function Parent() {
+  const [, setCount] = useState(0);
+  return (
+    <SchemaForm
+      // New hints and problems objects on every render, as callers write them.
+      schema={schema}
+      hints={{ ...hints }}
+      problems={[{ code: "web.domain_taken", message: "Taken.", location: "body.spec.runtime" }]}
+      problemPrefix="body.spec"
+      initialValue={{ domain: "example.com", runtime: "php" }}
+      submitLabel="Save"
+      onSubmit={() => {}}
+      onChange={() => setCount((n) => n + 1)}
+    />
+  );
+}
+
 describe("the form model", () => {
   it("groups fields as the hints say, advanced ones last", () => {
     const groups = buildForm(schema, hints);
@@ -390,25 +408,6 @@ describe("the schema form", () => {
   });
 
   it("moves focus for new problems only, not when its parent renders again", async () => {
-    const problems = [
-      { code: "web.domain_taken", message: "Taken.", location: "body.spec.runtime" },
-    ];
-    function Parent() {
-      const [, setCount] = useState(0);
-      return (
-        <SchemaForm
-          // New hints and problems objects on every render, as callers write them.
-          schema={schema}
-          hints={{ ...hints }}
-          problems={[...problems]}
-          problemPrefix="body.spec"
-          initialValue={{ domain: "example.com", runtime: "php" }}
-          submitLabel="Save"
-          onSubmit={() => {}}
-          onChange={() => setCount((n) => n + 1)}
-        />
-      );
-    }
     renderWithProviders(<Parent />);
     await waitFor(() => expect(screen.getByRole("combobox", { name: /Runtime/ })).toHaveFocus());
     const domain = screen.getByRole("textbox", { name: /Domain/ });

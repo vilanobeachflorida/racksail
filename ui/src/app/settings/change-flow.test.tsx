@@ -33,6 +33,41 @@ function Page({ request, options }: { request: ChangeRequest; options?: PreviewO
   );
 }
 
+/** A page that shows one of the problems a preview can have under its field. */
+function PageWithAField() {
+  const [problem, setProblem] = useState<string | null>(null);
+  const flow = useChangeFlow();
+  return (
+    <>
+      <label>
+        Name
+        <input aria-invalid={problem ? true : undefined} aria-describedby="problem" />
+      </label>
+      {problem ? <p id="problem">{problem}</p> : null}
+      <button
+        type="button"
+        onClick={() =>
+          void flow.preview(
+            () => Promise.reject(refused(problem ? "notify.other" : "notify.bad_name", "Bad.")),
+            {
+              showProblem: (error) => {
+                if (error instanceof ApiError && error.code === "notify.bad_name") {
+                  setProblem("The name has to start with a letter.");
+                  return true;
+                }
+                return false;
+              },
+            },
+          )
+        }
+      >
+        Save the setting
+      </button>
+      <ChangeDialog flow={flow} />
+    </>
+  );
+}
+
 describe("a settings change", () => {
   it("says why it couldn't be previewed in its dialog, until it's closed, rather than in a toast", async () => {
     const user = userEvent.setup();
@@ -131,40 +166,7 @@ describe("a settings change", () => {
 
   it("leaves what the page shows under its fields to the page, and the rest to its dialog", async () => {
     const user = userEvent.setup();
-    function Form() {
-      const [problem, setProblem] = useState<string | null>(null);
-      const flow = useChangeFlow();
-      return (
-        <>
-          <label>
-            Name
-            <input aria-invalid={problem ? true : undefined} aria-describedby="problem" />
-          </label>
-          {problem ? <p id="problem">{problem}</p> : null}
-          <button
-            type="button"
-            onClick={() =>
-              void flow.preview(
-                () => Promise.reject(refused(problem ? "notify.other" : "notify.bad_name", "Bad.")),
-                {
-                  showProblem: (error) => {
-                    if (error instanceof ApiError && error.code === "notify.bad_name") {
-                      setProblem("The name has to start with a letter.");
-                      return true;
-                    }
-                    return false;
-                  },
-                },
-              )
-            }
-          >
-            Save the setting
-          </button>
-          <ChangeDialog flow={flow} />
-        </>
-      );
-    }
-    renderWithProviders(<Form />, { messages });
+    renderWithProviders(<PageWithAField />, { messages });
     await user.click(screen.getByRole("button", { name: "Save the setting" }));
     expect(await screen.findByRole("textbox", { name: "Name" })).toHaveAccessibleDescription(
       "The name has to start with a letter.",
