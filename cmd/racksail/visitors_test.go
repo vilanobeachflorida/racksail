@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -102,6 +103,36 @@ func TestOwnNetworks(t *testing.T) {
 	for _, n := range networks {
 		if !n.IsValid() || n != n.Masked() {
 			t.Errorf("network %v", n)
+		}
+	}
+}
+
+// Other devices at home are the server's own, whatever their addresses, and a
+// provider's other customers aren't.
+func TestNeighborsAtAProviderAreStrangers(t *testing.T) {
+	for _, tt := range []struct {
+		where string
+		addrs []string
+		own   []string
+		not   []string
+	}{
+		{"at home", []string{"192.168.1.5/24", "2a01:4f8:1:2::5/64", "fd00::5/64", "fe80::5/64"},
+			[]string{"2a01:4f8:1:2::5", "2a01:4f8:1:2::77"}, []string{"93.184.216.34", "2a01:4f8:1:3::77"}},
+		{"at a provider", []string{"93.184.216.5/24", "2a01:4f8:1:2::5/64", "10.0.0.5/16", "fe80::5/64"},
+			[]string{"93.184.216.5", "2a01:4f8:1:2::5", "10.0.0.77"}, []string{"93.184.216.77", "2a01:4f8:1:2::77"}},
+	} {
+		v := newVisitors()
+		v.networks = func() []netip.Prefix {
+			var at []netip.Prefix
+			for _, a := range tt.addrs {
+				at = append(at, netip.MustParsePrefix(a))
+			}
+			return networksOf(at)
+		}
+		for _, ip := range append(slices.Clone(tt.own), tt.not...) {
+			if got, want := v.stranger(netip.MustParseAddr(ip)), slices.Contains(tt.not, ip); got != want {
+				t.Errorf("%s, %s is a stranger: %v", tt.where, ip, got)
+			}
 		}
 	}
 }

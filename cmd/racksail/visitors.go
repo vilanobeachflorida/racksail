@@ -87,28 +87,53 @@ func (v *visitors) since() (time.Time, bool) {
 	return v.first, !v.last.IsZero() && v.now().Sub(v.last) < visitorsFor
 }
 
-// ownNetworks are the networks the server's addresses are in.
+// ownNetworks are the networks the server's addresses are in, as far as the
+// other devices there are its people's too.
 func ownNetworks() []netip.Prefix {
-	addrs, err := net.InterfaceAddrs()
+	interfaces, err := net.Interfaces()
 	if err != nil {
 		return nil
 	}
 	var out []netip.Prefix
-	for _, a := range addrs {
-		n, ok := a.(*net.IPNet)
-		if !ok {
+	for _, i := range interfaces {
+		addrs, err := i.Addrs()
+		if err != nil {
 			continue
 		}
-		addr, ok := netip.AddrFromSlice(n.IP)
-		bits, size := n.Mask.Size()
-		if !ok || size == 0 {
-			continue
+		var at []netip.Prefix
+		for _, a := range addrs {
+			n, ok := a.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			addr, ok := netip.AddrFromSlice(n.IP)
+			bits, size := n.Mask.Size()
+			if !ok || size == 0 {
+				continue
+			}
+			// An IPv4 address may come as IPv6 writes it, with a mask of its
+			// own length.
+			if p := netip.PrefixFrom(addr.Unmap(), bits); p.IsValid() {
+				at = append(at, p)
+			}
 		}
-		// An IPv4 address may come as IPv6 writes it, with a mask of its own
-		// length.
-		if p := netip.PrefixFrom(addr.Unmap(), bits); p.IsValid() {
-			out = append(out, p.Masked())
+		out = append(out, networksOf(at)...)
+	}
+	return out
+}
+
+// networksOf are the server's own networks at an interface with these
+// addresses. One with a public IPv4 address is at a provider's, whose other
+// customers are its neighbors, in the same IPv6 network too at some. Only
+// the server itself counts as its own there.
+func networksOf(addrs []netip.Prefix) []netip.Prefix {
+	atProvider := slices.ContainsFunc(addrs, func(p netip.Prefix) bool { return p.Addr().Is4() && system.PublicAddress(p.Addr()) })
+	out := make([]netip.Prefix, len(addrs))
+	for i, p := range addrs {
+		if atProvider {
+			p = netip.PrefixFrom(p.Addr(), p.Addr().BitLen())
 		}
+		out[i] = p.Masked()
 	}
 	return out
 }
