@@ -26,7 +26,9 @@ racksail certificate authority
 
 The command needs [an API token](../../api/cli/#sign-in), like everything the `racksail` command asks of the panel.
 
-At a name on the internet, such as `panel.example.com`, the file is only there for people who have signed in: browsers don't warn there, and the file tells what your server is called at home.
+### Away from home
+
+The file tells what your server is called at home, so someone on the internet gets it only after signing in, under **Settings → Certificates**, and the sign-in page doesn't offer it there. Nor does it at a name such as `panel.example.com`, where browsers don't warn. Best give the file to your devices while they are at home: they trust the server everywhere then.
 
 ## What it can vouch for
 

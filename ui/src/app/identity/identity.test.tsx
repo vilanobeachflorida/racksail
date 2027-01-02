@@ -189,12 +189,28 @@ describe("signing in", () => {
     const user = userEvent.setup();
     const messages = { ...shellMessages, ...identityEnglish };
     const at = (hostname: string) => <Warned location={{ protocol: "https:", hostname }} />;
-    const { unmount } = renderWithProviders(at("panel.example.com"), { messages });
+    let outside = false;
+    let asked = 0;
+    const api = fakeApi({
+      "GET /api/v1/auth/options": () => {
+        asked++;
+        return json({ setupRequired: false, passkeys: false, outside, providers: [] });
+      },
+    });
+    const named = renderWithProviders(at("panel.example.com"), { messages, api });
     expect(screen.queryByRole("button")).toBeNull();
-    unmount();
-    renderWithProviders(at("192.168.1.20"), { messages });
+    expect(asked).toBe(0);
+    named.unmount();
+    // Someone on the internet only gets the file once they have signed in.
+    outside = true;
+    const away = renderWithProviders(at("192.168.1.20"), { messages, api });
+    await expect(screen.findByRole("button", {}, { timeout: 200 })).rejects.toThrow();
+    expect(asked).toBe(1);
+    away.unmount();
+    outside = false;
+    renderWithProviders(at("192.168.1.20"), { messages, api });
     await user.click(
-      screen.getByRole("button", { name: "Does your browser warn about this page?" }),
+      await screen.findByRole("button", { name: "Does your browser warn about this page?" }),
     );
     const dialog = await screen.findByRole("dialog", { name: "Open the panel without a warning" });
     expect(within(dialog).getByRole("link", { name: "Download the certificate" })).toHaveAttribute(

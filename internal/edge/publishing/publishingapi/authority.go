@@ -98,23 +98,25 @@ func registerAuthority(a huma.API, svc *modules.Services) {
 		return out, err
 	})
 
-	// Where browsers warn about the panel, it shows this certificate to
-	// whoever connects, and a device needs the file to sign in safely. On
-	// the internet the panel has another, and this one's name and limits
-	// tell more of the server than strangers there need to know.
+	// Where browsers warn about the panel, a device needs the file to sign
+	// in safely. What the server is called and the networks it may vouch
+	// for are nobody's business on the internet, and once someone has the
+	// file, the panel no longer makes another by itself when the server
+	// gets a name this one can't vouch for. A request at a public name may
+	// come from there too, through a proxy on a network of the server's.
 	op = huma.Operation{
 		OperationID: "downloadCertificateAuthority", Method: http.MethodGet, Path: api.Prefix + "/edge/authority/file", Tags: tags,
 		Summary: "Download the file that has a device trust the server",
 		Description: "Answers with the certificate of the server's own authority, in PEM. A device that trusts it opens the panel without a warning, also " +
-			"once the panel's certificate is renewed or the server's address changes. It holds no key. At an address, or a name of a private network, it " +
-			"works without signing in, since a device needs it to sign in safely.",
+			"once the panel's certificate is renewed or the server's address changes. It holds no key. On the server's own networks it works without " +
+			"signing in, at an address or a name of a private network, since a device needs it to sign in safely.",
 		Responses: map[string]*huma.Response{"200": {Description: "The certificate, in PEM", Content: map[string]*huma.MediaType{
 			authorityType: {Schema: &huma.Schema{Type: "string", Format: "binary"}},
 		}}},
 	}
 	api.Describe(&op, api.Info{Risk: store.RiskRead})
 	huma.Register(a, op, func(ctx context.Context, in *authorityFileInput) (*huma.StreamResponse, error) {
-		if _, ok := auth.ActorFrom(ctx); !ok && edge.PublicName(edge.NormalizeHost(in.host)) {
+		if _, ok := auth.ActorFrom(ctx); !ok && (auth.ClientFrom(ctx).Stranger || edge.PublicName(edge.NormalizeHost(in.host))) {
 			return nil, i18n.ErrUnauthenticated.New()
 		}
 		ca, _, err := ownAuthority(svc)

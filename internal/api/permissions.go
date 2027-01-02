@@ -36,7 +36,7 @@ var PublicOperations = map[string]string{
 	"receiveWebSiteWebhook":  "the signature made with the site's webhook secret is the credential",
 	// A workflow's webhook trigger answers whatever posts to its address.
 	"receiveAutomationsWebhook": "the signature in the webhook's address is the credential",
-	// Every connection to the panel shows this certificate as well.
+	// It answers on the server's own networks. Anyone else has to sign in.
 	"downloadCertificateAuthority": "a device needs the file to open the sign-in screen without a warning",
 }
 

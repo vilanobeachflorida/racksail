@@ -170,7 +170,9 @@ type mfaOutput struct {
 type SignInOptions struct {
 	SetupRequired bool `json:"setupRequired" doc:"Whether the panel still waits for its first admin"`
 	// Passkeys says whether passkeys work at the address the browser used.
-	Passkeys  bool                    `json:"passkeys" doc:"Whether passkeys work at the address the panel was opened at"`
+	Passkeys bool `json:"passkeys" doc:"Whether passkeys work at the address the panel was opened at"`
+	// Outside says that the browser is somewhere on the internet.
+	Outside   bool                    `json:"outside" doc:"Whether the browser is on the internet, outside the networks the server is in, where the file that has devices trust the server needs a sign-in"`
 	Providers []identity.SignInOption `json:"providers" doc:"Outside providers people can sign in with"`
 	// Theme is how the panel looks at the address it was opened at, before
 	// anyone signs in.
@@ -329,7 +331,7 @@ func (s *Server) registerAuth() {
 	op := huma.Operation{
 		OperationID: "getSignInOptions", Method: http.MethodGet, Path: authPath + "/options", Tags: tags,
 		Summary:     "See how to sign in",
-		Description: "Says what the sign-in screen offers: whether the panel still waits for its first admin, whether passkeys work at the address it was opened at, which outside providers people can sign in with, and how the panel looks there, in the server's theme or, under a reseller's own host name, the reseller's. It needs no sign-in.",
+		Description: "Says what the sign-in screen offers: whether the panel still waits for its first admin, whether passkeys work at the address it was opened at, whether the browser is outside the server's own networks, which outside providers people can sign in with, and how the panel looks there, in the server's theme or, under a reseller's own host name, the reseller's. It needs no sign-in.",
 	}
 	public(&op, store.RiskRead)
 	huma.Register(s.api, op, func(ctx context.Context, _ *struct{}) (*signInOptionsOutput, error) {
@@ -342,6 +344,7 @@ func (s *Server) registerAuth() {
 			return nil, err
 		}
 		out.Body.Passkeys = id.PasskeysAvailable(ctx, originOf(ctx)) == nil
+		out.Body.Outside = auth.ClientFrom(ctx).Stranger
 		if out.Body.Providers, err = id.SignInOptions(ctx); err != nil {
 			return nil, err
 		}

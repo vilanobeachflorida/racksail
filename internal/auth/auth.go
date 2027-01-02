@@ -1077,6 +1077,9 @@ type Client struct {
 	Secure bool
 	// Known is the browser's KnownCookie, when it sent one.
 	Known string
+	// Stranger says IP is an address on the internet, outside the networks
+	// the server is in.
+	Stranger bool
 }
 
 type clientKey struct{}

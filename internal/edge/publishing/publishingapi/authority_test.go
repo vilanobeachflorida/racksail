@@ -73,10 +73,14 @@ func started(t *testing.T, v *vault) *ownca.Service {
 	})
 }
 
+// onTheInternet is an address outside the server's networks.
+var onTheInternet = netip.MustParseAddr("198.51.100.77")
+
 // serverOf is an API whose server has an authority, for whoever signs in.
 func serverOf(who auth.Authenticator, ca *ownca.Service, audit events.AuditLog) http.Handler {
 	svc := &modules.Services{Authorizer: auth.NewRoleAuthorizer(nil), OwnCA: ca, Audit: audit}
-	return api.New(api.Options{Auth: who, Services: svc, Log: slog.New(slog.DiscardHandler)}).Handler()
+	return api.New(api.Options{Auth: who, Services: svc, Log: slog.New(slog.DiscardHandler),
+		Stranger: func(ip netip.Addr) bool { return ip == onTheInternet }}).Handler()
 }
 
 func authorityOf(t *testing.T, h http.Handler) CertificateAuthority {
@@ -101,19 +105,31 @@ func TestADeviceGetsTheAuthoritysFile(t *testing.T) {
 		t.Errorf("the authority = %+v", st)
 	}
 
-	fetch := func(h http.Handler, host string) *httptest.ResponseRecorder {
+	fetchFrom := func(h http.Handler, host string, from netip.Addr) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodGet, "/api/v1/edge/authority/file", nil)
-		r.Host = host
+		r.Host, r.RemoteAddr = host, netip.AddrPortFrom(from, 50000).String()
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, r)
 		return rec
 	}
-	// On the internet the panel has a certificate every browser trusts, and
-	// what the server is called at home is nobody's business there.
-	if rec := fetch(outside, "panel.example.com"); rec.Code != http.StatusUnauthorized || strings.Contains(rec.Body.String(), "CERTIFICATE") {
-		t.Errorf("a stranger on the internet gets %d %s", rec.Code, rec.Body)
+	fetch := func(h http.Handler, host string) *httptest.ResponseRecorder {
+		return fetchFrom(h, host, netip.MustParseAddr("192.168.1.30"))
 	}
-	if rec := fetch(admin, "panel.example.com"); rec.Code != http.StatusOK {
+	// What the server is called at home is nobody's business on the
+	// internet, whatever they say they ask for, nor is it at the panel's
+	// name there, where every browser trusts its certificate.
+	for _, host := range []string{"panel.example.com", "192.168.1.20:8443", "harbour.lan", "203.0.113.10:8443"} {
+		if rec := fetchFrom(outside, host, onTheInternet); rec.Code != http.StatusUnauthorized || strings.Contains(rec.Body.String(), "CERTIFICATE") {
+			t.Errorf("a stranger on the internet gets %d %s at %s", rec.Code, rec.Body, host)
+		}
+	}
+	if rec := fetch(outside, "panel.example.com"); rec.Code != http.StatusUnauthorized {
+		t.Errorf("someone at the panel's name gets %d %s", rec.Code, rec.Body)
+	}
+	if st := authorityOf(t, admin); !st.FirstDownload.IsZero() {
+		t.Error("the authority stays as it is for strangers who didn't get its file")
+	}
+	if rec := fetchFrom(admin, "panel.example.com", onTheInternet); rec.Code != http.StatusOK {
 		t.Errorf("an admin on the internet gets %d %s", rec.Code, rec.Body)
 	}
 	for _, host := range []string{"nas.lan:8443", "harbour", "[fd00::20]:8443", "203.0.113.10:8443"} {

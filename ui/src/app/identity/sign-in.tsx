@@ -83,14 +83,28 @@ function Problem({ error }: { error: unknown }) {
 
 const TrustDialog = lazy(() => import("../trust/dialog"));
 
+function useSignInOptions(enabled: boolean) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["sign-in-options"],
+    queryFn: () => getSignInOptions(api),
+    retry: false,
+    staleTime: Number.POSITIVE_INFINITY,
+    enabled,
+  });
+}
+
 /**
  * Offers the certificate that has a device trust the server, where browsers
- * may well warn about the page.
+ * may well warn about the page. Someone on the internet only gets it once
+ * they have signed in.
  */
 export function Warned({ location }: { location?: Pick<Location, "protocol" | "hostname"> }) {
   const intl = useIntl();
   const [open, setOpen] = useState(false);
-  if (!mayWarn(location)) {
+  const warns = mayWarn(location);
+  const options = useSignInOptions(warns);
+  if (!warns || options.data?.outside !== false) {
     return null;
   }
   return (
@@ -757,13 +771,7 @@ function Screens({ onSignedIn }: { onSignedIn: () => void }) {
     }
     return read;
   });
-  const options = useQuery({
-    queryKey: ["sign-in-options"],
-    queryFn: () => getSignInOptions(api),
-    retry: false,
-    staleTime: Number.POSITIVE_INFINITY,
-    enabled: arrival.kind !== "activate",
-  });
+  const options = useSignInOptions(arrival.kind !== "activate");
   const done = async () => {
     // The sign-in screens' own addresses aren't screens of the panel.
     if (["/sign-in", "/activate", "/setup"].includes(window.location.pathname)) {

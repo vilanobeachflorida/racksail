@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -143,7 +144,7 @@ func TestAPanelOnTheInternetAsksForASecondStep(t *testing.T) {
 	defer srv.Close()
 
 	var session string
-	ask := func(from, method, path, body string) string {
+	send := func(from, method, path, body string) (status int, answer string) {
 		t.Helper()
 		req, err := http.NewRequestWithContext(ctx, method, srv.URL+path, strings.NewReader(body))
 		if err != nil {
@@ -163,15 +164,23 @@ func TestAPanelOnTheInternetAsksForASecondStep(t *testing.T) {
 		}
 		defer resp.Body.Close()
 		for _, c := range resp.Cookies() {
-			if c.Value != "" {
+			if c.Name == auth.SessionCookie && c.Value != "" {
 				session = c.Name + "=" + c.Value
 			}
 		}
-		answer, err := io.ReadAll(resp.Body)
-		if err != nil || resp.StatusCode != http.StatusOK {
-			t.Fatalf("%s %s = %d %s, %v", method, path, resp.StatusCode, answer, err)
+		read, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
 		}
-		return string(answer)
+		return resp.StatusCode, string(read)
+	}
+	ask := func(from, method, path, body string) string {
+		t.Helper()
+		status, answer := send(from, method, path, body)
+		if status != http.StatusOK {
+			t.Fatalf("%s %s = %d %s", method, path, status, answer)
+		}
+		return answer
 	}
 	const notice = `"code":"sign_in_password_alone"`
 	ask("192.168.1.20", "POST", "/api/v1/auth/sign-in", `{"username":"ada","password":"`+password+`"}`)
@@ -180,7 +189,16 @@ func TestAPanelOnTheInternetAsksForASecondStep(t *testing.T) {
 	}
 	mine := session
 	session = ""
-	ask("93.184.216.34", "GET", "/api/v1/auth/options", "")
+	// They don't get the file that has devices trust the server, nor does
+	// the sign-in page offer it to them, as it does at home.
+	for from, outside := range map[string]bool{"93.184.216.34": true, "192.168.1.20": false} {
+		if got := ask(from, "GET", "/api/v1/auth/options", ""); !strings.Contains(got, fmt.Sprintf(`"outside":%v`, outside)) {
+			t.Errorf("how to sign in from %s = %s", from, got)
+		}
+		if status, got := send(from, "GET", "/api/v1/edge/authority/file", ""); (status == http.StatusUnauthorized) != outside {
+			t.Errorf("the authority's file from %s = %d %s", from, status, got)
+		}
+	}
 	session = mine
 	if got := ask("192.168.1.20", "GET", "/api/v1/inbox", ""); !strings.Contains(got, notice) {
 		t.Errorf("after someone did = %s", got)

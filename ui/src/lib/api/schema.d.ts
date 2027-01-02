@@ -889,7 +889,7 @@ export interface paths {
         };
         /**
          * See how to sign in
-         * @description Says what the sign-in screen offers: whether the panel still waits for its first admin, whether passkeys work at the address it was opened at, which outside providers people can sign in with, and how the panel looks there, in the server's theme or, under a reseller's own host name, the reseller's. It needs no sign-in.
+         * @description Says what the sign-in screen offers: whether the panel still waits for its first admin, whether passkeys work at the address it was opened at, whether the browser is outside the server's own networks, which outside providers people can sign in with, and how the panel looks there, in the server's theme or, under a reseller's own host name, the reseller's. It needs no sign-in.
          */
         get: operations["getSignInOptions"];
         put?: never;
@@ -1015,7 +1015,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in with a password
-         * @description Signs in with a username and password, checked here or by an outside directory the admin connected. When the user takes a second step, and the browser isn't trusted to skip it, the answer has a challenge and the methods to choose from instead of the session cookie. Failed sign-ins lock a user out for a while, and each address may only try so often.
+         * @description Signs in with a username and password, checked here or by an outside directory the admin connected. When the user takes a second step, and the browser isn't trusted to skip it, the answer has a challenge and the methods to choose from instead of the session cookie. Failed sign-ins lock a user out for a while, but not in browsers they signed in with before, which a cookie tells apart, and each address may only try so often.
          */
         post: operations["signIn"];
         delete?: never;
@@ -8305,7 +8305,7 @@ export interface paths {
         };
         /**
          * Download the file that has a device trust the server
-         * @description Answers with the certificate of the server's own authority, in PEM. A device that trusts it opens the panel without a warning, also once the panel's certificate is renewed or the server's address changes. It holds no key. At an address, or a name of a private network, it works without signing in, since a device needs it to sign in safely.
+         * @description Answers with the certificate of the server's own authority, in PEM. A device that trusts it opens the panel without a warning, also once the panel's certificate is renewed or the server's address changes. It holds no key. On the server's own networks it works without signing in, at an address or a name of a private network, since a device needs it to sign in safely.
          */
         get: operations["downloadCertificateAuthority"];
         put?: never;
@@ -13102,7 +13102,7 @@ export interface paths {
         get?: never;
         /**
          * Change your password
-         * @description Sets a new password, after checking the current one. It can also sign you out everywhere else.
+         * @description Sets a new password, after checking the current one, which counts as confirming it's you when it's wrong. It can also sign you out everywhere else.
          */
         put: operations["changeMyPassword"];
         post?: never;
@@ -16783,7 +16783,7 @@ export interface paths {
         put?: never;
         /**
          * Confirm it's you
-         * @description Confirms it's the person, so sensitive actions go ahead for the minutes the sign-in policy says: with their password, here or at the outside directory they sign in with, a code from their authenticator app, a passkey, or the answer to a second step from an add-on. Wrong answers count towards a lockout, as when signing in. The session cookie changes. While viewing the panel as someone, it's the admin who confirms.
+         * @description Confirms it's the person, so sensitive actions go ahead for the minutes the sign-in policy says: with their password, here or at the outside directory they sign in with, a code from their authenticator app, a passkey, or the answer to a second step from an add-on. Too many wrong answers in a row stop passwords and codes here for a while, in all of the person's sessions, and nothing else. The session cookie changes. While viewing the panel as someone, it's the admin who confirms.
          */
         post: operations["stepUp"];
         delete?: never;
@@ -21324,7 +21324,7 @@ export interface components {
             reason?: string;
             /**
              * Format: int64
-             * @description How many more times the same refusal or failed attempt happened within the hour, counted here instead of on records of their own; on a core.refusals or core.failures record, how many more of the actor's refusals or failed attempts there were beyond the ones recorded one by one
+             * @description How many more times the same refusal or failed attempt happened within the hour, counted here instead of on records of their own; on a core.refusals or core.failures record, how many more of the actor's refusals or failed attempts, or of those of all people who aren't signed in, there were beyond the ones recorded one by one
              */
             repeats?: number;
             /** @description The API request it came through, as the access log names it */
@@ -50482,6 +50482,8 @@ export interface components {
             title: string;
         };
         SignInOptions: {
+            /** @description Whether the browser is on the internet, outside the networks the server is in, where the file that has devices trust the server needs a sign-in */
+            outside: boolean;
             /** @description Whether passkeys work at the address the panel was opened at */
             passkeys: boolean;
             /** @description Outside providers people can sign in with */

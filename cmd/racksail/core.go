@@ -896,7 +896,7 @@ func (c *core) apiServer(authn auth.Authenticator, dev bool) (*api.Server, error
 		Auth: authn, Dev: dev, Modules: c.modules, Services: c.services, Timeline: c.timeline, Webhooks: c.webhooks,
 		Identity: c.identity, Accounts: c.owners, PanelHosts: c.hosts, ModuleStates: states,
 		Inbox: c.inbox, Health: c.health, AllowFrom: allow, RateLimit: api.RateLimit{PerActor: cfg.API.RateLimit, PerAddress: cfg.API.AnonymousRateLimit},
-		StrictTransport: strict, SignedInAt: signedInAt, ReachedFrom: c.visitors.came,
+		StrictTransport: strict, SignedInAt: signedInAt, ReachedFrom: c.visitors.came, Stranger: c.visitors.stranger,
 		Metrics: c.metrics, Answers: c.answers, Themes: c.themes, UI: webui.Handler(assets), Log: c.log,
 	}), nil
 }

@@ -118,6 +118,9 @@ type Options struct {
 	// ReachedFrom hears of the address of each request the panel lets in,
 	// whoever sent it.
 	ReachedFrom func(ip string)
+	// Stranger reports whether an address is one on the internet, outside
+	// the networks the server is in. Nil means that none is.
+	Stranger func(ip netip.Addr) bool
 	// RateLimit bounds how often callers may call the API.
 	RateLimit RateLimit
 	// StrictTransport reports whether browsers are told to use nothing but
@@ -746,6 +749,9 @@ func (s *Server) Handler() http.Handler {
 		}
 		if s.opts.ReachedFrom != nil {
 			s.opts.ReachedFrom(client.IP)
+		}
+		if ip, err := netip.ParseAddr(client.IP); err == nil && s.opts.Stranger != nil {
+			client.Stranger = s.opts.Stranger(ip)
 		}
 		if isAPI && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
 			if err := s.crossSite(r); err != nil {

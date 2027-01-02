@@ -30,7 +30,7 @@ Everything else needs a sign-in: the version the panel runs, the description of 
 Two things still tell something to someone who looks for it:
 
 - **The files of the sign-in page** are those of the release, and every release is public, so comparing them gives the version away. Not announcing it keeps the panel out of lists of servers to try something on. What protects it is staying up to date.
-- **The panel's own certificate**, which it serves where there is none from a public authority, says what the server is called, as does the file that [has devices trust it](../../install/trust/). Which addresses the server has at home, only people on its own networks get to see in it.
+- **The panel's own certificate**, which it serves where there is none from a public authority, says what the server is called. Which addresses it has at home, only people on its own networks get to see in it, and the file that [has devices trust it](../../install/trust/) is for them and for who has signed in.
 
 ## What holds them off
 
