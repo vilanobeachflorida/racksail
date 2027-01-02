@@ -3,7 +3,7 @@ title: "Hardening"
 description: "Settings that make a server stricter, such as an IP allowlist for the panel."
 ---
 
-Racksail starts with safe settings: passwords hashed with Argon2id, lockouts after repeated failures, short sessions in cookies other sites can't use, and confirmation before sensitive changes. These settings make a server stricter still, for when you know who uses it and from where.
+Racksail starts with safe settings: passwords hashed with Argon2id, lockouts after repeated failures, short sessions in cookies other sites can't use, and confirmation before sensitive changes. These settings make a server stricter still, for when you know who uses it and from where. [A panel on the internet](../public-panel/) says what to set up first when people sign in from anywhere.
 
 ## Only let your networks reach the panel
 

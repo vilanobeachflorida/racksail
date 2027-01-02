@@ -58,7 +58,7 @@ Racksail's firewall denies everything by default and opens a port only while som
 
 Some ports are the ones you choose, and open only from where you allow: a WireGuard VPN's, a UPS shared with other machines (3493/tcp), the mesh network's relay (3478/udp), the ports of container apps and virtual machines you open, and a database server's port for its remote users.
 
-If your provider has a firewall of its own, open 8443 there for the panel, and the others as you turn modules on.
+If your provider has a firewall of its own, open 8443 there for the panel, and the others as you turn modules on. [A panel on the internet](../../security/public-panel/) says what to set up before people sign in from anywhere.
 
 ## A domain
 

@@ -142,6 +142,7 @@ const sidebar = [
       "security/sign-in",
       "security/outside-providers",
       "security/api-tokens",
+      "security/public-panel",
       "security/hardening",
       "security/reporting",
     ],

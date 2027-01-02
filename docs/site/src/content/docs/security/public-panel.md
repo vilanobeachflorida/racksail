@@ -1,0 +1,49 @@
+---
+title: "A panel on the internet"
+description: "What to set up before people sign in from anywhere, what strangers get to see of the panel and what holds them off."
+---
+
+Customers of a hosting server sign in from wherever they are, so the panel is made to be on the internet. On a server with a public address it is from the start: the firewall keeps its port open, and it needs nothing in front of it. At home, it is once your router passes the port on.
+
+This page says what to set up first, what strangers get to see and what holds them off.
+
+## Before you let people in
+
+1. **Add a second step to your own sign-in** under **Settings → Security**: an authenticator app, or a passkey once the panel has a name. Whoever gets hold of an admin's password can do all that the admin can, and a password used elsewhere too gets out when another site is broken into.
+2. **Require a second step from everyone who manages others.** Under **Settings → Sign-in**, tick at least admins and resellers. They set theirs up the next time they sign in, before anything else works. [Hardening](../hardening/#require-a-second-step) has more on it.
+3. **Choose where your security alerts go**, under **Settings → Security**, so you hear of a sign-in from a new device and of someone guessing at your password. Until you choose, they go nowhere.
+4. **Give the panel a name.** Set [`hostname`](../../install/settings/#panel) in `racksail.toml` and point the name at the server in DNS. Once the server serves a site or an app at a name too, browsers open the panel without a warning, which nobody should learn to click away, and people can sign in with passkeys.
+5. **Leave the updates on.** New releases of Racksail and Debian's security updates install by themselves unless you turn that off under [**Settings → Updates**](../../install/updates/).
+6. **Keep the Network module on.** Every profile of the setup wizard turns it on, and it [bans addresses](../../modules/network/#bans) that keep failing to sign in.
+
+At home, then have your router pass TCP port 8443 on to the server, or the port [`listen`](../../install/settings/#panel) names. The [setup wizard](../../getting-started/setup-wizard/#network) shows which ports lead to what.
+
+Once someone has come from the internet, the panel reminds each admin whose password is all that protects their sign-in, under **Needs your attention** on the home screen. The reminder goes when they add a second step.
+
+## What strangers see
+
+- **The sign-in page**, with the name, logo and colors of your theme and the ways there are to sign in. On a server that has no admin yet, it asks for the setup code instead, which only the server's own screen and log show.
+- **Whether the panel works.** `GET /api/v1/health` answers `ok` or `degraded`, for load balancers and uptime monitors. Which checks there are, which of them fail and why, it only tells people who may see the server.
+
+Everything else needs a sign-in: the version the panel runs, the description of its API, and every operation but those that signing in, sign-in links and webhooks with a signature of their own are made of. Search engines are asked to leave the panel out.
+
+Two things still tell something to someone who looks for it:
+
+- **The files of the sign-in page** are those of the release, and every release is public, so comparing them gives the version away. Not announcing it keeps the panel out of lists of servers to try something on. What protects it is staying up to date.
+- **The panel's own certificate**, which it serves where there is none from a public authority, names every address and name the server has, those on your own network included.
+
+## What holds them off
+
+| Someone who | Runs into |
+|---|---|
+| guesses passwords | 20 tries at once from one address, then one every six seconds. Ten failures in a row [lock the user out](../sign-in/#lockouts-and-rate-limits) for 15 minutes, and ten from one address have the firewall [ban it](../../modules/network/#bans), for longer each time |
+| looks for usernames | The same answer after the same time whether a name exists or not, and the same lockout |
+| has someone's password | Their second step, and an alert to them about the new device |
+| lures someone who is signed in to another site | Cookies other sites can't use, and a panel that refuses what their pages send |
+| finds a browser left signed in | A question for the password or second step before anything sensitive, and sessions that end by themselves |
+| sends more requests than anyone needs | Limits for each address and each user |
+| breaks into the panel itself | A process without privileges, and an agent that only runs checked operations and records each one. The [security model](../model/) has the whole of it |
+
+## When fewer people need it
+
+A panel that only you and your colleagues use doesn't have to answer everyone. [`allow_from`](../hardening/#only-let-your-networks-reach-the-panel) refuses everyone outside your own networks before they see the sign-in page, and **Allowed addresses** under **Settings → Sign-in** does the same for signing in. Each user can have a list of their own, so admins can be held to the office while customers sign in from anywhere.

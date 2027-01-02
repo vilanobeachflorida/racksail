@@ -33,6 +33,10 @@ If it runs Debian 13, yes: the [install script](../install/existing-server/) con
 
 Yes. `racksail dev` runs the whole panel against a simulated server on your own computer, on macOS or Linux, without root and without changing anything on the machine. See [Try it without a server](../getting-started/try-without-a-server/).
 
+## Can I open the panel to the internet?
+
+Yes, it's made for that: a hosting server's customers sign in from anywhere. Add a second step to your sign-in first, and require one from everyone who manages others. [A panel on the internet](../security/public-panel/) has the rest, and what strangers get to see.
+
 ## Do I need Docker?
 
 No. Racksail runs sites, workers and scheduled jobs as systemd services with limits and sandboxes, and doesn't need a container engine for any of it. Containers are a module of their own, for when you want them.

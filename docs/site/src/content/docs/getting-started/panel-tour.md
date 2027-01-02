@@ -44,7 +44,7 @@ The command bar only offers what your role allows.
 
 ## Home
 
-The home screen starts with the **attention inbox**: what needs you, most urgent first. A job that failed, a site that stopped working, an alert, package updates waiting, a restart that would finish installing them, a certificate that couldn't be renewed or expires soon, and a module that would help, such as storage for disks nothing uses yet. Each item says what happened, with buttons that do something about it: retry the job, undo the change that failed, open the resource, show the log or the events, or read about it.
+The home screen starts with the **attention inbox**: what needs you, most urgent first. A job that failed, a site that stopped working, an alert, package updates waiting, a restart that would finish installing them, a certificate that couldn't be renewed or expires soon, a sign-in that only your password protects while the panel is [on the internet](../../security/public-panel/), and a module that would help, such as storage for disks nothing uses yet. Each item says what happened, with buttons that do something about it: retry the job, undo the change that failed, open the resource, show the log or the events, or read about it.
 
 Items stay until what they're about is fixed. An alert goes once a later event says it's over, such as a disk that's healthy again or a service that works again, or after three days. One problem shows as one item, however many ways Racksail heard of it. You can dismiss one from its menu, and it stays away until it changes, as the same job failing again does, or snooze it for a day or a week. **Show dismissed** lists them again to bring one back. The inbox keeps itself current while you look at it.
 
