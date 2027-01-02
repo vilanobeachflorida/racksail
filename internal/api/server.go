@@ -635,6 +635,14 @@ type statusRecorder struct {
 	// long the client has to take a part of the answer.
 	conn *http.ResponseController
 	take time.Duration
+	// guest is what the request has in the crowd of strangers' requests.
+	guest guest
+
+	// mu guards the deadlines of conn, which others set as well: once cut is
+	// true the client has no time left, and once over is the handler is done
+	// and conn no longer the request's.
+	mu        sync.Mutex
+	cut, over bool
 }
 
 // record returns the writer an answer goes through, whose client has take to
@@ -684,10 +692,62 @@ func (r *statusRecorder) FlushError() error {
 }
 
 // hurry ends the request unless the client takes what is sent next in time,
-// and relax lets it be again. A writer that isn't a connection's, such as
-// the one of a request made in the panel's own process, has no deadlines.
-func (r *statusRecorder) hurry() { _ = r.conn.SetWriteDeadline(time.Now().Add(r.take)) }
-func (r *statusRecorder) relax() { _ = r.conn.SetWriteDeadline(time.Time{}) }
+// and relax lets it be again.
+func (r *statusRecorder) hurry() {
+	now := time.Now()
+	r.deadline(r.conn.SetWriteDeadline, now.Add(r.take))
+	r.guest.idle(now)
+}
+
+func (r *statusRecorder) relax() {
+	r.guest.busy()
+	r.deadline(r.conn.SetWriteDeadline, time.Time{})
+}
+
+// readBy ends the request unless what it is sent next comes by then.
+func (r *statusRecorder) readBy(by time.Time) { r.deadline(r.conn.SetReadDeadline, by) }
+
+// deadline sets one of the connection's, as long as that is for the request
+// to do: a proxy may still read the body of one that is answered. A writer
+// that isn't a connection's, such as the one of a request made in the panel's
+// own process, has none.
+func (r *statusRecorder) deadline(set func(time.Time) error, at time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.cut && !r.over {
+		_ = set(at)
+	}
+}
+
+// end has the panel wait for the client no longer, now or later, which ends
+// the request. Others call it, who need its place.
+func (r *statusRecorder) end() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.cut || r.over {
+		return
+	}
+	r.cut = true
+	past := time.Now().Add(-time.Minute)
+	_ = r.conn.SetReadDeadline(past)
+	_ = r.conn.SetWriteDeadline(past)
+}
+
+// finish sees what is left of the answer on its way, and gives back what the
+// request has: its handler is done.
+func (r *statusRecorder) finish() {
+	if r.started {
+		if len(r.guest) > 0 {
+			// The HTTP server would only send it once the place is free.
+			_ = r.FlushError()
+		}
+		r.hurry()
+	}
+	r.guest.leave()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.over = true
+}
 
 // Unwrap gives http.ResponseController access to the original writer.
 func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
@@ -705,7 +765,7 @@ func (s *Server) Handler() http.Handler {
 			id = string(store.NewID(store.PrefixRequest))
 		}
 		w.Header().Set("X-Request-Id", id)
-		rec := record(w, s.patience.stranger)
+		rec := record(w, s.patience.refused)
 		var actor *auth.Actor
 		var client auth.Client
 		defer func() {
@@ -713,11 +773,7 @@ func (s *Server) Handler() http.Handler {
 			if p != nil && rec.status == 0 {
 				writeProblem(rec, i18n.ErrInternal.New())
 			}
-			if rec.started {
-				// The HTTP server sends what is left of the answer now. A
-				// connection that was taken over has no answer.
-				rec.hurry()
-			}
+			rec.finish()
 			// What strangers ask for, and what is refused for being too much,
 			// comes as often as they like.
 			log := s.opts.Log
@@ -744,7 +800,7 @@ func (s *Server) Handler() http.Handler {
 			setStrictTransport(rec.Header(), s.opts.StrictTransport != nil && s.opts.StrictTransport(r))
 		}
 		if len(s.opts.AllowFrom) > 0 && !s.allowed(addrPort(client.IP)) {
-			writeProblem(rec, ErrAddressNotAllowed.New("address", client.IP))
+			turnAway(rec, r, ErrAddressNotAllowed.New("address", client.IP))
 			return
 		}
 		if s.opts.ReachedFrom != nil {
@@ -755,7 +811,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		if isAPI && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
 			if err := s.crossSite(r); err != nil {
-				writeProblem(rec, err)
+				turnAway(rec, r, err)
 				return
 			}
 		}
@@ -793,17 +849,21 @@ func (s *Server) Handler() http.Handler {
 			actor = who
 			ctx = auth.WithActor(ctx, who)
 		}
-		if actor != nil {
+		// The panel's own files are the same for everyone, and so is how it
+		// gives them out.
+		known := actor != nil && isAPI
+		if known {
 			rec.take = s.patience.take
 		} else {
-			leave, ok := s.crowd.enter(client.IP, r.ContentLength)
+			g, ok := s.crowd.enter(client.IP, r.ContentLength, rec.end)
 			if !ok {
 				rec.Header().Set("Retry-After", "1")
-				writeProblem(rec, i18n.ErrRateLimited.New("retryAfter", "1"))
+				turnAway(rec, r, i18n.ErrRateLimited.New("retryAfter", "1"))
 				return
 			}
-			defer leave()
+			rec.guest, rec.take = g, s.patience.stranger
 		}
+		s.patience.limitBody(rec, r, known)
 		if isAPI {
 			rec.Header().Set("Cache-Control", "no-store")
 			// Load balancers ask for the health often; it is never limited.
@@ -825,9 +885,7 @@ func (s *Server) Handler() http.Handler {
 				}
 			}
 		}
-		r = r.WithContext(ctx)
-		s.patience.limitBody(w, r, actor != nil)
-		s.mux.ServeHTTP(rec, r)
+		s.mux.ServeHTTP(rec, r.WithContext(ctx))
 	})
 }
 
@@ -846,6 +904,17 @@ func (s *Server) allowed(remote string) bool {
 		}
 	}
 	return false
+}
+
+// turnAway refuses a request before the panel does anything for it. One whose
+// body is still on its way is over with the answer: the HTTP server would
+// read the rest first, and wait for it as long as that takes.
+func turnAway(rec *statusRecorder, r *http.Request, err error) {
+	if r.ProtoMajor == 1 && r.ContentLength != 0 {
+		rec.Header().Set("Connection", "close")
+	}
+	rec.readBy(time.Now().Add(rec.take))
+	writeProblem(rec, err)
 }
 
 func writeProblem(w http.ResponseWriter, err error) {

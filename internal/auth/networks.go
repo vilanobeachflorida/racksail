@@ -2,7 +2,10 @@ package auth
 
 import (
 	"net/netip"
+	"slices"
 	"sync"
+	"sync/atomic"
+	"time"
 )
 
 // WideShare is how many times the limit of its near network the wide one of
@@ -16,16 +19,16 @@ const WideShare = 8
 // Near is an IPv4 address by itself, and the /64 of an IPv6 address, which
 // one machine usually has for itself. Wide is the /48 of an IPv6 address,
 // the most one customer of a provider usually gets, with 65,536 near ones in
-// it; an IPv4 address has none, and wide isn't valid then. An address that
-// doesn't read has neither.
+// it; an IPv4 address has none, nor has the server's own ::1, and wide isn't
+// valid then. An address that doesn't read has neither.
 func Networks(ip string) (near, wide netip.Prefix) {
 	addr, err := netip.ParseAddr(ip)
 	if err != nil {
 		return netip.Prefix{}, netip.Prefix{}
 	}
 	addr = addr.Unmap().WithZone("")
-	if addr.Is4() {
-		return netip.PrefixFrom(addr, 32), netip.Prefix{}
+	if addr.Is4() || addr.IsLoopback() {
+		return netip.PrefixFrom(addr, addr.BitLen()), netip.Prefix{}
 	}
 	near, _ = addr.Prefix(64)
 	wide, _ = addr.Prefix(48)
@@ -33,64 +36,148 @@ func Networks(ip string) (near, wide netip.Prefix) {
 }
 
 // Places are how many of something the panel gives people it doesn't know at
-// once, such as connections: so many for one address, and so many in all. An
-// address gets the fewer the more are taken, and one as long as there is
-// any, so a handful that take all they can get don't leave the next one
-// without.
+// once, such as connections: so many for one address, and so many in all.
+// When none is left for the next one, somebody the panel waits for has to go,
+// so nobody keeps others out by taking their time.
 type Places struct {
 	each, all int
 
-	mu    sync.Mutex
-	taken int
-	by    map[netip.Prefix]int
+	mu   sync.Mutex
+	held map[*Place]struct{}
+	by   map[netip.Prefix]*network
+}
+
+// network is one that places count for: how many it may have, and has.
+type network struct {
+	prefix     netip.Prefix
+	may, taken int
+}
+
+// Place is one of them.
+type Place struct {
+	of *Places
+	in []*network
+	// end has whoever has the place go.
+	end func()
+	// idle is since when the panel waits for them, and nil while it is busy
+	// for them.
+	idle atomic.Pointer[time.Time]
 }
 
 // NewPlaces returns places none of which is taken.
 func NewPlaces(each, all int) *Places {
-	return &Places{each: each, all: all, by: map[netip.Prefix]int{}}
+	return &Places{each: each, all: all, held: map[*Place]struct{}{}, by: map[netip.Prefix]*network{}}
 }
 
-// Take takes a place for an address and returns what gives it back, which
-// does so once however often it is called. It reports false when there is no
-// place for the address.
-func (p *Places) Take(ip string) (leave func(), ok bool) {
-	near, wide := Networks(ip)
+// Take takes a place for an address. When there is none left, in all or for
+// the address, whoever the panel has waited for the longest loses theirs.
+// Their end is called then, which mustn't wait for anything, and may come
+// when they are just gone. Take reports false when the panel is busy for
+// everyone who has a place.
+func (p *Places) Take(ip string, end func()) (*Place, bool) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	// Its share of what is left, rounded up.
-	share := (p.each*(p.all-p.taken) + p.all - 1) / p.all
+	at := &Place{of: p, in: p.networks(ip), end: end}
+	var full *network
+	if i := slices.IndexFunc(at.in, func(n *network) bool { return n.taken >= n.may }); i >= 0 {
+		full = at.in[i]
+	}
+	var slow *Place
+	if full != nil || len(p.held) >= p.all {
+		if slow = p.slowest(full); slow == nil {
+			p.mu.Unlock()
+			return nil, false
+		}
+		p.remove(slow)
+	}
+	p.held[at] = struct{}{}
+	for _, n := range at.in {
+		n.taken++
+		p.by[n.prefix] = n
+	}
+	p.mu.Unlock()
+	if slow != nil {
+		slow.end()
+	}
+	return at, true
+}
+
+// networks are those the places of an address count for, the smallest first.
+// p.mu must be held.
+func (p *Places) networks(ip string) []*network {
+	near, wide := Networks(ip)
+	find := func(prefix netip.Prefix, may int) *network {
+		if n := p.by[prefix]; n != nil {
+			return n
+		}
+		return &network{prefix: prefix, may: may}
+	}
 	if near.Addr().IsLoopback() {
 		// A tunnel or a proxy on the server speaks for many.
-		share *= WideShare / 2
+		return []*network{find(near, p.each*WideShare/2)}
 	}
-	if p.by[near] >= share || wide.IsValid() && p.by[wide] >= share*WideShare/2 {
-		return nil, false
+	in := []*network{find(near, p.each)}
+	if wide.IsValid() {
+		in = append(in, find(wide, p.each*WideShare/2))
 	}
-	p.count(near, wide, 1)
-	return sync.OnceFunc(func() {
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		p.count(near, wide, -1)
-	}), true
+	return in
+}
+
+// modestShare is how much of what it may have a network can take without
+// losing it any sooner than others do: what a browser needs to open the
+// panel, and more.
+const modestShare = 0.25
+
+// slowest returns the place of whoever the panel has waited for the longest,
+// in a network or, without one, anywhere. For those whose network has more
+// than a modest share, the time counts for as much more. It returns nil when
+// the panel waits for nobody. p.mu must be held.
+func (p *Places) slowest(in *network) *Place {
+	now := time.Now()
+	var out *Place
+	var longest float64
+	for at := range p.held {
+		since := at.idle.Load()
+		if since == nil || in != nil && !slices.Contains(at.in, in) {
+			continue
+		}
+		share := modestShare
+		for _, n := range at.in {
+			share = max(share, float64(n.taken)/float64(n.may))
+		}
+		if waited := share * now.Sub(*since).Seconds(); out == nil || waited > longest {
+			out, longest = at, waited
+		}
+	}
+	return out
+}
+
+// remove gives a place back; p.mu must be held.
+func (p *Places) remove(at *Place) {
+	delete(p.held, at)
+	for _, n := range at.in {
+		if n.taken--; n.taken == 0 {
+			delete(p.by, n.prefix)
+		}
+	}
 }
 
 // Taken is how many places are taken.
 func (p *Places) Taken() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.taken
+	return len(p.held)
 }
 
-// count adds n to what is taken; p.mu must be held.
-func (p *Places) count(near, wide netip.Prefix, n int) {
-	p.taken += n
-	networks := []netip.Prefix{near}
-	if wide.IsValid() {
-		networks = append(networks, wide)
-	}
-	for _, network := range networks {
-		if p.by[network] += n; p.by[network] <= 0 {
-			delete(p.by, network)
-		}
+// Idle says since when the panel waits for whoever has the place, and Busy
+// that it has something to do for them, as it has at first.
+func (at *Place) Idle(since time.Time) { at.idle.Store(&since) }
+func (at *Place) Busy()                { at.idle.Store(nil) }
+
+// Leave gives the place back, unless someone else has it by now.
+func (at *Place) Leave() {
+	at.of.mu.Lock()
+	defer at.of.mu.Unlock()
+	if _, ok := at.of.held[at]; ok {
+		at.of.remove(at)
 	}
 }

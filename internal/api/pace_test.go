@@ -45,10 +45,11 @@ func readAll(got chan<- error) http.Handler {
 func TestStrangersSendOnlySoMuch(t *testing.T) {
 	got := make(chan error, 1)
 	s := New(Options{Auth: headerAuth{}, Log: slog.New(slog.DiscardHandler), UI: readAll(got)})
+	s.mux.Handle("/api/v1/anything", readAll(got))
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
-	post := func(signedIn bool, size int) error {
-		req, err := http.NewRequest(http.MethodPost, srv.URL+"/anything", strings.NewReader(strings.Repeat("x", size)))
+	post := func(path string, signedIn bool, size int) error {
+		req, err := http.NewRequest(http.MethodPost, srv.URL+path, strings.NewReader(strings.Repeat("x", size)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -61,15 +62,23 @@ func TestStrangersSendOnlySoMuch(t *testing.T) {
 		}
 		return <-got
 	}
-	var tooLarge *http.MaxBytesError
-	if err := post(false, strangerBody+1); !errors.As(err, &tooLarge) {
-		t.Errorf("a stranger's request larger than any is read: %v", err)
-	}
-	if err := post(false, 4<<20); err != nil {
-		t.Errorf("a webhook's largest is turned away: %v", err)
-	}
-	if err := post(true, strangerBody+1); err != nil {
-		t.Errorf("someone signed in may send more: %v", err)
+	for _, tt := range []struct {
+		who, path string
+		signedIn  bool
+		size      int
+		ok        bool
+	}{
+		{"a stranger's request larger than any", "/anything", false, strangerBody + 1, false},
+		{"a webhook's largest", "/api/v1/anything", false, 4 << 20, true},
+		{"someone's who is signed in", "/api/v1/anything", true, strangerBody + 1, true},
+		// The panel's files take nothing from anybody.
+		{"theirs for one of the panel's files", "/anything", true, strangerBody + 1, false},
+	} {
+		err := post(tt.path, tt.signedIn, tt.size)
+		var tooLarge *http.MaxBytesError
+		if (err == nil) != tt.ok || err != nil && !errors.As(err, &tooLarge) {
+			t.Errorf("%s: %v", tt.who, err)
+		}
 	}
 }
 

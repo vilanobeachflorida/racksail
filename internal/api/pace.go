@@ -24,6 +24,10 @@ type patience struct {
 	// stranger is how long someone who isn't signed in has to send all of a
 	// request's body, and to take each part of the answer.
 	stranger time.Duration
+	// refused is how long the answer to a request may take to go out that
+	// was refused before anything else: there is no bound to how many of
+	// them there are at once.
+	refused time.Duration
 	// pause is how long the next part of a body may take to come from
 	// someone who is signed in: an upload takes what their connection needs.
 	pause time.Duration
@@ -33,22 +37,23 @@ type patience struct {
 }
 
 func defaultPatience() patience {
-	return patience{stranger: 30 * time.Second, pause: 30 * time.Second, take: 2 * time.Minute}
+	return patience{stranger: 30 * time.Second, refused: 250 * time.Millisecond, pause: 30 * time.Second, take: 2 * time.Minute}
 }
 
 // limitBody bounds the body of a request: how long the panel waits for it,
-// and, for someone who isn't signed in, its size. w is the writer of the
-// HTTP server itself, which closes the connection of a body that is too
-// large rather than read the rest of it.
-func (p patience) limitBody(w http.ResponseWriter, r *http.Request, signedIn bool) {
+// and, for someone who isn't signed in, its size. rec is what the request is
+// answered through.
+func (p patience) limitBody(rec *statusRecorder, r *http.Request, signedIn bool) {
 	if r.Body == nil || r.Body == http.NoBody {
 		return
 	}
-	b := &timedBody{ReadCloser: r.Body, conn: http.NewResponseController(w), pause: p.pause}
+	b := &timedBody{ReadCloser: r.Body, rec: rec, begun: time.Now(), pause: p.pause}
 	r.Body = b
 	if !signedIn {
-		b.by = time.Now().Add(p.stranger)
-		r.Body = http.MaxBytesReader(w, b, strangerBody)
+		b.by = b.begun.Add(p.stranger)
+		// The HTTP server's own writer closes the connection of a body that
+		// is too large rather than read the rest of it.
+		r.Body = http.MaxBytesReader(rec.ResponseWriter, b, strangerBody)
 	}
 	// It holds for a body nothing reads as well: the HTTP server reads some
 	// of what is left of it after the answer, to keep the connection.
@@ -59,11 +64,12 @@ func (p patience) limitBody(w http.ResponseWriter, r *http.Request, signedIn boo
 // fails, and the connection ends with the request.
 type timedBody struct {
 	io.ReadCloser
-	conn *http.ResponseController
-	// by is when all of it has to be there; zero lets each part take pause.
-	by    time.Time
-	pause time.Duration
-	ended bool
+	rec *statusRecorder
+	// begun is when the panel began to wait for it, and by when all of it
+	// has to be there; zero lets each part take pause.
+	begun, by time.Time
+	pause     time.Duration
+	ended     bool
 }
 
 func (b *timedBody) wait() {
@@ -71,22 +77,22 @@ func (b *timedBody) wait() {
 	if until.IsZero() {
 		until = time.Now().Add(b.pause)
 	}
-	// A request that can't have a deadline is one made in the panel's own
-	// process, which comes over no connection.
-	_ = b.conn.SetReadDeadline(until)
+	b.rec.readBy(until)
 }
 
 func (b *timedBody) Read(p []byte) (int, error) {
 	if !b.ended {
 		b.wait()
 	}
+	b.rec.guest.idle(b.begun)
 	n, err := b.ReadCloser.Read(p)
+	b.rec.guest.busy()
 	if err == io.EOF && !b.ended {
 		// From here on the HTTP server only listens for the client to go
 		// away, which it would take a deadline left behind for while the
 		// request is still being answered.
 		b.ended = true
-		_ = b.conn.SetReadDeadline(time.Time{})
+		b.rec.readBy(time.Time{})
 	}
 	return n, err
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/tls"
 	"net"
 	"net/http"
 	"time"
@@ -18,8 +19,9 @@ const (
 	connectionsAll  = 4096
 )
 
-// guardedListener takes only so many connections at once, and hangs up on
-// the rest.
+// guardedListener takes only so many connections at once. Once there are as
+// many, it hangs up on the one nobody has asked anything over for the longest
+// before it takes the next.
 type guardedListener struct {
 	net.Listener
 	places *auth.Places
@@ -40,32 +42,52 @@ func (l *guardedListener) Accept() (net.Conn, error) {
 			return conn, nil
 		}
 		host, _, _ := net.SplitHostPort(tcp.RemoteAddr().String())
-		leave, ok := l.places.Take(host)
+		place, ok := l.places.Take(host, func() { _ = tcp.Close() })
 		if !ok {
 			// Nothing of it is to linger here.
 			_ = tcp.SetLinger(0)
 			_ = tcp.Close()
 			continue
 		}
-		return &guardedConn{TCPConn: tcp, leave: leave}, nil
+		place.Idle(time.Now())
+		return &guardedConn{TCPConn: tcp, place: place}, nil
 	}
 }
 
 // guardedConn is a connection that makes room for another once it closes.
 type guardedConn struct {
 	*net.TCPConn
-	leave func()
+	place *auth.Place
 }
 
 func (c *guardedConn) Close() error {
-	c.leave()
+	c.place.Leave()
 	return c.TCPConn.Close()
+}
+
+// connState keeps note of which connections of the panel's port there is a
+// request on. The others can go.
+func connState(conn net.Conn, state http.ConnState) {
+	if t, ok := conn.(*tls.Conn); ok {
+		conn = t.NetConn()
+	}
+	c, ok := conn.(*guardedConn)
+	if !ok {
+		return
+	}
+	switch state {
+	case http.StateActive, http.StateHijacked:
+		c.place.Busy()
+	case http.StateIdle:
+		c.place.Idle(time.Now())
+	}
 }
 
 // bounds gives a server of the panel the limits each of them has: how long a
 // client may take over the headers of a request, how long those are, and how
 // long it may leave a connection be.
 func bounds(srv *http.Server) *http.Server {
+	srv.ConnState = connState
 	srv.ReadHeaderTimeout = 10 * time.Second
 	srv.IdleTimeout = 2 * time.Minute
 	// The cookies of every app at a port of the server come along, and still

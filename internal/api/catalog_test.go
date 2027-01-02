@@ -624,34 +624,6 @@ func TestRateLimitOfManyAddresses(t *testing.T) {
 	}
 }
 
-// Few of the requests strangers have at once may have a large body, or one
-// that doesn't say how large it is.
-func TestCrowd(t *testing.T) {
-	c := newCrowd()
-	large, small := 0, 0
-	var left []func()
-	for i := range 100 {
-		ip := fmt.Sprintf("198.51.100.%d", i%50)
-		if leave, ok := c.enter(ip, []int64{-1, largeBody + 1}[i%2]); ok {
-			large++
-			left = append(left, leave)
-		}
-		if leave, ok := c.enter(ip, largeBody); ok {
-			small++
-			left = append(left, leave)
-		}
-	}
-	if large == 0 || large > crowdLargeAll || small != 100 {
-		t.Errorf("%d large ones and %d small ones are worked on at once", large, small)
-	}
-	for _, leave := range left {
-		leave()
-	}
-	if c.any.Taken() != 0 || c.large.Taken() != 0 {
-		t.Errorf("once all are done, %d are counted, %d of them large", c.any.Taken(), c.large.Taken())
-	}
-}
-
 func TestWebhookDeliveriesThroughTheAPI(t *testing.T) {
 	s := newStack(t, RateLimit{})
 	received := make(chan string, 64)

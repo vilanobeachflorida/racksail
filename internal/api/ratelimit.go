@@ -168,9 +168,11 @@ func retryAfter(wait time.Duration) string {
 }
 
 // crowd bounds how many requests of people who aren't signed in the panel
-// works on at once. Each takes some memory until it is answered, those with
-// large bodies the most, and a client can take its time over that; people
-// who are signed in get their answers however many strangers wait for theirs.
+// works on at once. Each takes some memory until its answer is taken, those
+// with large bodies the most, and a client can take its time over that. Once
+// there are too many, those the panel waits for the longest end, so whoever
+// comes next is answered. People who are signed in get their answers however
+// many strangers wait for theirs.
 type crowd struct{ any, large *auth.Places }
 
 // A browser asks for some dozens of files at once when it opens the panel,
@@ -187,21 +189,45 @@ func newCrowd() crowd {
 	return crowd{any: auth.NewPlaces(crowdEach, crowdAll), large: auth.NewPlaces(crowdLargeEach, crowdLargeAll)}
 }
 
-// enter counts a request that starts and returns what to call when it is
-// done, or false when there are too many. A length of -1 is one nobody knows
-// yet.
-func (c crowd) enter(ip string, length int64) (func(), bool) {
-	leave, ok := c.any.Take(ip)
-	if !ok || length >= 0 && length <= largeBody {
-		return leave, ok
-	}
-	leaveLarge, ok := c.large.Take(ip)
+// guest is what a request in the crowd has of its places. One that isn't
+// counted has none.
+type guest []*auth.Place
+
+// enter counts a request that starts, or reports false when the panel is
+// busy with too many. A length of -1 is one nobody knows yet. Once the panel
+// waits for the client and others need the place, end is called, maybe twice.
+func (c crowd) enter(ip string, length int64, end func()) (guest, bool) {
+	at, ok := c.any.Take(ip, end)
 	if !ok {
-		leave()
 		return nil, false
 	}
-	return func() {
-		leaveLarge()
-		leave()
-	}, true
+	g := guest{at}
+	if length >= 0 && length <= largeBody {
+		return g, true
+	}
+	if at, ok = c.large.Take(ip, end); !ok {
+		g.leave()
+		return nil, false
+	}
+	return append(g, at), true
+}
+
+// idle says since when the panel waits for the client, and busy that it
+// works on the request again.
+func (g guest) idle(since time.Time) {
+	for _, at := range g {
+		at.Idle(since)
+	}
+}
+
+func (g guest) busy() {
+	for _, at := range g {
+		at.Busy()
+	}
+}
+
+func (g guest) leave() {
+	for _, at := range g {
+		at.Leave()
+	}
 }
