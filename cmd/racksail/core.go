@@ -996,17 +996,14 @@ func (c *core) checkConsole(ctx context.Context) error {
 	return nil
 }
 
-// newHTTPServer returns a server with sensible timeouts for the panel. When
+// newHTTPServer returns a server with sensible limits for the panel. When
 // it shuts down, the API's live streams and waits end, so shutting down
 // doesn't wait for clients that would stay connected.
 func newHTTPServer(addr string, handler http.Handler, apiServer *api.Server, log *slog.Logger) *http.Server {
-	srv := &http.Server{
-		Addr:              addr,
-		Handler:           handler,
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       2 * time.Minute,
-		ErrorLog:          slog.NewLogLogger(quietHandshakes{log.Handler()}, slog.LevelWarn),
-	}
+	srv := bounds(&http.Server{
+		Addr: addr, Handler: handler,
+		ErrorLog: slog.NewLogLogger(quietHandshakes{log.Handler()}, slog.LevelWarn),
+	})
 	srv.RegisterOnShutdown(apiServer.Close)
 	return srv
 }

@@ -41,7 +41,8 @@ Two things still tell something to someone who looks for it:
 | has someone's password | Their second step, and an alert to them about the new device |
 | lures someone who is signed in to another site | Cookies other sites can't use, and a panel that refuses what their pages send |
 | finds a browser left signed in | A question for the password or second step before anything sensitive, and sessions that end by themselves |
-| sends more requests than anyone needs | Limits for each address and each user |
+| sends more requests than anyone needs | Limits for each address and each user, which count a whole IPv6 network as one address |
+| opens connections and leaves them hanging, to use up the server's memory | A panel that hangs up on whoever keeps it waiting, and holds only so many connections and requests of strangers at once |
 | breaks into the panel itself | A process without privileges, and an agent that only runs checked operations and records each one. The [security model](../model/) has the whole of it |
 
 ## When fewer people need it

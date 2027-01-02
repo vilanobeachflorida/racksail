@@ -556,8 +556,65 @@ func TestRateLimits(t *testing.T) {
 	if refused, callers := l.stats(); refused != 1 || callers != 1 {
 		t.Errorf("stats = %d refused, %d callers", refused, callers)
 	}
-	if a, _ := l.key(nil, "[2001:db8::1]:443"); a != "address:2001:db8::" {
-		t.Errorf("IPv6 addresses share a bucket per /64: %s", a)
+}
+
+// Whoever has a whole IPv6 network for themselves gets no more out of it than
+// out of one address, or out of a /48 than a few customers of a provider do.
+func TestRateLimitOfNetworks(t *testing.T) {
+	now := time.Unix(0, 0)
+	l := newLimiter(RateLimit{PerAddress: 120}, func() time.Time { return now })
+	allowed := func(ip func(i int) string) int {
+		n := 0
+		for i := range 2000 {
+			if ok, _, _ := l.allow(nil, ip(i)); ok {
+				n++
+			}
+		}
+		return n
+	}
+	if n := allowed(func(int) string { return "203.0.113.7" }); n != 40 {
+		t.Errorf("one address gets %d requests at once", n)
+	}
+	if n := allowed(func(i int) string { return fmt.Sprintf("2001:db8:1:1::%x", i+1) }); n != 40 {
+		t.Errorf("one /64 gets %d requests at once", n)
+	}
+	if n := allowed(func(i int) string { return fmt.Sprintf("2001:db8:2:%x::1", i) }); n != 250 {
+		t.Errorf("one /48 gets %d requests at once", n)
+	}
+	// The one with the least left is what the answer's headers go by.
+	if ok, q, _ := l.allow(nil, "2001:db8:3::1"); !ok || q.limit != 40 || q.remaining != 39 {
+		t.Errorf("a new address has %+v", q)
+	}
+	if ok, q, wait := l.allow(nil, "2001:db8:2:ffff::1"); ok || q.limit != 250 || q.remaining != 0 || wait <= 0 {
+		t.Errorf("a new address of a /48 that used up its own = %v %+v %v", ok, q, wait)
+	}
+}
+
+// Few of the requests strangers have at once may have a large body, or one
+// that doesn't say how large it is.
+func TestCrowd(t *testing.T) {
+	c := newCrowd()
+	large, small := 0, 0
+	var left []func()
+	for i := range 100 {
+		ip := fmt.Sprintf("198.51.100.%d", i%50)
+		if leave, ok := c.enter(ip, []int64{-1, largeBody + 1}[i%2]); ok {
+			large++
+			left = append(left, leave)
+		}
+		if leave, ok := c.enter(ip, largeBody); ok {
+			small++
+			left = append(left, leave)
+		}
+	}
+	if large == 0 || large > crowdLargeAll || small != 100 {
+		t.Errorf("%d large ones and %d small ones are worked on at once", large, small)
+	}
+	for _, leave := range left {
+		leave()
+	}
+	if c.any.Taken() != 0 || c.large.Taken() != 0 {
+		t.Errorf("once all are done, %d are counted, %d of them large", c.any.Taken(), c.large.Taken())
 	}
 }
 

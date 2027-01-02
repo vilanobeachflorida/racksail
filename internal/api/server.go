@@ -185,8 +185,10 @@ type Server struct {
 	close   context.CancelFunc
 	// following is what streams follow besides what they stream.
 	following *following
-	// patience is how long it waits for whoever it talks to.
+	// patience is how long it waits for whoever it talks to, and crowd
+	// counts the strangers it works for.
 	patience patience
+	crowd    crowd
 	// glance is what strangers are told of the panel's health.
 	glance   glance
 	streams  atomic.Int64
@@ -251,7 +253,7 @@ func New(opts Options) *Server {
 	s := &Server{
 		opts: opts, mux: mux, api: humago.New(mux, cfg), kinds: kinds,
 		limiter: newLimiter(opts.RateLimit, opts.Now), noSignIn: noSignIn, closing: closing, close: close,
-		crossOrigin: http.NewCrossOriginProtection(), patience: defaultPatience(),
+		crossOrigin: http.NewCrossOriginProtection(), patience: defaultPatience(), crowd: newCrowd(),
 	}
 	s.following = &following{closing: closing, ids: opts.Identity}
 	s.operations = sync.OnceValue(func() []Operation { return Catalog(s.documentation().api.OpenAPI()) })
@@ -616,6 +618,16 @@ type statusRecorder struct {
 	// Huma sets 499 when the client goes away while the body is written,
 	// is only kept for the access log.
 	started bool
+	// conn is the client's connection, or its stream on one, and take how
+	// long the client has to take a part of the answer.
+	conn *http.ResponseController
+	take time.Duration
+}
+
+// record returns the writer an answer goes through, whose client has take to
+// take each part of it.
+func record(w http.ResponseWriter, take time.Duration) *statusRecorder {
+	return &statusRecorder{ResponseWriter: w, conn: http.NewResponseController(w), take: take}
 }
 
 func (r *statusRecorder) WriteHeader(code int) {
@@ -627,28 +639,49 @@ func (r *statusRecorder) WriteHeader(code int) {
 	r.ResponseWriter.WriteHeader(code)
 }
 
+// Write sends an answer in parts, each of which the client has to take in
+// time. In between, as while an event stream has nothing to say, it has all
+// the time there is.
 func (r *statusRecorder) Write(b []byte) (int, error) {
 	if r.status == 0 {
 		r.status = http.StatusOK
 	}
 	r.started = true
-	n, err := r.ResponseWriter.Write(b)
-	r.bytes += n
-	return n, err
-}
-
-// Flush lets streaming responses such as Server-Sent Events through.
-func (r *statusRecorder) Flush() {
-	if f, ok := r.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
+	written := 0
+	for {
+		r.hurry()
+		n, err := r.ResponseWriter.Write(b[written:min(written+answerPart, len(b))])
+		r.relax()
+		written += n
+		r.bytes += n
+		if err != nil || written >= len(b) {
+			return written, err
+		}
 	}
 }
+
+// Flush lets streaming responses such as Server-Sent Events through, and
+// FlushError says whether they got there.
+func (r *statusRecorder) Flush() { _ = r.FlushError() }
+
+func (r *statusRecorder) FlushError() error {
+	r.hurry()
+	defer r.relax()
+	return r.conn.Flush()
+}
+
+// hurry ends the request unless the client takes what is sent next in time,
+// and relax lets it be again. A writer that isn't a connection's, such as
+// the one of a request made in the panel's own process, has no deadlines.
+func (r *statusRecorder) hurry() { _ = r.conn.SetWriteDeadline(time.Now().Add(r.take)) }
+func (r *statusRecorder) relax() { _ = r.conn.SetWriteDeadline(time.Time{}) }
 
 // Unwrap gives http.ResponseController access to the original writer.
 func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 // Handler returns the server wrapped in its middleware: request IDs,
-// recovery, access logs, panel.allow_from, authentication and rate limits.
+// recovery, access logs, panel.allow_from, authentication, rate limits and
+// how long the panel waits for whoever asks.
 func (s *Server) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -658,7 +691,7 @@ func (s *Server) Handler() http.Handler {
 			id = string(store.NewID(store.PrefixRequest))
 		}
 		w.Header().Set("X-Request-Id", id)
-		rec := &statusRecorder{ResponseWriter: w}
+		rec := record(w, s.patience.stranger)
 		var actor *auth.Actor
 		var client auth.Client
 		defer func() {
@@ -667,6 +700,11 @@ func (s *Server) Handler() http.Handler {
 				if rec.status == 0 {
 					writeProblem(rec, i18n.ErrInternal.New())
 				}
+			}
+			if rec.started {
+				// The HTTP server sends what is left of the answer now. A
+				// connection that was taken over has no answer.
+				rec.hurry()
 			}
 			level := slog.LevelInfo
 			if r.URL.Path == Prefix+"/health" {
@@ -729,6 +767,17 @@ func (s *Server) Handler() http.Handler {
 			actor = who
 			ctx = auth.WithActor(ctx, who)
 		}
+		if actor != nil {
+			rec.take = s.patience.take
+		} else {
+			leave, ok := s.crowd.enter(client.IP, r.ContentLength)
+			if !ok {
+				rec.Header().Set("Retry-After", "1")
+				writeProblem(rec, i18n.ErrRateLimited.New("retryAfter", "1"))
+				return
+			}
+			defer leave()
+		}
 		if isAPI {
 			rec.Header().Set("Cache-Control", "no-store")
 			// Load balancers ask for the health often; it is never limited.
@@ -736,7 +785,7 @@ func (s *Server) Handler() http.Handler {
 				// The headers describe the caller's bucket: how many requests
 				// it holds when full, how many are left, and the seconds
 				// until it is full again.
-				ok, q, wait := s.limiter.allow(actor, addrPort(client.IP))
+				ok, q, wait := s.limiter.allow(actor, client.IP)
 				if q.limit > 0 {
 					rec.Header().Set("RateLimit-Limit", strconv.Itoa(q.limit))
 					rec.Header().Set("RateLimit-Remaining", strconv.Itoa(q.remaining))

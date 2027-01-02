@@ -2,7 +2,6 @@ package api
 
 import (
 	"math"
-	"net/netip"
 	"strconv"
 	"sync"
 	"time"
@@ -51,60 +50,79 @@ func newLimiter(limits RateLimit, now func() time.Time) *limiter {
 	return &limiter{limits: limits, now: now, buckets: map[string]*bucket{}}
 }
 
-// key names the bucket of a request: its actor when it has one, or its
-// address. IPv6 addresses share a bucket per /64, which is what one machine
-// usually has.
-func (l *limiter) key(actor *auth.Actor, remote string) (string, int) {
+// share is a bucket a request takes a token from, and the limit it has.
+type share struct {
+	key   string
+	limit int
+}
+
+// shares names the buckets of a request: its actor's when it has one, or
+// those of its address. IPv6 addresses share a bucket per /64, and a larger
+// one per /48 (auth.Networks).
+func (l *limiter) shares(actor *auth.Actor, ip string) []share {
 	if actor != nil {
 		who := string(actor.ID)
 		if who == "" {
 			who = actor.Name
 		}
-		return "actor:" + string(actor.Type) + ":" + who, l.limits.PerActor
+		return []share{{"actor:" + string(actor.Type) + ":" + who, l.limits.PerActor}}
 	}
-	addr, err := netip.ParseAddrPort(remote)
-	if err != nil {
-		return "address:" + remote, l.limits.PerAddress
+	near, wide := auth.Networks(ip)
+	if !near.IsValid() {
+		return []share{{"address:" + ip, l.limits.PerAddress}}
 	}
-	ip := addr.Addr().Unmap()
-	if ip.Is6() {
-		ip = netip.PrefixFrom(ip, 64).Masked().Addr()
+	out := []share{{"address:" + near.String(), l.limits.PerAddress}}
+	if wide.IsValid() {
+		out = append(out, share{"address:" + wide.String(), l.limits.PerAddress * auth.WideShare})
 	}
-	return "address:" + ip.String(), l.limits.PerAddress
+	return out
 }
 
 // capacity is how many requests a bucket of a per-minute limit holds.
 func capacity(limit int) int { return limit/4 + 10 }
 
-// allow takes a token for the caller and says where they stand. When there
-// is no token it reports how long until there will be. A zero quota means
-// the caller isn't limited.
-func (l *limiter) allow(actor *auth.Actor, remote string) (ok bool, q quota, wait time.Duration) {
-	key, limit := l.key(actor, remote)
-	if limit <= 0 {
+// allow takes a token for the caller and says where they stand, in the
+// bucket with the least left. When there is no token it reports how long
+// until there will be. A zero quota means the caller isn't limited.
+func (l *limiter) allow(actor *auth.Actor, ip string) (ok bool, q quota, wait time.Duration) {
+	shares := l.shares(actor, ip)
+	if shares[0].limit <= 0 {
 		return true, quota{}, 0
 	}
 	now := l.now()
-	full := float64(capacity(limit))
-	rate := float64(limit) / 60
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.sweep(now)
-	b := l.buckets[key]
-	if b == nil {
-		b = &bucket{tokens: full, last: now}
-		l.buckets[key] = b
+	ok = true
+	buckets := make([]*bucket, len(shares))
+	for i, s := range shares {
+		full, rate := float64(capacity(s.limit)), float64(s.limit)/60
+		b := l.buckets[s.key]
+		if b == nil {
+			b = &bucket{tokens: full, last: now}
+			l.buckets[s.key] = b
+		}
+		b.tokens = math.Min(full, b.tokens+now.Sub(b.last).Seconds()*rate)
+		b.last = now
+		buckets[i] = b
+		if b.tokens < 1 {
+			ok = false
+			wait = max(wait, time.Duration((1-b.tokens)/rate*float64(time.Second)))
+		}
 	}
-	b.tokens = math.Min(full, b.tokens+now.Sub(b.last).Seconds()*rate)
-	b.last = now
-	if b.tokens >= 1 {
-		b.tokens--
-		ok = true
-	} else {
+	if !ok {
 		l.refused++
-		wait = time.Duration((1 - b.tokens) / rate * float64(time.Second))
 	}
-	q = quota{limit: int(full), remaining: int(b.tokens), reset: time.Duration((full - b.tokens) / rate * float64(time.Second))}
+	for i, s := range shares {
+		b := buckets[i]
+		if ok {
+			b.tokens--
+		}
+		full, rate := float64(capacity(s.limit)), float64(s.limit)/60
+		if i == 0 || int(b.tokens) < q.remaining {
+			q = quota{limit: int(full), remaining: int(b.tokens), reset: time.Duration((full - b.tokens) / rate * float64(time.Second))}
+		}
+	}
 	return ok, q, wait
 }
 
@@ -135,4 +153,43 @@ func (l *limiter) sweep(now time.Time) {
 // RateLimit-Reset headers.
 func retryAfter(wait time.Duration) string {
 	return strconv.Itoa(int(math.Ceil(wait.Seconds())))
+}
+
+// crowd bounds how many requests of people who aren't signed in the panel
+// works on at once. Each takes some memory until it is answered, those with
+// large bodies the most, and a client can take its time over that; people
+// who are signed in get their answers however many strangers wait for theirs.
+type crowd struct{ any, large *auth.Places }
+
+// A browser asks for some dozens of files at once when it opens the panel,
+// and a whole office may share an address. Only webhooks are large, and few
+// of them.
+const (
+	crowdEach, crowdAll           = 256, 2048
+	crowdLargeEach, crowdLargeAll = 4, 16
+	// largeBody is the length from which a body counts as a large one.
+	largeBody = 64 << 10
+)
+
+func newCrowd() crowd {
+	return crowd{any: auth.NewPlaces(crowdEach, crowdAll), large: auth.NewPlaces(crowdLargeEach, crowdLargeAll)}
+}
+
+// enter counts a request that starts and returns what to call when it is
+// done, or false when there are too many. A length of -1 is one nobody knows
+// yet.
+func (c crowd) enter(ip string, length int64) (func(), bool) {
+	leave, ok := c.any.Take(ip)
+	if !ok || length >= 0 && length <= largeBody {
+		return leave, ok
+	}
+	leaveLarge, ok := c.large.Take(ip)
+	if !ok {
+		leave()
+		return nil, false
+	}
+	return func() {
+		leaveLarge()
+		leave()
+	}, true
 }

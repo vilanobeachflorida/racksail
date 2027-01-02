@@ -119,7 +119,7 @@ func TestBodiesKeepComing(t *testing.T) {
 	type out struct{ Body struct{ Size int } }
 	var cancelled atomic.Bool
 	s := New(Options{Auth: headerAuth{}, Log: slog.New(slog.DiscardHandler)})
-	s.patience = patience{stranger: 300 * time.Millisecond, pause: 300 * time.Millisecond}
+	s.patience = patience{stranger: 300 * time.Millisecond, pause: 300 * time.Millisecond, take: time.Minute}
 	// The operation works on for longer than the panel waits for a part,
 	// which mustn't look to it as if the client had gone.
 	work := func(ctx context.Context, in *upload) (*out, error) {
@@ -155,7 +155,7 @@ func TestBodiesKeepComing(t *testing.T) {
 // A body nothing reads doesn't keep its connection either.
 func TestBodiesNobodyReads(t *testing.T) {
 	s := New(Options{Auth: headerAuth{}, Log: slog.New(slog.DiscardHandler), UI: http.NotFoundHandler()})
-	s.patience = patience{stranger: 200 * time.Millisecond, pause: 200 * time.Millisecond}
+	s.patience = patience{stranger: 200 * time.Millisecond, pause: 200 * time.Millisecond, take: time.Minute}
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
 	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
@@ -169,5 +169,75 @@ func TestBodiesNobodyReads(t *testing.T) {
 	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	if _, err := io.Copy(io.Discard, conn); errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Error("the panel keeps the connection of a request whose body never comes")
+	}
+}
+
+// Someone who asks for a file and doesn't take it gives up on it, over HTTP/1
+// as over HTTP/2, while an event stream that has nothing to say for a while
+// goes on.
+func TestAnswersAreTaken(t *testing.T) {
+	ended := make(chan error, 1)
+	ui := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/quiet" {
+			rc := http.NewResponseController(w)
+			_, err := io.WriteString(w, "one ")
+			if err == nil {
+				err = rc.Flush()
+			}
+			time.Sleep(500 * time.Millisecond)
+			if err == nil {
+				_, err = io.WriteString(w, "two")
+			}
+			ended <- err
+			return
+		}
+		// More than any buffer on the way holds.
+		_, err := w.Write(make([]byte, 64<<20))
+		ended <- err
+	})
+	for _, version := range []string{"HTTP/1.1", "HTTP/2.0"} {
+		t.Run(version, func(t *testing.T) {
+			s := New(Options{Auth: headerAuth{}, Log: slog.New(slog.DiscardHandler), UI: ui})
+			s.patience = patience{stranger: 200 * time.Millisecond, pause: 200 * time.Millisecond, take: 200 * time.Millisecond}
+			srv := httptest.NewUnstartedServer(s.Handler())
+			srv.EnableHTTP2 = version == "HTTP/2.0"
+			srv.StartTLS()
+			defer srv.Close()
+			for _, signedIn := range []bool{false, true} {
+				get := func(path string) *http.Response {
+					req, err := http.NewRequest(http.MethodGet, srv.URL+path, nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if signedIn {
+						req.Header.Set("X-Signed-In", "yes")
+					}
+					resp, err := srv.Client().Do(req)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if resp.Proto != version {
+						t.Fatalf("the test asks over %s", resp.Proto)
+					}
+					return resp
+				}
+				resp := get("/large")
+				select {
+				case err := <-ended:
+					if err == nil {
+						t.Errorf("signed in %v: a file nobody takes is sent", signedIn)
+					}
+				case <-time.After(10 * time.Second):
+					t.Errorf("signed in %v: the panel waits for a client that takes nothing", signedIn)
+				}
+				resp.Body.Close()
+				resp = get("/quiet")
+				body, err := io.ReadAll(resp.Body)
+				resp.Body.Close()
+				if werr := <-ended; werr != nil || err != nil || string(body) != "one two" {
+					t.Errorf("signed in %v: a stream that is quiet for a while gets to %q: %v, %v", signedIn, body, err, werr)
+				}
+			}
+		})
 	}
 }

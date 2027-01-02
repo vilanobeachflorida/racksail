@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -96,7 +97,7 @@ func (c *countingWriter) WriteHeader(code int) {
 // never the writer, which would complain of a superfluous status.
 func TestTheStatusLineGoesOutOnce(t *testing.T) {
 	w := &countingWriter{ResponseRecorder: httptest.NewRecorder()}
-	rec := &statusRecorder{ResponseWriter: w}
+	rec := record(w, time.Minute)
 	rec.WriteHeader(http.StatusOK)
 	rec.Write([]byte("{"))
 	rec.WriteHeader(499)
@@ -104,7 +105,7 @@ func TestTheStatusLineGoesOutOnce(t *testing.T) {
 		t.Errorf("headers written = %d, code %d, recorded %d; want 200 once, and 499 recorded", w.headers, w.Code, rec.status)
 	}
 	w = &countingWriter{ResponseRecorder: httptest.NewRecorder()}
-	rec = &statusRecorder{ResponseWriter: w}
+	rec = record(w, time.Minute)
 	rec.Write([]byte("{}"))
 	rec.WriteHeader(http.StatusInternalServerError)
 	if w.headers != 0 || rec.status != http.StatusInternalServerError {

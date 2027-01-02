@@ -179,12 +179,7 @@ func panelSockets(log *slog.Logger) (passedSockets, error) {
 // sandboxes can't reach /run/racksail. The socket server shuts down with
 // ctx.
 func servePanelSocket(ctx context.Context, ln net.Listener, handler http.Handler, log *slog.Logger) {
-	srv := &http.Server{
-		Handler:           handler,
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       2 * time.Minute,
-		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
-	}
+	srv := bounds(&http.Server{Handler: handler, ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelWarn)})
 	log.Info("panel answering the edge", "socket", ln.Addr())
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -362,15 +357,17 @@ func passingAddresses(r io.Reader) []netip.Addr {
 
 // serveUntilDone serves until ctx is done, then shuts down gracefully.
 func serveUntilDone(ctx context.Context, srv *http.Server, secure bool) error {
+	ln, err := net.Listen("tcp", srv.Addr)
+	if err != nil {
+		return fmt.Errorf("serving %s: %w", srv.Addr, err)
+	}
 	errs := make(chan error, 1)
 	go func() {
-		var err error
 		if secure {
-			err = srv.ListenAndServeTLS("", "")
+			errs <- srv.ServeTLS(guard(ln), "", "")
 		} else {
-			err = srv.ListenAndServe()
+			errs <- srv.Serve(guard(ln))
 		}
-		errs <- err
 	}()
 	select {
 	case err := <-errs:

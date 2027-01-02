@@ -194,6 +194,8 @@ RateLimit-Reset: 1
 
 `RateLimit-Limit` is how many requests the bucket holds, `RateLimit-Remaining` how many you can make right away, and `RateLimit-Reset` how many seconds until the bucket is full again. Past the limit, the answer is `429` with `core.rate_limited` and a `Retry-After` header saying how many seconds to wait. The health check is never limited, so monitors and load balancers can call it as often as they like.
 
+The panel doesn't wait forever for a client either. It gives up on an upload that pauses for 30 seconds, and on an answer whose next 64 KB nobody takes for two minutes; event streams may be quiet for as long as they like. Without credentials, a request has 30 seconds to arrive and 4 MB at most, each part of the answer 30 seconds to be taken, and an address 256 requests at once.
+
 ## Metrics
 
 `GET /api/v1/metrics` reports how the panel's own machinery is doing, in the Prometheus text format: jobs waiting and running, the reconcile queue and its failures, webhook deliveries, requests refused by the limits, and whether the server's console runs and the panel answers it. Reading it takes the `core.metrics.read` permission, so give the token your monitoring scrapes with just that one.

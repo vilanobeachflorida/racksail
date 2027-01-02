@@ -73,7 +73,7 @@ Without `hostname`, the panel answers at its addresses only. Give it one, pointe
 | Setting | Default | What it does |
 |---|---|---|
 | `rate_limit` | `600` | How many requests a minute each signed-in user and each API token may make. `0` turns the limit off |
-| `anonymous_rate_limit` | `120` | How many requests a minute each address may make without signing in. `0` turns the limit off |
+| `anonymous_rate_limit` | `120` | How many requests a minute each address may make without signing in. The IPv6 addresses of one network (a /64) count as one address. `0` turns the limit off |
 
 A request over the limit answers `429`, with a `Retry-After` header saying how many seconds to wait; see [Limits](../../api/overview/#limits).
 
