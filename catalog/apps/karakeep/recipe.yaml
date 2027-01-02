@@ -91,8 +91,8 @@ resources:
       name: karakeep-chrome
       description: Karakeep's browser, for pictures of pages
       # renovate: datasource=docker depName=ghcr.io/karakeep-app/karakeep-chrome versioning=regex:^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)\.(?<build>\d+)-r(?<revision>\d+)$
-      image: ghcr.io/karakeep-app/karakeep-chrome:158.0.8127.88-r2
-      digest: sha256:c3c6c4c0ec25cc0a843bbf3bc92f51f6c4ba0bbf2bbcbef97854fc83cf88196d
+      image: ghcr.io/karakeep-app/karakeep-chrome:159.0.8154.112-r3
+      digest: sha256:20d96a23cb1e4f72d3120528e8c9eec827e49fc9466d2b00ca75aa0030c86c71
       updates: {policy: manual}
       network: {mode: network, network: "${resources.network.id}"}
       command:
