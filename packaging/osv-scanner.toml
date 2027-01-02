@@ -73,6 +73,21 @@ the edge's certificate renewals reaching: the authority writes its own \
 objects, and parses no JOSE objects and decrypts nothing from outside. \
 go-jose v4 is on 4.1.6, which fixes both."""
 
+# OpenTelemetry's OTLP exporters, which come with the edge's embedded Caddy,
+# could be made to wait for centuries by the collector they send to. They
+# have the fix from 1.48 and 0.24, which Racksail uses. The advisory also
+# names the module they share, otlptrace, without an end to its versions,
+# while its text says that module had the code only up to 1.2; 1.48 has no
+# retries at all.
+
+[[IgnoredVulns]]
+id = "GHSA-fjhj-hvgg-j937"
+effectiveUntil = 2027-03-01
+reason = """OpenTelemetry's exporters could wait for centuries when their \
+collector told them to. The exporters Racksail uses have the fix; what the \
+advisory still names is the module they share, which has had none of that \
+code since 1.3."""
+
 # These Incus advisories are about the Incus daemon, which servers run from
 # Debian's incus package and which gets its fixes from Debian's security
 # updates. Racksail builds only with Incus's Go client and API types, to talk
