@@ -8,7 +8,7 @@ import (
 	"os"
 	"time"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 )
 
 // Maintenance is the catalog's maintenance.yaml: which items are featured,

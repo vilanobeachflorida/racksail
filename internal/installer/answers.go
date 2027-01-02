@@ -8,7 +8,7 @@ import (
 	"net/netip"
 	"strings"
 
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/vilanobeachflorida/racksail/spec"
 )

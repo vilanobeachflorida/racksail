@@ -14,7 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/spf13/cobra"
-	"go.yaml.in/yaml/v3"
+	"go.yaml.in/yaml/v4"
 	"golang.org/x/term"
 
 	"github.com/vilanobeachflorida/racksail/internal/store"
