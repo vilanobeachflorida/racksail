@@ -38,7 +38,7 @@ type Connection struct {
 // anything. Open reports false when the panel works for everyone who has a
 // place.
 func (c *Connections) Open(ip string, hangUp func()) (*Connection, bool) {
-	place, ok := c.strangers.Take(ip, hangUp)
+	place, ok := c.strangers.Take(ip, func(bool) { hangUp() })
 	if !ok {
 		return nil, false
 	}
@@ -57,7 +57,7 @@ func (c *Connection) Known() {
 	if c.known || c.closed {
 		return
 	}
-	place, ok := c.of.people.Take(c.ip, c.hangUp)
+	place, ok := c.of.people.Take(c.ip, func(bool) { c.hangUp() })
 	if !ok {
 		return
 	}
@@ -101,6 +101,14 @@ func (c *Connection) Begin() *Errand {
 func (e *Errand) Idle(since time.Time) { e.set(false, false, since) }
 func (e *Errand) Busy()                { e.set(true, false, time.Time{}) }
 func (e *Errand) Leave()               { e.set(false, true, time.Now()) }
+
+// HangUp closes the connection the request came over, and ends all others
+// that came over it.
+func (e *Errand) HangUp() {
+	if e != nil {
+		e.on.hangUp()
+	}
+}
 
 func (e *Errand) set(working, over bool, since time.Time) {
 	if e == nil {

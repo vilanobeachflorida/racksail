@@ -17,7 +17,7 @@ import (
 // the more a client asks over it at once. Visitors who come by the panel's
 // name are the edge's, which has a socket of its own.
 const (
-	strangersEach, strangersAll = 64, 1024
+	strangersEach, strangersAll = 64, 512
 	peopleEach, peopleAll       = 256, 4096
 )
 

@@ -45,20 +45,25 @@ type Places struct {
 	mu   sync.Mutex
 	held map[*Place]struct{}
 	by   map[netip.Prefix]*network
+	// ending are how many lost their place and aren't gone yet.
+	ending int
 }
 
-// network is one that places count for: how many it may have, and has.
+// network is one that places count for: how many it may have, and has, and
+// how many of those who lost theirs aren't gone yet.
 type network struct {
-	prefix     netip.Prefix
-	may, taken int
+	prefix             netip.Prefix
+	may, taken, ending int
 }
 
 // Place is one of them.
 type Place struct {
 	of *Places
 	in []*network
-	// end has whoever has the place go.
-	end func()
+	// end has whoever has the place go, now or as soon as they can, and ending
+	// says that they had to.
+	end    func(now bool)
+	ending bool
 	// idle is since when the panel waits for them, and nil while it is busy
 	// for them.
 	idle atomic.Pointer[time.Time]
@@ -72,9 +77,12 @@ func NewPlaces(each, all int) *Places {
 // Take takes a place for an address. When there is none left, in all or for
 // the address, whoever the panel has waited for the longest loses theirs.
 // Their end is called then, which mustn't wait for anything, and may come
-// when they are just gone. Take reports false when the panel is busy for
-// everyone who has a place.
-func (p *Places) Take(ip string, end func()) (*Place, bool) {
+// when they are just gone. Until they leave they still have what the place
+// was for, so no more may lose theirs at once than there are places, and once
+// it is half as many, the next ones have to go now rather than soon: whoever
+// takes their time over that keeps nobody out. Take reports false when it is
+// as many, and when the panel is busy for everyone who has a place.
+func (p *Places) Take(ip string, end func(now bool)) (*Place, bool) {
 	p.mu.Lock()
 	at := &Place{of: p, in: p.networks(ip), end: end}
 	var full *network
@@ -82,12 +90,18 @@ func (p *Places) Take(ip string, end func()) (*Place, bool) {
 		full = at.in[i]
 	}
 	var slow *Place
+	var now bool
 	if full != nil || len(p.held) >= p.all {
-		if slow = p.slowest(full); slow == nil {
+		if p.ending < p.all && (full == nil || full.ending < full.may) {
+			slow = p.slowest(full)
+		}
+		if slow == nil {
 			p.mu.Unlock()
 			return nil, false
 		}
-		p.remove(slow)
+		delete(p.held, slow)
+		slow.count(-1, 1)
+		now = p.ending > p.all/2 || slices.ContainsFunc(slow.in, func(n *network) bool { return n.ending > n.may/2 })
 	}
 	p.held[at] = struct{}{}
 	for _, n := range at.in {
@@ -96,7 +110,7 @@ func (p *Places) Take(ip string, end func()) (*Place, bool) {
 	}
 	p.mu.Unlock()
 	if slow != nil {
-		slow.end()
+		slow.end(now)
 	}
 	return at, true
 }
@@ -151,12 +165,15 @@ func (p *Places) slowest(in *network) *Place {
 	return out
 }
 
-// remove gives a place back; p.mu must be held.
-func (p *Places) remove(at *Place) {
-	delete(p.held, at)
+// count changes how many its networks have, and how many of those who lost
+// their place aren't gone. The places' mu must be held.
+func (at *Place) count(taken, ending int) {
+	at.ending = ending > 0
+	at.of.ending += ending
 	for _, n := range at.in {
-		if n.taken--; n.taken == 0 {
-			delete(p.by, n.prefix)
+		n.taken += taken
+		if n.ending += ending; n.taken == 0 && n.ending == 0 {
+			delete(at.of.by, n.prefix)
 		}
 	}
 }
@@ -173,11 +190,14 @@ func (p *Places) Taken() int {
 func (at *Place) Idle(since time.Time) { at.idle.Store(&since) }
 func (at *Place) Busy()                { at.idle.Store(nil) }
 
-// Leave gives the place back, unless someone else has it by now.
+// Leave gives the place back, or says that whoever lost it is gone.
 func (at *Place) Leave() {
 	at.of.mu.Lock()
 	defer at.of.mu.Unlock()
 	if _, ok := at.of.held[at]; ok {
-		at.of.remove(at)
+		delete(at.of.held, at)
+		at.count(-1, 0)
+	} else if at.ending {
+		at.count(0, -1)
 	}
 }

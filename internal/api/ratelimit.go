@@ -183,6 +183,8 @@ const (
 	crowdLargeEach, crowdLargeAll = 4, 16
 	// largeBody is the length from which a body counts as a large one.
 	largeBody = 64 << 10
+	// A refusal is small, and there is nothing to lose with it.
+	refusedEach, refusedAll = 64, 1024
 )
 
 func newCrowd() crowd {
@@ -196,7 +198,7 @@ type guest []*auth.Place
 // enter counts a request that starts, or reports false when the panel is
 // busy with too many. A length of -1 is one nobody knows yet. Once the panel
 // waits for the client and others need the place, end is called, maybe twice.
-func (c crowd) enter(ip string, length int64, end func()) (guest, bool) {
+func (c crowd) enter(ip string, length int64, end func(now bool)) (guest, bool) {
 	at, ok := c.any.Take(ip, end)
 	if !ok {
 		return nil, false

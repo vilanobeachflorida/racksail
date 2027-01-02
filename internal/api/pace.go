@@ -25,8 +25,7 @@ type patience struct {
 	// request's body, and to take each part of the answer.
 	stranger time.Duration
 	// refused is how long the answer to a request may take to go out that
-	// was refused before anything else: there is no bound to how many of
-	// them there are at once.
+	// was refused before anything else.
 	refused time.Duration
 	// pause is how long the next part of a body may take to come from
 	// someone who is signed in: an upload takes what their connection needs.
@@ -34,10 +33,15 @@ type patience struct {
 	// take is how long someone who is signed in has to take a part of the
 	// answer: a download may pause for a while.
 	take time.Duration
+	// linger is how long a request that has to go may take for that over
+	// HTTP/2, before the panel hangs up and ends all others with it. Its end
+	// is one more thing for the client to take, and as long as nothing gets
+	// through to them the request stays, with all the memory it has.
+	linger time.Duration
 }
 
 func defaultPatience() patience {
-	return patience{stranger: 30 * time.Second, refused: 250 * time.Millisecond, pause: 30 * time.Second, take: 2 * time.Minute}
+	return patience{stranger: 30 * time.Second, refused: 250 * time.Millisecond, pause: 30 * time.Second, take: 2 * time.Minute, linger: time.Second}
 }
 
 // limitBody bounds the body of a request: how long the panel waits for it,

@@ -17,7 +17,8 @@ func open(t *testing.T, c *Connections, ip string) *wire {
 	t.Helper()
 	w := &wire{}
 	var ok bool
-	if w.Connection, ok = c.Open(ip, func() { w.gone = true }); !ok {
+	// As one of a server's, it closes once it is hung up on.
+	if w.Connection, ok = c.Open(ip, func() { w.gone = true; w.Close() }); !ok {
 		t.Fatalf("no room for %s", ip)
 	}
 	return w
@@ -87,6 +88,9 @@ func TestErrandsEnd(t *testing.T) {
 	if w.working != 0 || w.place.idle.Load() == nil {
 		t.Errorf("after one that waited at the end, the panel works on %d", w.working)
 	}
+	if e.HangUp(); !w.gone || c.strangers.Taken() != 0 {
+		t.Errorf("a request that hangs up closes its connection: %v, and %d are left", w.gone, c.strangers.Taken())
+	}
 }
 
 // Strangers take no places away from people who are signed in, who have
@@ -155,6 +159,7 @@ func TestConnectionNobodyCounts(t *testing.T) {
 	e.Busy()
 	c.Known()
 	e.Leave()
+	e.HangUp()
 	c.Close()
 	if got := ConnectionFrom(WithConnection(context.Background(), nil)); got != nil {
 		t.Errorf("no connection = %v", got)

@@ -189,10 +189,12 @@ type Server struct {
 	close   context.CancelFunc
 	// following is what streams follow besides what they stream.
 	following *following
-	// patience is how long it waits for whoever it talks to, and crowd
-	// counts the strangers it works for.
+	// patience is how long it waits for whoever it talks to.
 	patience patience
-	crowd    crowd
+	// crowd counts the strangers it works for, and refused whom it turns
+	// away.
+	crowd   crowd
+	refused *auth.Places
 	// sparing logs what strangers do, as long as that isn't too much.
 	sparing *slog.Logger
 	// glance is what strangers are told of the panel's health.
@@ -259,7 +261,7 @@ func New(opts Options) *Server {
 	s := &Server{
 		opts: opts, mux: mux, api: humago.New(mux, cfg), kinds: kinds,
 		limiter: newLimiter(opts.RateLimit, opts.Now), noSignIn: noSignIn, closing: closing, close: close,
-		crossOrigin: http.NewCrossOriginProtection(), patience: defaultPatience(), crowd: newCrowd(),
+		crossOrigin: http.NewCrossOriginProtection(), patience: defaultPatience(), crowd: newCrowd(), refused: auth.NewPlaces(refusedEach, refusedAll),
 		sparing: slog.New(logspace.Sparing(opts.Log.Handler())),
 	}
 	s.following = &following{closing: closing, ids: opts.Identity}
@@ -658,10 +660,12 @@ type statusRecorder struct {
 	// Huma sets 499 when the client goes away while the body is written,
 	// is only kept for the access log.
 	started bool
-	// conn is the client's connection, or its stream on one, and take how
-	// long the client has to take a part of the answer.
-	conn *http.ResponseController
-	take time.Duration
+	// conn is the client's connection, or its stream on one, take how long
+	// the client has to take a part of the answer, and linger how long the
+	// request may stay once it has to go: not at all on a connection of its
+	// own.
+	conn         *http.ResponseController
+	take, linger time.Duration
 	// guest is what the request has in the crowd of strangers' requests, and
 	// errand in the connection it came over.
 	guest  guest
@@ -669,9 +673,10 @@ type statusRecorder struct {
 
 	// mu guards the deadlines of conn, which others set as well: once cut is
 	// true the client has no time left, and once over is the handler is done
-	// and conn no longer the request's.
+	// and conn no longer the request's. late is for when it isn't over soon.
 	mu        sync.Mutex
 	cut, over bool
+	late      *time.Timer
 }
 
 // record returns the writer an answer goes through, whose client has take to
@@ -760,18 +765,27 @@ func (r *statusRecorder) deadline(set func(time.Time) error, at time.Time) {
 	}
 }
 
-// end has the panel wait for the client no longer, now or later, which ends
-// the request. Others call it, who need its place.
-func (r *statusRecorder) end() {
+// end has the panel wait for the client no longer, which ends the request. It
+// closes the connection as well when the request has to be over now, or isn't
+// soon. Others call it, who need its place.
+func (r *statusRecorder) end(now bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.cut || r.over {
+	if r.over {
 		return
 	}
-	r.cut = true
-	past := time.Now().Add(-time.Minute)
-	_ = r.conn.SetReadDeadline(past)
-	_ = r.conn.SetWriteDeadline(past)
+	if !r.cut {
+		r.cut = true
+		past := time.Now().Add(-time.Minute)
+		_ = r.conn.SetReadDeadline(past)
+		_ = r.conn.SetWriteDeadline(past)
+		if !now {
+			r.late = time.AfterFunc(r.linger, func() { r.end(true) })
+		}
+	}
+	if now {
+		r.errand.HangUp()
+	}
 }
 
 // finish sees what is left of the answer on its way, and gives back what the
@@ -789,6 +803,9 @@ func (r *statusRecorder) finish() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.over = true
+	if r.late != nil {
+		r.late.Stop()
+	}
 }
 
 // Unwrap gives http.ResponseController access to the original writer.
@@ -810,6 +827,9 @@ func (s *Server) Handler() http.Handler {
 		connection := auth.ConnectionFrom(r.Context())
 		rec := record(w, s.patience.refused)
 		rec.errand = connection.Begin()
+		if r.ProtoMajor > 1 {
+			rec.linger = s.patience.linger
+		}
 		// The time the HTTP server gives a request is for those it answers by
 		// itself. A body has it until the panel waits for that (limitBody).
 		rec.relax()
@@ -847,7 +867,7 @@ func (s *Server) Handler() http.Handler {
 			setStrictTransport(rec.Header(), s.opts.StrictTransport != nil && s.opts.StrictTransport(r))
 		}
 		if len(s.opts.AllowFrom) > 0 && !s.allowed(addrPort(client.IP)) {
-			turnAway(rec, r, ErrAddressNotAllowed.New("address", client.IP))
+			s.turnAway(rec, r, client.IP, ErrAddressNotAllowed.New("address", client.IP))
 			return
 		}
 		if s.opts.ReachedFrom != nil {
@@ -858,7 +878,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		if isAPI && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
 			if err := s.crossSite(r); err != nil {
-				turnAway(rec, r, err)
+				s.turnAway(rec, r, client.IP, err)
 				return
 			}
 		}
@@ -906,7 +926,7 @@ func (s *Server) Handler() http.Handler {
 			g, ok := s.crowd.enter(client.IP, r.ContentLength, rec.end)
 			if !ok {
 				rec.Header().Set("Retry-After", "1")
-				turnAway(rec, r, i18n.ErrRateLimited.New("retryAfter", "1"))
+				s.turnAway(rec, r, client.IP, i18n.ErrRateLimited.New("retryAfter", "1"))
 				return
 			}
 			rec.guest, rec.take = g, s.patience.stranger
@@ -956,8 +976,15 @@ func (s *Server) allowed(remote string) bool {
 
 // turnAway refuses a request before the panel does anything for it. One whose
 // body is still on its way is over with the answer: the HTTP server would
-// read the rest first, and wait for it as long as that takes.
-func turnAway(rec *statusRecorder, r *http.Request, err error) {
+// read the rest first, and wait for it as long as that takes. Once more
+// refusals are on their way than the panel keeps, it hangs up instead.
+func (s *Server) turnAway(rec *statusRecorder, r *http.Request, ip string, err error) {
+	if at, ok := s.refused.Take(ip, rec.end); ok {
+		rec.guest = guest{at}
+	} else if rec.errand != nil {
+		rec.errand.HangUp()
+		return
+	}
 	if r.ProtoMajor == 1 && r.ContentLength != 0 {
 		rec.Header().Set("Connection", "close")
 	}

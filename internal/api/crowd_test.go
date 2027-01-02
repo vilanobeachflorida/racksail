@@ -1,7 +1,9 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -11,10 +13,13 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"golang.org/x/net/http2"
+	"golang.org/x/net/http2/hpack"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 )
@@ -27,11 +32,11 @@ func TestCrowd(t *testing.T) {
 	var all []guest
 	for i := range 100 {
 		ip := fmt.Sprintf("198.51.100.%d", i%50)
-		if g, ok := c.enter(ip, []int64{-1, largeBody + 1}[i%2], func() {}); ok {
+		if g, ok := c.enter(ip, []int64{-1, largeBody + 1}[i%2], func(bool) {}); ok {
 			large++
 			all = append(all, g)
 		}
-		if g, ok := c.enter(ip, largeBody, func() {}); ok {
+		if g, ok := c.enter(ip, largeBody, func(bool) {}); ok {
 			small++
 			all = append(all, g)
 		}
@@ -61,10 +66,34 @@ func ofSize(ended chan<- error) http.Handler {
 	})
 }
 
+// port is a listener whose connections count, as those of the panel's do.
+type port struct {
+	net.Listener
+	connections *auth.Connections
+}
+
+type counted struct {
+	net.Conn
+	at *auth.Connection
+}
+
+func (p port) Accept() (net.Conn, error) {
+	conn, err := p.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	at, _ := p.connections.Open("192.0.2.1", func() { _ = conn.Close() })
+	return counted{conn, at}, nil
+}
+
 // served serves the panel over HTTP/1.1 or HTTP/2.
 func served(t *testing.T, s *Server, version string) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewUnstartedServer(s.Handler())
+	srv.Listener = port{srv.Listener, auth.NewConnections(auth.NewPlaces(100, 100), auth.NewPlaces(100, 100))}
+	srv.Config.ConnContext = func(ctx context.Context, conn net.Conn) context.Context {
+		return auth.WithConnection(ctx, conn.(*tls.Conn).NetConn().(counted).at)
+	}
 	srv.EnableHTTP2 = version == "HTTP/2.0"
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
@@ -93,7 +122,7 @@ func TestSlowStrangersMakeRoom(t *testing.T) {
 		t.Run(version, func(t *testing.T) {
 			ended := make(chan error, 100)
 			s := New(Options{Auth: headerAuth{}, Log: slog.New(slog.DiscardHandler), UI: ofSize(ended)})
-			s.patience.stranger = time.Hour
+			s.patience.stranger, s.patience.linger = time.Hour, map[string]time.Duration{"HTTP/1.1": time.Hour, "HTTP/2.0": 2 * time.Second}[version]
 			s.crowd.any = auth.NewPlaces(4, 4)
 			srv := served(t, s, version)
 			slow := takesNothing(t, srv)
@@ -108,7 +137,7 @@ func TestSlowStrangersMakeRoom(t *testing.T) {
 				}
 			}
 			// They may still be on their way to being slow.
-			status := 0
+			status, begun := 0, time.Now()
 			for deadline := time.Now().Add(20 * time.Second); status != http.StatusOK && time.Now().Before(deadline); {
 				resp, err := srv.Client().Get(srv.URL + "/100")
 				if err != nil {
@@ -137,10 +166,131 @@ func TestSlowStrangersMakeRoom(t *testing.T) {
 				case <-time.After(20 * time.Second):
 				}
 			}
+			if version == "HTTP/2.0" {
+				// The one that had to go is gone, and the others that came over
+				// the same connection stay.
+				time.Sleep(s.patience.linger + 200*time.Millisecond)
+			} else if took := time.Since(begun); took > 4*time.Second {
+				t.Errorf("the one that had to go took %v, as long as TLS waits at the end", took)
+			}
 			if cut != 1 || done != 1 || s.crowd.any.Taken() != 3 {
 				t.Errorf("%d had to go, %d got their answer, and %d are left", cut, done, s.crowd.any.Taken())
 			}
 		})
+	}
+}
+
+// A client that takes nothing of its connection, whichever of its requests
+// that is for, doesn't even get to know that some had to go, and they would
+// stay. The panel hangs up on it, which ends them all: after a while, or at
+// once when many linger.
+func TestStuckConnectionsAreHungUpOn(t *testing.T) {
+	for places, linger := range map[int]time.Duration{4: 200 * time.Millisecond, 1: time.Hour} {
+		t.Run(fmt.Sprintf("%d places", places), func(t *testing.T) { hungUpOn(t, places, linger) })
+	}
+}
+
+func hungUpOn(t *testing.T, places int, linger time.Duration) {
+	var running atomic.Int64
+	s := New(Options{Auth: headerAuth{}, Log: slog.New(slog.DiscardHandler), UI: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		running.Add(1)
+		defer running.Add(-1)
+		for part := make([]byte, 1<<20); ; {
+			if _, err := w.Write(part); err != nil {
+				return
+			}
+		}
+	})})
+	s.patience.stranger, s.patience.linger = time.Hour, linger
+	s.crowd.any = auth.NewPlaces(places, places)
+	srv := served(t, s, "HTTP/2.0")
+	conn, err := tls.Dial("tcp", srv.Listener.Addr().String(), &tls.Config{InsecureSkipVerify: true, NextProtos: []string{"h2"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	var block bytes.Buffer
+	enc := hpack.NewEncoder(&block)
+	ask := func(id uint32) error {
+		block.Reset()
+		for _, f := range [][2]string{{":method", "GET"}, {":scheme", "https"}, {":authority", "panel"}, {":path", "/"}} {
+			_ = enc.WriteField(hpack.HeaderField{Name: f[0], Value: f[1]})
+		}
+		return http2.NewFramer(conn, nil).WriteHeaders(http2.HeadersFrameParam{StreamID: id, BlockFragment: block.Bytes(), EndStream: true, EndHeaders: true})
+	}
+	fr := http2.NewFramer(conn, nil)
+	_, err = io.WriteString(conn, http2.ClientPreface)
+	if err = errors.Join(err, fr.WriteSettings(http2.Setting{ID: http2.SettingInitialWindowSize, Val: 1<<31 - 1}), fr.WriteWindowUpdate(0, 1<<31-1-65535)); err != nil {
+		t.Fatal(err)
+	}
+	until := func(what string, ok func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(20 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: %d requests are there, and %d have a place", what, running.Load(), s.crowd.any.Taken())
+			}
+		}
+	}
+	for i := range places {
+		if err := ask(uint32(2*i + 1)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	until("at first", func() bool { return running.Load() == int64(places) })
+	// Once its connection takes no more, the next one has one of them go.
+	until("one more", func() bool {
+		resp, err := srv.Client().Get(srv.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode == http.StatusOK
+	})
+	until("after that", func() bool { return running.Load() == 0 })
+}
+
+// The answer of a stranger has its place until they took it, also when there
+// is so little of it that it is only sent once all is said.
+func TestAnswersOnTheirWayHaveAPlace(t *testing.T) {
+	said := make(chan struct{})
+	s := New(Options{Auth: headerAuth{}, Log: slog.New(slog.DiscardHandler), UI: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(make([]byte, 100))
+		close(said)
+	})})
+	s.patience.stranger, s.patience.refused = time.Hour, time.Hour
+	elsewhere := New(Options{Auth: headerAuth{}, Log: slog.New(slog.DiscardHandler), UI: http.NotFoundHandler(),
+		AllowFrom: []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")}})
+	elsewhere.patience = s.patience
+	for _, tt := range []struct {
+		what   string
+		s      *Server
+		places *auth.Places
+		status int
+	}{
+		{"an answer", s, s.crowd.any, http.StatusOK},
+		{"a refusal", elsewhere, elsewhere.refused, http.StatusForbidden},
+	} {
+		srv := served(t, tt.s, "HTTP/2.0")
+		resp, err := takesNothing(t, srv).Get(srv.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tt.s == s {
+			<-said
+		}
+		time.Sleep(100 * time.Millisecond)
+		if n := tt.places.Taken(); n != 1 || resp.StatusCode != tt.status || resp.Proto != "HTTP/2.0" {
+			t.Errorf("%s that isn't taken, %d over %s, has %d places", tt.what, resp.StatusCode, resp.Proto, n)
+		}
+		if _, err := io.ReadAll(resp.Body); err != nil {
+			t.Errorf("%s: %v", tt.what, err)
+		}
+		resp.Body.Close()
+		for deadline := time.Now().Add(20 * time.Second); tt.places.Taken() != 0; time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s that was taken still has a place", tt.what)
+			}
+		}
 	}
 }
 
@@ -190,7 +340,7 @@ func TestRequestsThatHaveToGo(t *testing.T) {
 		read, sent := make(chan error, 1), make(chan error, 1)
 		ui := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = r.Body.Read(make([]byte, 1))
-			w.(*statusRecorder).end()
+			w.(*statusRecorder).end(false)
 			_, err := r.Body.Read(make([]byte, 1))
 			read <- err
 			_, _ = io.WriteString(w, "an answer")
@@ -319,6 +469,23 @@ func TestRefusedOnesDontStay(t *testing.T) {
 			t.Errorf("%s: the answer is %q, want %s", tt.why, answer, tt.want)
 		}
 	}
+
+	// When too many are on their way out already, it hangs up, unless it is
+	// the edge that asks, which takes its answers.
+	elsewhere.refused = auth.NewPlaces(0, 0)
+	direct := served(t, elsewhere, "HTTP/2.0")
+	if resp, err := direct.Client().Get(direct.URL); err == nil {
+		resp.Body.Close()
+		t.Errorf("one refusal too many answers %d", resp.StatusCode)
+	}
+	edge := httptest.NewServer(elsewhere.Handler())
+	defer edge.Close()
+	if resp, err := http.Get(edge.URL); err != nil {
+		t.Errorf("one refusal too many to the edge: %v", err)
+	} else if resp.Body.Close(); resp.StatusCode != http.StatusForbidden {
+		t.Errorf("one refusal too many to the edge answers %d", resp.StatusCode)
+	}
+	elsewhere.refused = auth.NewPlaces(10, 10)
 
 	states := make(chan http.ConnState, 100)
 	srv := httptest.NewUnstartedServer(elsewhere.Handler())
