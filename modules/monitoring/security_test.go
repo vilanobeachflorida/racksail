@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
@@ -82,6 +83,43 @@ func TestPendingSecurityUpdates(t *testing.T) {
 	// Checking now makes network calls, so it needs the module running.
 	if resp := e.api(t, e.Admin).Post("/api/v1/monitoring/security/check"); resp.Code != http.StatusConflict || !strings.Contains(resp.Body.String(), string(ErrModuleOff.Code)) {
 		t.Errorf("checking while the module doesn't run = %d %s", resp.Code, resp.Body)
+	}
+}
+
+// Updates that were waiting may be in after a restart, such as the kernel of
+// a server that starts a new image, so the panel looks again once it starts
+// rather than hours later.
+func TestUpdatesAreListedAfterAStart(t *testing.T) {
+	e := newTestEnv(t)
+	ctx := context.Background()
+	e.Machine.OfferSecurityUpgrade("sudo", "1.9.16p2-3+deb13u1")
+	waiting := func() int {
+		t.Helper()
+		ds, err := e.m.store(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		list, err := listUpdates(ctx, ds.db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(list)
+	}
+	e.m.security.due(ctx, e.clock())
+	if n := waiting(); n != 1 {
+		t.Fatalf("%d updates are waiting", n)
+	}
+	if err := e.Machine.Backend().Packages.Upgrade(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	e.m.security.due(ctx, e.advance(time.Minute))
+	if n := waiting(); n != 1 {
+		t.Errorf("a minute later the updates were listed again: %d", n)
+	}
+	e.m.security = newSecurityWatch(e.m)
+	e.m.security.due(ctx, e.advance(time.Minute))
+	if n := waiting(); n != 0 {
+		t.Errorf("after a start, %d updates that are in still wait", n)
 	}
 }
 

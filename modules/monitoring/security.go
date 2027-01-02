@@ -112,7 +112,9 @@ var PendingUpdates = agent.Register(agent.Def[agent.Empty, PendingUpdatesResult]
 type securityWatch struct {
 	m *Module
 
-	mu      sync.Mutex
+	mu sync.Mutex
+	// updates and vulns are when each was last checked since the panel
+	// started.
 	updates time.Time
 	vulns   time.Time
 	// osvErr is why osv.dev couldn't be asked last time.
@@ -138,7 +140,9 @@ func (w *securityWatch) run(ctx context.Context) {
 	}
 }
 
-// due runs the checks whose time has come.
+// due runs the checks whose time has come. The updates are listed once after
+// each start as well, since those that were waiting may be in: a server that
+// runs from a stick gets its kernel with the image it starts.
 func (w *securityWatch) due(ctx context.Context, now time.Time) {
 	svc := w.m.services()
 	if svc == nil {
@@ -151,7 +155,10 @@ func (w *securityWatch) due(ctx context.Context, now time.Time) {
 	s := w.m.settings(ctx)
 	if !s.Security.NoUpdates {
 		last, ok := cursorTime(ctx, ds.db, "security.updates")
-		if !ok || now.Sub(last) >= updatesEvery {
+		w.mu.Lock()
+		started := w.updates.IsZero()
+		w.mu.Unlock()
+		if !ok || started || now.Sub(last) >= updatesEvery {
 			if err := w.checkUpdates(ctx, ds, now); err != nil && ctx.Err() == nil {
 				svc.Log.Warn("looking for security updates", "error", err)
 			}
