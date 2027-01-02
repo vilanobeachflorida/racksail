@@ -191,14 +191,15 @@ func TestStuckConnectionsAreHungUpOn(t *testing.T) {
 }
 
 func hungUpOn(t *testing.T, places int, linger time.Duration) {
-	var running atomic.Int64
+	var running, written atomic.Int64
 	s := New(Options{Auth: headerAuth{}, Log: slog.New(slog.DiscardHandler), UI: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		running.Add(1)
 		defer running.Add(-1)
-		for part := make([]byte, 1<<20); ; {
+		for part := make([]byte, 16<<10); ; {
 			if _, err := w.Write(part); err != nil {
 				return
 			}
+			written.Add(1)
 		}
 	})})
 	s.patience.stranger, s.patience.linger = time.Hour, linger
@@ -237,7 +238,12 @@ func hungUpOn(t *testing.T, places int, linger time.Duration) {
 		}
 	}
 	until("at first", func() bool { return running.Load() == int64(places) })
-	// Once its connection takes no more, the next one has one of them go.
+	// Until its connection takes no more: one of them that had to go before
+	// would hear of it, and leave the others where they are.
+	for before := int64(-1); before != written.Load(); time.Sleep(500 * time.Millisecond) {
+		before = written.Load()
+	}
+	// Then the next one has one of them go.
 	until("one more", func() bool {
 		resp, err := srv.Client().Get(srv.URL)
 		if err != nil {

@@ -137,14 +137,16 @@ func TestThePortMakesRoom(t *testing.T) {
 			if _, err := a.ask(ann, "ann", "/"); err != nil {
 				t.Fatalf("somebody who signs in isn't answered: %v", err)
 			}
+			// The second and the third have lost their connections by now, so
+			// they ask last, and each asks once the panel has the request
+			// before: one that was still quiet would have to go for the next,
+			// with its own request on the way.
 			answers := make(chan error, room)
-			for _, c := range clients {
+			for _, c := range append(slices.Clone(clients[3:]), clients[:3]...) {
 				go func() {
 					_, err := a.ask(c, "", "/wait")
 					answers <- err
 				}()
-			}
-			for range room {
 				select {
 				case <-waiting:
 				case err := <-answers:
