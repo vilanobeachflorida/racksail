@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -393,6 +394,53 @@ func TestHubJoinRenewAndReverseCalls(t *testing.T) {
 		t.Errorf("connector: %v", err)
 	}
 	if err := <-hubDone; err != nil {
+		t.Errorf("hub: %v", err)
+	}
+}
+
+// Somebody at the hub's port who isn't an agent can't hold a connection for
+// as long as they like, whether they stop halfway or ask for nothing more.
+func TestHubHangsUpOnStrangers(t *testing.T) {
+	c := newTestCluster(t)
+	hub, err := NewHub(HubOptions{
+		CA: c.ca, Credentials: c.panel,
+		Tokens:  func(context.Context, string, string) (string, error) { return "", errors.New("no") },
+		Members: func(context.Context, string) (bool, error) { return false, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hub.patience <= 0 || hub.patience > time.Minute {
+		t.Errorf("the hub waits %v for a client", hub.patience)
+	}
+	hub.patience = 50 * time.Millisecond
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- hub.Serve(ctx, ln) }()
+	for name, request := range map[string]string{
+		"a body that never comes": "POST /v1/join HTTP/1.1\r\nHost: hub\r\nContent-Length: 10\r\n\r\n",
+		"nothing more to ask":     "GET / HTTP/1.1\r\nHost: hub\r\n\r\n",
+		"the server itself":       "OPTIONS * HTTP/1.1\r\nHost: hub\r\nContent-Length: 10\r\n\r\n",
+	} {
+		conn, err := tls.Dial("tcp", ln.Addr().String(), &tls.Config{InsecureSkipVerify: true, NextProtos: []string{"http/1.1"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
+		if _, err := io.WriteString(conn, request); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.ReadAll(conn); errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Errorf("%s: the hub doesn't hang up", name)
+		}
+		conn.Close()
+	}
+	cancel()
+	if err := <-done; err != nil {
 		t.Errorf("hub: %v", err)
 	}
 }

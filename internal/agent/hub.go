@@ -340,6 +340,9 @@ type Hub struct {
 	check    TokenChecker
 	members  MemberChecker
 	maxConns int
+	// patience is how long a client without an agent's connection may take
+	// for a request, for its answer, and between two of them.
+	patience time.Duration
 	log      *slog.Logger
 	now      func() time.Time
 
@@ -421,7 +424,7 @@ func NewHub(opts HubOptions) (*Hub, error) {
 	if opts.MaxConnsPerServer <= 0 {
 		opts.MaxConnsPerServer = 16
 	}
-	return &Hub{ca: opts.CA, creds: opts.Credentials, check: opts.Tokens, members: opts.Members, maxConns: opts.MaxConnsPerServer,
+	return &Hub{ca: opts.CA, creds: opts.Credentials, check: opts.Tokens, members: opts.Members, maxConns: opts.MaxConnsPerServer, patience: 30 * time.Second,
 		log: opts.Log, now: time.Now,
 		idle: map[string][]*hubConn{}, busy: map[string]map[*hubConn]bool{}, waiters: map[string][]chan *hubConn{}, seen: map[string]time.Time{}}, nil
 }
@@ -480,7 +483,12 @@ func (h *Hub) Serve(ctx context.Context, ln net.Listener) error {
 		return err
 	}
 	httpConns := &chanListener{conns: make(chan net.Conn), addr: ln.Addr(), closed: make(chan struct{})}
-	srv := &http.Server{Handler: h.Handler(), ReadHeaderTimeout: 10 * time.Second, ErrorLog: slog.NewLogLogger(h.log.Handler(), slog.LevelWarn)}
+	// Anybody reaches the hub's port while a server's address isn't known.
+	srv := &http.Server{
+		Handler: h.Handler(), ErrorLog: slog.NewLogLogger(h.log.Handler(), slog.LevelWarn),
+		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: h.patience, WriteTimeout: h.patience, IdleTimeout: h.patience,
+		MaxHeaderBytes: 16 << 10, DisableGeneralOptionsHandler: true,
+	}
 	go srv.Serve(httpConns)
 	go func() {
 		<-ctx.Done()
