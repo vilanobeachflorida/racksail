@@ -271,8 +271,14 @@ func (h *caddyRouter) ServeHTTP(w http.ResponseWriter, r *http.Request, next cad
 	}
 	e.activity.seen(route)
 	w, signIns := watchSignIns(w, r, served.SignIns)
+	tooMany := false
 	if signIns != nil {
-		defer e.logSignIns(asked, signIns)
+		if signIns.foreign = fromElsewhere(asked); signIns.foreign {
+			tooMany = !e.foreign.begin(clientAddress(asked))
+		}
+		if !tooMany {
+			defer e.logSignIns(asked, signIns)
+		}
 	}
 	start := time.Now()
 	tw := &trackingWriter{ResponseWriterWrapper: &caddyhttp.ResponseWriterWrapper{ResponseWriter: w}}
@@ -280,6 +286,11 @@ func (h *caddyRouter) ServeHTTP(w http.ResponseWriter, r *http.Request, next cad
 	// The access log keeps what answers from here on, so a page the edge
 	// answers with gets an ID a visitor can quote.
 	caddyhttp.SetVar(r.Context(), varPage, "")
+	if tooMany {
+		tw.Header().Set("Retry-After", strconv.Itoa(int(foreignEvery.Seconds())))
+		writePage(tw, r, e.table.lookOf(served), http.StatusTooManyRequests, PageRateLimited)
+		return nil
+	}
 	if route.Handler.Type == HandlePreview {
 		pw := newPreviewWriter(tw, route.Handler.Preview, requestPort(asked.Host))
 		err = c.handler.ServeHTTP(pw, r)

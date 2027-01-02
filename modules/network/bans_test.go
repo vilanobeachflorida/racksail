@@ -28,7 +28,6 @@ func TestParseSSH(t *testing.T) {
 		"Failed keyboard-interactive/pam for alice from 203.0.113.67 port 22 ssh2":                                {"203.0.113.67", "alice"},
 		"Invalid user oracle from 203.0.113.68 port 51234":                                                        {"203.0.113.68", "oracle"},
 		"error: maximum authentication attempts exceeded for root from 203.0.113.69 port 2222 ssh2 [preauth]":     {"203.0.113.69", "root"},
-		"banner exchange: Connection from 203.0.113.70 port 40000: invalid format":                                {"203.0.113.70", ""},
 		"Unable to negotiate with 203.0.113.71 port 40001: no matching key exchange method found. Their offer: x": {"203.0.113.71", ""},
 	} {
 		addr, user, ok := ParseSSH(msg)
@@ -41,6 +40,7 @@ func TestParseSSH(t *testing.T) {
 		"Failed publickey for root from 203.0.113.66 port 4242 ssh2",
 		"Connection closed by 203.0.113.66 port 4242 [preauth]",
 		"Failed password for root from not-an-address port 1 ssh2",
+		"banner exchange: Connection from 203.0.113.70 port 40000: invalid format",
 	} {
 		if _, _, ok := ParseSSH(msg); ok {
 			t.Errorf("ParseSSH(%q) found a failure", msg)

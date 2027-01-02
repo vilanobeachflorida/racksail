@@ -150,6 +150,8 @@ type Edge struct {
 	opts  Options
 	table *Table
 	log   *slog.Logger
+	// foreign counts the sign-ins other sites' pages send.
+	foreign *foreignSignIns
 	// requests logs what visitors cause, as long as that isn't too much.
 	requests  *slog.Logger
 	id        string
@@ -245,7 +247,7 @@ func New(opts Options) (*Edge, error) {
 		questions: newBroker(), asked: newAskLimiter(), certs: newCachedCerts(opts.Certs), activity: newActivity(),
 		settings: opts.Settings, settingsC: make(chan struct{}, 1),
 		access: newAccessLog(filepath.Join(opts.StateDir, accessDir), opts.AccessLogDays, opts.Log),
-		pages:  newPageCache(opts.CacheBytes),
+		pages:  newPageCache(opts.CacheBytes), foreign: newForeignSignIns(),
 	}
 	e.keeper = newKeeper(e)
 	e.questions.heard = e.keeper.changed

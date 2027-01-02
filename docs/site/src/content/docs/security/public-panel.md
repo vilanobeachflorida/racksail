@@ -41,6 +41,7 @@ Two things still tell something to someone who looks for it:
 | looks for usernames | The same answer after the same time whether a name exists or not, and the same lockout |
 | has someone's password | Their second step, and an alert to them about the new device |
 | lures someone to another site | Cookies other sites can't use, passkeys that count at the panel's own address only, and a panel that refuses what other pages send |
+| lures someone to a page that makes their browser fail to sign in, so the firewall bans them | A panel that looks at no sign-in another page sends, and [bans](../../modules/network/#bans) that don't count such ones at your websites |
 | finds a browser left signed in | A question for the password or second step before anything sensitive, and sessions that end by themselves |
 | sends more requests than anyone needs | Limits for each address and each user, which count a whole IPv6 network as one address |
 | tries from thousands of addresses, to push your records out of the audit log | A [log](../users-and-roles/#the-audit-log) that counts what strangers try together once it is too much |

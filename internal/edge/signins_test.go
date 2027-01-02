@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -120,6 +121,168 @@ func TestTheEdgeLogsFailedWordPressSignIns(t *testing.T) {
 	// Each sign-in a multicall tried counts.
 	if f := failures[1]; f.Failures != 3 {
 		t.Errorf("the failed XML-RPC sign-ins = %+v", f)
+	}
+}
+
+// A page of another site can have its visitors' browsers send sign-ins that
+// fail. The line the bans count isn't written for those, and past so many
+// the edge sends no more of them on, which is all that saying one is such a
+// page gets someone who guesses.
+func TestOtherSitesPagesGetNobodyBanned(t *testing.T) {
+	var asked atomic.Int32
+	wordpress := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked.Add(1)
+		if r.FormValue("pwd") == "right" {
+			http.Redirect(w, r, "/wp-admin/", http.StatusFound)
+			return
+		}
+		io.WriteString(w, "<form>The password you entered is incorrect.</form>")
+	}))
+	defer wordpress.Close()
+	log := &syncBuffer{}
+	te := startEdge(t, Options{Dev: true, Log: slog.New(slog.NewTextHandler(log, &slog.HandlerOptions{Level: slog.LevelError}))})
+	routes := []Route{{ID: "blog", Hosts: []string{"blog.test"}, Handler: Handler{Type: HandleProxy, Upstreams: []Upstream{{Network: "tcp", Address: strings.TrimPrefix(wordpress.URL, "http://")}}}}}
+	if err := te.admin.SetRoutes(context.Background(), store.NewID("site"), routes); err != nil {
+		t.Fatal(err)
+	}
+	te.waitRunning(t, true)
+	c := te.client(t)
+	post := func(from, password string) *http.Response {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodPost, "https://blog.test/wp-login.php", strings.NewReader("log=admin&pwd="+password))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Sec-Fetch-Site", from)
+		resp, err := c.Transport.RoundTrip(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		return resp
+	}
+	// One that works takes nothing away.
+	for range 2 * foreignAtOnce {
+		if resp := post("cross-site", "right"); resp.StatusCode != http.StatusFound {
+			t.Fatalf("signing in from another site answered %d", resp.StatusCode)
+		}
+	}
+	for i := range foreignAtOnce {
+		if resp := post([]string{"cross-site", "same-site"}[i%2], "wrong"); resp.StatusCode != http.StatusOK {
+			t.Fatalf("failure %d from another site answered %d", i+1, resp.StatusCode)
+		}
+	}
+	before := asked.Load()
+	if resp := post("cross-site", "right"); resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get("Retry-After") != "360" {
+		t.Errorf("one more answered %d %v", resp.StatusCode, resp.Header)
+	}
+	if asked.Load() != before {
+		t.Error("the site was asked about it")
+	}
+	// The site's own sign-in page is as good as ever, and what fails there
+	// counts for the bans.
+	if resp := post("same-origin", "wrong"); resp.StatusCode != http.StatusOK {
+		t.Errorf("a failure at the site's own page answered %d", resp.StatusCode)
+	}
+	if resp := post("same-origin", "right"); resp.StatusCode != http.StatusFound {
+		t.Errorf("signing in at the site's own page answered %d", resp.StatusCode)
+	}
+	failures := 0
+	for _, line := range log.lines() {
+		if _, ok := ParseSignInFailure(line); ok {
+			failures++
+		}
+	}
+	if failures != 1 {
+		t.Errorf("the bans hear of %d failures", failures)
+	}
+}
+
+func TestForeignSignIns(t *testing.T) {
+	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	f := newForeignSignIns()
+	f.now = func() time.Time { return now }
+	// guess has one that fails so many times after another, and returns how
+	// many got through.
+	guess := func(ip string, n, failures int) (through int) {
+		t.Helper()
+		for range n {
+			if f.begin(netip.MustParseAddr(ip)) {
+				through++
+				f.end(netip.MustParseAddr(ip), failures)
+			}
+		}
+		return through
+	}
+	if got := guess("203.0.113.7", 100, 1); got != 10 {
+		t.Errorf("%d that fail get through", got)
+	}
+	if got := guess("203.0.113.8", 100, 0); got != 100 {
+		t.Errorf("%d that work get through", got)
+	}
+	// One XML-RPC call can try many.
+	if got := guess("203.0.113.9", 100, 4); got != 3 {
+		t.Errorf("%d calls that fail four times get through", got)
+	}
+	// A whole IPv6 network counts as one.
+	if got := guess("2001:db8::1", 100, 1) + guess("2001:db8::2", 100, 1); got != 10 {
+		t.Errorf("%d from one network get through", got)
+	}
+	now = now.Add(time.Hour)
+	if got := guess("203.0.113.7", 100, 1); got != 10 {
+		t.Errorf("%d get through an hour later", got)
+	}
+	// However many are sent at once, each counts from its start.
+	at := netip.MustParseAddr("203.0.113.10")
+	started := 0
+	for range 100 {
+		if f.begin(at) {
+			started++
+		}
+	}
+	if started != 10 {
+		t.Errorf("%d at once get through", started)
+	}
+	// It counts for only so many networks, and for new ones once the others'
+	// time has passed.
+	for i := range 2 * maxForeign {
+		guess(netip.AddrFrom4([4]byte{10, byte(i >> 16), byte(i >> 8), byte(i)}).String(), 1, 1)
+	}
+	if len(f.by) != maxForeign || guess("203.0.113.11", 1, 1) != 0 {
+		t.Errorf("it counts for %d networks", len(f.by))
+	}
+	now = now.Add(2 * time.Hour)
+	if got := guess("203.0.113.11", 100, 1); got != 10 || len(f.by) > 10 {
+		t.Errorf("%d get through later, and it counts for %d networks", got, len(f.by))
+	}
+}
+
+func TestFromElsewhere(t *testing.T) {
+	for _, c := range []struct {
+		site, origin string
+		want         bool
+	}{
+		{"", "", false},
+		{"same-origin", "https://blog.example.com", false},
+		{"none", "", false},
+		{"cross-site", "https://blog.example.com", true},
+		{"same-site", "https://shop.example.com", true},
+		{"", "https://blog.example.com", false},
+		{"", "https://Blog.Example.com", false},
+		{"", "https://blog.example.com:8443", true},
+		{"", "https://shop.example.com", true},
+		{"", "null", true},
+		{"", "::", true},
+	} {
+		r := httptest.NewRequest(http.MethodPost, "https://blog.example.com/wp-login.php", nil)
+		if c.site != "" {
+			r.Header.Set("Sec-Fetch-Site", c.site)
+		}
+		if c.origin != "" {
+			r.Header.Set("Origin", c.origin)
+		}
+		if got := fromElsewhere(r); got != c.want {
+			t.Errorf("site %q and origin %q = %v", c.site, c.origin, got)
+		}
 	}
 }
 

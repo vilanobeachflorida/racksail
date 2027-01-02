@@ -55,9 +55,10 @@ var (
 		lazyregexp.New(`^Invalid user (\S*) from (\S+) port \d+`),
 		lazyregexp.New(`^error: maximum authentication attempts exceeded for (?:invalid user )?(\S*) from (\S+) port \d+`),
 	}
-	// sshScan are probes that never get as far as a user name.
+	// sshScan are probes that never get as far as a user name. Whoever
+	// doesn't speak SSH at all guesses nothing, and may be someone whose
+	// browser a page sent to the port, so that isn't one.
 	sshScan = []*lazyregexp.Regexp{
-		lazyregexp.New(`^banner exchange: Connection from (\S+) port \d+: invalid format`),
 		lazyregexp.New(`^Unable to negotiate with (\S+) port \d+: no matching`),
 	}
 	mailFailure = []*lazyregexp.Regexp{

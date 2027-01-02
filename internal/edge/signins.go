@@ -5,11 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
@@ -95,6 +98,9 @@ type signInWatch struct {
 	kind   string
 	status int
 	body   bytes.Buffer
+	// foreign says that a page of another origin sent it, as far as the
+	// browser tells, so what fails counts with the edge's foreignSignIns.
+	foreign bool
 }
 
 func (w *signInWatch) WriteHeader(code int) {
@@ -147,6 +153,115 @@ func watchSignIns(w http.ResponseWriter, r *http.Request, signIns string) (http.
 	return sw, sw
 }
 
+// fromElsewhere reports whether a page of another origin had the browser
+// send a request. Browsers say where a request comes from, older ones only
+// which origin. Programs may say what they like.
+func fromElsewhere(r *http.Request) bool {
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "same-origin", "none":
+		return false
+	case "":
+		origin := r.Header.Get("Origin")
+		if origin == "" {
+			return false
+		}
+		u, err := url.Parse(origin)
+		return err != nil || !strings.EqualFold(u.Host, r.Host)
+	}
+	return true
+}
+
+// How many sign-ins that pages of other origins send may fail for each
+// network, at once and after that, and how many networks the edge counts
+// them for.
+const (
+	foreignAtOnce = 10
+	foreignEvery  = 6 * time.Minute
+	maxForeign    = 10_000
+)
+
+// foreignSignIns counts the sign-ins that pages of other origins send and
+// that fail. Any page can have its visitors' browsers send some. Counted
+// like all others, those would have the firewall ban people who only looked
+// at a page. So they count here alone, and past so many the edge lets
+// through no more of them for a while. Someone who guesses gains nothing by
+// saying that their requests are such, since that is all they get.
+type foreignSignIns struct {
+	now func() time.Time
+
+	mu     sync.Mutex
+	by     map[netip.Prefix]*foreignTries
+	pruned time.Time
+}
+
+type foreignTries struct {
+	left float64
+	at   time.Time
+}
+
+func newForeignSignIns() *foreignSignIns {
+	return &foreignSignIns{now: time.Now, by: map[netip.Prefix]*foreignTries{}}
+}
+
+// tries returns what a client's network has left, or nil when the edge
+// counts for as many others as it can. f.mu must be held.
+func (f *foreignSignIns) tries(client netip.Addr) *foreignTries {
+	bits := client.BitLen()
+	if client.Is6() {
+		bits = 64
+	}
+	network, err := client.Prefix(bits)
+	if err != nil {
+		return nil
+	}
+	now := f.now()
+	t := f.by[network]
+	if t == nil {
+		if len(f.by) >= maxForeign && now.Sub(f.pruned) >= time.Minute {
+			f.pruned = now
+			maps.DeleteFunc(f.by, func(_ netip.Prefix, t *foreignTries) bool {
+				t.fill(now)
+				return t.left >= foreignAtOnce
+			})
+		}
+		if len(f.by) >= maxForeign {
+			return nil
+		}
+		t = &foreignTries{left: foreignAtOnce, at: now}
+		f.by[network] = t
+	}
+	t.fill(now)
+	return t
+}
+
+func (t *foreignTries) fill(now time.Time) {
+	t.left = min(foreignAtOnce, t.left+now.Sub(t.at).Seconds()/foreignEvery.Seconds())
+	t.at = now
+}
+
+// begin counts a sign-in as if it failed, so many sent at once don't all
+// get through, or reports that no more may.
+func (f *foreignSignIns) begin(client netip.Addr) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	t := f.tries(client)
+	if t == nil || t.left < 1 {
+		return false
+	}
+	t.left--
+	return true
+}
+
+// end sets right what begin counted, once it is known how many sign-ins of
+// the request failed.
+func (f *foreignSignIns) end(client netip.Addr, failures int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if t := f.tries(client); t != nil {
+		t.left = max(t.left+1-float64(failures), -foreignAtOnce)
+	}
+}
+
 // clientAddress is the address a request came from.
 func clientAddress(r *http.Request) netip.Addr {
 	if ip, ok := caddyhttp.GetVar(r.Context(), caddyhttp.ClientIPVarKey).(string); ok {
@@ -162,11 +277,16 @@ func clientAddress(r *http.Request) netip.Addr {
 	return a.Unmap()
 }
 
-// logSignIns logs a request whose sign-ins failed. The line is written
-// whatever level the log is kept at, since the watchers depend on it.
+// logSignIns logs a request whose sign-ins failed, unless a page of another
+// origin sent it. The line is written whatever level the log is kept at,
+// since the watchers depend on it.
 func (e *Edge) logSignIns(r *http.Request, w *signInWatch) {
 	n := w.failures()
 	client := clientAddress(r)
+	if w.foreign {
+		e.foreign.end(client, n)
+		return
+	}
 	if n == 0 || !client.IsValid() {
 		return
 	}
