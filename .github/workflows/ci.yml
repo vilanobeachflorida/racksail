@@ -373,7 +373,9 @@ jobs:
           cache-dependency-path: |
             ui/package-lock.json
             test/e2e/package-lock.json
-      - run: cd test/e2e && npm ci --no-audit --no-fund && npx playwright install --with-deps chromium
+      # The browser's download can hang for hours instead of failing.
+      - timeout-minutes: 15
+        run: cd test/e2e && npm ci --no-audit --no-fund && npx playwright install --with-deps chromium
       # The browser suite also compares every screen with its visual
       # baselines, which the Screenshots workflow renders on this runner.
       - run: make e2e-local
@@ -410,7 +412,8 @@ jobs:
           cache-dependency-path: |
             ui/package-lock.json
             test/e2e/package-lock.json
-      - run: cd test/e2e && npm ci --no-audit --no-fund && npx playwright install --with-deps chromium
+      - timeout-minutes: 15
+        run: cd test/e2e && npm ci --no-audit --no-fund && npx playwright install --with-deps chromium
       - run: make e2e-journeys
       # The report has the trace, screenshot and panel's log of each
       # journey that failed.
@@ -470,7 +473,8 @@ jobs:
           cache-dependency-path: |
             ui/package-lock.json
             test/e2e/package-lock.json
-      - run: cd test/e2e && npm ci --no-audit --no-fund && npx playwright install --with-deps chromium
+      - timeout-minutes: 15
+        run: cd test/e2e && npm ci --no-audit --no-fund && npx playwright install --with-deps chromium
       - run: make e2e-pseudo
       # The report holds a screenshot of every screen in both pseudo-locales,
       # for reviewing what a change does to them.
