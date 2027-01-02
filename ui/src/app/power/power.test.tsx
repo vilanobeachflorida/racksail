@@ -294,8 +294,10 @@ describe("restarting the server and turning it off", () => {
     );
     await user.keyboard("{Escape}");
     await user.keyboard("{Control>}k{/Control}");
-    await user.type(await screen.findByRole("combobox"), "reboot");
-    await user.click(await screen.findByRole("option", { name: /^Restart the server/ }));
+    // The page behind has choices of its own, which are comboboxes too.
+    const bar = await screen.findByRole("dialog", { name: "Command bar" });
+    await user.type(within(bar).getByRole("combobox"), "reboot");
+    await user.click(await within(bar).findByRole("option", { name: /^Restart the server/ }));
     await screen.findByRole("dialog");
     expect(asked).toEqual(["restart"]);
   });
