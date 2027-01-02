@@ -528,18 +528,45 @@ type glance struct {
 	mu     sync.Mutex
 	status string
 	at     time.Time
+	// looking is closed once the checks that run now are done, and nil while
+	// none do.
+	looking chan struct{}
 }
 
 // read returns the status check finds, or the one it found last while that
-// is recent. Whoever asks while it looks waits for what it finds.
+// is recent. Whoever asks while it looks gets the last one too, so that
+// strangers who keep asking don't have the panel work for all of them as long
+// as its checks take, or waits for what it finds when that one is old.
 func (g *glance) read(now func() time.Time, check func() string) string {
 	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.status == "" || now().Sub(g.at) >= glanceFor {
-		g.status = check()
-		g.at = now()
+	for {
+		age := now().Sub(g.at)
+		if g.status != "" && (age < glanceFor || g.looking != nil && age < glanceFor+healthTimeout) {
+			defer g.mu.Unlock()
+			return g.status
+		}
+		looking := g.looking
+		if looking == nil {
+			break
+		}
+		g.mu.Unlock()
+		<-looking
+		g.mu.Lock()
 	}
-	return g.status
+	looking, status := make(chan struct{}), ""
+	g.looking = looking
+	g.mu.Unlock()
+	defer func() {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if status != "" {
+			g.status, g.at = status, now()
+		}
+		g.looking = nil
+		close(looking)
+	}()
+	status = check()
+	return status
 }
 
 // CheckHealth runs the health checks that apply, side by side, and reports

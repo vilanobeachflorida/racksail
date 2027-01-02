@@ -225,6 +225,83 @@ func TestStrangersDontRunTheChecksOverAndOver(t *testing.T) {
 	}
 }
 
+// Strangers who keep asking how the panel does get the last answer while its
+// checks run, and the next one once they are done. Only an old answer isn't
+// good enough.
+func TestStrangersDontWaitForTheChecks(t *testing.T) {
+	var mu sync.Mutex
+	now := time.Date(2027, 1, 2, 4, 0, 0, 0, time.UTC)
+	later := func(d time.Duration) {
+		mu.Lock()
+		defer mu.Unlock()
+		now = now.Add(d)
+	}
+	clock := func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	}
+	var g glance
+	if got := g.read(clock, func() string { return "ok" }); got != "ok" {
+		t.Fatalf("at first = %q", got)
+	}
+	slow := func(finds string) (release func() string) {
+		started, goOn, found := make(chan struct{}), make(chan struct{}), make(chan string, 1)
+		go func() {
+			found <- g.read(clock, func() string {
+				close(started)
+				<-goOn
+				return finds
+			})
+		}()
+		<-started
+		return func() string {
+			close(goOn)
+			return <-found
+		}
+	}
+	never := func() string {
+		t.Error("the checks run again meanwhile")
+		return ""
+	}
+
+	later(glanceFor)
+	release := slow("degraded")
+	if got := g.read(clock, never); got != "ok" {
+		t.Errorf("while the checks run = %q", got)
+	}
+	if got := release(); got != "degraded" {
+		t.Errorf("who has them run hears %q", got)
+	}
+	if got := g.read(clock, never); got != "degraded" {
+		t.Errorf("right after = %q", got)
+	}
+
+	later(time.Hour)
+	release = slow("ok")
+	waiting := make(chan string, 1)
+	go func() { waiting <- g.read(clock, never) }()
+	select {
+	case got := <-waiting:
+		t.Errorf("an hour later, while the checks run = %q", got)
+	case <-time.After(50 * time.Millisecond):
+	}
+	release()
+	if got := <-waiting; got != "ok" {
+		t.Errorf("an hour later = %q", got)
+	}
+
+	// Checks that come to a bad end leave the next one to run them.
+	later(time.Hour)
+	func() {
+		defer func() { _ = recover() }()
+		g.read(clock, func() string { panic("a check") })
+	}()
+	if got := g.read(clock, func() string { return "ok" }); got != "ok" {
+		t.Errorf("after checks that panicked = %q", got)
+	}
+}
+
 func TestProblems(t *testing.T) {
 	s := newServer()
 	resp, body := do(t, s.Handler(), "GET", "/api/v1/nope", nil)
