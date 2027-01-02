@@ -100,7 +100,11 @@ func (u *Updater) UpgradePackages(ctx context.Context) (PackagesStatus, error) {
 		}
 	})
 	if out.Upgraded > 0 {
-		u.publish(ctx, s.ID, EventPackagesUpgraded, fmt.Sprintf("%d of the server's packages were upgraded.", out.Upgraded), out)
+		message := fmt.Sprintf("%d of the server's packages were upgraded.", out.Upgraded)
+		if out.Upgraded == 1 {
+			message = "One of the server's packages was upgraded."
+		}
+		u.publish(ctx, s.ID, EventPackagesUpgraded, message, out)
 	}
 	return out, nil
 }

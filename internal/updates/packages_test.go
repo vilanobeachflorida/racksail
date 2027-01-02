@@ -13,6 +13,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -153,6 +154,10 @@ func TestUpgradePackages(t *testing.T) {
 	}
 	if _, err := s.machine.Backend().Units.ReadUnit(ctx, "racksail-reboot.timer"); err != nil {
 		t.Errorf("the reboot timer is in place: %v", err)
+	}
+	upgraded, _, err := s.log.QueryEvents(ctx, events.Query{Limit: 100, Types: []string{EventPackagesUpgraded.Name}})
+	if err != nil || len(upgraded) != 1 || upgraded[0].Message != "One of the server's packages was upgraded." {
+		t.Errorf("what was upgraded = %+v, %v", upgraded, err)
 	}
 	types := s.eventTypes()
 	for _, want := range []string{EventPackagesUpgraded.Name, EventRebootScheduled.Name} {
