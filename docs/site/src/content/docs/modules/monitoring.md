@@ -62,6 +62,8 @@ Racksail leaves journald's own settings alone until you turn on **Set the journa
 
 The edge logs every request it answers. Monitoring keeps each site's requests as compressed daily files, 30 days of them unless the settings say otherwise, and the **Access logs** tab searches them: a site's requests in a range, of one status class, with some text in their path, host, address, referrer or user agent. Each entry says what the edge did, such as which class of bot asked, and whether the page cache or the web application firewall answered.
 
+Anyone can make these logs longer by sending requests, so they take only so much of the disk: together a twentieth of it, up to 16 GB, and less when that would leave less than another twentieth free, up to 4 GB. They may always take 256 MB. Past that, the oldest days of whichever site has the most go first, so a flood of requests to one site leaves the others' logs alone. One day of one site takes at most an eighth of it all, and the rest of that day isn't kept. Paths, referrers and user agents too long to be of use are cut short.
+
 ## Site analytics
 
 Every site's requests, bandwidth, status codes and response times are recorded from the edge's access log. A site's **Analytics** tab charts them, with how long half and 95 in 100 of its answers took, and how much of its traffic is bots.
@@ -73,6 +75,8 @@ Every site's requests, bandwidth, status codes and response times are recorded f
 - **Referrers**: the sites visitors came from.
 - **Countries**, from the regional internet registries' lists of which addresses are held in which country.
 - **Devices**, browsers and operating systems, from visitors' user agents.
+
+A day of a site holds up to 5,000 pages, 1,000 referrers, 1,000 names of bots and a million visitors, as anyone can make them up. What comes after that still counts as traffic.
 
 There is no tracking script and no cookie. Bots and requests the web application firewall blocked aren't visitors. To leave out your own visits, list your addresses under **Addresses whose visits aren't counted**, for one site or, in the settings, for every site. **Turn off visitor analytics** stops counting and forgets what was counted of the site's visitors; its traffic stays. When a site is deleted, its analytics and access logs go with it.
 

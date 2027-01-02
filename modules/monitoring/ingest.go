@@ -40,9 +40,24 @@ const (
 	ingestOverlap  = 10 * time.Second
 	ingestPage     = 5000
 	ingestMaxPages = 40
+	// ingestMaxBytes is about how much of a site's log a round holds.
+	ingestMaxBytes = 64 << 20
 	maxPathLength  = 512
 	webSiteKind    = "web.site"
 )
+
+// dayLimits bound what a day of a site's analytics holds of what anyone who
+// sends requests makes up: the pages they ask for, where they say they come
+// from, the bots they say they are and how many visitors they seem to be.
+type dayLimits struct {
+	// values is how many values a dimension may have.
+	values   map[string]int
+	visitors int
+}
+
+func defaultDayLimits() dayLimits {
+	return dayLimits{values: map[string]int{DimPage: 5000, DimReferrer: 1000, DimBot: 1000}, visitors: 1_000_000}
+}
 
 // durationBuckets are the upper bounds of the response time histogram,
 // in milliseconds; the last bucket is everything slower. Answers from the
@@ -323,7 +338,8 @@ type minuteAcc struct {
 
 // ingester reads the edge's access logs.
 type ingester struct {
-	m *Module
+	m      *Module
+	limits dayLimits
 
 	mu      sync.Mutex
 	minutes map[minuteKey]*minuteAcc
@@ -342,7 +358,7 @@ type ingestStats struct {
 }
 
 func newIngester(m *Module) *ingester {
-	return &ingester{m: m, minutes: map[minuteKey]*minuteAcc{}, salts: map[string][]byte{}}
+	return &ingester{m: m, limits: defaultDayLimits(), minutes: map[minuteKey]*minuteAcc{}, salts: map[string][]byte{}}
 }
 
 // accessCursor is where reading a site's access log left off: the newest
@@ -443,7 +459,7 @@ func (in *ingester) round(ctx context.Context, now time.Time) error {
 			errs = append(errs, fmt.Errorf("site %s: %w", st.ID, err))
 		}
 	}
-	errs = append(errs, in.flush(ctx, ds, now))
+	errs = append(errs, in.flush(ctx, ds, now), m.archive(ds).Trim())
 	in.mu.Lock()
 	in.stats.Rounds++
 	in.stats.LastAt = now
@@ -454,12 +470,14 @@ func (in *ingester) round(ctx context.Context, now time.Time) error {
 // read fetches a site's entries since a time, oldest first. Each page asks
 // for what came before the oldest of the page before, that moment
 // included, since several entries can share it; the entries read twice
-// that way are left out by their fingerprints.
+// that way are left out by their fingerprints. Of more than a round holds,
+// the newest are read.
 func (in *ingester) read(ctx context.Context, reader edge.AccessLogReader, id store.ID, since time.Time) ([]edge.AccessEntry, error) {
 	var out []edge.AccessEntry
 	seen := map[uint64]bool{}
 	q := edge.AccessQuery{Since: since, Limit: ingestPage}
-	for page := 0; page < ingestMaxPages; page++ {
+	size := 0
+	for page := 0; page < ingestMaxPages && size < ingestMaxBytes; page++ {
 		entries, err := reader.AccessLog(ctx, id, q)
 		if err != nil {
 			return nil, err
@@ -468,6 +486,7 @@ func (in *ingester) read(ctx context.Context, reader edge.AccessLogReader, id st
 			if fp := fingerprint(e); !seen[fp] {
 				seen[fp] = true
 				out = append(out, e)
+				size += 256 + len(e.Host) + len(e.Path) + len(e.Referer) + len(e.UserAgent)
 			}
 		}
 		if len(entries) < ingestPage {
@@ -653,6 +672,8 @@ func (in *ingester) analyze(ctx context.Context, tx *sql.Tx, s settingsOf, st si
 		return acc
 	}
 	known := map[string]map[int64]bool{}
+	// visitors is how many each day has.
+	visitors := map[string]int{}
 	var ignore []netip.Prefix
 	if counting {
 		for _, n := range st.Analytics.Spec.Ignore {
@@ -730,16 +751,23 @@ func (in *ingester) analyze(ctx context.Context, tx *sql.Tx, s settingsOf, st si
 		visitor := visitorHash(salt, st.ID, e.IP, e.UserAgent)
 		if known[day] == nil {
 			known[day] = map[int64]bool{}
+			var n int
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM monitoring_visitors WHERE site = ? AND day = ?`, string(st.ID), day).Scan(&n); err != nil {
+				return err
+			}
+			visitors[day] = n
 		}
 		isNew := false
-		if !known[day][visitor] {
+		if !known[day][visitor] && visitors[day] < in.limits.visitors {
 			known[day][visitor] = true
 			res, err := tx.ExecContext(ctx, `INSERT INTO monitoring_visitors (site, day, hash) VALUES (?, ?, ?) ON CONFLICT DO NOTHING`, string(st.ID), day, visitor)
 			if err != nil {
 				return err
 			}
-			n, _ := res.RowsAffected()
-			isNew = n > 0
+			if n, _ := res.RowsAffected(); n > 0 {
+				isNew = true
+				visitors[day]++
+			}
 		}
 		agentInfo := parseAgent(e.UserAgent)
 		country := geo.country(addr)
@@ -784,10 +812,33 @@ func (in *ingester) analyze(ctx context.Context, tx *sql.Tx, s settingsOf, st si
 			return err
 		}
 	}
+	// What was asked for the most comes first, so that is what a day that
+	// gets full still takes.
+	had := map[dimKey]map[string]bool{}
 	for _, k := range slices.SortedFunc(maps.Keys(dims), func(a, b dimKey) int {
-		return strings.Compare(a.Day+"\x00"+a.Dim+"\x00"+a.Key, b.Day+"\x00"+b.Dim+"\x00"+b.Key)
+		return cmp.Or(cmp.Compare(a.Day, b.Day), cmp.Compare(a.Dim, b.Dim), cmp.Compare(dims[b].Hits, dims[a].Hits), cmp.Compare(a.Key, b.Key))
 	}) {
 		d := dims[k]
+		if most, ok := in.limits.values[k.Dim]; ok {
+			of := dimKey{Day: k.Day, Dim: k.Dim}
+			if had[of] == nil {
+				values, err := dayValues(ctx, tx, st.ID, of)
+				if err != nil {
+					return err
+				}
+				had[of] = values
+			}
+			switch {
+			case had[of][k.Key]:
+			case len(had[of]) < most:
+				had[of][k.Key] = true
+			case k.Dim == DimBot:
+				class, _, _ := strings.Cut(k.Key, "|")
+				k.Key = class + "|" + BotOther
+			default:
+				continue
+			}
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO monitoring_site_days (site, day, dim, key, hits, visitors, bytes) VALUES (?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (site, day, dim, key) DO UPDATE SET hits = hits + excluded.hits, visitors = visitors + excluded.visitors, bytes = bytes + excluded.bytes`,
 			string(st.ID), k.Day, k.Dim, k.Key, d.Hits, d.Visitors, d.Bytes); err != nil {
@@ -795,6 +846,24 @@ func (in *ingester) analyze(ctx context.Context, tx *sql.Tx, s settingsOf, st si
 		}
 	}
 	return nil
+}
+
+// dayValues are the values a dimension of a site's day has.
+func dayValues(ctx context.Context, tx *sql.Tx, site store.ID, of dimKey) (map[string]bool, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT key FROM monitoring_site_days WHERE site = ? AND day = ? AND dim = ?`, string(site), of.Day, of.Dim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		out[key] = true
+	}
+	return out, rows.Err()
 }
 
 // visitorHash stands for a visitor of a site on one day: the day's salt

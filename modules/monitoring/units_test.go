@@ -12,7 +12,9 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"math"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -386,7 +388,7 @@ func TestForecasts(t *testing.T) {
 // The access log archive keeps a site's entries in a compressed file a
 // day, searches them newest first, and drops what is older than kept.
 func TestAccessLogArchive(t *testing.T) {
-	a := accessArchive{dir: t.TempDir(), locks: &fileLocks{}}
+	a := newArchive(t.TempDir(), &archiveState{}, slog.New(slog.DiscardHandler))
 	site := store.NewID("site")
 	day1, day2 := start.Add(-24*time.Hour), start
 	entry := func(at time.Time, path string, status int) edge.AccessEntry {
@@ -440,7 +442,7 @@ func TestAccessLogArchive(t *testing.T) {
 // site's own, a day from all its files, newest first by time wherever an
 // entry is; appends never touch it, and pruning drops it with its days.
 func TestAccessLogArchiveWithImports(t *testing.T) {
-	a := accessArchive{dir: t.TempDir(), locks: &fileLocks{}}
+	a := newArchive(t.TempDir(), &archiveState{}, slog.New(slog.DiscardHandler))
 	site := store.NewID("site")
 	entry := func(at time.Time, path string) edge.AccessEntry {
 		return edge.AccessEntry{Time: at, Host: "shop.example.com", Method: "GET", Path: path, Status: 200, IP: "198.51.100.7"}
@@ -529,7 +531,7 @@ func TestAccessLogArchiveWithImports(t *testing.T) {
 // Appends to one day's file at once don't interleave, every entry is
 // read back, and no lock is left once they're done.
 func TestAccessLogAppendsAtOnce(t *testing.T) {
-	a := accessArchive{dir: t.TempDir(), locks: &fileLocks{}}
+	a := newArchive(t.TempDir(), &archiveState{}, slog.New(slog.DiscardHandler))
 	site := store.NewID("site")
 	var wg sync.WaitGroup
 	for w := range 8 {
@@ -550,8 +552,75 @@ func TestAccessLogAppendsAtOnce(t *testing.T) {
 	if err != nil || len(got) != 160 {
 		t.Errorf("read back %d entries, %v", len(got), err)
 	}
-	if n := a.locks.held(); n != 0 {
+	if n := a.state.locks.held(); n != 0 {
 		t.Errorf("%d locks are left", n)
+	}
+}
+
+// A flood of requests to one site costs that site its older days, and the
+// others nothing; what one day of it holds has an end too.
+func TestAccessLogArchiveMakesRoom(t *testing.T) {
+	const most = 400_000
+	a := newArchive(t.TempDir(), &archiveState{}, slog.New(slog.DiscardHandler))
+	a.room = func(int64) int64 { return most }
+	quiet, flooded := store.NewID("site"), store.NewID("site")
+	random := rand.New(rand.NewPCG(1, 2))
+	flood := func(day int) {
+		t.Helper()
+		for m := range 60 {
+			var entries []edge.AccessEntry
+			for range 50 {
+				entries = append(entries, edge.AccessEntry{Time: start.AddDate(0, 0, day).Add(time.Duration(m) * time.Second), Host: "shop.example.com",
+					Method: "GET", Path: fmt.Sprintf("/%x%x%x%x", random.Uint64(), random.Uint64(), random.Uint64(), random.Uint64()), Status: 404, IP: "198.51.100.7"})
+			}
+			if err := a.Append(flooded, entries); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	size := func() (int64, int64) {
+		t.Helper()
+		files, err := a.files()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var all, largest int64
+		for _, f := range files {
+			all += f.Size
+			largest = max(largest, f.Size)
+		}
+		return all, largest
+	}
+	if err := a.Append(quiet, []edge.AccessEntry{{Time: start, Host: "blog.example.com", Method: "GET", Path: "/", Status: 200}}); err != nil {
+		t.Fatal(err)
+	}
+	for day := range 20 {
+		flood(day)
+		if err := a.Trim(); err != nil {
+			t.Fatal(err)
+		}
+		all, largest := size()
+		if used, err := a.used(); err != nil || used != all || all > most {
+			t.Fatalf("on day %d the files take %d bytes, counted as %d, %v", day, all, used, err)
+		}
+		if largest < most/dayShare || largest > most/dayShare+5000 {
+			t.Fatalf("on day %d a day's file takes %d bytes", day, largest)
+		}
+	}
+	if got, err := a.Search(quiet, AccessQuery{}); err != nil || len(got) != 1 {
+		t.Errorf("the quiet site's log = %+v, %v", got, err)
+	}
+	days, err := a.Days(flooded)
+	if err != nil || len(days) < 5 || len(days) > 10 || days[len(days)-1].Day != start.AddDate(0, 0, 19).Format(time.DateOnly) {
+		t.Errorf("the flooded site's days = %+v, %v", days, err)
+	}
+	// What is removed some other way is counted again.
+	if err := a.Forget(flooded); err != nil {
+		t.Fatal(err)
+	}
+	all, _ := size()
+	if used, err := a.used(); err != nil || used != all || all == 0 {
+		t.Errorf("once it is gone the files take %d bytes, counted as %d, %v", all, used, err)
 	}
 }
 
@@ -1247,6 +1316,95 @@ func TestAccessLogsAreCountedOnce(t *testing.T) {
 	var cur accessCursor
 	if err := json.Unmarshal([]byte(raw), &cur); err != nil || len(cur.Seen) != 6 {
 		t.Errorf("the cursor = %s", raw)
+	}
+}
+
+// Strangers make up the pages they ask for, where they come from and who
+// they are, so a day of a site's analytics holds only so much of each: what
+// was asked for the most.
+func TestAnalyticsHoldSoMuchADay(t *testing.T) {
+	ctx := context.Background()
+	e := newTestEnv(t)
+	shop := e.site(t, "shop", "shop.example.com")
+	e.MustApply(t, e.analyticsRequest(t, shop.ID))
+	e.m.ingest.limits = dayLimits{values: map[string]int{DimPage: 10, DimReferrer: 4, DimBot: 3}, visitors: 30}
+	at := e.clock().Add(5 * time.Second)
+	serve := func(path, ua, ref string) {
+		en := entry(at, "203.0.113.5", path, 200, ua)
+		en.Referer = ref
+		e.edge.served(shop.ID, en)
+		at = at.Add(10 * time.Millisecond)
+	}
+	for range 2 {
+		for i := range 500 {
+			serve(fmt.Sprintf("/made-up/%d", at.UnixNano()), fmt.Sprintf("Mozilla/5.0 Firefox/%d", at.UnixNano()), fmt.Sprintf("https://www.s%d.example/", at.UnixNano()))
+			serve("/", fmt.Sprintf("bot%dbot/1.0", at.UnixNano()), "")
+			if i%10 == 0 {
+				serve("/", firefox, "https://search.example/")
+				serve("/", google, "")
+			}
+		}
+		e.minutes(t, 1)
+		at = e.clock().Add(5 * time.Second)
+	}
+	ds, err := e.m.store(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := func(q string, args ...any) int {
+		t.Helper()
+		var n int
+		if err := ds.db.Reader().QueryRowContext(ctx, q, append([]any{string(shop.ID)}, args...)...).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for dim, most := range map[string]int{DimPage: 10, DimReferrer: 4, DimBot: 4} {
+		if n := rows(`SELECT count(*) FROM monitoring_site_days WHERE site = ? AND dim = ?`, dim); n != most {
+			t.Errorf("%d values of %s are kept, want %d", n, dim, most)
+		}
+	}
+	if n := rows(`SELECT count(*) FROM monitoring_visitors WHERE site = ?`); n != 30 {
+		t.Errorf("%d visitors are kept", n)
+	}
+	report, err := e.m.siteAnalytics(ctx, ds, shop.ID, start, e.clock().Add(time.Hour))
+	if err != nil || report.Totals.Requests != 2200 || report.Totals.Pageviews != 1100 || report.Totals.Visitors != 30 {
+		t.Errorf("totals = %+v, %v", report.Totals, err)
+	}
+	if report.Pages[0].Key != "/" || report.Pages[0].Hits != 100 {
+		t.Errorf("pages = %+v", report.Pages)
+	}
+	if !slices.ContainsFunc(report.Referrers, func(b Breakdown) bool { return b.Key == "search.example" && b.Hits == 100 }) {
+		t.Errorf("referrers = %+v", report.Referrers)
+	}
+	bots, err := e.m.siteBots(ctx, ds, site{ID: shop.ID}, start, e.clock().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := map[string]int64{}
+	var sum int64
+	for _, b := range bots.Bots {
+		named[b.Name] += b.Requests
+		sum += b.Requests
+	}
+	if named["Googlebot"] != 100 || named[BotOther] != 998 || sum != 1100 {
+		t.Errorf("bots = %+v", bots.Bots)
+	}
+}
+
+// A round holds only so much of a busy site's log, the newest of it.
+func TestRoundsHoldSoMuch(t *testing.T) {
+	e := newTestEnv(t)
+	shop := e.site(t, "shop", "shop.example.com")
+	long := strings.Repeat("x", 10<<10)
+	entries := make([]edge.AccessEntry, 3*ingestPage)
+	for i := range entries {
+		entries[i] = entry(start.Add(time.Duration(i)*time.Millisecond), "203.0.113.5", "/", 200, long)
+	}
+	e.edge.served(shop.ID, entries...)
+	got, err := e.m.ingest.read(context.Background(), e.edge, shop.ID, start)
+	if err != nil || len(got) < ingestPage || len(got) > 2*ingestPage || !got[len(got)-1].Time.Equal(entries[len(entries)-1].Time) {
+		t.Errorf("a round read %d entries of %d, %v", len(got), len(entries), err)
 	}
 }
 

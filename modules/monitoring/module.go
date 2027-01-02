@@ -52,9 +52,8 @@ type Module struct {
 
 	dataMu sync.Mutex
 	data   *dataStore
-	// archiveLocks keep appends to the access log archive's files from
-	// interleaving.
-	archiveLocks fileLocks
+	// archived is the state of the access log archive.
+	archived archiveState
 
 	col      *collector
 	checks   *checker
