@@ -3,7 +3,7 @@ kind: app
 id: n8n
 name: n8n
 # renovate: datasource=docker depName=n8nio/n8n
-version: "3.6.4"
+version: "3.8.1"
 summary: Automates work between your apps and online services, with workflows you draw and code where you want it.
 description: >-
   n8n joins apps and online services into workflows: when a form comes in, a file changes or the clock
@@ -50,8 +50,8 @@ resources:
       name: n8n
       description: n8n workflow automation
       # renovate: datasource=docker depName=n8nio/n8n
-      image: n8nio/n8n:3.6.4
-      digest: sha256:c2539249dee5873adad75a8e4ffb9fbe58e1de9a1ddb92991e50e7fd405c47a0
+      image: n8nio/n8n:3.8.1
+      digest: sha256:b409d1da15911fc7e84c8b8f5f3369fdad682649dca07e9dffd2b7a18213bb5a
       updates: {policy: manual}
       # The app's volume is root's when made, and the image runs n8n as node,
       # who couldn't write to it. The container starts as root instead, gives
