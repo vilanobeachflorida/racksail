@@ -12,7 +12,7 @@ require (
 	github.com/boombuler/barcode v1.2.0
 	github.com/caddyserver/caddy/v2 v2.11.9
 	github.com/caddyserver/certmagic v0.25.6
-	github.com/charmbracelet/bubbles v1.0.1
+	github.com/charmbracelet/bubbles/v2 v2.2.2
 	github.com/charmbracelet/bubbletea v1.3.11
 	github.com/charmbracelet/x/exp/teatest v0.0.0-20261101151554-27ecf3e4d454
 	github.com/corazawaf/coraza-coreruleset/v4 v4.25.0
