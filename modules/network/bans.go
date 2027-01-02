@@ -324,8 +324,15 @@ type banManager struct {
 	// what is too old to count any more is forgotten.
 	pollEvery, pruneEvery time.Duration
 	// maxTracked bounds the addresses whose failures are counted at once,
-	// so addresses that each fail once can't fill the panel's memory.
+	// so addresses that each fail once can't fill the panel's memory, and
+	// the bans remembered.
 	maxTracked int
+	// told counts the bans that were told one by one since toldSince, and
+	// untold those after them that wait to be told together, of which
+	// waiting is the latest.
+	toldSince    time.Time
+	told, untold int
+	waiting      banRecord
 	// unknownUsers are when SMB sign-ins with user names Samba doesn't know
 	// were refused, by the connection they came on, until a guest's session
 	// on it shows Samba let the client in as a guest, or guestGrace passes
@@ -355,6 +362,11 @@ const (
 	maxTracked    = 20000
 	// offenseWindow is how long a ban counts towards a longer next one.
 	offenseWindow = 24 * time.Hour
+	// maxToldBans is how many bans in an hour get an event and an audit
+	// record each. Someone with a big block of IPv6 addresses can get as
+	// many networks banned as they like, and would push everything else out
+	// of the timeline and the audit log.
+	maxToldBans = 200
 	// guestGrace is how long an SMB sign-in with a user name Samba doesn't
 	// know waits for the guest's session Samba logs at once if it let the
 	// client in as a guest.
@@ -395,6 +407,7 @@ func (b *banManager) run(ctx context.Context) {
 			b.fail(ctx, JailPanel, addr, b.now())
 		case <-prune.C:
 			b.prune(b.now())
+			b.tellRest(ctx)
 		}
 	}
 }
@@ -428,22 +441,26 @@ func (b *banManager) prune(now time.Time) {
 // are counted than maxTracked, a tenth of them at a time, so a flood of
 // addresses that each fail once can't fill the panel's memory. The caller
 // holds b.mu.
-func (b *banManager) makeRoom() {
-	if len(b.failures) <= b.maxTracked {
+func (b *banManager) makeRoom() { forgetOldest(b.failures, b.maxTracked, (*tally).last) }
+
+// forgetOldest drops what a map has had longest, as last says, once it holds
+// more than most: a tenth of that at a time, so it isn't sorted each time.
+func forgetOldest[T any](m map[string]T, most int, last func(T) time.Time) {
+	if len(m) <= most {
 		return
 	}
 	type entry struct {
 		key  string
 		last time.Time
 	}
-	all := make([]entry, 0, len(b.failures))
-	for key, t := range b.failures {
-		all = append(all, entry{key, t.last()})
+	all := make([]entry, 0, len(m))
+	for key, v := range m {
+		all = append(all, entry{key, last(v)})
 	}
 	slices.SortFunc(all, func(x, y entry) int { return x.last.Compare(y.last) })
-	drop := len(all) - b.maxTracked + max(b.maxTracked/10, 1)
+	drop := len(all) - most + max(most/10, 1)
 	for _, e := range all[:min(drop, len(all))] {
-		delete(b.failures, e.key)
+		delete(m, e.key)
 	}
 }
 
@@ -679,6 +696,7 @@ func (b *banManager) failMany(ctx context.Context, jail string, addr netip.Addr,
 		}
 	}
 	b.offenses[target.String()] = append(offenses, at)
+	forgetOldest(b.offenses, b.maxTracked, func(times []time.Time) time.Time { return times[len(times)-1] })
 	b.mu.Unlock()
 	reason := fmt.Sprintf("%d failed %s sign-ins within %s", count, jailTitle(jail), window)
 	if !target.IsSingleIP() {
@@ -733,20 +751,62 @@ func (b *banManager) ban(ctx context.Context, jail string, p netip.Prefix, d tim
 	}
 	b.total.Add(1)
 	now := b.now()
-	until := now.Add(d)
+	rec := banRecord{Address: value, Jail: jail, Reason: reason, Failures: failures, At: now, Until: now.Add(d)}
 	b.mu.Lock()
-	b.active[value] = banRecord{Address: value, Jail: jail, Reason: reason, Failures: failures, At: now, Until: until}
+	b.active[value] = rec
+	forgetOldest(b.active, b.maxTracked, func(r banRecord) time.Time { return r.At })
+	if now.Sub(b.toldSince) >= time.Hour {
+		b.toldSince, b.told = now, 0
+	}
+	alone := b.told < maxToldBans
+	if alone {
+		b.told++
+	} else {
+		b.untold++
+		b.waiting = rec
+	}
 	b.mu.Unlock()
-	message := fmt.Sprintf("%s was banned until %s: %s.", value, until.UTC().Format(time.RFC3339), reason)
+	if alone {
+		b.tell(ctx, rec, 0)
+	}
+}
+
+// tellRest tells of the bans that wait, on the latest of them.
+func (b *banManager) tellRest(ctx context.Context) {
+	b.mu.Lock()
+	rec, n := b.waiting, b.untold
+	b.untold = 0
+	b.mu.Unlock()
+	if n > 0 {
+		b.tell(ctx, rec, n-1)
+	}
+}
+
+// tell puts a watcher's ban in the timeline and the audit log, with how many
+// others it stands for.
+func (b *banManager) tell(ctx context.Context, rec banRecord, others int) {
+	svc := b.m.services()
+	if svc == nil {
+		return
+	}
+	message := fmt.Sprintf("%s was banned until %s: %s.", rec.Address, rec.Until.UTC().Format(time.RFC3339), rec.Reason)
+	summary := "Ban " + rec.Address + ": " + rec.Reason
+	switch {
+	case others == 1:
+		message += " One more address was banned in the minute before."
+		summary += ", and one more address"
+	case others > 1:
+		message += fmt.Sprintf(" %d more addresses were banned in the minute before.", others)
+		summary += fmt.Sprintf(", and %d more addresses", others)
+	}
+	data := eventData(BanData{Address: rec.Address, Jail: rec.Jail, Failures: rec.Failures, Reason: rec.Reason, Until: &rec.Until, Others: others})
 	b.m.publish(ctx, events.Event{
-		Type: EventBanAdded, Severity: events.SeverityNotice, Kind: Firewall.Name(), Message: message,
-		Data: eventData(BanData{Address: value, Jail: jail, Failures: failures, Reason: reason, Until: &until}),
+		Type: EventBanAdded, Severity: events.SeverityNotice, Kind: Firewall.Name(), Message: message, Data: data,
 	})
 	if svc.Audit != nil {
-		details, _ := json.Marshal(BanData{Address: value, Jail: jail, Failures: failures, Reason: reason, Until: &until})
 		if err := svc.Audit.Record(context.WithoutCancel(ctx), events.AuditRecord{
 			Actor: *systemActor, Action: "network.firewall.ban", Kind: Firewall.Name(), Scope: store.ServerScope(),
-			Outcome: events.OutcomeSuccess, Summary: "Ban " + value + ": " + reason, Details: details,
+			Outcome: events.OutcomeSuccess, Summary: summary, Details: data,
 		}); err != nil {
 			svc.Log.Warn("recording a ban in the audit log", "error", err)
 		}

@@ -576,6 +576,85 @@ func TestWatchersForgetWhatNoLongerCounts(t *testing.T) {
 	}
 }
 
+// Whoever has a big block of addresses can get as many of them banned as
+// they like. Each is, but past so many in an hour they are told of together,
+// so they don't push everything else out of the timeline and the audit log,
+// and no more than so many are remembered.
+func TestFloodsOfBansAreToldTogether(t *testing.T) {
+	e, m := started(t, modulestest.Options{})
+	ctx := context.Background()
+	// The module's own goes on meanwhile, by the time it is.
+	b := newBanManager(m)
+	now := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
+	b.now = func() time.Time { return now }
+	b.maxTracked = 250
+	network := func(i int) netip.Prefix {
+		return netip.PrefixFrom(netip.AddrFrom16([16]byte{0x20, 0x01, 0x0d, 0xb8, 0, 1, byte(i >> 8), byte(i)}), 64)
+	}
+	flood := func(from, n int) {
+		t.Helper()
+		for i := from; i < from+n; i++ {
+			b.failMany(ctx, JailPanel, network(i).Addr(), now, 10)
+		}
+	}
+	told := func() (out []BanData) {
+		t.Helper()
+		page, _, err := e.Events.QueryEvents(ctx, events.Query{Types: []string{EventBanAdded}, Limit: store.MaxLimit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		recorded, _, err := e.Events.QueryAudit(ctx, events.Query{Types: []string{"network.firewall.ban"}, Limit: store.MaxLimit})
+		if err != nil || len(recorded) != len(page) {
+			t.Fatalf("%d events and %d audit records, %v", len(page), len(recorded), err)
+		}
+		for _, ev := range page {
+			var d BanData
+			if err := json.Unmarshal(ev.Data, &d); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, d)
+		}
+		return out
+	}
+	flood(0, 300)
+	for _, i := range []int{0, 199, 200, 299} {
+		if !banned(t, e, JailPanel, network(i).String()) {
+			t.Errorf("%s isn't banned", network(i))
+		}
+	}
+	if n := len(told()); n != 200 {
+		t.Errorf("%d of 300 bans are told of one by one", n)
+	}
+	b.tellRest(ctx)
+	got := told()
+	if len(got) != 201 || got[0].Address != network(299).String() || got[0].Others != 99 {
+		t.Errorf("the rest are told of with %d events, the latest %+v", len(got), got[0])
+	}
+	page, _, _ := e.Events.QueryEvents(ctx, events.Query{Types: []string{EventBanAdded}, Limit: 1})
+	if len(page) != 1 || !strings.HasSuffix(page[0].Message, "10 failed panel sign-ins within 15m0s, from addresses of 2001:db8:1:12b::/64. 99 more addresses were banned in the minute before.") {
+		t.Errorf("the event says %q", page[0].Message)
+	}
+	// Nothing more waits, and one that does alone stands for no others.
+	b.tellRest(ctx)
+	flood(300, 1)
+	b.tellRest(ctx)
+	if got := told(); len(got) != 202 || got[0].Others != 0 {
+		t.Errorf("one more is told of with %d events, the latest %+v", len(got), got[0])
+	}
+	if len(b.active) > b.maxTracked || len(b.offenses) > b.maxTracked {
+		t.Errorf("%d bans and %d offenses are remembered", len(b.active), len(b.offenses))
+	}
+	if _, ok := b.active[network(300).String()]; !ok {
+		t.Error("the latest ban isn't remembered")
+	}
+	// An hour later they are told of one by one again.
+	now = now.Add(time.Hour)
+	flood(301, 1)
+	if got := told(); len(got) != 203 || got[0].Address != network(301).String() {
+		t.Errorf("an hour later there are %d events, the latest %+v", len(got), got[0])
+	}
+}
+
 func TestIPv6BansCoverTheNetwork(t *testing.T) {
 	e, m := started(t, modulestest.Options{})
 	ctx := context.Background()

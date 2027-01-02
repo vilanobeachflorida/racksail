@@ -153,6 +153,8 @@ A banned address is cut off from the whole server, and so are the connections it
 
 **Bans** lists who is banned, why and until when, by address, IPv4 first. **Ban an address** bans an address or network by hand, for a day unless you say, and **Lift the ban** lets one in again. Bans live in nftables sets with timeouts, so they end by themselves, even while the panel isn't running.
 
+Each ban is an event and a record in the audit log. Past 200 in an hour, all of them are still made and listed, but one event a minute says how many there were, so that someone with a large block of addresses can't push everything else out of either.
+
 ## Settings
 
 **Settings → Network** shows the server's name and checks, which **Change** edits, and the failover providers:

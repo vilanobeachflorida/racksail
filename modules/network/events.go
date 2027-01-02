@@ -34,6 +34,8 @@ type BanData struct {
 	Reason   string `json:"reason,omitempty" doc:"Why it was banned"`
 	// Until is when the ban ends.
 	Until *time.Time `json:"until,omitempty" doc:"When the ban ends"`
+	// Others are the bans before this one that got no event.
+	Others int `json:"others,omitempty" doc:"How many more were banned in the minute before, when too many are for each to have an event"`
 }
 
 // ListedData is what network.address.listed and .delisted carry.
@@ -65,7 +67,7 @@ func (m *Module) Events() []events.Type {
 		{Name: EventChangePending, Severity: events.SeverityNotice, Data: PendingData{},
 			Description: "A network change was applied on probation: unless someone keeps it from the panel in time, the server goes back to the configuration before it. The attention inbox shows it while it waits."},
 		{Name: EventBanAdded, Severity: events.SeverityNotice, Data: BanData{},
-			Description: "An address was banned, by a brute-force watcher after failed sign-ins or by hand."},
+			Description: "An address was banned, by a brute-force watcher after failed sign-ins or by hand. Past 200 bans in an hour, one event a minute says how many more there were."},
 		{Name: EventBanLifted, Severity: events.SeverityInfo, Data: BanData{},
 			Description: "A ban was lifted before it ran out."},
 		{Name: EventAddressListed, Severity: events.SeverityWarning, Data: ListedData{},
