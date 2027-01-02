@@ -16,7 +16,7 @@ import { keptAs, useTerminalUpdates } from "./own-terminal";
  * the dock is closed or shows the chat, until the person ends it, signs
  * out or closes the page.
  */
-export function TerminalView({ own }: { own: OwnTerminal }) {
+export default function TerminalView({ own }: { own: OwnTerminal }) {
   const intl = useIntl();
   const api = useApi();
   const id = useId();

@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { ChevronDown, History, Plus, Sparkles, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type IntlShape, useIntl } from "react-intl";
 import { type OnScreen, useOnScreen } from "@/app/contributions";
 import { useSession } from "@/app/identity/session";
@@ -62,7 +62,10 @@ import { m } from "./ids";
 import { Markdown } from "./markdown";
 import { formatTokens, NoModel } from "./parts";
 import { keepSide, onShowTerminal, type Side, storedSide } from "./show-terminal";
-import { TerminalView } from "./terminal-view";
+
+// Most people open the dock for the chat, so the terminal's side loads once
+// it shows.
+const TerminalView = lazy(() => import("./terminal-view"));
 
 /**
  * The accounts of one of the people of several accounts, whose
@@ -857,7 +860,11 @@ function Panel({ question, questionId, job, excerpt, onClose, hints }: Assistant
           <X aria-hidden="true" />
         </Button>
       </header>
-      {terminal && own ? <TerminalView key={own.id} own={own} /> : null}
+      {terminal && own ? (
+        <Suspense fallback={<Skeleton className="min-h-0 flex-1 rounded-none" />}>
+          <TerminalView key={own.id} own={own} />
+        </Suspense>
+      ) : null}
       {/* The chat stays while the terminal shows, with what someone was writing. */}
       <div className="flex min-h-0 flex-1 flex-col" hidden={terminal}>
         <div className="flex flex-wrap items-center gap-2 border-border border-b px-3 py-1.5 text-xs">
